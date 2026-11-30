@@ -222,6 +222,13 @@ describe('literal says value only for a primitive', () => {
   });
 });
 
+describe('parseString says nothing: it accepts a list or an object', () => {
+  test('partsOf is undefined, and it still turns a list into a string', () => {
+    expect(S.partsOf(S.parseString())).toBeUndefined();
+    expect(S.parseString()(['a', 'b'])).toEqual(ok('a,b'));
+  });
+});
+
 describe('withParts', () => {
   test('returns a new validator that runs the one it was given and says the parts', () => {
     const user = S.object({ name: S.required(S.string()) });
