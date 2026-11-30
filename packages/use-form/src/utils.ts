@@ -1,6 +1,7 @@
 import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
 
 import type { FieldPath } from './types';
+import type { ValidationError } from '@railway-ts/pipelines/schema';
 
 /**
  * Canonical (dot) form for a field path. Numeric bracket segments are
@@ -13,17 +14,23 @@ import type { FieldPath } from './types';
 export const normalizePath = (path: FieldPath): FieldPath => path.replace(/\[(\d+)\]/g, '.$1');
 
 /**
- * Returns a new map whose keys have been rewritten to canonical dot form.
- * Used at boundaries where bracket-keyed errors enter form state (e.g. the
- * output of `formatErrors` from `@railway-ts/pipelines/schema`).
+ * Validation errors as the form keeps them: each message under its field's path. The key is the path's segments
+ * joined with dots, then normalized as every path is ({@link normalizePath}), so bracket notation inside a segment
+ * (`['addresses[0]', 'city']`, or the one segment of `refineAt('items[0].name', …)`) gives the dot path. An error at
+ * path `[]` goes to {@link ROOT_ERROR_KEY}. The later of two errors at one path wins. Built with
+ * `Object.fromEntries`, so a path named `__proto__` stays an own key.
+ *
+ * It is the one place where errors enter form state, from the schema, from `setServerErrors` and from a failed save.
+ *
+ * @param errors - The errors, each with its path as segments
+ * @returns Each error's message, by normalized path
+ *
+ * @example
+ * errorsByPath([{ path: ['items', '0', 'label'], message: 'Required' }]); // { 'items.0.label': 'Required' }
+ * errorsByPath([{ path: [], message: 'Service unavailable' }]); // { _root: 'Service unavailable' }
  */
-export const normalizePathKeys = <T>(map: Record<FieldPath, T>): Record<FieldPath, T> => {
-  const out: Record<FieldPath, T> = {};
-  for (const k of Object.keys(map)) {
-    out[normalizePath(k)] = map[k] as T;
-  }
-  return out;
-};
+export const errorsByPath = (errors: readonly ValidationError[]): Record<FieldPath, string> =>
+  Object.fromEntries(errors.map((error) => [normalizePath(error.path.join('.')) || ROOT_ERROR_KEY, error.message]));
 
 /**
  * The record's own entry at `key`, for a record keyed by field path. A field may be named after an `Object.prototype`

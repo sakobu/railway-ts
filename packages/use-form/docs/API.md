@@ -1906,9 +1906,10 @@ type ValidationError = {
 };
 ```
 
-Validation error with field path (as array) and message. The `formatErrors`
-helper from `@railway-ts/pipelines/schema` joins these path arrays into
-string keys, using bracket notation for numeric segments
-(`["users", "0", "name"] → "users[0].name"`). `useForm` normalizes those
-keys to canonical dot form before storing them in `form.errors`, so what
-you read off the form is always `"users.0.name"`.
+Validation error with field path (as array) and message. `useForm` keys each
+error by its path's segments joined with dots, then normalized to canonical
+dot form: `["users", "0", "name"]` is read off the form as `"users.0.name"`,
+and so is `["users[0]", "name"]`. An error at path `[]` is at `"_root"`.
+(The `formatErrors` helper from `@railway-ts/pipelines/schema` writes
+bracket notation for numeric segments, `"users[0].name"`. The form doesn't
+use it.)

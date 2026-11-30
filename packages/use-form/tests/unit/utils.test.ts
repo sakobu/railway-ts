@@ -15,6 +15,7 @@ import {
   describesAny,
   deepMerge,
   deepEqual,
+  errorsByPath,
   isPromiseLike,
   own,
   valuesAt,
@@ -830,5 +831,56 @@ describe('isPromiseLike', () => {
     expect(isPromiseLike(null)).toBe(false);
     expect(isPromiseLike({ ok: true, value: 'a' })).toBe(false);
     expect(isPromiseLike({ then: 'a' })).toBe(false);
+  });
+});
+
+describe('errorsByPath', () => {
+  test('keys an error by its path joined with dots', () => {
+    expect(
+      errorsByPath([
+        { path: ['name'], message: 'A' },
+        { path: ['address', 'city'], message: 'B' },
+        { path: ['items', '0', 'label'], message: 'C' },
+      ]),
+    ).toEqual({ name: 'A', 'address.city': 'B', 'items.0.label': 'C' });
+  });
+
+  test('normalizes bracket notation inside a segment, as every path is', () => {
+    expect(
+      errorsByPath([
+        { path: ['addresses[0]', 'city'], message: 'A' },
+        { path: ['items[0].name'], message: 'B' },
+        { path: ['r1[0]'], message: 'C' },
+      ]),
+    ).toEqual({ 'addresses.0.city': 'A', 'items.0.name': 'B', 'r1.0': 'C' });
+  });
+
+  test('an error at path [] goes to the root key', () => {
+    expect(errorsByPath([{ path: [], message: 'Whole form' }])).toEqual({ [ROOT_ERROR_KEY]: 'Whole form' });
+  });
+
+  test('a top-level key that is all digits gets no leading dot', () => {
+    expect(errorsByPath([{ path: ['42', 'qty'], message: 'A' }])).toEqual({ '42.qty': 'A' });
+    expect(errorsByPath([{ path: ['42'], message: 'B' }])).toEqual({ '42': 'B' });
+  });
+
+  test('the later of two errors at one path wins', () => {
+    expect(
+      errorsByPath([
+        { path: ['name'], message: 'First' },
+        { path: ['name'], message: 'Second' },
+      ]),
+    ).toEqual({ name: 'Second' });
+  });
+
+  test('a path named __proto__ stays an own key', () => {
+    const errors = errorsByPath([{ path: ['__proto__'], message: 'A' }]);
+
+    expect(Object.hasOwn(errors, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(errors)).toBe(Object.prototype);
+  });
+
+  test('no errors give an empty record', () => {
+    expect(errorsByPath([])).toEqual({});
   });
 });

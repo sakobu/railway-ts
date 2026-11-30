@@ -1153,16 +1153,6 @@ describe('checks', () => {
     });
   });
 
-  test('END_SCHEMA_CHECK normalizes bracket keys', () => {
-    const ended = apply(
-      start,
-      { type: 'START_SCHEMA_CHECK', id: 1 },
-      { type: 'END_SCHEMA_CHECK', id: 1, answer: { values: v1, passed: false, errors: { 'r1[0]': 'Bad' } } },
-    );
-
-    expect(ended.clientErrors).toEqual({ 'r1.0': 'Bad' });
-  });
-
   test('END_SCHEMA_CHECK without an answer ends the check and keeps clientErrors', () => {
     const withErrors: FormState<typeof v1> = { ...start, clientErrors: { name: 'Bad' } };
 

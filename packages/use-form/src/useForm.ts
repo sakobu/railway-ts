@@ -1,11 +1,5 @@
 import { isErr, isOk, isResult, ok, err, type Result } from '@railway-ts/pipelines/result';
-import {
-  validate,
-  formatErrors,
-  ROOT_ERROR_KEY,
-  type MaybeAsyncValidator,
-  type ValidationError,
-} from '@railway-ts/pipelines/schema';
+import { validate, ROOT_ERROR_KEY, type MaybeAsyncValidator, type ValidationError } from '@railway-ts/pipelines/schema';
 import {
   useCallback,
   useMemo,
@@ -54,6 +48,7 @@ import {
   changedPaths,
   deepEqual,
   describesAny,
+  errorsByPath,
   getValueByPath,
   collectFieldPaths,
   isPathAffected,
@@ -114,8 +109,8 @@ const UNSTABLE_INITIAL_VALUES_MESSAGE =
   'or use an array or plain object.';
 
 /**
- * A schema check's errors as a waiting field check reads them, by path as `formatErrors` writes it: none for a pass, and
- * undefined once the schema validator threw or rejected.
+ * A schema check's errors as a waiting field check reads them, by normalized path ({@link errorsByPath}): none for a
+ * pass, and undefined once the schema validator threw or rejected.
  */
 type SchemaErrors = Readonly<Record<FieldPath, string>> | undefined;
 
@@ -221,8 +216,8 @@ const validatorsByPath = <TValues extends Record<string, unknown>>(
  * Whether the schema gate rejects a check's inputs: a schema error sits at, inside or above one of its input paths. A
  * root error sits above them all.
  *
- * @param schemaErrors - The schema check's errors, by path as `formatErrors` writes it, {@link ROOT_ERROR_KEY} for the
- *   root
+ * @param schemaErrors - The schema check's errors, by normalized path ({@link errorsByPath}), {@link ROOT_ERROR_KEY}
+ *   for the root
  * @param inputs - What the check recorded, keyed by normalized path
  * @returns Whether the gate holds the check back
  */
@@ -245,10 +240,10 @@ const sameInputs = (paths: readonly FieldPath[], inputs: CheckInputs): boolean =
  * The errors a schema result places on the form: none for a pass.
  *
  * @param result - What the schema validator returned, or resolved to
- * @returns Each error's message, by its path as `formatErrors` writes it
+ * @returns Each error's message, by normalized path ({@link errorsByPath})
  */
 const schemaErrorsOf = <TValues>(result: Result<TValues, ValidationError[]>): Record<FieldPath, string> =>
-  isErr(result) ? formatErrors(result.error) : {};
+  isErr(result) ? errorsByPath(result.error) : {};
 
 /**
  * Runs a step that answers at once or later, and tells how it settled: `onAnswer` gets its answer, and `onFail` hears
@@ -371,7 +366,7 @@ const placeErrorsWith = <TValues extends Record<string, unknown>>(
   errors: ValidationError[],
   describes?: TValues,
 ): void => {
-  const { [ROOT_ERROR_KEY]: submitError, ...perPath } = formatErrors(errors);
+  const { [ROOT_ERROR_KEY]: submitError, ...perPath } = errorsByPath(errors);
   send({
     type: 'SET_SERVER_ERRORS',
     errors: perPath,
@@ -1692,7 +1687,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
             } else {
               // A follow or resetForm() replaced the submitted values, so the field errors would describe values no
               // longer shown. The submit error is about the attempt, and still shows.
-              const submitError = formatErrors(outcome.error)[ROOT_ERROR_KEY];
+              const submitError = errorsByPath(outcome.error)[ROOT_ERROR_KEY];
               if (submitError !== undefined) send({ type: 'SET_SUBMIT_ERROR', submitError });
             }
           } else {

@@ -1321,8 +1321,8 @@ export type FormAction<TValues extends Record<string, unknown>> =
       /** The check's id */
       id: CheckId;
       /**
-       * The schema's answer: its verdict, and its errors, by path as `formatErrors` writes them. None, as after a throw
-       * or rejection, ends the check and keeps the errors and the verdict.
+       * The schema's answer: its verdict, and its errors, by normalized path, as `errorsByPath` keys them. None, as
+       * after a throw or rejection, ends the check and keeps the errors and the verdict.
        */
       answer?: SchemaVerdict<TValues> & { errors: Record<FieldPath, string> };
     }

@@ -12,16 +12,7 @@ import {
   startSchemaCheck,
   syncValidators,
 } from './formChecks';
-import {
-  deepEqual,
-  deepMerge,
-  getValueByPath,
-  normalizePath,
-  normalizePathKeys,
-  outdatedBy,
-  setValueByPath,
-  withoutPaths,
-} from './utils';
+import { deepEqual, deepMerge, getValueByPath, normalizePath, outdatedBy, setValueByPath, withoutPaths } from './utils';
 
 import type { ChecksState, FieldPath, FormAction, FormState, ResetKey } from './types';
 
@@ -234,7 +225,7 @@ const reduce = <TValues extends Record<string, unknown>>(
 
     case 'SET_SERVER_ERRORS': {
       const { submitError: _submitError, ...rest } = state;
-      const errors = normalizePathKeys(action.errors);
+      const { errors } = action;
       // Errors of values the form may no longer hold land only where the values still match, as a schema check's do
       const landed =
         action.describes === undefined ? errors : withoutOutdated(errors, outdatedBy(action.describes, state.values));
@@ -285,7 +276,7 @@ const reduce = <TValues extends Record<string, unknown>>(
       const { values, passed, errors } = action.answer;
       // Its errors describe the values it checked: those at the paths edited since it started no longer apply
       const landed = withoutOutdated(errors, outdatedBy(values, state.values));
-      return { ...ended, clientErrors: sharedWhenEmpty(normalizePathKeys(landed)), verdict: { values, passed } };
+      return { ...ended, clientErrors: sharedWhenEmpty(landed), verdict: { values, passed } };
     }
 
     case 'SUBMISSION_WENT_OUT':
