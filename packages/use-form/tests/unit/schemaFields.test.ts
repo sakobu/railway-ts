@@ -130,7 +130,7 @@ describe('what a schema says of a path', () => {
     expect(schemaFieldsOf(S.object({ never: S.union([]) })).knows('never.x')).toBe('none');
   });
 
-  test('a list with no items or a chain with no steps has no fields, and asking never throws', () => {
+  test('an empty tuple has no field at any index, and a chain with no steps doesn’t say; asking never throws', () => {
     const empty = schemaFieldsOf(
       S.object({
         none: S.tuple([] as const),
@@ -155,6 +155,28 @@ describe('what a schema says of a path', () => {
     // no member has it: one that doesn't say wins over those that say none
     expect(schemaFieldsOf(S.union([withField, own])).knows('b')).toBe('unknown');
     expect(schemaFieldsOf(S.union([withField, withField])).knows('b')).toBe('none');
+  });
+
+  test('a member that doesn’t say makes the answer unknown wherever it sits among members with no such field', () => {
+    const own = (value: unknown) => S.string()(value);
+    const withField = S.object({ a: S.required(S.string()) });
+    // The variants are asked in the order Object.values gives them: the key order written here
+    const silentFirst = { own, withField };
+    expect(Object.keys(silentFirst)[0]).toBe('own');
+
+    expect(schemaFieldsOf(S.union([own, withField])).knows('b')).toBe('unknown');
+    expect(schemaFieldsOf(S.union([withField, own])).knows('b')).toBe('unknown');
+  });
+
+  test('a variant that doesn’t say makes the answer unknown wherever it sits among variants with no such field', () => {
+    const own = (value: unknown) => S.string()(value);
+    const withField = S.object({ a: S.required(S.string()) });
+    // The variants are asked in the order Object.values gives them: the key order written here
+    const silentFirst = { own, withField };
+    expect(Object.keys(silentFirst)[0]).toBe('own');
+
+    expect(schemaFieldsOf(S.discriminatedUnion('kind', silentFirst)).knows('b')).toBe('unknown');
+    expect(schemaFieldsOf(S.discriminatedUnion('kind', { withField, own })).knows('b')).toBe('unknown');
   });
 
   test('nested unions stop at the first member that has the field', () => {
