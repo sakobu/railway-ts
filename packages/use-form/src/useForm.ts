@@ -40,6 +40,7 @@ import {
 } from './formChecks';
 import { createInitialFormState, formReducer, isValidState, isValidatingState } from './formReducer';
 import { createFormStore, type FormStore } from './formStore';
+import { schemaFieldsOf, type Known } from './schemaFields';
 import { createStabilityCheck } from './stabilityCheck';
 import { isStandardSchema, fromStandardSchema, type FormValidator } from './standardSchema';
 import { createSubmitScheduler, type SubmitScheduler } from './submitScheduler';
@@ -52,6 +53,7 @@ import {
   getValueByPath,
   collectFieldPaths,
   isPathAffected,
+  isPlainObject,
   isPromiseLike,
   mapAnswer,
   normalizePath,
@@ -352,6 +354,40 @@ const checkFieldsForSubmit = async <TValues extends Record<string, unknown>>(
 };
 
 /**
+ * What the form logs when it refuses a write: the schema says it has no field at the path.
+ *
+ * @param path - The path as the caller wrote it
+ * @returns The message
+ */
+const refusedWriteMessage = (path: FieldPath): string =>
+  `useForm: the schema has no field "${path}", so the write was ignored.`;
+
+/**
+ * What `setValues` was given, without each key the form refuses: the keys of the plain objects in it, each taken as
+ * the path it writes. It looks inside a plain object only at a field the schema has, since only there can a key be
+ * refused. Any other value is kept as it was given, and what it contains isn't looked at: one that isn't a plain
+ * object, such as an array or a `File`, and one at a path the schema doesn't speak for.
+ *
+ * @param given - What `setValues` was given
+ * @param askForWrite - What the schema says of a write to a path: `none` refuses it
+ * @param prefix - The path of `given`, `''` at the root
+ * @returns `given` without the refused keys
+ */
+const withoutRefused = (
+  given: Record<string, unknown>,
+  askForWrite: (path: FieldPath) => Known,
+  prefix: FieldPath = '',
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(given).flatMap(([key, value]): [string, unknown][] => {
+      const at = prefix ? `${prefix}.${key}` : key;
+      const known = askForWrite(at);
+      if (known === 'none') return [];
+      return [[key, known === 'field' && isPlainObject(value) ? withoutRefused(value, askForWrite, at) : value]];
+    }),
+  );
+
+/**
  * Places server errors on the form: an error at path `[]` becomes the submit error, and every other
  * error goes on its path, marked touched so it shows.
  *
@@ -523,6 +559,30 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const validator: MaybeAsyncValidator<unknown, TValues> = useMemo(
     () => (isStandardSchema(validatorOrSchema) ? fromStandardSchema(validatorOrSchema) : validatorOrSchema),
     [validatorOrSchema],
+  );
+
+  // What the schema says of its fields. A railway schema says what it is made of. Any other schema says nothing, and
+  // the form then takes every path as it did before it could ask.
+  const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
+
+  // The paths whose refused write this form has logged, normalized, so each is logged once
+  const [reported] = useState(() => new Set<FieldPath>());
+
+  /**
+   * What the schema says of a write to `path`. On `none` the schema has no field there: the form refuses the write,
+   * and logs the first refusal of a path. A path the schema doesn't say anything of (`unknown`) is never refused.
+   */
+  const askForWrite = useCallback(
+    (path: FieldPath): Known => {
+      const known = fields.knows(path);
+      const key = normalizePath(path);
+      if (known === 'none' && !reported.has(key)) {
+        reported.add(key);
+        console.error(refusedWriteMessage(path));
+      }
+      return known;
+    },
+    [fields, reported],
   );
 
   // Derive behavior flags from validationMode
@@ -1286,7 +1346,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * };
    */
   const setFieldValue = useCallback(
-    <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void =>
+    <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void => {
+      if (askForWrite(field) === 'none') return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
@@ -1299,8 +1360,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         if (touchOnChange && !own(store.getState().touched, key)) {
           dispatch({ type: 'SET_FIELD_TOUCHED', field, isTouched: true });
         }
-      }),
-    [store, dispatch, runEvent, applyEdit, validateOnChange, touchOnChange],
+      });
+    },
+    [store, dispatch, runEvent, applyEdit, askForWrite, validateOnChange, touchOnChange],
   );
 
   /**
@@ -1341,10 +1403,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const setValues = useCallback(
     (newValues: DeepPartial<TValues>, shouldValidate = validateOnChange): void =>
       runEvent((requestCheck) => {
+        // Each key is a path it writes: the ones the schema has no field for are dropped, and the rest applies.
         // It names no field: its check reaches what it changed, and with nothing changed, it's a schema check only
-        applyEdit({ type: 'SET_VALUES', values: newValues }, requestCheck, shouldValidate ? [] : undefined);
+        const values = withoutRefused(newValues, askForWrite);
+        applyEdit({ type: 'SET_VALUES', values }, requestCheck, shouldValidate ? [] : undefined);
       }),
-    [runEvent, applyEdit, validateOnChange],
+    [runEvent, applyEdit, askForWrite, validateOnChange],
   );
 
   /**
@@ -1377,7 +1441,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * };
    */
   const setFieldTouched = useCallback(
-    (field: FieldPath, isTouched = true, shouldValidate?: boolean): void =>
+    (field: FieldPath, isTouched = true, shouldValidate?: boolean): void => {
+      if (askForWrite(field) === 'none') return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         const wasTouched = own(store.getState().touched, key);
@@ -1395,8 +1460,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           // setFieldValue and setValues.
           requestCheck({ paths: [key] });
         }
-      }),
-    [store, dispatch, runEvent, validateOnBlur, validateOnChange],
+      });
+    },
+    [store, dispatch, runEvent, askForWrite, validateOnBlur, validateOnChange],
   );
 
   // ===========================================================================

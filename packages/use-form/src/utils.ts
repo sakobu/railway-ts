@@ -357,7 +357,7 @@ export const withoutPaths = <T>(
  * Its prototype is a root object, so objects from another realm count too: an iframe,
  * `node:vm`, or a test runner reading JSON from Node's own `fetch`.
  */
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object') return false;
   const proto: unknown = Object.getPrototypeOf(value);
   return proto === null || Object.getPrototypeOf(proto) === null;

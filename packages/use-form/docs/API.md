@@ -50,6 +50,21 @@ const validator = v.object({
 });
 ```
 
+**What a railway schema adds.** A schema built with @railway-ts/pipelines says what it is made of, and the form asks it which fields exist: a write to a field the schema doesn't have is refused ([`setFieldValue`](#setfieldvalue), [`setFieldTouched`](#setfieldtouched), [`setValues`](#setvalues)). A schema from another library (Zod, Valibot, ArkType), or a validator of your own, says nothing, so the form stores every write, as it did before it could ask.
+
+The form doesn't refuse where part of a railway schema says nothing either: below a validator of your own, below a `parseJSON()` field, and for the other keys of an object built with `{ strict: false }`.
+
+A function of your own around a railway schema, such as a debounced one, says nothing. `withParts` builds a validator that runs it and says it wraps the schema, so the form can ask:
+
+```typescript
+import { withParts } from '@railway-ts/pipelines/schema';
+
+// Built once, at module scope or in useMemo: withParts returns a new function on every call
+const schema = withParts(debounce(userSchema, 300), { kind: 'wrapper', inner: userSchema });
+```
+
+The form doesn't warn about a schema that says nothing: a validator of your own is a supported choice, and the form can't tell it from a wrapped schema.
+
 **A validator that throws.** Where a sync throw from the schema, or from a field validator after a sync schema check, goes depends on what asked for the check:
 
 - **Called:** `setFieldValue`, `setValues`, `setFieldTouched`, `resetForm` and the array helpers (through `setFieldValue`), plus the calls made inside `onFieldChange`, which join the event, and a follow that an edit causes, which belongs to that edit's call. The first sync throw reaches the event's outermost call, including one from a held-back or waiting check that the call's own sync schema check releases or moves on. A throw from `onFieldChange` itself skips all of that call's validation, a follow's re-check included. When one pass reaches several field validators and more than one throws, each later throw is logged. A field validator's throw after an async schema check is logged.
@@ -619,6 +634,8 @@ form.setFieldValue('email', 'user@example.com');
 form.setFieldValue('addresses.0.city', 'New York', false);
 ```
 
+**A field the schema doesn't have.** With a railway schema, a write to a path the schema says it has no field at is refused: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: the schema has no field "<path>", so the write was ignored.` once per path. That covers a key no object lists (`'emial'`), anything below a field that holds one value (`'email.first'`), the empty path, a segment under a list that isn't an index (`'addresses.first'`), a tuple index past its end, and an index at or past the length of a `tupleOf` list. A field under an object that isn't there yet, and a list item at any index, are fields the schema has. The bindings and the array helpers write through `setFieldValue` and `setFieldTouched`, so they follow. See [what a railway schema adds](#validator) for the schemas this doesn't apply to.
+
 ### setFieldTouched
 
 Mark a field as touched or untouched.
@@ -644,6 +661,8 @@ form.setFieldTouched('email');
 form.setFieldTouched('password', false);
 ```
 
+With a railway schema, a path the schema has no field at is refused and logged once, as [`setFieldValue`](#setfieldvalue) refuses it.
+
 ### setValues
 
 Update multiple field values at once. Plain nested objects merge into the
@@ -657,6 +676,8 @@ setValues(values: DeepPartial<TValues>, shouldValidate?: boolean): void
 
 - `values` - Deep-partial object with new values. A plain nested object merges into the object there, as `setFieldValue` on each of its keys would. Every other value, such as an array, `Date`, `File`, `Map`, `Set` or class instance, replaces the value before it and is stored as given. To merge a class instance that holds only some fields, such as a model from a PATCH response, spread it into a plain object: `setValues({ address: { ...patch } })`.
 - `shouldValidate` - Whether to validate after update (default: based on validation mode)
+
+With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain objects you pass, and the rest applies: `setValues({ email: 'a@b.c', emial: 'x' })` sets `email` only. What an array or a `File` contains isn't looked at: it is one value. Nor is anything below a path the schema doesn't speak for, such as a `parseJSON()` field.
 
 When it validates, it runs the schema once and the field validators of the values it changed: each leaf path whose value differs, so a whole-record `setValues` doesn't re-run validators of unchanged fields. A validator runs if its field or a field it lists overlaps a changed path. An edit drops the schema and server errors at, inside or above each path whose value it changed in every mode, a cleared or removed object counting as a change at its own path, and each field-validator error whose field or listed field it changed. Validation runs once, after the outermost call returns.
 

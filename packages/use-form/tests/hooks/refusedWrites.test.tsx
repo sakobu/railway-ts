@@ -1,0 +1,364 @@
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+
+import * as S from '@railway-ts/pipelines/schema';
+import { act, renderHook } from '@testing-library/react';
+import { type } from 'arktype';
+import * as v from 'valibot';
+import { z } from 'zod';
+
+import { useForm } from '../../src/useForm';
+
+// A write to a field the schema says it doesn't have is refused: nothing changes, and the form logs it once.
+// A path the schema doesn't say anything of is written as before.
+
+/** A validator of your own: it says nothing, so the form doesn't know what is below it. */
+const own = (value: unknown) => S.string()(value);
+
+const schema = S.object({
+  name: S.required(S.string()),
+  count: S.required(S.number()),
+  agree: S.required(S.boolean()),
+  tags: S.array(S.string()),
+  items: S.array(S.object({ label: S.required(S.string()), qty: S.required(S.parseNumber()) })),
+  point: S.tuple([S.number(), S.number()] as const),
+  address: S.optional(S.object({ city: S.required(S.string()), zip: S.optional(S.string()) })),
+  meta: S.optional(own),
+  payload: S.optional(S.parseJSON()),
+});
+type Values = S.InferSchemaType<typeof schema>;
+
+const initialValues: Values = {
+  name: 'Ada',
+  count: 1,
+  agree: false,
+  tags: [],
+  items: [{ label: 'a', qty: 1 }],
+  point: [0, 0],
+};
+
+const refusal = (path: string): string => `useForm: the schema has no field "${path}", so the write was ignored.`;
+
+let consoleError: ReturnType<typeof spyOn<Console, 'error'>>;
+beforeEach(() => {
+  consoleError = spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+  consoleError.mockRestore();
+});
+
+/** The form, with a count of the schema's runs. The counter says it wraps the schema, so the form can still ask it. */
+const renderForm = (validationMode: 'live' | 'blur' = 'live') => {
+  const run = mock((value: unknown, path?: string[]) => schema(value, path));
+  const counted = S.withParts(run, { kind: 'wrapper', inner: schema });
+  const onFieldChange = mock(() => {});
+  const { result } = renderHook(() => useForm(counted, { initialValues, validationMode, onFieldChange }));
+  return { result, run, onFieldChange };
+};
+
+describe('a write to a field the schema doesn’t have', () => {
+  test.each([
+    ['nmae', 'a key no object lists'],
+    ['address.cty', 'a key a nested object doesn’t list'],
+    ['name.first', 'below a field that holds one value'],
+    ['tags.0.x', 'below a list item that holds one value'],
+    ['', 'the empty path'],
+    ['items.first', 'a segment under a list that isn’t an index'],
+    ['items.0.nope', 'a key a list item doesn’t list'],
+    ['point.2', 'a tuple index past its end'],
+  ])('setFieldValue(%p) does nothing and logs once: %s', (path) => {
+    const { result, run, onFieldChange } = renderForm();
+    const before = result.current.values;
+
+    act(() => result.current.setFieldValue(path, 'x', true));
+
+    expect(result.current.values).toBe(before);
+    expect(result.current.touched).toEqual({});
+    expect(onFieldChange).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls).toEqual([[refusal(path)]]);
+
+    act(() => result.current.setFieldValue(path, 'y'));
+    expect(result.current.values).toBe(before);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
+  test('setFieldTouched does nothing and logs once', () => {
+    const { result, run } = renderForm('blur');
+
+    act(() => result.current.setFieldTouched('nmae'));
+    act(() => result.current.setFieldTouched('nmae', true, true));
+
+    expect(result.current.touched).toEqual({});
+    expect(run).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+  });
+
+  test('setValues drops each key the schema doesn’t have, at any depth, and applies the rest', () => {
+    const { result } = renderForm();
+
+    act(() =>
+      result.current.setValues({ name: 'Grace', nmae: 1, address: { city: 'Oslo', cty: 'x' } } as never, false),
+    );
+
+    expect(result.current.values).toEqual({ ...initialValues, name: 'Grace', address: { city: 'Oslo' } });
+    expect(consoleError.mock.calls).toEqual([[refusal('nmae')], [refusal('address.cty')]]);
+  });
+
+  test('setValues with nothing but keys the schema doesn’t have is setValues({}): no value changes', () => {
+    const { result, run } = renderForm();
+
+    act(() => result.current.setValues({ nmae: 1 } as never));
+
+    expect(result.current.values).toEqual(initialValues);
+    expect(result.current.isDirty).toBe(false);
+    // as setValues({}) does in live mode, it checks the schema once
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+  });
+
+  test('setValues keeps a value below a path the schema doesn’t speak for as it was given', () => {
+    const { result } = renderForm();
+    // Nothing below `meta` or `payload` can be refused, so the form doesn't look inside: not even at a value that
+    // refers to itself, which the form stored before it could ask the schema
+    const cyclic: Record<string, unknown> = { nmae: 1 };
+    cyclic['self'] = cyclic;
+
+    act(() => result.current.setValues({ meta: cyclic, payload: { a: { nmae: 1 } } } as never, false));
+
+    const values = result.current.values as Record<string, unknown>;
+    expect(Object.keys(values['meta'] as object)).toEqual(['nmae', 'self']);
+    expect(values['payload']).toEqual({ a: { nmae: 1 } });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('the same path in bracket notation is the same field: it is logged once', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setFieldValue('items[0].nope', 'x'));
+    act(() => result.current.setFieldValue('items.0.nope', 'x'));
+
+    expect(consoleError.mock.calls).toEqual([[refusal('items[0].nope')]]);
+  });
+
+  test('each form logs a path once', () => {
+    const first = renderForm();
+    const second = renderForm();
+
+    act(() => first.result.current.setFieldValue('nmae', 'x'));
+    act(() => second.result.current.setFieldValue('nmae', 'x'));
+
+    expect(consoleError).toHaveBeenCalledTimes(2);
+  });
+
+  test('a schema built anew on every render refuses the same, and still logs a path once', () => {
+    const { result, rerender } = renderHook(() =>
+      useForm(S.object({ name: S.required(S.string()) }), { initialValues: { name: '' } }),
+    );
+
+    act(() => result.current.setFieldValue('nmae', 'x', false));
+    rerender();
+    act(() => result.current.setFieldValue('nmae', 'y', false));
+    act(() => result.current.setFieldValue('name', 'Ada', false));
+
+    expect(result.current.values).toEqual({ name: 'Ada' });
+    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+  });
+
+  test('a refused write made inside onFieldChange leaves the write that caused it, and the others, in place', () => {
+    const run = mock((value: unknown, path?: string[]) => schema(value, path));
+    const counted = S.withParts(run, { kind: 'wrapper', inner: schema });
+    const { result } = renderHook(() =>
+      useForm(counted, {
+        initialValues,
+        onFieldChange: (field) => {
+          if (field !== 'name') return;
+          result.current.setFieldValue('nmae', 1);
+          result.current.setFieldValue('count', 2);
+        },
+      }),
+    );
+
+    act(() => result.current.setFieldValue('name', 'Grace'));
+
+    expect(result.current.values).toEqual({ ...initialValues, name: 'Grace', count: 2 });
+    // one pass for the whole call, as before
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+  });
+
+  test('setValues drops a __proto__ key from parsed JSON, and changes no prototype', () => {
+    const { result } = renderForm();
+    const parsed: unknown = JSON.parse('{"__proto__": {"polluted": true}, "name": "Grace"}');
+
+    act(() => result.current.setValues(parsed as never, false));
+
+    expect(result.current.values).toEqual({ ...initialValues, name: 'Grace' });
+    expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
+    expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
+    expect(consoleError.mock.calls).toEqual([[refusal('__proto__')]]);
+  });
+
+  test('a server error on a path the schema doesn’t have is still placed: it is no write to the values', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setServerErrors([{ path: ['nmae'], message: 'Unknown on the server' }]));
+
+    expect(result.current.serverErrors).toEqual({ nmae: 'Unknown on the server' });
+    expect(result.current.touched).toEqual({ nmae: true });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe('every member that writes follows', () => {
+  const change = (target: Record<string, unknown>) => ({ target }) as never;
+  type Form = ReturnType<typeof renderForm>['result']['current'];
+  const nope = 'nope' as never;
+
+  test.each<[string, (form: Form) => { onChange: (event: never) => void; onBlur: () => void }, never]>([
+    ['getFieldProps', (form) => form.getFieldProps(nope), change({ value: 'x' })],
+    ['getSelectFieldProps', (form) => form.getSelectFieldProps(nope), change({ value: 'x' })],
+    ['getCheckboxProps', (form) => form.getCheckboxProps(nope), change({ checked: true })],
+    ['getSwitchProps', (form) => form.getSwitchProps(nope), change({ checked: true })],
+    ['getSliderProps', (form) => form.getSliderProps(nope), change({ value: '3' })],
+    ['getCheckboxGroupOptionProps', (form) => form.getCheckboxGroupOptionProps(nope, 'a'), change({ checked: true })],
+    ['getFileFieldProps', (form) => form.getFileFieldProps(nope), change({ files: [], multiple: false })],
+    ['getRadioGroupOptionProps', (form) => form.getRadioGroupOptionProps(nope, 'a'), change({ checked: true })],
+  ])('%s: a change and a blur on a path the schema doesn’t have do nothing', (_name, bind, event) => {
+    const { result, onFieldChange } = renderForm();
+    const before = result.current.values;
+
+    act(() => bind(result.current).onChange(event));
+    act(() => bind(result.current).onBlur());
+
+    expect(result.current.values).toBe(before);
+    expect(result.current.touched).toEqual({});
+    expect(onFieldChange).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls).toEqual([[refusal('nope')]]);
+  });
+
+  test('the list helpers of a list the schema doesn’t have do nothing', () => {
+    const { result } = renderForm();
+    const before = result.current.values;
+
+    act(() => result.current.arrayHelpers(nope).push('x'));
+    act(() => result.current.arrayHelpers(nope).insert(0, 'x'));
+
+    expect(result.current.values).toBe(before);
+    expect(consoleError.mock.calls).toEqual([[refusal('nope')]]);
+  });
+
+  test('each list helper is refused for a list the values hold and the schema doesn’t have', () => {
+    // A stray key can come in with initialValues. Whether a write is refused comes from the schema alone.
+    const { result } = renderHook(() =>
+      useForm(schema, { initialValues: { ...initialValues, extras: ['a', 'b'] } as never }),
+    );
+    const before = result.current.values;
+    const extras = () => result.current.arrayHelpers('extras' as never);
+
+    act(() => extras().push('c'));
+    act(() => extras().insert(0, 'c'));
+    act(() => extras().remove(0));
+    act(() => extras().swap(0, 1));
+    act(() => extras().replace(0, 'c'));
+
+    expect(result.current.values).toBe(before);
+    expect(result.current.values).toEqual({ ...initialValues, extras: ['a', 'b'] } as never);
+    expect(consoleError.mock.calls).toEqual([[refusal('extras')]]);
+  });
+
+  test('a list helper’s binding on a field its item doesn’t have does nothing', () => {
+    const { result } = renderForm();
+    const before = result.current.values;
+
+    act(() =>
+      result.current
+        .arrayHelpers('items')
+        .getFieldProps(0, nope)
+        .onChange(change({ value: 'x' })),
+    );
+
+    expect(result.current.values).toBe(before);
+    expect(consoleError.mock.calls).toEqual([[refusal('items.0.nope')]]);
+  });
+
+  test('the list helpers of a list the schema has still write', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.arrayHelpers('tags').push('a'));
+    act(() =>
+      result.current
+        .arrayHelpers('items')
+        .getFieldProps(0, 'label')
+        .onChange(change({ value: 'b' })),
+    );
+
+    expect(result.current.values.tags).toEqual(['a']);
+    expect(result.current.values.items[0]?.label).toBe('b');
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe('a write the schema doesn’t refuse', () => {
+  test.each([
+    ['address.city', 'a field under an object that isn’t there yet'],
+    ['items.0.label', 'a field inside a list item'],
+    ['items[0].label', 'the same in bracket notation'],
+    ['items.4.label', 'a list item at any index'],
+    ['point.1', 'a tuple item'],
+    ['tags.3', 'a list item'],
+    ['meta.anything', 'below a validator of your own'],
+    ['payload.a.b', 'below parsed JSON'],
+  ])('setFieldValue(%p) is stored: %s', (path) => {
+    const { result } = renderForm();
+    const before = result.current.values;
+
+    act(() => result.current.setFieldValue(path, 'x', false));
+
+    expect(result.current.values).not.toBe(before);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('another key of an object that isn’t strict is stored', () => {
+    const loose = S.object({ name: S.required(S.string()) }, { strict: false });
+    const { result } = renderHook(() => useForm(loose, { initialValues: { name: '' } }));
+
+    act(() => result.current.setFieldValue('extra', 1, false));
+
+    expect(result.current.values).toEqual({ name: '', extra: 1 } as never);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a Zod schema', z.object({ name: z.string() })],
+    ['a Valibot schema', v.object({ name: v.string() })],
+    ['an ArkType schema', type({ name: 'string' })],
+    ['a validator of your own', (value: unknown) => S.object({ name: S.string() })(value)],
+  ])('with %s every write is stored, as before', (_name, silent) => {
+    const { result } = renderHook(() => useForm(silent, { initialValues: { name: '' } }));
+
+    act(() => result.current.setFieldValue('nmae', 1, false));
+    act(() => result.current.setFieldTouched('nmae', true, false));
+    act(() => result.current.setValues({ other: 2 } as never, false));
+
+    expect(result.current.values).toEqual({ name: '', nmae: 1, other: 2 } as never);
+    expect(result.current.touched).toEqual({ nmae: true });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('the schema of the latest render decides', () => {
+    const narrow = S.object({ name: S.required(S.string()) });
+    const wide = S.object({ name: S.required(S.string()), extra: S.optional(S.number()) });
+    const { result, rerender } = renderHook(
+      ({ current }: { current: S.Validator<unknown, { name: string; extra?: number | undefined }> }) =>
+        useForm(current, { initialValues: { name: '' } }),
+      { initialProps: { current: narrow } },
+    );
+
+    act(() => result.current.setFieldValue('extra', 1, false));
+    expect(result.current.values).toEqual({ name: '' });
+
+    rerender({ current: wide });
+    act(() => result.current.setFieldValue('extra', 1, false));
+    expect(result.current.values).toEqual({ name: '', extra: 1 });
+  });
+});

@@ -1399,8 +1399,8 @@ export type FormAction<TValues extends Record<string, unknown>> =
   | {
       /** Updates multiple field values at once and optionally triggers validation */
       type: 'SET_VALUES';
-      /** Partial object of field values to update */
-      values: DeepPartial<TValues>;
+      /** The values to merge in: what `setValues` was given, without the keys the schema has no field for */
+      values: Record<string, unknown>;
       /** Whether to trigger validation after setting values */
       shouldValidate?: boolean;
     }
@@ -1563,6 +1563,9 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * at, inside or above each path whose value it changed.
    * Validation runs once, after the outermost call returns, so the calls `onFieldChange` makes validate with it.
    *
+   * With a railway schema, a write to a path the schema has no field at is refused: nothing changes, `onFieldChange`
+   * isn't called, and the form logs it once per path. The bindings and the array helpers write through this.
+   *
    * @example
    * form.setFieldValue("email", "user@example.com");
    */
@@ -1571,7 +1574,8 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Marks a field as touched or untouched and optionally triggers validation. Validation runs once, after the
    * outermost call returns. By default the mode decides; `shouldValidate: true` checks the schema and the field
-   * validators the field reaches in any mode, and `false` never checks.
+   * validators the field reaches in any mode, and `false` never checks. With a railway schema, a path the schema has
+   * no field at is refused and logged once, as `setFieldValue` refuses it.
    *
    * @example
    * form.setFieldTouched("email");
@@ -1581,6 +1585,8 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Updates multiple field values simultaneously. More efficient than calling `setFieldValue` multiple times.
    * Validation runs once, after the outermost call returns, and reaches the field validators of the values it changed.
+   * With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain
+   * objects passed, and the rest applies.
    *
    * @example
    * form.setValues({ firstName: "John", lastName: "Doe" });
