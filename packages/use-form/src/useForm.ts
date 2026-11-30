@@ -2008,15 +2008,23 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // Error Helper
   // ===========================================================================
 
+  // The form shows every error it has once a submit was attempted, until a reset, always in `mount` mode, and always
+  // while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody sees stops it
+  // saving. Otherwise an error waits for a touch. No list of touched fields decides it then, so an error shows on a
+  // field the values didn't hold when the submit ran, or that only came to exist later, with any schema.
+  const showsEveryError = validateOnMount || autoSaveOn || formState.submitCount > 0;
+
   /**
-   * The error at `key` while it shows: once a touched path is at or below any path the error describes. Those are
-   * `key` when a server error wins there, and otherwise `key` and the fields its field validator's check read.
-   * `getFieldError` and the array helpers' `getFieldError` both show errors by this one rule.
+   * The error at `key` while it shows: every error once the form shows them all ({@link showsEveryError}), and before
+   * that, once a touched path is at or below any path the error describes. Those are `key` when a server error wins
+   * there, and otherwise `key` and the fields its field validator's check read. `getFieldError` and the array helpers'
+   * `getFieldError` both show errors by this one rule.
    */
   const shownError = useCallback(
     (key: FieldPath): string | undefined => {
       const error = own(errors, key);
       if (!error) return undefined;
+      if (showsEveryError) return error;
       const described =
         own(formState.serverErrors, key) === undefined ? [key, ...(own(fieldErrorReads, key) ?? [])] : [key];
       for (const touchedKey in formState.touched) {
@@ -2024,11 +2032,15 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       }
       return undefined;
     },
-    [formState.touched, formState.serverErrors, fieldErrorReads, errors],
+    [showsEveryError, formState.touched, formState.serverErrors, fieldErrorReads, errors],
   );
 
   /**
-   * Returns the error message for a field path, gated on user interaction.
+   * Returns the error message for a field path, while it shows.
+   *
+   * Once a submit was attempted, every error shows as soon as it exists, until `resetForm()` or a `resetKey` change:
+   * also one on a field the values didn't hold when the submit ran, or on a row added since. In `mount` mode, and
+   * while `autoSave` is on, every error shows from the start. Otherwise an error is gated on user interaction:
    *
    * - Leaf paths: returns the error once the field itself has been touched.
    * - Group / parent paths: returns the error iff *any* descendant field has

@@ -83,7 +83,9 @@ export interface FormState<TValues extends Record<string, unknown>> {
   /**
    * Record of which fields have been interacted with by the user.
    * A field is marked as touched when it loses focus (onBlur) or when the user
-   * changes its value, depending on the validation mode.
+   * changes its value, depending on the validation mode. A submit, and `mount` mode,
+   * mark the fields the values hold then. Once a submit was attempted, it isn't what
+   * decides whether an error shows: {@link submitCount} is.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -130,8 +132,9 @@ export interface FormState<TValues extends Record<string, unknown>> {
   checks: ChecksState;
 
   /**
-   * Number of times the form has been submitted (via handleSubmit).
-   * Incremented at the start of each submission attempt, regardless of validation outcome.
+   * Number of times the form has been submitted (via handleSubmit), auto-save's submissions included.
+   * Incremented at the start of each submission attempt, regardless of validation outcome, and back
+   * to 0 on `resetForm()` or a `resetKey` change. Once it is above 0, `getFieldError` shows every error.
    * Useful in submit mode for patterns like `submitCount === 0 || form.isValid`.
    */
   submitCount: number;
@@ -441,6 +444,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *    user clicked still goes out. To keep the last edits, disable switching records while
    *    `form.isDirty || form.isSubmitting`.
    * 8. A new `delay` applies from the next change, and a delay already running keeps its length.
+   * 9. While it is on, `getFieldError` shows every error as soon as it exists, as in `mount` mode. A form that saves
+   *    on its own has no Save press to reveal an error, and an error nobody sees stops it saving.
    *
    * @example
    * // Saves half a second after the user stops typing. The saved record comes back as initialValues.
@@ -462,10 +467,10 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *   Best for reducing visual noise until user finishes with a field.
    *
    * - **"mount"**: Validate on mount and mark all fields as touched immediately, and again when the form follows
-   *   new `initialValues` or `resetKey` changes. No validation on change/blur.
+   *   new `initialValues` or `resetKey` changes. No validation on change/blur. Every error shows from the start.
    *   Best for displaying an existing record with validation errors visible upfront.
    *
-   * - **"submit"**: Validate only when the form is submitted. Mark all fields as touched on submit.
+   * - **"submit"**: Validate only when the form is submitted. Mark all fields as touched on submit. From then on every error shows.
    *   Best for simple forms where you want minimal interruption during data entry.
    *
    * @default "live"
@@ -1242,8 +1247,9 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
 
   /**
    * Returns the validation error for a field within an array item, shown by the
-   * same rules as `form.getFieldError`: once the field, a field inside it, or
-   * for a field-validator error a field its check read, is touched.
+   * same rules as `form.getFieldError`: every error once a submit was attempted,
+   * in `mount` mode or with `autoSave` on, and otherwise once the field, a field
+   * inside it, or for a field-validator error a field its check read, is touched.
    *
    * @param index - The zero-based index of the array item
    * @param subField - Field path within the array item (type-safe)
@@ -1487,7 +1493,7 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /** Current values of all form fields. */
   values: TValues;
 
-  /** Record of which fields have been interacted with by the user. */
+  /** Record of which fields have been interacted with by the user. A submit, and `mount` mode, mark the fields the values hold then. */
   touched: Readonly<Record<FieldPath, boolean>>;
 
   /** Merged validation errors (server errors take precedence over field errors, which take precedence over client errors). */
@@ -1553,7 +1559,7 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    */
   isStale: boolean;
 
-  /** Number of times the form has been submitted via `handleSubmit`. Incremented at the start of each attempt. */
+  /** Number of times the form has been submitted via `handleSubmit`. Once it is above 0, `getFieldError` shows every error. */
   submitCount: number;
 
   // Field management
@@ -1663,11 +1669,16 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   // Error helper
 
   /**
-   * Returns the error message for a field while it shows, otherwise `undefined`: once the field or a field inside it
-   * is touched. A field validator's error also shows once any field its check read is touched, its own or one it lists
-   * with `withDeps`. A schema or server error at the same path still needs a touch at or below that path. Only
-   * `getFieldError` and the array helpers' `getFieldError` apply this: reading `touched.slug && errors.slug` yourself
-   * doesn't.
+   * Returns the error message for a field while it shows, otherwise `undefined`.
+   *
+   * Once a submit was attempted (`submitCount > 0`), every error shows as soon as it exists, until `resetForm()` or a
+   * `resetKey` change: also one on a field the values didn't hold when the submit ran, or on a row added since. In
+   * `mount` mode, and while `autoSave` is on, every error shows from the start.
+   *
+   * Otherwise an error shows once the field or a field inside it is touched. A field validator's error also shows
+   * once any field its check read is touched, its own or one it lists with `withDeps`. A schema or server error at the
+   * same path still needs a touch at or below that path. Only `getFieldError` and the array helpers' `getFieldError`
+   * apply this: reading `touched.slug && errors.slug` yourself doesn't.
    *
    * @example
    * {form.getFieldError("email") && <span>{form.getFieldError("email")}</span>}

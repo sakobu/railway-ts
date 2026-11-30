@@ -228,7 +228,7 @@ Controls when validation occurs.
 
 - `live` - Validate on change and blur, mark touched on change
 - `blur` - Validate on blur only
-- `mount` - Validate on mount and mark all fields touched, and again on a follow of new `initialValues`, `resetForm()` or a `resetKey` change
+- `mount` - Validate on mount and mark all fields touched, and again on a follow of new `initialValues`, `resetForm()` or a `resetKey` change. Every error shows from the start (see [`getFieldError`](#getfielderror))
 - `submit` - Validate only on submit
 
 #### fieldValidators
@@ -371,6 +371,8 @@ Optional, Default: off
 
 Saves the form on its own as the user edits, through [`handleSubmit`](#handlesubmit), as a Save click does. `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
 
+While it is on, [`getFieldError`](#getfielderror) shows every error as soon as it exists, as in `mount` mode. A form that saves on its own has no Save press to reveal an error, and an error nobody sees stops it saving.
+
 It saves the current values once all of these hold: they have unsaved edits, they haven't gone out already, `delay` ms have passed since they last changed, the form's latest schema check passed them and the form shows them valid, the form isn't stale, and no submission is running. Whichever comes true last, it saves then. Switching off a field validator, or `clearServerErrors()`, is enough to send values their errors held. Values the schema rejected aren't sent, even with no error shown, until a later check passes them.
 
 Values that reached `onSubmit`, or made the submission throw, aren't sent again until they change, or the form's values return to `initialValues`, whatever the server answered. To retry, call `clearServerErrors()` then `handleSubmit()`.
@@ -434,6 +436,8 @@ Record of which fields have been interacted with.
 form.touched.email; // true
 form.touched.password; // false
 ```
+
+A submit, and `mount` mode, mark the fields the values hold then. It isn't what decides whether an error shows once a submit was attempted, in `mount` mode, or with `autoSave` on: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list.
 
 ### errors
 
@@ -584,8 +588,8 @@ A server error stays visible until the user changes the field, even if client va
 
 Type: `number`
 
-Number of times the form has been submitted (via handleSubmit).
-Useful in `submit` mode for patterns like `submitCount === 0 || form.isValid`.
+Number of times the form has been submitted (via handleSubmit), auto-save's submissions included. `resetForm()` and a `resetKey` change set it back to 0.
+Useful in `submit` mode for patterns like `submitCount === 0 || form.isValid`. Once it is above 0, [`getFieldError`](#getfielderror) shows every error.
 
 ```typescript
 <button
@@ -770,7 +774,7 @@ Then `onSubmit` isn't called, and `handleSubmit` resolves to `err([{ path: [], m
 **What it does:**
 
 1. Calls `preventDefault` on the event (if provided)
-2. Marks all fields as touched
+2. Marks all fields as touched, and counts the attempt in [`submitCount`](#submitcount): from then on every error shows as soon as it exists (see [`getFieldError`](#getfielderror))
 3. Clears existing server errors
 4. Runs schema validation (awaits if async). Its errors show, or a pass clears those of an earlier attempt, unless a check of newer values started meanwhile, as typing starts one
 5. If schema passes, runs the field validators that are on when it gets there, in parallel. Their checks show in `validatingFields` and `isValidating` until an edit, a follow or a reset changes the values they check: such a check ends in the form at once, and the submit still waits for it. Each result shows unless a check of that field started after the submit did. A check whose validator is switched off before it ends is still waited for, then counts as never run.
@@ -811,7 +815,7 @@ Reset form to initial values and clear errors.
 resetForm(): void
 ```
 
-It resets to the `initialValues` passed in the latest render. In `mount` mode it then validates and marks every field touched, as on mount, so the errors show.
+It resets to the `initialValues` passed in the latest render, and sets `submitCount` back to 0, so an error waits for a touch again until the next submit. In `mount` mode it then validates and marks every field touched, as on mount, and the errors show.
 
 **Example:**
 
@@ -824,7 +828,11 @@ It resets to the `initialValues` passed in the latest render. In `mount` mode it
 
 ### getFieldError
 
-Returns the error message for a field path, gated on user interaction.
+Returns the error message for a field path, while it shows.
+
+**Once a submit was attempted, every error shows as soon as it exists**, until `resetForm()` or a [`resetKey`](#resetkey) change: also one on a field the values didn't hold when the submit ran, such as a required `address.city` once only the zip was typed, and one on a row added since. A submit that passed counts. In `mount` mode, and while [`autoSave`](#autosave) is on, every error shows from the start: neither has a Save press to reveal one. This holds with every schema.
+
+Otherwise an error is gated on user interaction:
 
 - **Leaf paths**: returns the error once the field itself has been touched.
 - **Group / parent paths**: returns the error iff _any_ descendant field has been
@@ -839,7 +847,7 @@ Returns the error message for a field path, gated on user interaction.
   the array helpers' `getFieldError` apply this: reading
   `touched.slug && errors.slug` yourself doesn't.
 
-Eliminates the common `touched[field] ? errors[field] : undefined` boilerplate.
+Eliminates the common `touched[field] ? errors[field] : undefined` boilerplate. A gate of your own needs the submit count too, since [`touched`](#touched) lists only the fields the values held: `(form.touched.email || form.submitCount > 0) && form.errors.email`. In `mount` mode or with `autoSave` on, show it always.
 
 ```typescript
 getFieldError<TField extends ExtractFieldPaths<TValues>>(

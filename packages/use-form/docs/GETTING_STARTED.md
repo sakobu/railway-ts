@@ -95,7 +95,7 @@ function LoginForm() {
 }
 ```
 
-`getFieldError(field)` returns the error message only after the user has interacted with the field (it checks `touched` internally). This prevents a wall of errors before they've typed anything.
+`getFieldError(field)` returns the error message only after the user has interacted with the field (it checks `touched` internally). This prevents a wall of errors before they've typed anything. Once they submit, it returns every error as soon as it exists. In `mount` mode and with `autoSave` on, it does from the start.
 
 There are specialized binding helpers for other input types:
 
@@ -185,7 +185,7 @@ const form = useForm(validator, {
 
 ## Step 5: Submission and Server Errors
 
-When the user submits, `handleSubmit` validates the form, marks all fields as touched, and calls your `onSubmit` callback if validation passes. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
+When the user submits, `handleSubmit` validates the form, marks all fields as touched, and calls your `onSubmit` callback if validation passes. From then on `getFieldError` shows every error as soon as it exists, also on a field added since. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
 
 ```tsx
 import { err, ok } from '@railway-ts/pipelines/result';
