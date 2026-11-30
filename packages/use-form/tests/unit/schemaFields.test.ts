@@ -157,11 +157,35 @@ describe('what a schema says of a path', () => {
     expect(schemaFieldsOf(S.union([withField, withField])).knows('b')).toBe('none');
   });
 
-  test('nested unions stop at the first member that has the field, so asking takes linear time', () => {
-    let nested: S.Validator<unknown, unknown> = S.object({ a: S.required(S.string()) });
-    for (let depth = 0; depth < 40; depth += 1) nested = S.union([nested, nested]);
+  test('nested unions stop at the first member that has the field', () => {
+    const depth = 12;
+    const key = Symbol.for('@railway-ts/pipelines/parts');
+    // A leaf that counts how often its parts are read: each read is one visit by the walk
+    let reads = 0;
+    const leaf = Object.defineProperty((value: unknown) => S.string()(value), key, {
+      get: () => {
+        reads += 1;
+        return { kind: 'object', fields: { a: S.string() }, strict: true };
+      },
+    });
 
-    expect(schemaFieldsOf(nested).knows('a')).toBe('field');
+    type Check = S.Validator<unknown, unknown>;
+    const nest = (make: (member: Check) => Check) => {
+      let nested: Check = leaf;
+      for (let level = 0; level < depth; level += 1) nested = make(nested);
+      return nested;
+    };
+
+    for (const nested of [
+      nest((member) => S.union([member, member])),
+      nest((member) => S.discriminatedUnion('kind', { first: member, second: member })),
+    ]) {
+      reads = 0;
+      expect(schemaFieldsOf(nested).knows('a')).toBe('field');
+      // Each union asks its first member, which has the field, and no other: one visit to the leaf. Without the stop
+      // every member is asked, and the leaf is visited 2 ** depth times.
+      expect(reads).toBeLessThanOrEqual(1);
+    }
   });
 
   test('an object that may be null, a union with nullable(), keeps its fields', () => {
