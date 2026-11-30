@@ -102,6 +102,7 @@ When adding schema validators:
 3. Add JSDoc with examples
 4. Add tests in `tests/schema/`
 5. Add example in `examples/schema/`
+6. Decide what it says it is made of, and add it to the table in `tests/schema/exports.test.ts`, which fails for an export it doesn't list
 
 ```typescript
 export function myValidator(config: Config): Validator<Input, Output> {
@@ -113,6 +114,15 @@ export function myValidator(config: Config): Validator<Input, Output> {
   };
 }
 ```
+
+What a validator says is read with `partsOf`, by `@railway-ts/use-form` among others, to learn which fields a schema has:
+
+- A rule that is a step of a chain, like the one above, says nothing: `'nothing'` in the table.
+- A validator that checks one value on its own, as `string()` does, returns through `mark(run, VALUE)`: `'value'`.
+- A combinator returns through `mark(run, { kind, … })` with the validators it was given, as `array()` does. A new kind is a new member of `SchemaParts` in `src/schema/parts.ts`.
+- A combinator built from `chain`, `union` or the like returns `withParts(built, parts)`, a new validator around what those built. `stringEnum()` is the example.
+
+`mark` writes on the function it is given, so it is only for the function a combinator has just built, and isn't exported from the package. `withParts` is the public one: it returns a new validator.
 
 ## Build System
 

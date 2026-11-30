@@ -1,5 +1,7 @@
 import { err, ok } from '../result';
 
+import { VALUE, mark } from './parts';
+
 import type { Validator } from './core';
 
 /**
@@ -14,12 +16,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a string
  */
 export function string(message: string = 'Must be a string'): Validator<unknown, string> {
-  return (value, path = []) => {
+  return mark((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message }]);
     }
     return ok(value);
-  };
+  }, VALUE);
 }
 
 /**

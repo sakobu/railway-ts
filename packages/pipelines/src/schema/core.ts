@@ -1,7 +1,7 @@
 /* eslint-disable security/detect-object-injection -- keys from Object.entries() on schema-defined fields, always safe */
 import { err, isOk, ok, type Result } from '../result';
 
-import { mark } from './parts';
+import { VALUE, mark } from './parts';
 
 /**
  * Represents a validation error with path information and a message.
@@ -290,13 +290,13 @@ export function optional<I, O>(
  * @returns A validator that ensures the value is exactly null
  */
 export function nullable(message: string = 'Must be null'): Validator<unknown, null> {
-  return (value, path = []) => {
+  return mark((value, path = []) => {
     if (value !== null) {
       return err([{ path, message }]);
     }
     // eslint-disable-next-line unicorn/no-null
     return ok(null);
-  };
+  }, VALUE);
 }
 
 /**
@@ -352,10 +352,10 @@ export function literal<T>(
   expectedValue: T,
   message: string = `Value must be '${String(expectedValue)}'`,
 ): Validator<unknown, T> {
-  return (value, path = []) => {
+  return mark((value, path = []) => {
     if (value !== expectedValue) {
       return err([{ path, message }]);
     }
     return ok(expectedValue);
-  };
+  }, VALUE);
 }

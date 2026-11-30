@@ -30,6 +30,9 @@ export type SchemaParts =
 /** From the global registry, so a second copy of the package still reads the parts another copy set. */
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 
+/** What every validator that checks one value says. */
+export const VALUE: SchemaParts = { kind: 'value' };
+
 /** A frozen shallow copy of a list of validators. The validators in it are kept as they are. */
 const frozenList = <T>(list: readonly T[]): readonly T[] => Object.freeze([...list]);
 

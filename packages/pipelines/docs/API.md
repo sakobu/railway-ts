@@ -732,7 +732,12 @@ Allow null/undefined values. Returns `undefined` for missing values, otherwise a
 function nullable(message?: string): Validator<unknown, null>;
 ```
 
-Accept only `null` values.
+Accept only `null` values. It wraps no validator: a value that may be null is a `union` with it.
+
+```typescript
+const deletedAt = union([date(), nullable()]); // Date | null
+const address = union([object({ city: required(string()) }), nullable()]); // { city: string } | null
+```
 
 #### `emptyAsOptional`
 
@@ -1536,6 +1541,101 @@ interface StandardSchemaV1<Input = unknown, Output = Input> {
 ```
 
 The Standard Schema v1 interface type. Re-exported for type annotations.
+
+### What a Schema Says
+
+A validator built by a combinator says which combinator built it and the validators it was given. It is still a plain function, and runs as before: what it says sits under a symbol key, so `Object.keys`, spread and `JSON.stringify` don't see it. `@railway-ts/use-form` reads it to learn which fields a schema has.
+
+#### `partsOf`
+
+```typescript
+function partsOf(validator: unknown): SchemaParts | undefined;
+```
+
+What a validator says about itself, or `undefined` when it says nothing.
+
+```typescript
+const name = required(string());
+const user = object({ name, tags: array(string()) });
+
+const parts = partsOf(user);
+// { kind: 'object', fields: { name, tags }, strict: true }
+if (parts?.kind === 'object') parts.fields['name']?.('Ada'); // ok('Ada'): a field is a validator of its own
+
+partsOf(name); // { kind: 'required', inner: <string()> }
+partsOf(string()); // { kind: 'value' }
+partsOf(minLength(3)); // undefined
+```
+
+| Built by                                                       | It says                                                          |
+| -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `object(fields, { strict })`                                   | `{ kind: 'object', fields, strict }`                             |
+| `array(item)`                                                  | `{ kind: 'array', item }`                                        |
+| `tuple(items)`, `tupleOf(item, n)`                             | `{ kind: 'tuple', items }`, for `tupleOf` the item `n` times     |
+| `union(members)`                                               | `{ kind: 'union', members }`                                     |
+| `discriminatedUnion(field, variants)`                          | `{ kind: 'discriminatedUnion', field, variants }`                |
+| `required(inner)`, `optional(inner)`, `emptyAsOptional(inner)` | `{ kind: 'required' \| 'optional' \| 'emptyAsOptional', inner }` |
+| `chain(...steps)`, `chainAsync(...steps)`                      | `{ kind: 'chain', steps }`                                       |
+| a validator that checks one value                              | `{ kind: 'value' }`                                              |
+| `withParts(validator, parts)`                                  | the `parts` you gave it, such as `{ kind: 'wrapper', inner }`    |
+
+The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal`, `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseString`, `parseISODate` and `parseURL`. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
+
+Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version: `partsOf` returns `undefined` for it.
+
+#### `withParts`
+
+```typescript
+function withParts<I, O>(validator: Validator<I, O>, parts: SchemaParts): Validator<I, O>;
+function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
+```
+
+A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and leaves the one it was given as it was, so it takes any validator, any number of times, and never throws. The parts are kept as a frozen copy.
+
+A function of your own around a schema says nothing. A debounced schema says what the schema holds like this:
+
+```typescript
+const debounced = debounce(userSchema, 300);
+const schema = withParts(debounced, { kind: 'wrapper', inner: userSchema });
+// `schema` is a new function: `debounced` keeps its own members, such as `cancel`
+```
+
+It returns a new function on every call, so build it once: at module scope, or in `useMemo` inside a component.
+
+A combinator of your own built from `chain`, `union` or the like returns a validator that says what those built. Pass it through `withParts` to say what yours is:
+
+```typescript
+const slug = (): Validator<unknown, string> => withParts(chain(string(), pattern(/^[a-z-]+$/)), { kind: 'value' });
+```
+
+What a validator says never changes, and a validator can only name validators that were there before it, so what a schema says never refers back to itself.
+
+#### `SchemaParts`
+
+```typescript
+type SchemaParts =
+  | {
+      readonly kind: 'object';
+      readonly fields: Readonly<Record<string, MaybeAsyncValidator<unknown, unknown>>>;
+      readonly strict: boolean;
+    }
+  | { readonly kind: 'array'; readonly item: MaybeAsyncValidator<never, unknown> }
+  | { readonly kind: 'tuple'; readonly items: readonly MaybeAsyncValidator<unknown, unknown>[] }
+  | { readonly kind: 'union'; readonly members: readonly MaybeAsyncValidator<never, unknown>[] }
+  | {
+      readonly kind: 'discriminatedUnion';
+      readonly field: string;
+      readonly variants: Readonly<Record<string, MaybeAsyncValidator<never, unknown>>>;
+    }
+  | {
+      readonly kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper';
+      readonly inner: MaybeAsyncValidator<never, unknown>;
+    }
+  | { readonly kind: 'chain'; readonly steps: readonly MaybeAsyncValidator<never, unknown>[] }
+  | { readonly kind: 'value' };
+```
+
+`MaybeAsyncValidator<never, unknown>` is a validator whatever it takes and returns. An object's fields and a tuple's items take anything, so they can be called directly.
 
 ---
 

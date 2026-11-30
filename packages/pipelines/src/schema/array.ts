@@ -1,7 +1,7 @@
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
-import { mark } from './parts';
+import { VALUE, mark, withParts } from './parts';
 import { string } from './string';
 import { chain } from './utils';
 
@@ -217,10 +217,12 @@ export function stringEnum<T extends string>(
   allowedValues: T[],
   message: string = `Value must be one of: ${allowedValues.join(', ')}`,
 ): Validator<unknown, T> {
-  return chain(string('Value must be a string'), (value: string, path = []) => {
+  const built = chain(string('Value must be a string'), (value: string, path = []) => {
     if (!allowedValues.includes(value as T)) {
       return err([{ path, message }]);
     }
     return ok(value as T);
   });
+  // The chain says it is a chain. stringEnum checks one value, and says so on a validator of its own.
+  return withParts(built, VALUE);
 }

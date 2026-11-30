@@ -1,5 +1,7 @@
 import { err, ok } from '../result';
 
+import { VALUE, mark } from './parts';
+
 import type { Validator } from './core';
 
 /**
@@ -14,12 +16,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a number
  */
 export function number(message: string = 'Must be a number'): Validator<unknown, number> {
-  return (value, path = []) => {
+  return mark((value, path = []) => {
     if (typeof value !== 'number' || Number.isNaN(value)) {
       return err([{ path, message }]);
     }
     return ok(value);
-  };
+  }, VALUE);
 }
 
 /**
