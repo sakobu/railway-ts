@@ -29,6 +29,7 @@ describe('error keys', () => {
 
     expect(result.current.serverErrors).toEqual({ 'addresses.0.city': 'Unknown city' });
     expect(result.current.touched['addresses.0.city']).toBe(true);
+    expect(result.current.getFieldError('addresses.0.city' as never)).toBe('Unknown city');
   });
 
   test('a schema error from refineAt with a bracket path shows at the dot path', async () => {
@@ -44,6 +45,7 @@ describe('error keys', () => {
     });
 
     expect(result.current.clientErrors).toEqual({ 'items.0.name': 'Taken' });
+    expect(result.current.getFieldError('items.0.name' as never)).toBe('Taken');
   });
 
   test('a whole-form error is at the root key, from the schema and from the server', async () => {
@@ -61,5 +63,73 @@ describe('error keys', () => {
 
     act(() => result.current.setServerErrors([{ path: [], message: 'Service unavailable' }]));
     expect(result.current.errors[S.ROOT_ERROR_KEY]).toBe('Service unavailable');
+  });
+
+  const ownKeyIn = (map: Record<string, unknown>) => {
+    expect(Object.hasOwn(map, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(map)).toBe(Object.prototype);
+  };
+
+  test('a server error at a path named __proto__ shows', () => {
+    const schema = S.object({ ['__proto__']: S.required(S.string()) });
+    const { result } = renderHook(() => useForm(schema, { initialValues: { ['__proto__']: '' } }));
+
+    act(() => result.current.setServerErrors([{ path: ['__proto__'], message: 'P' }]));
+
+    ownKeyIn(result.current.errors);
+    ownKeyIn(result.current.touched);
+    expect(result.current.errors['__proto__']).toBe('P');
+    expect(result.current.getFieldError('__proto__')).toBe('P');
+    expect(result.current.isValid).toBe(false);
+    expect(Object.hasOwn(Object.prototype, 'P')).toBe(false);
+    expect(Object.keys(Object.prototype)).toEqual([]);
+  });
+
+  test('a schema error at a path named __proto__ shows after a submit', async () => {
+    const filled = S.chain(S.string(), S.nonEmpty('Required'));
+    const schema = S.object({ ['__proto__']: S.required(filled), name: S.required(filled) });
+    const { result } = renderHook(() => useForm(schema, { initialValues: { ['__proto__']: '', name: 'x' } }));
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    ownKeyIn(result.current.errors);
+    ownKeyIn(result.current.touched);
+    expect(result.current.getFieldError('__proto__')).toBe('Required');
+    expect(result.current.isValid).toBe(false);
+    expect(Object.keys(Object.prototype)).toEqual([]);
+  });
+
+  test('a field whose key is all digits is written by setFieldValue, and its error clears', async () => {
+    const filled = S.chain(S.string(), S.nonEmpty('Required'));
+    const schema = S.object({ '42': S.required(filled), name: S.required(filled) });
+    const { result } = renderHook(() => useForm(schema, { initialValues: { '42': '', name: 'x' } }));
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    expect(result.current.getFieldError('42')).toBe('Required');
+
+    act(() => result.current.setFieldValue('42', 'y'));
+
+    expect(result.current.values).toEqual({ '42': 'y', name: 'x' });
+    expect(result.current.getFieldError('42')).toBeUndefined();
+  });
+
+  test('a field whose key is all digits is written by its bindings', async () => {
+    const filled = S.chain(S.string(), S.nonEmpty('Required'));
+    const schema = S.object({ '42': S.required(filled), name: S.required(filled) });
+    const { result } = renderHook(() => useForm(schema, { initialValues: { '42': '', name: 'x' } }));
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    expect(result.current.getFieldError('42')).toBe('Required');
+
+    act(() => result.current.getFieldProps('42').onChange({ target: { value: 'y' } } as never));
+
+    expect(result.current.values).toEqual({ '42': 'y', name: 'x' });
+    expect(result.current.getFieldError('42')).toBeUndefined();
   });
 });

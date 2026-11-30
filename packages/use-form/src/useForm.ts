@@ -751,29 +751,19 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // Combined errors: client, then field validators, then per-path server errors, then the submit error.
   // Each later source wins. shownError relies on this order: a field validator's error wins unless a server error does.
   const errors = useMemo(() => {
-    const combined: Record<FieldPath, string> = {};
-
-    // Schema errors (base)
-    Object.entries(formState.clientErrors).forEach(([path, msg]) => {
-      combined[path] = msg;
-    });
-
-    // Field validator errors (override schema for same field)
-    Object.entries(fieldErrors).forEach(([path, msg]) => {
-      combined[path] = msg;
-    });
-
-    // Server errors (highest priority)
-    Object.entries(formState.serverErrors).forEach(([path, msg]) => {
-      combined[path] = msg;
-    });
-
-    // Submit error (describes the attempt, not a field)
-    if (formState.submitError !== undefined) {
-      combined[ROOT_ERROR_KEY] = formState.submitError;
-    }
-
-    return combined;
+    // Built from entries, so a path named `__proto__` stays an own key, as `errorsByPath` keeps it
+    const submit: [FieldPath, string][] =
+      formState.submitError === undefined ? [] : [[ROOT_ERROR_KEY, formState.submitError]];
+    return Object.fromEntries([
+      // Schema errors (base)
+      ...Object.entries(formState.clientErrors),
+      // Field validator errors (override schema for same field)
+      ...Object.entries(fieldErrors),
+      // Server errors (highest priority)
+      ...Object.entries(formState.serverErrors),
+      // Submit error (describes the attempt, not a field)
+      ...submit,
+    ]);
   }, [formState.clientErrors, fieldErrors, formState.serverErrors, formState.submitError]);
 
   // Public view of server errors: per-path errors plus the submit error at the root key

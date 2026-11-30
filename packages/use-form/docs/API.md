@@ -638,6 +638,8 @@ form.setFieldValue('email', 'user@example.com');
 form.setFieldValue('addresses.0.city', 'New York', false);
 ```
 
+An all-digit segment is an index where the values hold a list, and the key itself where they hold a plain object: `setFieldValue('42', 'y')` writes the field `42` of an object.
+
 **A field the schema doesn't have.** With a railway schema, a write to a path the schema says it has no field at is refused: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: the schema has no field "<path>", so the write was ignored.` once per path. That covers a key no object lists (`'emial'`), anything below a field that holds one value (`'email.first'`), the empty path, a segment under a list that isn't an index (`'addresses.first'`), a tuple index past its end, and an index at or past the length of a `tupleOf` list. A field under an object that isn't there yet, and an item of an `array()` list at any index, are fields the schema has. The bindings and the array helpers write through `setFieldValue` and `setFieldTouched`, so they follow. See [what a railway schema adds](#validator) for the schemas this doesn't apply to.
 
 ### setFieldTouched

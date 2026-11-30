@@ -1424,7 +1424,7 @@ export type FormAction<TValues extends Record<string, unknown>> =
        * so it shows
        */
       type: 'SET_SERVER_ERRORS';
-      /** Map of field paths to error messages */
+      /** Map of normalized field paths to error messages, as `errorsByPath` keys them */
       errors: Record<FieldPath, string>;
       /**
        * The values the errors describe, when the form may no longer hold them, as after an edit during a save: an

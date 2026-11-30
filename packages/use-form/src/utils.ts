@@ -3,6 +3,9 @@ import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
 import type { FieldPath } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
+/** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
+const INDEX = /^\d+$/;
+
 /**
  * Canonical (dot) form for a field path. Numeric bracket segments are
  * rewritten as dot segments: "users[0].name" → "users.0.name".
@@ -20,7 +23,7 @@ export const normalizePath = (path: FieldPath): FieldPath => path.replace(/\[(\d
  * path `[]` goes to {@link ROOT_ERROR_KEY}. The later of two errors at one path wins. Built with
  * `Object.fromEntries`, so a path named `__proto__` stays an own key.
  *
- * It is the one place where errors enter form state, from the schema, from `setServerErrors` and from a failed save.
+ * Every `ValidationError[]` the form stores is keyed by it: a schema check's, `setServerErrors`' and a failed save's.
  *
  * @param errors - The errors, each with its path as segments
  * @returns Each error's message, by normalized path
@@ -195,43 +198,33 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
 
   for (let i = 0; i < parts.length; i++) {
     const keyStr = parts[i]!;
-    const isIndex = /^\d+$/.test(keyStr);
-    const key: number | string = isIndex ? Number(keyStr) : keyStr;
+    // An all-digit segment is an index where the container is a list, and the key where it is a plain object
+    const inList = Array.isArray(currNew);
+    if (inList && !INDEX.test(keyStr)) break;
 
     if (i === parts.length - 1) {
       // Final set
-      if (Array.isArray(currNew) && typeof key === 'number') {
-        currNew[key] = value;
-      } else if (!Array.isArray(currNew) && typeof key === 'string') {
-        currNew[key] = value;
-      }
+      if (Array.isArray(currNew)) currNew[Number(keyStr)] = value;
+      else currNew[keyStr] = value;
       break;
     }
 
     // Prepare next container
     let nextOld: unknown = undefined;
     if (currOld != null && typeof currOld === 'object') {
-      if (Array.isArray(currOld) && typeof key === 'number') {
-        nextOld = (currOld as unknown[])[key];
-      } else if (!Array.isArray(currOld) && typeof key === 'string') {
-        nextOld = (currOld as Record<string, unknown>)[key];
-      }
+      nextOld = Array.isArray(currOld) ? currOld[Number(keyStr)] : (currOld as Record<string, unknown>)[keyStr];
     }
     let nextNew: Record<string, unknown> | unknown[];
 
     if (nextOld == null) {
       // Create missing container based on the next segment
-      const nextIsIndex = /^\d+$/.test(parts[i + 1] ?? '');
-      nextNew = nextIsIndex ? [] : {};
+      nextNew = INDEX.test(parts[i + 1] ?? '') ? [] : {};
     } else {
       nextNew = Array.isArray(nextOld) ? [...(nextOld as unknown[])] : { ...(nextOld as Record<string, unknown>) };
     }
 
-    if (Array.isArray(currNew) && typeof key === 'number') {
-      currNew[key] = nextNew;
-    } else if (!Array.isArray(currNew) && typeof key === 'string') {
-      currNew[key] = nextNew;
-    }
+    if (Array.isArray(currNew)) currNew[Number(keyStr)] = nextNew;
+    else currNew[keyStr] = nextNew;
 
     currNew = nextNew;
     currOld = nextOld ?? (Array.isArray(nextNew) ? [] : {});

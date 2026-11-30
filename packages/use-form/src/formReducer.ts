@@ -183,14 +183,17 @@ const withoutErrorsChanged = <TValues extends Record<string, unknown>>(
   return { ...state, clientErrors: sharedWhenEmpty(clientErrors), serverErrors: sharedWhenEmpty(serverErrors) };
 };
 
-/** The touched map with each of `fields` marked touched, by normalized path. */
-const withTouched = (touched: Record<FieldPath, boolean>, fields: readonly FieldPath[]): Record<FieldPath, boolean> => {
-  const marked: Record<FieldPath, boolean> = {};
-  fields.forEach((path) => {
-    marked[normalizePath(path)] = true;
-  });
-  return { ...touched, ...marked };
-};
+/**
+ * The touched map with each of `fields` marked touched, by normalized path. Built from entries, so a path named
+ * `__proto__` stays an own key.
+ */
+const withTouched = (
+  touched: Record<FieldPath, boolean>,
+  fields: readonly FieldPath[],
+): Record<FieldPath, boolean> => ({
+  ...touched,
+  ...Object.fromEntries(fields.map((path) => [normalizePath(path), true])),
+});
 
 /** Sets the checks. Checks a rule left unchanged keep the state itself, so the store skips notifying. */
 const withChecks = <TValues extends Record<string, unknown>>(

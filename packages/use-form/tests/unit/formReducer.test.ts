@@ -319,10 +319,11 @@ describe('formReducer', () => {
     test('marks the path of each error touched, so it shows', () => {
       const result = formReducer(
         initialState,
-        { type: 'SET_SERVER_ERRORS', errors: { 'tags[0]': 'Bad', name: 'Taken' } },
+        { type: 'SET_SERVER_ERRORS', errors: { 'tags.0': 'Bad', name: 'Taken' } },
         initialValues,
       );
 
+      expect(result.serverErrors).toEqual({ 'tags.0': 'Bad', name: 'Taken' });
       expect(result.touched).toEqual({ 'tags.0': true, name: true });
     });
 

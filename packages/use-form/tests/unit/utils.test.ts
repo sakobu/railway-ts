@@ -96,6 +96,31 @@ test('valuesAt reads each path, keyed by the path as given, and keeps a __proto_
 });
 
 describe('setValueByPath', () => {
+  test('an all-digit segment is the key of a plain object, and an index of a list', () => {
+    expect(setValueByPath({ '42': '' }, '42', 'y')).toEqual({ '42': 'y' });
+    expect(setValueByPath({ a: { '42': '' } }, 'a.42', 'y')).toEqual({ a: { '42': 'y' } });
+    expect(setValueByPath({ '42': { qty: 1 } }, '42.qty', 2)).toEqual({ '42': { qty: 2 } });
+    expect(setValueByPath({ '42': [{ q: 1 }, { q: 2 }] }, '42.1.q', 9)).toEqual({ '42': [{ q: 1 }, { q: 9 }] });
+    expect(setValueByPath({ '42': { '7': ['a', 'b'] } }, '42.7[1]', 'z')).toEqual({ '42': { '7': ['a', 'z'] } });
+    expect(setValueByPath({ list: ['a', 'b'] }, 'list.1', 'z')).toEqual({ list: ['a', 'z'] });
+  });
+
+  test('a write through an all-digit key leaves the original untouched', () => {
+    const before = { '42': { qty: 1 } };
+    const after = setValueByPath(before, '42.qty', 2);
+    expect(before).toEqual({ '42': { qty: 1 } });
+    expect(after['42']).not.toBe(before['42']);
+  });
+
+  test('a container that is not there yet is made from the next segment, as before', () => {
+    expect(setValueByPath({}, 'a.0.name', 'x')).toEqual({ a: [{ name: 'x' }] });
+    expect(setValueByPath({}, 'a.name', 'x')).toEqual({ a: { name: 'x' } });
+  });
+
+  test('a non-digit segment under a list is still dropped', () => {
+    expect(setValueByPath({ list: ['a'] }, 'list.first', 'z')).toEqual({ list: ['a'] });
+  });
+
   test('clones an array root without mutating it', () => {
     const root = [{ name: 'Ann' }, { name: 'Bob' }];
     const result: unknown = setValueByPath(root as unknown as Record<string, unknown>, '1.name', 'Cy');
