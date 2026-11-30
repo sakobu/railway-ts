@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { err, ok } from '@/result';
 import * as S from '@/schema';
 
 describe('partsOf', () => {
@@ -22,7 +23,7 @@ describe('partsOf', () => {
     expect(loose?.kind === 'object' ? loose.strict : undefined).toBe(false);
   });
 
-  test('an object’s fields are a frozen copy: changing the schema map later changes nothing', () => {
+  test('an object’s fields are a frozen copy: what the schema says does not change when the map is changed later', () => {
     const map: Record<string, S.Validator<unknown, unknown>> = { name: S.string() };
     const user = S.object(map);
     map['extra'] = S.string();
@@ -41,6 +42,21 @@ describe('partsOf', () => {
     expect(S.partsOf(S.tuple(pair))).toEqual({ kind: 'tuple', items: [...pair] });
     const count = S.number();
     expect(S.partsOf(S.tupleOf(count, 3))).toEqual({ kind: 'tuple', items: [count, count, count] });
+
+    const tuple = S.partsOf(S.tuple(pair));
+    expect(tuple?.kind === 'tuple' && Object.isFrozen(tuple.items)).toBe(true);
+  });
+
+  test('tupleOf never throws, whatever the length: one that no array has says a tuple of no items', () => {
+    const count = S.number();
+
+    for (const length of [Infinity, 2 ** 32, -1, 2.5, NaN]) {
+      const odd = S.tupleOf(count, length);
+      expect(S.partsOf(odd)).toEqual({ kind: 'tuple', items: [] });
+      expect(odd([]).ok).toBe(false);
+    }
+    expect(S.partsOf(S.tupleOf(count, 0))).toEqual({ kind: 'tuple', items: [] });
+    expect(S.tupleOf(count, 0)([]).ok).toBe(true);
   });
 
   test('a union says its members, and a discriminated union its field and variants', () => {
@@ -55,6 +71,11 @@ describe('partsOf', () => {
       field: 'kind',
       variants: { circle, square },
     });
+
+    const members = S.partsOf(S.union([text, count]));
+    const variants = S.partsOf(S.discriminatedUnion('kind', { circle, square }));
+    expect(members?.kind === 'union' && Object.isFrozen(members.members)).toBe(true);
+    expect(variants?.kind === 'discriminatedUnion' && Object.isFrozen(variants.variants)).toBe(true);
   });
 
   test('required, optional and emptyAsOptional say which they are and the validator they wrap', () => {
@@ -72,6 +93,9 @@ describe('partsOf', () => {
 
     expect(S.partsOf(S.chain(text, long))).toEqual({ kind: 'chain', steps: [text, long] });
     expect(S.partsOf(S.chainAsync(text, free))).toEqual({ kind: 'chain', steps: [text, free] });
+
+    const steps = S.partsOf(S.chain(text, long));
+    expect(steps?.kind === 'chain' && Object.isFrozen(steps.steps)).toBe(true);
   });
 
   test('a rule, parseJSON(), a validator of your own and anything that isn’t a function say nothing', () => {
@@ -87,13 +111,11 @@ describe('partsOf', () => {
   test('saying what it is changes nothing about how a validator runs', () => {
     const user = S.object({ name: S.required(S.string()), tags: S.array(S.string()) });
 
-    expect(S.validate({ name: 'Ada', tags: ['a'] }, user)).toEqual({
-      ...S.validate({ name: 'Ada', tags: ['a'] }, user),
-    });
-    expect(S.validate({ name: 'Ada', tags: ['a'] }, user).ok).toBe(true);
-    expect(S.validate({ name: 1, tags: ['a'] }, user).ok).toBe(false);
+    expect(S.validate({ name: 'Ada', tags: ['a'] }, user)).toEqual(ok({ name: 'Ada', tags: ['a'] }));
+    expect(S.validate({ name: 1, tags: ['a'] }, user)).toEqual(err([{ path: ['name'], message: 'Must be a string' }]));
     expect(Object.keys(user)).toEqual([]);
-    expect(JSON.stringify({ user })).toBe('{}');
+    // the parts are not an enumerable property: spreading the validator copies no symbol
+    expect(Object.getOwnPropertySymbols({ ...user })).toEqual([]);
   });
 
   test('what a validator says never changes: its parts can’t be set again', () => {
@@ -105,6 +127,18 @@ describe('partsOf', () => {
     expect(Reflect.defineProperty(user, key, { value: { kind: 'value' } })).toBe(false);
     expect(Reflect.set(user, key, { kind: 'value' })).toBe(false);
     expect(S.partsOf(user)?.kind).toBe('object');
+  });
+
+  test('what is under the key but isn’t parts this copy knows says nothing', () => {
+    const key = Symbol.for('@railway-ts/pipelines/parts');
+    const carrying = (value: unknown) => Object.defineProperty((input: unknown) => input, key, { value });
+
+    expect(S.partsOf(carrying({ kind: 'from-a-later-version', inner: S.string() }))).toBeUndefined();
+    expect(S.partsOf(carrying({}))).toBeUndefined();
+    expect(S.partsOf(carrying('object'))).toBeUndefined();
+    expect(S.partsOf(carrying(null))).toBeUndefined();
+    expect(S.partsOf(carrying(undefined))).toBeUndefined();
+    expect(S.partsOf(carrying({ kind: 'value' }))).toEqual({ kind: 'value' });
   });
 });
 
@@ -169,6 +203,7 @@ describe('withParts', () => {
 
     const parts = S.partsOf(said);
     expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(1);
+    expect(parts?.kind === 'chain' && Object.isFrozen(parts.steps)).toBe(true);
     expect(Object.isFrozen(parts)).toBe(true);
   });
 

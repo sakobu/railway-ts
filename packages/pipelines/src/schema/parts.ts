@@ -30,11 +30,64 @@ export type SchemaParts =
 /** From the global registry, so a second copy of the package still reads the parts another copy set. */
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 
-/** A frozen copy of a list or a record of validators. Anything else, such as one validator, is kept as it is. */
-const frozenCopy = (value: unknown): unknown => {
-  if (Array.isArray(value)) return Object.freeze([...(value as unknown[])]);
-  return typeof value === 'object' && value !== null ? Object.freeze({ ...value }) : value;
+/** A frozen shallow copy of a list of validators. The validators in it are kept as they are. */
+const frozenList = <T>(list: readonly T[]): readonly T[] => Object.freeze([...list]);
+
+/** A frozen shallow copy of a record of validators. The validators in it are kept as they are. */
+const frozenRecord = <T>(record: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
+  Object.freeze({ ...record });
+
+/** The parts, frozen, with each list or record in them a frozen shallow copy. */
+const frozen = (parts: SchemaParts): SchemaParts => {
+  switch (parts.kind) {
+    case 'object': {
+      return Object.freeze({ ...parts, fields: frozenRecord(parts.fields) });
+    }
+    case 'tuple': {
+      return Object.freeze({ ...parts, items: frozenList(parts.items) });
+    }
+    case 'union': {
+      return Object.freeze({ ...parts, members: frozenList(parts.members) });
+    }
+    case 'discriminatedUnion': {
+      return Object.freeze({ ...parts, variants: frozenRecord(parts.variants) });
+    }
+    case 'chain': {
+      return Object.freeze({ ...parts, steps: frozenList(parts.steps) });
+    }
+    case 'array':
+    case 'required':
+    case 'optional':
+    case 'emptyAsOptional':
+    case 'wrapper':
+    case 'value': {
+      return Object.freeze({ ...parts });
+    }
+  }
 };
+
+/** Every kind this copy of the package knows. A kind added to or taken from {@link SchemaParts} fails to compile here. */
+const KINDS: Readonly<Record<SchemaParts['kind'], true>> = {
+  object: true,
+  array: true,
+  tuple: true,
+  union: true,
+  discriminatedUnion: true,
+  required: true,
+  optional: true,
+  emptyAsOptional: true,
+  wrapper: true,
+  chain: true,
+  value: true,
+};
+
+/** Whether something is parts of a kind this copy knows. The key is a global one, so other code can set it to anything. */
+const isParts = (value: unknown): value is SchemaParts =>
+  typeof value === 'object' &&
+  value !== null &&
+  'kind' in value &&
+  typeof value.kind === 'string' &&
+  Object.hasOwn(KINDS, value.kind);
 
 /**
  * Records what a validator says about itself, on the validator. For the function a combinator of this package has just
@@ -50,7 +103,7 @@ const frozenCopy = (value: unknown): unknown => {
  */
 export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
   Object.defineProperty(validator, PARTS, {
-    value: Object.freeze(Object.fromEntries(Object.entries(parts).map(([key, value]) => [key, frozenCopy(value)]))),
+    value: frozen(parts),
   });
 
 /**
@@ -88,10 +141,13 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * const user = object({ name: required(string()) });
  * const parts = partsOf(user);
  * // { kind: 'object', fields: { name }, strict: true }: each field is a validator of its own
- * if (parts?.kind === 'object') parts.fields.name('Ada'); // ok('Ada')
+ * if (parts?.kind === 'object') parts.fields['name']?.('Ada'); // ok('Ada')
  *
  * @param validator - Any validator
  * @returns Its parts, or undefined
  */
-export const partsOf = (validator: unknown): SchemaParts | undefined =>
-  typeof validator === 'function' ? (Reflect.get(validator, PARTS) as SchemaParts | undefined) : undefined;
+export const partsOf = (validator: unknown): SchemaParts | undefined => {
+  if (typeof validator !== 'function') return undefined;
+  const said: unknown = Reflect.get(validator, PARTS);
+  return isParts(said) ? said : undefined;
+};

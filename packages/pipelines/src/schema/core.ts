@@ -319,6 +319,7 @@ export function emptyAsOptional<I, O>(
 export function emptyAsOptional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
+  const delegate = optional(validator);
   const run: MaybeAsyncValidator<I | undefined | null, O | undefined> = (value, path = []) => {
     // Handle empty strings, empty arrays, etc.
     if (
@@ -330,7 +331,7 @@ export function emptyAsOptional<I, O>(
     }
 
     // Delegate to the built-in optional for other cases
-    return optional(validator)(value, path);
+    return delegate(value, path);
   };
   return mark(run, { kind: 'emptyAsOptional', inner: validator });
 }

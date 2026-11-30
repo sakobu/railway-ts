@@ -5,6 +5,13 @@ import { mark } from './parts';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
+/** The longest an array can be. */
+const MAX_ARRAY_LENGTH = 2 ** 32 - 1;
+
+/** Whether an array can have this length. A tuple of any other length is one that no array matches. */
+const isArrayLength = (length: number): boolean =>
+  Number.isInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH;
+
 /**
  * Extracts output types from an array of validators into a tuple type.
  * Not exported, but kept in the published declarations because `tuple()`'s
@@ -239,5 +246,8 @@ export function tupleOf<T>(
     if (allErrors.length > 0) return err(allErrors);
     return ok(validatedItems as T[] & { length: typeof length });
   };
-  return mark(run, { kind: 'tuple', items: Array.from({ length }, () => elementValidator) });
+  return mark(run, {
+    kind: 'tuple',
+    items: isArrayLength(length) ? Array.from({ length }, () => elementValidator) : [],
+  });
 }
