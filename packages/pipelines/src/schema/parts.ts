@@ -79,7 +79,9 @@ const frozen = (parts: SchemaParts): SchemaParts => {
   }
 };
 
-/** Every kind this copy of the package knows. A kind added to or taken from {@link SchemaParts} fails to compile here. */
+/**
+ * Every kind this copy of the package knows. A kind added to or taken from {@link SchemaParts} fails to compile here.
+ */
 const KINDS: Readonly<Record<SchemaParts['kind'], true>> = {
   object: true,
   array: true,
