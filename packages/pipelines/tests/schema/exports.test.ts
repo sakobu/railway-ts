@@ -98,7 +98,7 @@ const SAYS: Record<keyof typeof S, Says> = {
   whenAsync: 'nothing',
   // Its result can be an object, so it doesn't say it checks one value
   parseJSON: 'nothing',
-  // It accepts any value, a list or an object included, so it doesn't say it checks one value
+  // It accepts a list or an object too, so it doesn't say it checks one value
   parseString: 'nothing',
   // Not a validator factory with fixed parts
   validate: 'other',

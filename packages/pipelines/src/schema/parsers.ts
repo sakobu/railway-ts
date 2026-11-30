@@ -222,7 +222,7 @@ export function parseBool(message: string = 'Must be a valid boolean value'): Va
 /**
  * Create a validator that parses input into a string.
  * Accepts strings and any value convertible to string, except null and undefined.
- * It says nothing about itself (`partsOf` returns undefined): it accepts any value, a list or an object included.
+ * It says nothing about itself (`partsOf` returns undefined): it accepts a list or an object too.
  *
  * @example
  * const validate = parseString();

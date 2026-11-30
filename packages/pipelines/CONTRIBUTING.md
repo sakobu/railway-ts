@@ -118,7 +118,7 @@ export function myValidator(config: Config): Validator<Input, Output> {
 What a validator says is read with `partsOf`, by `@railway-ts/use-form` among others, to learn which fields a schema has:
 
 - A rule that is a step of a chain, like the one above, says nothing: `'nothing'` in the table.
-- A validator that checks one value on its own, as `string()` does, returns through `mark(run, VALUE)`: `'value'`.
+- A validator that checks one value on its own and accepts only a value that has nothing below it, as `string()` does, returns through `mark(run, VALUE)`: `'value'`. One that also accepts a list or an object, as `parseString()` does, returns unmarked, because the form refuses a write below a validator that says `value`.
 - A combinator returns through `mark(run, { kind, … })` with the validators it was given, as `array()` does. A new kind is a new member of `SchemaParts` in `src/schema/parts.ts`. It also needs its check in `hasBody`, in the same file, which says what a body of that kind must hold (a kind without one fails to compile), and the form's reader, `packages/use-form/src/schemaFields.ts`, must handle it.
 - A combinator built from `chain`, `union` or the like returns `withParts(built, parts)`, a new validator around what those built. `stringEnum()` is the example.
 
