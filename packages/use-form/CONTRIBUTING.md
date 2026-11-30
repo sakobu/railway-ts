@@ -17,6 +17,7 @@ src/
 ├── fieldPropsFactory.ts    # Native HTML prop generators
 ├── arrayHelpersFactory.ts  # Array field helpers
 ├── standardSchema.ts       # Standard Schema v1 adapter
+├── schemaFields.ts         # Which fields a railway schema says it has
 ├── useDebounce.ts          # Debounce hook
 ├── autoSave.ts             # The auto-save decision
 ├── submitScheduler.ts      # What an overlapping submit does
