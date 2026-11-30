@@ -126,9 +126,50 @@ describe('a write to a field the schema doesn’t have', () => {
     act(() => result.current.setValues({ meta: cyclic, payload: { a: { nmae: 1 } } } as never, false));
 
     const values = result.current.values as Record<string, unknown>;
-    expect(Object.keys(values['meta'] as object)).toEqual(['nmae', 'self']);
+    expect(values['meta']).toBe(cyclic);
     expect(values['payload']).toEqual({ a: { nmae: 1 } });
     expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('setValues stores an object it keeps as it was given, and an array with what it holds', () => {
+    const { result } = renderForm();
+    const addr = { city: 'Oslo' };
+    const rows = [{ label: 'x', qty: 1, nope: 2 }];
+
+    act(() => result.current.setValues({ address: addr, items: rows }, false));
+
+    expect(result.current.values.address).toBe(addr);
+    expect(result.current.values.items).toBe(rows);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('setValues takes a key as one key: one that holds a dot is stored when the schema lists it', () => {
+    const dotted = S.object({ 'a.b': S.required(S.string()) });
+    const { result } = renderHook(() => useForm(dotted, { initialValues: { 'a.b': '' } }));
+
+    act(() => result.current.setValues({ 'a.b': 'x' }, false));
+
+    expect(result.current.values).toEqual({ 'a.b': 'x' });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('setValues drops a key that spells a path of the schema, as it is not a key the schema lists', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setValues({ 'address.city': 'X' } as never, false));
+
+    expect(result.current.values).toEqual(initialValues);
+    expect(consoleError.mock.calls).toEqual([[refusal('address.city')]]);
+  });
+
+  test('setValues drops an empty key and logs it once', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setValues({ address: { '': 1 } } as never, false));
+    act(() => result.current.setValues({ address: { '': 2 } } as never, false));
+
+    expect(Object.keys(result.current.values.address ?? { kept: true })).toEqual([]);
+    expect(consoleError.mock.calls).toEqual([[refusal('address.')]]);
   });
 
   test('the same path in bracket notation is the same field: it is logged once', () => {

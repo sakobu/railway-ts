@@ -1586,7 +1586,8 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * Updates multiple field values simultaneously. More efficient than calling `setFieldValue` multiple times.
    * Validation runs once, after the outermost call returns, and reaches the field validators of the values it changed.
    * With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain
-   * objects passed, and the rest applies.
+   * objects passed, and the rest applies. Each key is one key, whatever characters it holds. What an array or a `File`
+   * contains isn't looked at, nor is anything below a path the schema doesn't speak for.
    *
    * @example
    * form.setValues({ firstName: "John", lastName: "Doe" });

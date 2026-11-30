@@ -50,7 +50,7 @@ const validator = v.object({
 });
 ```
 
-**What a railway schema adds.** A schema built with @railway-ts/pipelines says what it is made of, and the form asks it which fields exist: a write to a field the schema doesn't have is refused ([`setFieldValue`](#setfieldvalue), [`setFieldTouched`](#setfieldtouched), [`setValues`](#setvalues)). A schema from another library (Zod, Valibot, ArkType), or a validator of your own, says nothing, so the form stores every write, as it did before it could ask.
+**What a railway schema adds.** A schema built with @railway-ts/pipelines says what it is made of, and the form asks it which fields exist: a write to a field the schema doesn't have is refused ([`setFieldValue`](#setfieldvalue), [`setFieldTouched`](#setfieldtouched), [`setValues`](#setvalues)). A schema from another library (Zod, Valibot, ArkType), a validator of your own, or a railway schema turned into a Standard Schema object with `toStandardSchema()`, says nothing, so the form stores every write, as it did before it could ask.
 
 The form doesn't refuse where part of a railway schema says nothing either: below a validator of your own, below a `parseJSON()` field, and for the other keys of an object built with `{ strict: false }`.
 
@@ -634,7 +634,7 @@ form.setFieldValue('email', 'user@example.com');
 form.setFieldValue('addresses.0.city', 'New York', false);
 ```
 
-**A field the schema doesn't have.** With a railway schema, a write to a path the schema says it has no field at is refused: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: the schema has no field "<path>", so the write was ignored.` once per path. That covers a key no object lists (`'emial'`), anything below a field that holds one value (`'email.first'`), the empty path, a segment under a list that isn't an index (`'addresses.first'`), a tuple index past its end, and an index at or past the length of a `tupleOf` list. A field under an object that isn't there yet, and a list item at any index, are fields the schema has. The bindings and the array helpers write through `setFieldValue` and `setFieldTouched`, so they follow. See [what a railway schema adds](#validator) for the schemas this doesn't apply to.
+**A field the schema doesn't have.** With a railway schema, a write to a path the schema says it has no field at is refused: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: the schema has no field "<path>", so the write was ignored.` once per path. That covers a key no object lists (`'emial'`), anything below a field that holds one value (`'email.first'`), the empty path, a segment under a list that isn't an index (`'addresses.first'`), a tuple index past its end, and an index at or past the length of a `tupleOf` list. A field under an object that isn't there yet, and an item of an `array()` list at any index, are fields the schema has. The bindings and the array helpers write through `setFieldValue` and `setFieldTouched`, so they follow. See [what a railway schema adds](#validator) for the schemas this doesn't apply to.
 
 ### setFieldTouched
 
@@ -677,7 +677,7 @@ setValues(values: DeepPartial<TValues>, shouldValidate?: boolean): void
 - `values` - Deep-partial object with new values. A plain nested object merges into the object there, as `setFieldValue` on each of its keys would. Every other value, such as an array, `Date`, `File`, `Map`, `Set` or class instance, replaces the value before it and is stored as given. To merge a class instance that holds only some fields, such as a model from a PATCH response, spread it into a plain object: `setValues({ address: { ...patch } })`.
 - `shouldValidate` - Whether to validate after update (default: based on validation mode)
 
-With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain objects you pass, and the rest applies: `setValues({ email: 'a@b.c', emial: 'x' })` sets `email` only. What an array or a `File` contains isn't looked at: it is one value. Nor is anything below a path the schema doesn't speak for, such as a `parseJSON()` field.
+With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain objects you pass, and the rest applies: `setValues({ email: 'a@b.c', emial: 'x' })` sets `email` only. What an array or a `File` contains isn't looked at: it is one value. Nor is anything below a path the schema doesn't speak for, such as a `parseJSON()` field: it is stored as given. Each key is one key, whatever characters it holds: `{ 'a.b': 1 }` writes the key `a.b`, not `b` inside `a`. An object with nothing to drop is stored as you gave it.
 
 When it validates, it runs the schema once and the field validators of the values it changed: each leaf path whose value differs, so a whole-record `setValues` doesn't re-run validators of unchanged fields. A validator runs if its field or a field it lists overlaps a changed path. An edit drops the schema and server errors at, inside or above each path whose value it changed in every mode, a cleared or removed object counting as a change at its own path, and each field-validator error whose field or listed field it changed. Validation runs once, after the outermost call returns.
 

@@ -13,6 +13,8 @@ export type SchemaFields = {
   canAsk: boolean;
   /** What the schema says of a path, in dot or bracket notation. */
   knows: (path: FieldPath) => Known;
+  /** What the schema says of the keys that lead to a field, each taken as one key, whatever characters it holds. */
+  knowsKeys: (keys: readonly string[]) => Known;
 };
 
 /** A list index, as a path segment. */
@@ -85,13 +87,19 @@ const knowsFrom = (validator: unknown, segments: readonly string[]): Known => {
  */
 export const schemaFieldsOf = (schema: unknown): SchemaFields => {
   const canAsk = shapeOf(schema) !== undefined;
+  const knowsKeys = (keys: readonly string[]): Known => {
+    // A write names a field: the schema as a whole isn't one
+    if (keys.length === 0) return canAsk ? 'none' : 'unknown';
+    return knowsFrom(schema, keys);
+  };
   return {
     canAsk,
-    knows: (path) => {
-      const segments = normalizePath(path).split('.').filter(Boolean);
-      // A write names a field: the schema as a whole isn't one
-      if (segments.length === 0) return canAsk ? 'none' : 'unknown';
-      return knowsFrom(schema, segments);
-    },
+    knows: (path) =>
+      knowsKeys(
+        normalizePath(path)
+          .split('.')
+          .filter((segment) => segment !== ''),
+      ),
+    knowsKeys,
   };
 };

@@ -363,29 +363,37 @@ const refusedWriteMessage = (path: FieldPath): string =>
   `useForm: the schema has no field "${path}", so the write was ignored.`;
 
 /**
- * What `setValues` was given, without each key the form refuses: the keys of the plain objects in it, each taken as
- * the path it writes. It looks inside a plain object only at a field the schema has, since only there can a key be
- * refused. Any other value is kept as it was given, and what it contains isn't looked at: one that isn't a plain
- * object, such as an array or a `File`, and one at a path the schema doesn't speak for.
+ * What `setValues` was given, without each key the form refuses: the keys of the plain objects in it, the keys that
+ * lead to one being the path it writes, each key taken as it is. It looks inside a plain object only at a field the
+ * schema has, since only there can a key be refused. Any other value is kept as it was given, and what it contains
+ * isn't looked at: one that isn't a plain object, such as an array or a `File`, and one at a path the schema doesn't
+ * speak for. An object that loses nothing, and holds nothing that does, is returned as it is, not copied.
  *
  * @param given - What `setValues` was given
- * @param askForWrite - What the schema says of a write to a path: `none` refuses it
- * @param prefix - The path of `given`, `''` at the root
+ * @param askForKeys - What the schema says of a write to the field the keys lead to: `none` refuses it
+ * @param prefix - The keys that lead to `given`, none at the root
  * @returns `given` without the refused keys
  */
 const withoutRefused = (
   given: Record<string, unknown>,
-  askForWrite: (path: FieldPath) => Known,
-  prefix: FieldPath = '',
-): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(given).flatMap(([key, value]): [string, unknown][] => {
-      const at = prefix ? `${prefix}.${key}` : key;
-      const known = askForWrite(at);
-      if (known === 'none') return [];
-      return [[key, known === 'field' && isPlainObject(value) ? withoutRefused(value, askForWrite, at) : value]];
-    }),
-  );
+  askForKeys: (keys: readonly string[]) => Known,
+  prefix: readonly string[] = [],
+): Record<string, unknown> => {
+  let changed = false;
+  const kept: [string, unknown][] = [];
+  for (const [key, value] of Object.entries(given)) {
+    const keys = [...prefix, key];
+    const known = askForKeys(keys);
+    if (known === 'none') {
+      changed = true;
+      continue;
+    }
+    const inner = known === 'field' && isPlainObject(value) ? withoutRefused(value, askForKeys, keys) : value;
+    if (inner !== value) changed = true;
+    kept.push([key, inner]);
+  }
+  return changed ? Object.fromEntries(kept) : given;
+};
 
 /**
  * Places server errors on the form: an error at path `[]` becomes the submit error, and every other
@@ -572,17 +580,30 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * What the schema says of a write to `path`. On `none` the schema has no field there: the form refuses the write,
    * and logs the first refusal of a path. A path the schema doesn't say anything of (`unknown`) is never refused.
    */
-  const askForWrite = useCallback(
-    (path: FieldPath): Known => {
-      const known = fields.knows(path);
-      const key = normalizePath(path);
+  const refuseIfNone = useCallback(
+    (known: Known, shown: FieldPath, key: FieldPath): Known => {
       if (known === 'none' && !reported.has(key)) {
         reported.add(key);
-        console.error(refusedWriteMessage(path));
+        console.error(refusedWriteMessage(shown));
       }
       return known;
     },
-    [fields, reported],
+    [reported],
+  );
+
+  const askForWrite = useCallback(
+    (path: FieldPath): Known => refuseIfNone(fields.knows(path), path, normalizePath(path)),
+    [fields, refuseIfNone],
+  );
+
+  // The same, for the keys that lead to a field in what `setValues` was given: each is one key, whatever it holds. The
+  // log shows them joined with dots.
+  const askForKeys = useCallback(
+    (keys: readonly string[]): Known => {
+      const joined = keys.join('.');
+      return refuseIfNone(fields.knowsKeys(keys), joined, joined);
+    },
+    [fields, refuseIfNone],
   );
 
   // Derive behavior flags from validationMode
@@ -1405,10 +1426,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       runEvent((requestCheck) => {
         // Each key is a path it writes: the ones the schema has no field for are dropped, and the rest applies.
         // It names no field: its check reaches what it changed, and with nothing changed, it's a schema check only
-        const values = withoutRefused(newValues, askForWrite);
+        const values = withoutRefused(newValues, askForKeys);
         applyEdit({ type: 'SET_VALUES', values }, requestCheck, shouldValidate ? [] : undefined);
       }),
-    [runEvent, applyEdit, askForWrite, validateOnChange],
+    [runEvent, applyEdit, askForKeys, validateOnChange],
   );
 
   /**

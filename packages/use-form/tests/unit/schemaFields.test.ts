@@ -225,3 +225,29 @@ describe('where a schema doesn’t say', () => {
     expect(converted.knows('nmae')).toBe('unknown');
   });
 });
+
+describe('what a schema says of a list of keys', () => {
+  const fields = schemaFieldsOf(
+    S.object({
+      'a.b': S.required(S.string()),
+      address: S.optional(S.object({ city: S.required(S.string()) })),
+    }),
+  );
+
+  test('a key is taken as one key, and a path as the keys its notation spells', () => {
+    expect(fields.knowsKeys(['a.b'])).toBe('field');
+    expect(fields.knows('a.b')).toBe('none');
+    expect(fields.knowsKeys(['address.city'])).toBe('none');
+    expect(fields.knows('address.city')).toBe('field');
+    expect(fields.knowsKeys(['address', 'city'])).toBe('field');
+  });
+
+  test('an empty key is a key like any other: no object lists it', () => {
+    expect(fields.knowsKeys(['address', ''])).toBe('none');
+  });
+
+  test('no keys name no field, as the empty path does', () => {
+    expect(fields.knowsKeys([])).toBe('none');
+    expect(schemaFieldsOf((value: unknown) => value).knowsKeys([])).toBe('unknown');
+  });
+});
