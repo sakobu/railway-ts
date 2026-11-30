@@ -67,6 +67,13 @@ describe('what a schema says of a path', () => {
     expect(fields.knows('.')).toBe('none');
   });
 
+  test('empty segments of a path are dropped, so a stray dot names the same field', () => {
+    expect(fields.knows('username.')).toBe('field');
+    expect(fields.knows('.address.city')).toBe('field');
+    expect(fields.knows('contacts[0].')).toBe('field');
+    expect(fields.knows('members.[0].name')).toBe('field');
+  });
+
   test('a list has items at any index, in dot or bracket notation, and nothing else', () => {
     expect(fields.knows('contacts')).toBe('field');
     expect(fields.knows('contacts.0')).toBe('field');
@@ -96,6 +103,9 @@ describe('what a schema says of a path', () => {
     expect(route.knows('point.1.label')).toBe('field');
     expect(route.knows('point.2')).toBe('none');
     expect(route.knows('point.x')).toBe('none');
+    // an index is digits only: these read as numbers 1 and 0 but aren't indexes
+    expect(route.knows('point.1e0')).toBe('none');
+    expect(route.knows('point.-0')).toBe('none');
     expect(route.knows('trio.2')).toBe('field');
     expect(route.knows('trio.3')).toBe('none');
 
@@ -118,6 +128,40 @@ describe('what a schema says of a path', () => {
       expect(shaped.knows('shape.depth')).toBe('none');
     }
     expect(schemaFieldsOf(S.object({ never: S.union([]) })).knows('never.x')).toBe('none');
+  });
+
+  test('a list with no items or a chain with no steps has no fields, and asking never throws', () => {
+    const empty = schemaFieldsOf(
+      S.object({
+        none: S.tuple([] as const),
+        steps: S.withParts((value: unknown) => S.string()(value), { kind: 'chain', steps: [] }),
+      }),
+    );
+
+    expect(empty.knows('none')).toBe('field');
+    expect(empty.knows('none.0')).toBe('none');
+    expect(empty.knows('steps')).toBe('field');
+    expect(empty.knows('steps.x')).toBe('unknown');
+  });
+
+  test('a field of a union is found in the first member that has it, whatever the others say', () => {
+    const own = (value: unknown) => S.string()(value);
+    const withField = S.object({ a: S.required(S.string()) });
+    const circle = S.object({ kind: S.required(S.literal('circle')), a: S.required(S.string()) });
+
+    expect(schemaFieldsOf(S.union([withField, own])).knows('a')).toBe('field');
+    expect(schemaFieldsOf(S.union([own, withField])).knows('a')).toBe('field');
+    expect(schemaFieldsOf(S.discriminatedUnion('kind', { circle, own })).knows('a')).toBe('field');
+    // no member has it: one that doesn't say wins over those that say none
+    expect(schemaFieldsOf(S.union([withField, own])).knows('b')).toBe('unknown');
+    expect(schemaFieldsOf(S.union([withField, withField])).knows('b')).toBe('none');
+  });
+
+  test('nested unions stop at the first member that has the field, so asking takes linear time', () => {
+    let nested: S.Validator<unknown, unknown> = S.object({ a: S.required(S.string()) });
+    for (let depth = 0; depth < 40; depth += 1) nested = S.union([nested, nested]);
+
+    expect(schemaFieldsOf(nested).knows('a')).toBe('field');
   });
 
   test('an object that may be null, a union with nullable(), keeps its fields', () => {
@@ -215,6 +259,32 @@ describe('where a schema doesn’t say', () => {
     expect(said.knows('nmae')).toBe('none');
     // the function itself is as it was
     expect(schemaFieldsOf(around).canAsk).toBe(false);
+  });
+
+  test('parts set by hand with no body can’t be asked, and asking never throws', () => {
+    const key = Symbol.for('@railway-ts/pipelines/parts');
+    const bodiless = [{ kind: 'object' }, { kind: 'tuple' }, { kind: 'union' }, { kind: 'chain' }];
+
+    for (const parts of bodiless) {
+      const broken = Object.assign((value: unknown) => S.string()(value), { [key]: parts });
+
+      const alone = schemaFieldsOf(broken);
+      expect(alone.canAsk).toBe(false);
+      expect(alone.knows('x')).toBe('unknown');
+
+      const inside = schemaFieldsOf(S.object({ inside: broken }));
+      expect(inside.knows('inside')).toBe('field');
+      expect(inside.knows('inside.x')).toBe('unknown');
+    }
+  });
+
+  test('a discriminated union with a variant that doesn’t say is unknown below it', () => {
+    const own = (value: unknown) => S.string()(value);
+    const circle = S.object({ kind: S.required(S.literal('circle')), radius: S.required(S.parseNumber()) });
+    const fields = schemaFieldsOf(S.discriminatedUnion('kind', { circle, own }));
+
+    expect(fields.knows('radius')).toBe('field');
+    expect(fields.knows('depth')).toBe('unknown');
   });
 
   test('a railway schema turned into a Standard Schema object says nothing', () => {

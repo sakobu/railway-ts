@@ -20,30 +20,49 @@ export type SchemaFields = {
 /** A list index, as a path segment. */
 const INDEX = /^\d+$/;
 
+/** The parts that say what a value is made of, as opposed to the ones that only wrap another validator. */
+type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' | 'chain' }>;
+
 /**
  * What a validator holds: required(), optional(), emptyAsOptional() and a wrapper of your own hold what they wrap, and
  * a chain what its first step holds. Undefined when the validator doesn't say.
  *
- * What validators say can't lead back to where it started: a validator only names validators that were there before
- * it. So this ends, and so does every walk below.
+ * Validators built by the package's combinators and by withParts only name validators that were there before them, so
+ * this ends for those, and so does every walk below. Parts set by hand under the key that name themselves are out of
+ * contract.
  */
-const shapeOf = (validator: unknown): SchemaParts | undefined => {
+const shapeOf = (validator: unknown): Shape | undefined => {
   const parts = partsOf(validator);
   if (parts === undefined) return undefined;
-  if (
-    parts.kind === 'required' ||
-    parts.kind === 'optional' ||
-    parts.kind === 'emptyAsOptional' ||
-    parts.kind === 'wrapper'
-  ) {
-    return shapeOf(parts.inner);
+  switch (parts.kind) {
+    case 'required':
+    case 'optional':
+    case 'emptyAsOptional':
+    case 'wrapper': {
+      return shapeOf(parts.inner);
+    }
+    case 'chain': {
+      return shapeOf(parts.steps[0]);
+    }
+    default: {
+      return parts;
+    }
   }
-  return parts.kind === 'chain' ? shapeOf(parts.steps[0]) : parts;
 };
 
-/** One answer for several shapes: a field when any has it, and no answer when one of the others doesn't say. */
-const anyOf = (answers: readonly Known[]): Known =>
-  answers.includes('field') ? 'field' : answers.includes('unknown') ? 'unknown' : 'none';
+/**
+ * One answer for several validators, asked in turn: a field when one has it, and then no other is asked. Else no
+ * answer when one of them doesn't say, else none.
+ */
+const anyOf = (candidates: readonly unknown[], segments: readonly string[]): Known => {
+  let answer: Known = 'none';
+  for (const candidate of candidates) {
+    const known = knowsFrom(candidate, segments);
+    if (known === 'field') return known;
+    if (known === 'unknown') answer = known;
+  }
+  return answer;
+};
 
 /** What a validator says of the path below it. A path that ends here is a field, whatever the validator holds. */
 const knowsFrom = (validator: unknown, segments: readonly string[]): Known => {
@@ -67,12 +86,12 @@ const knowsFrom = (validator: unknown, segments: readonly string[]): Known => {
       return item === undefined ? 'none' : knowsFrom(item, rest);
     }
     case 'union': {
-      return anyOf(shape.members.map((member) => knowsFrom(member, segments)));
+      return anyOf(shape.members, segments);
     }
     case 'discriminatedUnion': {
-      return anyOf(Object.values(shape.variants).map((variant) => knowsFrom(variant, segments)));
+      return anyOf(Object.values(shape.variants), segments);
     }
-    default: {
+    case 'value': {
       // A validator that checks one value has nothing below it
       return 'none';
     }
