@@ -8,15 +8,16 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
 
 /**
  * What a validator says about itself: which combinator built it, and the validators that combinator was given.
- * `kind` is the combinator's name, but for `tupleOf`, which says an `array` with a `length`, and `chainAsync`, which says
- * a `chain`.
+ * `kind` is the combinator's name, but for `tupleOf`, which says an `array` with a `length`, and `chainAsync`, which
+ * says a `chain`.
  *
- * A validator that checks one value says `value`: `string()`, `parseNumber()`, `literal()` and the like. A validator
- * that {@link withParts} built around a function of your own, such as one that debounces a schema, says what you gave
- * it: `wrapper` for a function that runs another validator.
+ * A validator that checks one value says `value`: `string()`, `parseNumber()`, `literal()` of a primitive and the like.
+ * A validator that {@link withParts} built around a function of your own, such as one that debounces a schema, says
+ * what you gave it: `wrapper` for a function that runs another validator.
  *
- * A validator that says nothing has no parts: a rule such as `minLength()`, which is a step of a chain, `parseJSON()`,
- * a validator of your own, or a schema from another library.
+ * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
+ * chain; `parseJSON()`; a `literal()` of an object, an array or a function; a validator of your own; and a schema from
+ * another library.
  */
 export type SchemaParts =
   | { readonly kind: 'object'; readonly fields: Readonly<Record<string, FieldPart>>; readonly strict: boolean }
@@ -24,8 +25,8 @@ export type SchemaParts =
       readonly kind: 'array';
       readonly item: Part;
       /**
-       * Set only by `tupleOf`: the exact length of the array, which is `n` for `tupleOf(item, n)`. It is 0 as well when `n`
-       * is no valid array length, which no array has. `array(item)` says no length: it takes any.
+       * Set only by `tupleOf`: the exact length of the array, which is `n` for `tupleOf(item, n)`. It is 0 as well when
+       * `n` is no valid array length, which no array has. `array(item)` says no length: it takes any.
        */
       readonly length?: number;
     }
