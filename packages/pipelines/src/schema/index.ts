@@ -18,3 +18,4 @@ export * from './enum';
 export * from './bigint';
 export * from './standard';
 export * from './decode';
+export { partsOf, withParts, type SchemaParts } from './parts';

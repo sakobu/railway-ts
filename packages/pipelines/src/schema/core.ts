@@ -1,6 +1,8 @@
 /* eslint-disable security/detect-object-injection -- keys from Object.entries() on schema-defined fields, always safe */
 import { err, isOk, ok, type Result } from '../result';
 
+import { mark } from './parts';
+
 /**
  * Represents a validation error with path information and a message.
  */
@@ -141,7 +143,7 @@ export function object<T extends Record<string, unknown>>(
   schema: Schema<T>,
   { strict = true }: { strict?: boolean | undefined } = {},
 ): MaybeAsyncValidator<unknown, T> {
-  return (obj, parentPath = []) => {
+  const run: MaybeAsyncValidator<unknown, T> = (obj, parentPath = []) => {
     if (obj === null || typeof obj !== 'object') {
       return err([{ path: parentPath, message: 'Expected an object' }]);
     }
@@ -215,6 +217,7 @@ export function object<T extends Record<string, unknown>>(
     if (allErrors.length > 0) return err(allErrors);
     return ok(validatedObj as T);
   };
+  return mark(run, { kind: 'object', fields: schema, strict });
 }
 
 /**
@@ -238,12 +241,13 @@ export function required<I, O>(
   validator: MaybeAsyncValidator<I, O>,
   message: string = 'Field is required',
 ): MaybeAsyncValidator<I | undefined | null, O> {
-  return (value, path = []) => {
+  const run: MaybeAsyncValidator<I | undefined | null, O> = (value, path = []) => {
     if (value === undefined || value === null) {
       return err([{ path, message }]);
     }
     return validator(value as I, path);
   };
+  return mark(run, { kind: 'required', inner: validator });
 }
 
 /**
@@ -265,12 +269,13 @@ export function optional<I, O>(
 export function optional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
-  return (value, path = []) => {
+  const run: MaybeAsyncValidator<I | undefined | null, O | undefined> = (value, path = []) => {
     if (value === undefined || value === null) {
       return ok(undefined);
     }
     return validator(value, path);
   };
+  return mark(run, { kind: 'optional', inner: validator });
 }
 
 /**
@@ -314,7 +319,7 @@ export function emptyAsOptional<I, O>(
 export function emptyAsOptional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
-  return (value, path = []) => {
+  const run: MaybeAsyncValidator<I | undefined | null, O | undefined> = (value, path = []) => {
     // Handle empty strings, empty arrays, etc.
     if (
       value === '' ||
@@ -327,6 +332,7 @@ export function emptyAsOptional<I, O>(
     // Delegate to the built-in optional for other cases
     return optional(validator)(value, path);
   };
+  return mark(run, { kind: 'emptyAsOptional', inner: validator });
 }
 
 /**

@@ -1,6 +1,7 @@
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
+import { mark } from './parts';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
@@ -37,7 +38,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
   validators: V,
 ): MaybeAsyncValidator<unknown, TupleType<V>> {
-  return (value, parentPath = []) => {
+  const run: MaybeAsyncValidator<unknown, TupleType<V>> = (value, parentPath = []) => {
     if (!Array.isArray(value)) {
       return err([{ path: parentPath, message: 'Expected an array' }]);
     }
@@ -95,6 +96,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
     if (allErrors.length > 0) return err(allErrors);
     return ok(validatedItems as TupleType<V>);
   };
+  return mark(run, { kind: 'tuple', items: validators });
 }
 
 /**
@@ -180,7 +182,7 @@ export function tupleOf<T>(
   elementValidator: MaybeAsyncValidator<unknown, T>,
   length: number,
 ): MaybeAsyncValidator<unknown, T[]> {
-  return (value, parentPath = []) => {
+  const run: MaybeAsyncValidator<unknown, T[]> = (value, parentPath = []) => {
     if (!Array.isArray(value)) {
       return err([{ path: parentPath, message: 'Expected an array' }]);
     }
@@ -237,4 +239,5 @@ export function tupleOf<T>(
     if (allErrors.length > 0) return err(allErrors);
     return ok(validatedItems as T[] & { length: typeof length });
   };
+  return mark(run, { kind: 'tuple', items: Array.from({ length }, () => elementValidator) });
 }

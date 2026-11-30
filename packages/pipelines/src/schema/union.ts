@@ -1,5 +1,7 @@
 import { err, isOk, type Result } from '../result';
 
+import { mark } from './parts';
+
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
 /** Options for {@link union}. */
@@ -99,7 +101,7 @@ export function union<I, O>(
     );
   };
 
-  return (value, parentPath = []) => {
+  const run: MaybeAsyncValidator<I, O> = (value, parentPath = []) => {
     if (validators.length === 0) {
       return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
     }
@@ -136,6 +138,7 @@ export function union<I, O>(
     // Every validator failed
     return buildError(allErrors);
   };
+  return mark(run, { kind: 'union', members: validators });
 }
 
 /**
@@ -170,7 +173,7 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   validatorMap: M,
   fallbackMessage: string = `Invalid discriminant value for '${discriminantField}'`,
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
-  return (value, parentPath = []) => {
+  const run: MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> = (value, parentPath = []) => {
     // Ensure value is an object
     if (value === null || typeof value !== 'object') {
       return err([{ path: parentPath, message: 'Expected an object' }]);
@@ -214,4 +217,5 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
     }
     return result as Result<ValidatorMapOutput<M>, ValidationError[]>;
   };
+  return mark(run, { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap });
 }

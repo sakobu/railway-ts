@@ -1,0 +1,182 @@
+import { describe, expect, test } from 'bun:test';
+
+import * as S from '@/schema';
+
+describe('partsOf', () => {
+  test('an object says its fields and whether it is strict, and each field is the validator it was given', () => {
+    const name = S.required(S.string());
+    const age = S.optional(S.parseNumber());
+    const user = S.object({ name, age });
+
+    const parts = S.partsOf(user);
+    expect(parts?.kind).toBe('object');
+    if (parts?.kind !== 'object') return;
+    expect(Object.keys(parts.fields)).toEqual(['name', 'age']);
+    expect(parts.fields['name']).toBe(name);
+    expect(parts.strict).toBe(true);
+    // so one field can be checked on its own
+    expect(S.is('Ada', parts.fields['name']!)).toBe(true);
+    expect(S.is(undefined, parts.fields['name']!)).toBe(false);
+
+    const loose = S.partsOf(S.object({ name }, { strict: false }));
+    expect(loose?.kind === 'object' ? loose.strict : undefined).toBe(false);
+  });
+
+  test('an object’s fields are a frozen copy: changing the schema map later changes nothing', () => {
+    const map: Record<string, S.Validator<unknown, unknown>> = { name: S.string() };
+    const user = S.object(map);
+    map['extra'] = S.string();
+
+    const parts = S.partsOf(user);
+    expect(parts?.kind === 'object' ? Object.keys(parts.fields) : []).toEqual(['name']);
+    expect(Object.isFrozen(parts)).toBe(true);
+    expect(parts?.kind === 'object' ? Object.isFrozen(parts.fields) : false).toBe(true);
+  });
+
+  test('a list says its item, and a tuple its items', () => {
+    const item = S.object({ label: S.required(S.string()) });
+    const pair = [S.string(), S.number()] as const;
+
+    expect(S.partsOf(S.array(item))).toEqual({ kind: 'array', item });
+    expect(S.partsOf(S.tuple(pair))).toEqual({ kind: 'tuple', items: [...pair] });
+    const count = S.number();
+    expect(S.partsOf(S.tupleOf(count, 3))).toEqual({ kind: 'tuple', items: [count, count, count] });
+  });
+
+  test('a union says its members, and a discriminated union its field and variants', () => {
+    const text = S.string();
+    const count = S.number();
+    const circle = S.object({ kind: S.required(S.literal('circle')) });
+    const square = S.object({ kind: S.required(S.literal('square')) });
+
+    expect(S.partsOf(S.union([text, count]))).toEqual({ kind: 'union', members: [text, count] });
+    expect(S.partsOf(S.discriminatedUnion('kind', { circle, square }))).toEqual({
+      kind: 'discriminatedUnion',
+      field: 'kind',
+      variants: { circle, square },
+    });
+  });
+
+  test('required, optional and emptyAsOptional say which they are and the validator they wrap', () => {
+    const text = S.string();
+
+    expect(S.partsOf(S.required(text))).toEqual({ kind: 'required', inner: text });
+    expect(S.partsOf(S.optional(text))).toEqual({ kind: 'optional', inner: text });
+    expect(S.partsOf(S.emptyAsOptional(text))).toEqual({ kind: 'emptyAsOptional', inner: text });
+  });
+
+  test('a chain says its steps, sync or async', () => {
+    const text = S.string();
+    const long = S.minLength(3);
+    const free = S.refineAsync<string>((value) => Promise.resolve(value !== 'admin'));
+
+    expect(S.partsOf(S.chain(text, long))).toEqual({ kind: 'chain', steps: [text, long] });
+    expect(S.partsOf(S.chainAsync(text, free))).toEqual({ kind: 'chain', steps: [text, free] });
+  });
+
+  test('a rule, parseJSON(), a validator of your own and anything that isn’t a function say nothing', () => {
+    expect(S.partsOf(S.minLength(3))).toBeUndefined();
+    expect(S.partsOf(S.refine<string>(() => true))).toBeUndefined();
+    expect(S.partsOf(S.refineAt<{ a: string }>('a', () => true, 'm'))).toBeUndefined();
+    expect(S.partsOf(S.parseJSON())).toBeUndefined();
+    expect(S.partsOf((value: unknown) => S.number()(value))).toBeUndefined();
+    expect(S.partsOf({ '~standard': {} })).toBeUndefined();
+    expect(S.partsOf(undefined)).toBeUndefined();
+  });
+
+  test('saying what it is changes nothing about how a validator runs', () => {
+    const user = S.object({ name: S.required(S.string()), tags: S.array(S.string()) });
+
+    expect(S.validate({ name: 'Ada', tags: ['a'] }, user)).toEqual({
+      ...S.validate({ name: 'Ada', tags: ['a'] }, user),
+    });
+    expect(S.validate({ name: 'Ada', tags: ['a'] }, user).ok).toBe(true);
+    expect(S.validate({ name: 1, tags: ['a'] }, user).ok).toBe(false);
+    expect(Object.keys(user)).toEqual([]);
+    expect(JSON.stringify({ user })).toBe('{}');
+  });
+
+  test('what a validator says never changes: its parts can’t be set again', () => {
+    const user = S.object({ name: S.required(S.string()) });
+    // The key is in the global registry, so a second copy of the package reads what this one set
+    const key = Symbol.for('@railway-ts/pipelines/parts');
+
+    expect(Reflect.get(user, key)).toBe(S.partsOf(user));
+    expect(Reflect.defineProperty(user, key, { value: { kind: 'value' } })).toBe(false);
+    expect(Reflect.set(user, key, { kind: 'value' })).toBe(false);
+    expect(S.partsOf(user)?.kind).toBe('object');
+  });
+});
+
+describe('withParts', () => {
+  test('returns a new validator that runs the one it was given and says the parts', () => {
+    const user = S.object({ name: S.required(S.string()) });
+    const calls: [unknown, string[] | undefined][] = [];
+    const around = (value: unknown, path?: string[]) => {
+      calls.push([value, path]);
+      return user(value, path);
+    };
+
+    const said = S.withParts(around, { kind: 'wrapper', inner: user });
+
+    expect(said).not.toBe(around);
+    expect(S.partsOf(said)).toEqual({ kind: 'wrapper', inner: user });
+    // the function it was given is left as it was
+    expect(S.partsOf(around)).toBeUndefined();
+    expect(said({ name: 'Ada' }).ok).toBe(true);
+    expect(said({ name: 1 }, ['user'])).toEqual(user({ name: 1 }, ['user']));
+    expect(calls).toEqual([
+      [{ name: 'Ada' }, undefined],
+      [{ name: 1 }, ['user']],
+    ]);
+  });
+
+  test('never throws: any validator can be given, any number of times, and each result says its own parts', () => {
+    const user = S.object({ name: S.required(S.string()) });
+
+    const value = S.withParts(user, { kind: 'value' });
+    const wrapper = S.withParts(user, { kind: 'wrapper', inner: user });
+    const again = S.withParts(value, { kind: 'wrapper', inner: user });
+
+    expect(S.partsOf(value)).toEqual({ kind: 'value' });
+    expect(S.partsOf(wrapper)).toEqual({ kind: 'wrapper', inner: user });
+    expect(S.partsOf(again)).toEqual({ kind: 'wrapper', inner: user });
+    expect(new Set([user, value, wrapper, again]).size).toBe(4);
+    // what the validator it was given says is unchanged
+    expect(S.partsOf(user)?.kind).toBe('object');
+  });
+
+  test('an async validator stays async', async () => {
+    const notTaken = S.chainAsync(
+      S.string(),
+      S.refineAsync<string>((name) => Promise.resolve(name !== 'admin')),
+    );
+
+    const said = S.withParts(notTaken, { kind: 'value' });
+
+    const pending = said('admin');
+    expect(pending).toBeInstanceOf(Promise);
+    const taken = await pending;
+    const free = await said('ada');
+    expect(taken.ok).toBe(false);
+    expect(free.ok).toBe(true);
+  });
+
+  test('the parts are a frozen copy: changing the list later changes nothing', () => {
+    const steps: S.Validator<unknown, unknown>[] = [S.string()];
+    const said = S.withParts(S.string(), { kind: 'chain', steps });
+    steps.push(S.number());
+
+    const parts = S.partsOf(said);
+    expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(1);
+    expect(Object.isFrozen(parts)).toBe(true);
+  });
+
+  test('a combinator of your own, built from chain, says its own parts', () => {
+    const slug = () => S.withParts(S.chain(S.string(), S.minLength(1)), { kind: 'value' });
+
+    expect(S.partsOf(slug())).toEqual({ kind: 'value' });
+    expect(S.is('a', slug())).toBe(true);
+    expect(S.is('', slug())).toBe(false);
+  });
+});
