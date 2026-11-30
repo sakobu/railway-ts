@@ -8,7 +8,10 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 /** The longest an array can be. */
 const MAX_ARRAY_LENGTH = 2 ** 32 - 1;
 
-/** Whether an array can have this length. A tuple of any other length is one that no array matches, and says a length of 0. */
+/**
+ * Whether an array can have this length. A tuple of any other length is one that no array matches, and says a length
+ * of 0.
+ */
 const isArrayLength = (length: number): boolean =>
   Number.isInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH;
 

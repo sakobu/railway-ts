@@ -152,6 +152,76 @@ describe('partsOf', () => {
   });
 });
 
+describe('partsOf checks the body of what it reads', () => {
+  const key = Symbol.for('@railway-ts/pipelines/parts');
+  const carrying = (value: unknown) => Object.defineProperty((input: unknown) => input, key, { value });
+  const item = S.string();
+
+  const wellFormed: Record<string, unknown> = {
+    object: { kind: 'object', fields: { a: item }, strict: false },
+    array: { kind: 'array', item },
+    arrayOfLength: { kind: 'array', item, length: 2 },
+    tuple: { kind: 'tuple', items: [item] },
+    union: { kind: 'union', members: [item] },
+    discriminatedUnion: { kind: 'discriminatedUnion', field: 'k', variants: { a: item } },
+    required: { kind: 'required', inner: item },
+    optional: { kind: 'optional', inner: item },
+    emptyAsOptional: { kind: 'emptyAsOptional', inner: item },
+    wrapper: { kind: 'wrapper', inner: item },
+    chain: { kind: 'chain', steps: [item] },
+    value: { kind: 'value' },
+  };
+
+  const malformed: Record<string, unknown> = {
+    'object without fields': { kind: 'object', strict: true },
+    'object with null fields': { kind: 'object', fields: null, strict: true },
+    'object without strict': { kind: 'object', fields: {} },
+    'object with strict a string': { kind: 'object', fields: {}, strict: 'yes' },
+    'array without item': { kind: 'array' },
+    'array with item not a function': { kind: 'array', item: 'x' },
+    'array with length a string': { kind: 'array', item, length: '2' },
+    'tuple without items': { kind: 'tuple' },
+    'tuple with items an object': { kind: 'tuple', items: { 0: item } },
+    'union without members': { kind: 'union' },
+    'union with members a string': { kind: 'union', members: 'ab' },
+    'discriminatedUnion without variants': { kind: 'discriminatedUnion', field: 'k' },
+    'discriminatedUnion with null variants': { kind: 'discriminatedUnion', field: 'k', variants: null },
+    'discriminatedUnion without field': { kind: 'discriminatedUnion', variants: {} },
+    'discriminatedUnion with field a number': { kind: 'discriminatedUnion', field: 1, variants: {} },
+    'required without inner': { kind: 'required' },
+    'optional with inner not a function': { kind: 'optional', inner: {} },
+    'emptyAsOptional without inner': { kind: 'emptyAsOptional' },
+    'wrapper without inner': { kind: 'wrapper' },
+    'chain without steps': { kind: 'chain' },
+    'chain with steps a function': { kind: 'chain', steps: item },
+  };
+
+  test.each(Object.entries(wellFormed))('parts of kind %s set by hand are returned', (_name, parts) => {
+    expect<unknown>(S.partsOf(carrying(parts))).toEqual(parts);
+  });
+
+  test.each(Object.entries(malformed))('%s says nothing', (_name, parts) => {
+    expect(S.partsOf(carrying(parts))).toBeUndefined();
+  });
+});
+
+describe('literal says value only for a primitive', () => {
+  test.each([['a'], [1], [true], [null], [undefined], [10n]])('literal(%p) says value', (expected) => {
+    expect(S.partsOf(S.literal(expected))).toEqual({ kind: 'value' });
+  });
+
+  test('a literal that is an object, an array or a function says nothing, and still checks by reference', () => {
+    const same = { a: 1 };
+    const fn = () => 1;
+
+    expect(S.partsOf(S.literal({ a: 1 }))).toBeUndefined();
+    expect(S.partsOf(S.literal([1]))).toBeUndefined();
+    expect(S.partsOf(S.literal(fn))).toBeUndefined();
+    expect(S.literal(same)(same)).toEqual(ok(same));
+    expect(S.literal(same)({ a: 1 }).ok).toBe(false);
+  });
+});
+
 describe('withParts', () => {
   test('returns a new validator that runs the one it was given and says the parts', () => {
     const user = S.object({ name: S.required(S.string()) });

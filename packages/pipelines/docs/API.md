@@ -1582,9 +1582,9 @@ partsOf(minLength(3)); // undefined
 
 `tupleOf` says a length of 0 when `n` is no whole number from 0 to the largest array length (`2 ** 32 - 1`), because its validator accepts no array then.
 
-The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal`, `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseString`, `parseISODate` and `parseURL`. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
+The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseString`, `parseISODate` and `parseURL`. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
 
-Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version: `partsOf` returns `undefined` for it.
+Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`): `partsOf` returns `undefined` for it. So does `literal` of an object, an array or a function, which matches by reference and so can hold more than one value.
 
 #### `withParts`
 
@@ -1611,7 +1611,7 @@ A combinator of your own built from `chain`, `union` or the like returns a valid
 const slug = (): Validator<unknown, string> => withParts(chain(string(), pattern(/^[a-z-]+$/)), { kind: 'value' });
 ```
 
-What a validator says never changes, and a validator can only name validators that were there before it, so what a schema says never refers back to itself.
+What a validator built by this package's combinators or by `withParts` says never changes, and it can only name validators that were there before it, so what such a schema says never refers back to itself. Parts written by hand under the symbol key, so that a validator names itself, are out of contract: `partsOf` doesn't guard against them.
 
 #### `SchemaParts`
 
@@ -1622,7 +1622,11 @@ type SchemaParts =
       readonly fields: Readonly<Record<string, MaybeAsyncValidator<unknown, unknown>>>;
       readonly strict: boolean;
     }
-  | { readonly kind: 'array'; readonly item: MaybeAsyncValidator<never, unknown>; readonly length?: number }
+  | {
+      readonly kind: 'array';
+      readonly item: MaybeAsyncValidator<never, unknown>;
+      readonly length?: number; // set only by `tupleOf`
+    }
   | { readonly kind: 'tuple'; readonly items: readonly MaybeAsyncValidator<unknown, unknown>[] }
   | { readonly kind: 'union'; readonly members: readonly MaybeAsyncValidator<never, unknown>[] }
   | {
@@ -1638,7 +1642,7 @@ type SchemaParts =
   | { readonly kind: 'value' };
 ```
 
-`MaybeAsyncValidator<never, unknown>` is a validator whatever it takes and returns. An object's fields and a tuple's items take anything, so they can be called directly.
+`length` is set only by `tupleOf(item, n)`, and is the exact length of the array: `n`, or 0 when `n` is no valid array length, which no array has. `array(item)` says no length. `MaybeAsyncValidator<never, unknown>` is a validator whatever it takes and returns. An object's fields and a tuple's items take anything, so they can be called directly.
 
 ---
 

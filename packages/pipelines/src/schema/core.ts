@@ -352,10 +352,14 @@ export function literal<T>(
   expectedValue: T,
   message: string = `Value must be '${String(expectedValue)}'`,
 ): Validator<unknown, T> {
-  return mark((value, path = []) => {
+  const run: Validator<unknown, T> = (value, path = []) => {
     if (value !== expectedValue) {
       return err([{ path, message }]);
     }
     return ok(expectedValue);
-  }, VALUE);
+  };
+  // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
+  const isReference =
+    (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
+  return isReference ? run : mark(run, VALUE);
 }

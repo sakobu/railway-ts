@@ -20,7 +20,15 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  */
 export type SchemaParts =
   | { readonly kind: 'object'; readonly fields: Readonly<Record<string, FieldPart>>; readonly strict: boolean }
-  | { readonly kind: 'array'; readonly item: Part; readonly length?: number }
+  | {
+      readonly kind: 'array';
+      readonly item: Part;
+      /**
+       * Set only by `tupleOf`: the exact length of the array, which is `n` for `tupleOf(item, n)`. It is 0 as well when `n`
+       * is no valid array length, which no array has. `array(item)` says no length: it takes any.
+       */
+      readonly length?: number;
+    }
   | { readonly kind: 'tuple'; readonly items: readonly FieldPart[] }
   | { readonly kind: 'union'; readonly members: readonly Part[] }
   | { readonly kind: 'discriminatedUnion'; readonly field: string; readonly variants: Readonly<Record<string, Part>> }
@@ -32,7 +40,7 @@ export type SchemaParts =
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 
 /** What every validator that checks one value says. */
-export const VALUE: SchemaParts = { kind: 'value' };
+export const VALUE: SchemaParts = Object.freeze({ kind: 'value' });
 
 /** A frozen shallow copy of a list of validators. The validators in it are kept as they are. */
 const frozenList = <T>(list: readonly T[]): readonly T[] => Object.freeze([...list]);
@@ -85,13 +93,58 @@ const KINDS: Readonly<Record<SchemaParts['kind'], true>> = {
   value: true,
 };
 
-/** Whether something is parts of a kind this copy knows. The key is a global one, so other code can set it to anything. */
+const isKind = (kind: string): kind is SchemaParts['kind'] => Object.hasOwn(KINDS, kind);
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
+/** What is under a key of a body. The key is a global one, so other code can set it to anything. */
+const read = (body: object, key: string): unknown => Reflect.get(body, key);
+
+/**
+ * Whether a body has the containers its kind's parts must have. It doesn't look inside a list or a record: what is
+ * read from them is checked where it is used, and `partsOf` of something that isn't a marked function says nothing.
+ * A kind added to or taken from {@link SchemaParts} fails to compile here until its check is written.
+ */
+const hasBody = (kind: SchemaParts['kind'], body: object): boolean => {
+  switch (kind) {
+    case 'object': {
+      return isObject(read(body, 'fields')) && typeof read(body, 'strict') === 'boolean';
+    }
+    case 'array': {
+      const length = read(body, 'length');
+      return typeof read(body, 'item') === 'function' && (length === undefined || typeof length === 'number');
+    }
+    case 'tuple': {
+      return Array.isArray(read(body, 'items'));
+    }
+    case 'union': {
+      return Array.isArray(read(body, 'members'));
+    }
+    case 'discriminatedUnion': {
+      return typeof read(body, 'field') === 'string' && isObject(read(body, 'variants'));
+    }
+    case 'required':
+    case 'optional':
+    case 'emptyAsOptional':
+    case 'wrapper': {
+      return typeof read(body, 'inner') === 'function';
+    }
+    case 'chain': {
+      return Array.isArray(read(body, 'steps'));
+    }
+    case 'value': {
+      return true;
+    }
+  }
+};
+
+/** Whether something is parts of a kind this copy knows, with the body that kind has. */
 const isParts = (value: unknown): value is SchemaParts =>
-  typeof value === 'object' &&
-  value !== null &&
+  isObject(value) &&
   'kind' in value &&
   typeof value.kind === 'string' &&
-  Object.hasOwn(KINDS, value.kind);
+  isKind(value.kind) &&
+  hasBody(value.kind, value);
 
 /**
  * Records what a validator says about itself, on the validator. For the function a combinator of this package has just

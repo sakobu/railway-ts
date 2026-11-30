@@ -5,10 +5,28 @@ import * as S from '@/schema';
 // Every runtime export of the schema entry, and what the validator it builds says about itself (partsOf).
 // A new export fails the first test until it is added here: what a validator says is decided, not left out.
 
-/** What a built validator says: its parts' kind, or `nothing`. `other` is an export that builds no validator. */
+/**
+ * What a built validator says: its parts' kind, or `nothing`. `other` is an export that is not a validator factory with
+ * fixed parts.
+ */
 type Says = NonNullable<ReturnType<typeof S.partsOf>>['kind'] | 'nothing' | 'other';
 
-const SAYS: Record<string, Says> = {
+/** The exports that are not validator factories with fixed parts. */
+type OtherExports =
+  | 'validate'
+  | 'is'
+  | 'formatErrors'
+  | 'validateAndFormatResult'
+  | 'toStandardSchema'
+  | 'decodeResult'
+  | 'partsOf'
+  | 'withParts'
+  | 'ROOT_ERROR_KEY'
+  | '_getAbortEarly'
+  | '_withAbortEarly';
+
+// A missing or extra key is a compile error
+const SAYS: Record<keyof typeof S, Says> = {
   // Built from other validators: it says which combinator built it
   object: 'object',
   array: 'array',
@@ -21,7 +39,7 @@ const SAYS: Record<string, Says> = {
   emptyAsOptional: 'emptyAsOptional',
   chain: 'chain',
   chainAsync: 'chain',
-  // Checks one value
+  // Checks one value (literal, of a primitive)
   string: 'value',
   number: 'value',
   boolean: 'value',
@@ -81,7 +99,7 @@ const SAYS: Record<string, Says> = {
   whenAsync: 'nothing',
   // Its result can be an object, so it doesn't say it checks one value
   parseJSON: 'nothing',
-  // Builds no validator
+  // Not a validator factory with fixed parts
   validate: 'other',
   is: 'other',
   formatErrors: 'other',
@@ -99,8 +117,8 @@ enum Level {
   Low = 'low',
 }
 
-/** The exports that need an argument to build a validator, each with the least it needs. */
-const BUILD: Record<string, () => unknown> = {
+/** One call for every export that is a validator factory, each with the least it needs. */
+const BUILD: Record<Exclude<keyof typeof S, OtherExports>, () => unknown> = {
   object: () => S.object({ a: S.string() }),
   array: () => S.array(S.string()),
   tuple: () => S.tuple([S.string()]),
@@ -112,28 +130,90 @@ const BUILD: Record<string, () => unknown> = {
   emptyAsOptional: () => S.emptyAsOptional(S.string()),
   chain: () => S.chain(S.string()),
   chainAsync: () => S.chainAsync(S.string()),
+  string: () => S.string(),
+  number: () => S.number(),
+  boolean: () => S.boolean(),
+  date: () => S.date(),
+  bigint: () => S.bigint(),
   literal: () => S.literal('a'),
+  nullable: () => S.nullable(),
   enumValue: () => S.enumValue(Level),
-  parseEnum: () => S.parseEnum(Level),
   stringEnum: () => S.stringEnum(['a']),
-  oneOf: () => S.oneOf(['a']),
+  parseNumber: () => S.parseNumber(),
+  parseBigInt: () => S.parseBigInt(),
+  parseEnum: () => S.parseEnum(Level),
+  parseDate: () => S.parseDate(),
+  parseBool: () => S.parseBool(),
+  parseString: () => S.parseString(),
+  parseISODate: () => S.parseISODate(),
+  parseURL: () => S.parseURL(),
+  parseJSON: () => S.parseJSON(),
+  between: () => S.between(1, 2),
   dateRange: () => S.dateRange(new Date(0), new Date(1)),
+  divisibleBy: () => S.divisibleBy(2),
+  email: () => S.email(),
+  finite: () => S.finite(),
+  futureDate: () => S.futureDate(),
+  integer: () => S.integer(),
+  isoDate: () => S.isoDate(),
+  isoDateTime: () => S.isoDateTime(),
+  isoDuration: () => S.isoDuration(),
+  isoTime: () => S.isoTime(),
+  matches: () => S.matches(true),
+  max: () => S.max(1),
+  maxItems: () => S.maxItems(1),
+  maxLength: () => S.maxLength(1),
+  min: () => S.min(1),
+  minItems: () => S.minItems(1),
+  minLength: () => S.minLength(1),
+  negative: () => S.negative(),
+  nonEmpty: () => S.nonEmpty(),
+  nonZero: () => S.nonZero(),
+  notEmpty: () => S.notEmpty(),
+  oneOf: () => S.oneOf(['a']),
+  pastDate: () => S.pastDate(),
+  pattern: () => S.pattern(/a/),
+  phoneNumber: () => S.phoneNumber(),
+  positive: () => S.positive(),
+  precision: () => S.precision(2),
+  refine: () => S.refine(() => true),
+  refineAsync: () => S.refineAsync(() => Promise.resolve(true)),
+  refineAt: () => S.refineAt('a', () => true, 'message'),
+  refineAtAsync: () => S.refineAtAsync('a', () => Promise.resolve(true), 'message'),
+  todayOrFuture: () => S.todayOrFuture(),
+  transform: () => S.transform((value: string) => value),
+  unique: () => S.unique(),
+  url: () => S.url(),
+  uuid: () => S.uuid(),
   when: () => S.when(() => true, S.minLength(1)),
   whenAsync: () => S.whenAsync(() => true, S.minLength(1)),
 };
 
-const exported = new Map<string, unknown>(Object.entries(S));
+const says = new Map<string, Says>(Object.entries(SAYS));
 
 describe('what each export of the schema entry says', () => {
   test('every export is accounted for', () => {
-    expect([...exported.keys()].toSorted()).toEqual(Object.keys(SAYS).toSorted());
+    expect(Object.keys(S).toSorted()).toEqual(Object.keys(SAYS).toSorted());
   });
 
-  test.each(Object.entries(SAYS).filter(([, says]) => says !== 'other'))('%s says %s', (name, says) => {
-    const build = BUILD[name] ?? (exported.get(name) as () => unknown);
+  test("a call is made for every export that is not 'other', and for no other", () => {
+    const factories = Object.entries(SAYS)
+      .filter(([, said]) => said !== 'other')
+      .map(([name]) => name);
+
+    expect(Object.keys(BUILD).toSorted()).toEqual(factories.toSorted());
+  });
+
+  const cases = Object.entries(BUILD).map(([name, build]): [string, Says | 'missing', () => unknown] => [
+    name,
+    says.get(name) ?? 'missing',
+    build,
+  ]);
+
+  test.each(cases)('%s says %s', (_name, said, build) => {
     const built = build();
 
     expect(typeof built).toBe('function');
-    expect(S.partsOf(built)?.kind ?? 'nothing').toBe(says);
+    expect(S.partsOf(built)?.kind ?? 'nothing').toBe(said);
   });
 });
