@@ -20,7 +20,10 @@ export type SchemaFields = {
 /** A list index, as a path segment. */
 const INDEX = /^\d+$/;
 
-/** The parts that say what a value is made of, not the five kinds that lead to another validator: four wrap one, and a chain is read by its first step. */
+/**
+ * The parts that say what a value is made of, not the five kinds that lead to another validator: four wrap one, and a
+ * chain is read by its first step.
+ */
 type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' | 'chain' }>;
 
 /**

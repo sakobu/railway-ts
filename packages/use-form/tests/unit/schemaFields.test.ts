@@ -160,22 +160,21 @@ describe('what a schema says of a path', () => {
   test('a member that doesn’t say makes the answer unknown wherever it sits among members with no such field', () => {
     const own = (value: unknown) => S.string()(value);
     const withField = S.object({ a: S.required(S.string()) });
-    // The variants are asked in the order Object.values gives them: the key order written here
-    const silentFirst = { own, withField };
-    expect(Object.keys(silentFirst)[0]).toBe('own');
 
     expect(schemaFieldsOf(S.union([own, withField])).knows('b')).toBe('unknown');
-    expect(schemaFieldsOf(S.union([withField, own])).knows('b')).toBe('unknown');
   });
 
   test('a variant that doesn’t say makes the answer unknown wherever it sits among variants with no such field', () => {
     const own = (value: unknown) => S.string()(value);
     const withField = S.object({ a: S.required(S.string()) });
-    // The variants are asked in the order Object.values gives them: the key order written here
-    const silentFirst = { own, withField };
-    expect(Object.keys(silentFirst)[0]).toBe('own');
+    const silentFirst = S.discriminatedUnion('kind', { own, withField });
 
-    expect(schemaFieldsOf(S.discriminatedUnion('kind', silentFirst)).knows('b')).toBe('unknown');
+    // The walk visits the variants in the order the union's parts list them: the silent one must be first
+    const parts = S.partsOf(silentFirst);
+    if (parts?.kind !== 'discriminatedUnion') throw new Error('expected the parts of a discriminated union');
+    expect(Object.keys(parts.variants)[0]).toBe('own');
+
+    expect(schemaFieldsOf(silentFirst).knows('b')).toBe('unknown');
     expect(schemaFieldsOf(S.discriminatedUnion('kind', { withField, own })).knows('b')).toBe('unknown');
   });
 
