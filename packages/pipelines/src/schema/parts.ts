@@ -8,7 +8,8 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
 
 /**
  * What a validator says about itself: which combinator built it, and the validators that combinator was given.
- * `kind` is the combinator's name, but for `tupleOf` (a `tuple`) and `chainAsync` (a `chain`).
+ * `kind` is the combinator's name, but for `tupleOf`, which says an `array` with a `length`, and `chainAsync`, which says
+ * a `chain`.
  *
  * A validator that checks one value says `value`: `string()`, `parseNumber()`, `literal()` and the like. A validator
  * that {@link withParts} built around a function of your own, such as one that debounces a schema, says what you gave
@@ -19,7 +20,7 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  */
 export type SchemaParts =
   | { readonly kind: 'object'; readonly fields: Readonly<Record<string, FieldPart>>; readonly strict: boolean }
-  | { readonly kind: 'array'; readonly item: Part }
+  | { readonly kind: 'array'; readonly item: Part; readonly length?: number }
   | { readonly kind: 'tuple'; readonly items: readonly FieldPart[] }
   | { readonly kind: 'union'; readonly members: readonly Part[] }
   | { readonly kind: 'discriminatedUnion'; readonly field: string; readonly variants: Readonly<Record<string, Part>> }

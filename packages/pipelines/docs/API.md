@@ -1571,13 +1571,16 @@ partsOf(minLength(3)); // undefined
 | -------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `object(fields, { strict })`                                   | `{ kind: 'object', fields, strict }`                             |
 | `array(item)`                                                  | `{ kind: 'array', item }`                                        |
-| `tuple(items)`, `tupleOf(item, n)`                             | `{ kind: 'tuple', items }`, for `tupleOf` the item `n` times     |
+| `tuple(items)`                                                 | `{ kind: 'tuple', items }`                                       |
+| `tupleOf(item, n)`                                             | `{ kind: 'array', item, length: n }`                             |
 | `union(members)`                                               | `{ kind: 'union', members }`                                     |
 | `discriminatedUnion(field, variants)`                          | `{ kind: 'discriminatedUnion', field, variants }`                |
 | `required(inner)`, `optional(inner)`, `emptyAsOptional(inner)` | `{ kind: 'required' \| 'optional' \| 'emptyAsOptional', inner }` |
 | `chain(...steps)`, `chainAsync(...steps)`                      | `{ kind: 'chain', steps }`                                       |
 | a validator that checks one value                              | `{ kind: 'value' }`                                              |
 | `withParts(validator, parts)`                                  | the `parts` you gave it, such as `{ kind: 'wrapper', inner }`    |
+
+`tupleOf` says a length of 0 when `n` is no whole number from 0 to the largest array length (`2 ** 32 - 1`), because its validator accepts no array then.
 
 The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal`, `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseString`, `parseISODate` and `parseURL`. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
 
@@ -1619,7 +1622,7 @@ type SchemaParts =
       readonly fields: Readonly<Record<string, MaybeAsyncValidator<unknown, unknown>>>;
       readonly strict: boolean;
     }
-  | { readonly kind: 'array'; readonly item: MaybeAsyncValidator<never, unknown> }
+  | { readonly kind: 'array'; readonly item: MaybeAsyncValidator<never, unknown>; readonly length?: number }
   | { readonly kind: 'tuple'; readonly items: readonly MaybeAsyncValidator<unknown, unknown>[] }
   | { readonly kind: 'union'; readonly members: readonly MaybeAsyncValidator<never, unknown>[] }
   | {

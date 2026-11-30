@@ -91,6 +91,7 @@ export const asyncInferIsOutput: Equal<InferSchemaType<typeof userAsync>, AsyncO
 // of what the one it was given takes and returns, sync when that one is.
 const said: SchemaParts | undefined = partsOf(user);
 export const userFields: string[] = said?.kind === 'object' ? Object.keys(said.fields) : [];
+export const arrayLength: Equal<Extract<SchemaParts, { kind: 'array' }>['length'], number | undefined> = true;
 const wrapped = withParts((value: unknown, path?: string[]) => user(value, path), { kind: 'wrapper', inner: user });
 export const wrappedIsSync: Equal<typeof wrapped, Validator<unknown, OutputOf<typeof user>>> = true;
 const wrappedAgain = withParts(user, { kind: 'value' });

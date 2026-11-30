@@ -34,29 +34,39 @@ describe('partsOf', () => {
     expect(parts?.kind === 'object' ? Object.isFrozen(parts.fields) : false).toBe(true);
   });
 
-  test('a list says its item, and a tuple its items', () => {
+  test('a list says its item, a tuple its items, and tupleOf a list with a length', () => {
     const item = S.object({ label: S.required(S.string()) });
     const pair = [S.string(), S.number()] as const;
 
     expect(S.partsOf(S.array(item))).toEqual({ kind: 'array', item });
+    const listParts = S.partsOf(S.array(item));
+    expect(listParts !== undefined && 'length' in listParts).toBe(false);
     expect(S.partsOf(S.tuple(pair))).toEqual({ kind: 'tuple', items: [...pair] });
     const count = S.number();
-    expect(S.partsOf(S.tupleOf(count, 3))).toEqual({ kind: 'tuple', items: [count, count, count] });
+    expect(S.partsOf(S.tupleOf(count, 3))).toEqual({ kind: 'array', item: count, length: 3 });
 
     const tuple = S.partsOf(S.tuple(pair));
     expect(tuple?.kind === 'tuple' && Object.isFrozen(tuple.items)).toBe(true);
   });
 
-  test('tupleOf never throws, whatever the length: one that no array has says a tuple of no items', () => {
+  test('tupleOf never throws, whatever the length: one that no array has says a length of 0', () => {
     const count = S.number();
 
     for (const length of [Infinity, 2 ** 32, -1, 2.5, NaN]) {
       const odd = S.tupleOf(count, length);
-      expect(S.partsOf(odd)).toEqual({ kind: 'tuple', items: [] });
+      expect(S.partsOf(odd)).toEqual({ kind: 'array', item: count, length: 0 });
       expect(odd([]).ok).toBe(false);
     }
-    expect(S.partsOf(S.tupleOf(count, 0))).toEqual({ kind: 'tuple', items: [] });
+    expect(S.partsOf(S.tupleOf(count, 0))).toEqual({ kind: 'array', item: count, length: 0 });
     expect(S.tupleOf(count, 0)([]).ok).toBe(true);
+  });
+
+  test('a very large valid length builds at once and says its length', () => {
+    const item = S.number();
+    const big = S.tupleOf(item, 1e9);
+
+    expect(S.partsOf(big)).toEqual({ kind: 'array', item, length: 1e9 });
+    expect(big([1, 2]).ok).toBe(false);
   });
 
   test('a union says its members, and a discriminated union its field and variants', () => {

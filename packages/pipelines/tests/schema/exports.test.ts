@@ -13,7 +13,7 @@ const SAYS: Record<string, Says> = {
   object: 'object',
   array: 'array',
   tuple: 'tuple',
-  tupleOf: 'tuple',
+  tupleOf: 'array',
   union: 'union',
   discriminatedUnion: 'discriminatedUnion',
   required: 'required',
