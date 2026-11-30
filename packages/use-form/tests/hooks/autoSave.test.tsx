@@ -51,17 +51,25 @@ const noBadName: Partial<FormOptions<UserForm>> = {
 };
 
 /**
- * A form fed by `values` and `options` props, auto-saving after `autoSaveDelay`. It builds a new `autoSave` object on
- * every render, as an inline option does. `options` overrides any option, `autoSave` and `onSubmit` included.
+ * The user schema, recording each check it runs. Every submission checks the schema first, so a test whose save never
+ * reaches `onSubmit` can tell from it whether a submission ran.
+ */
+const recordingUserSchema = () => mock((input: unknown) => validate(input, userValidator));
+
+/**
+ * A form fed by `values` and `options` props, auto-saving after `autoSaveDelay`, with `schema`, or else the user
+ * schema. It builds a new `autoSave` object on every render, as an inline option does. `options` overrides any option,
+ * `autoSave` and `onSubmit` included.
  */
 const renderAutoSaveForm = (
   onSubmit: FormOptions<UserForm>['onSubmit'],
   autoSaveDelay: number,
   options?: Partial<FormOptions<UserForm>>,
+  schema: MaybeAsyncValidator<unknown, UserForm> = userValidator,
 ) =>
   renderHook(
     (props: { values: UserForm; options: Partial<FormOptions<UserForm>> }) =>
-      useForm(userValidator, {
+      useForm(schema, {
         initialValues: props.values,
         onSubmit,
         autoSave: { delay: autoSaveDelay },
@@ -262,14 +270,19 @@ describe('autoSave', () => {
     });
 
     test('a form without onSubmit is submitted once per version', async () => {
-      const { result } = renderAutoSaveForm(undefined, delay);
+      const schema = recordingUserSchema();
+      const { result } = renderAutoSaveForm(undefined, delay, {}, schema);
 
       act(() => {
         result.current.setFieldValue('name', 'Jane');
       });
       await sleep(5 * delay);
 
-      expect(result.current.submitCount).toBe(1);
+      // The edit's live check, then the check of the one submission
+      expect(schema.mock.calls.map(([values]) => values)).toEqual([
+        { ...initial, name: 'Jane' },
+        { ...initial, name: 'Jane' },
+      ]);
     });
   });
 
@@ -317,6 +330,172 @@ describe('autoSave', () => {
       });
 
       expect(onSubmit.mock.calls[1]).toEqual([{ ...initial, name: 'Janet' }]);
+    });
+  });
+
+  // A submit attempt is a submission the app asked for with handleSubmit(). It counts once, as soon as the app asked:
+  // it raises submitCount, and marks touched the fields the values hold and the paths of the errors already there. A
+  // submission only auto-save asked for never counts. Auto-save submits only while no submission runs, so it always
+  // starts one: its call joining or waiting behind the app's is driven in the submit scheduler's tests.
+  describe('what counts as a submit attempt', () => {
+    /** What a submit marks, for these values: the fields they hold. */
+    const allTouched = { name: true, email: true, age: true };
+
+    test('a Save click on an auto-save form counts, and marks the fields', async () => {
+      const onSubmit = saving();
+      const { result } = renderAutoSaveForm(onSubmit, delay);
+
+      act(() => {
+        result.current.setFieldValue('name', 'Jane');
+      });
+      await act(() => result.current.handleSubmit());
+
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(result.current.submitCount).toBe(1);
+      expect(result.current.touched).toEqual(allTouched);
+    });
+
+    test('a quiet save doesn’t count, and marks nothing', async () => {
+      const onSubmit = saving();
+      const { result } = renderAutoSaveForm(onSubmit, delay);
+
+      act(() => {
+        result.current.setFieldValue('name', 'Jane');
+      });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      await sleep(delay);
+
+      expect(result.current.submitCount).toBe(0);
+      // What the person touched: live mode marks a field on its first change
+      expect(result.current.touched).toEqual({ name: true });
+    });
+
+    test('a second Save click that shares the first one’s submission doesn’t count again', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
+      const { result } = renderAutoSaveForm(onSubmit, delay);
+
+      act(() => {
+        result.current.setFieldValue('name', 'Jane');
+      });
+      let first!: Promise<unknown>;
+      let second!: Promise<unknown>;
+      act(() => {
+        first = result.current.handleSubmit();
+        second = result.current.handleSubmit();
+      });
+      expect(second).toBe(first);
+      expect(result.current.submitCount).toBe(1);
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await first;
+      });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(result.current.submitCount).toBe(1);
+    });
+
+    test('a Save click that joins a quiet save counts at the click and marks the fields then, once', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
+      const { result } = renderAutoSaveForm(onSubmit, delay);
+
+      act(() => {
+        result.current.setFieldValue('name', 'Jane');
+      });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      expect(result.current.submitCount).toBe(0);
+      expect(result.current.touched).toEqual({ name: true });
+
+      // The same values, while the quiet save runs
+      let click!: Promise<unknown>;
+      act(() => {
+        click = result.current.handleSubmit();
+      });
+      expect(result.current.submitCount).toBe(1);
+      expect(result.current.touched).toEqual(allTouched);
+
+      act(() => {
+        void result.current.handleSubmit();
+      });
+      expect(result.current.submitCount).toBe(1);
+
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await click;
+      });
+      // It shared the quiet save: nothing went out twice
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(result.current.submitCount).toBe(1);
+    });
+
+    test('a Save click with other values while a quiet save runs counts when its submission starts', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
+      const { result } = renderAutoSaveForm(onSubmit, delay);
+
+      act(() => {
+        result.current.setFieldValue('name', 'Jane');
+      });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      act(() => {
+        result.current.setFieldValue('name', 'Janet');
+      });
+      let click!: Promise<unknown>;
+      act(() => {
+        click = result.current.handleSubmit();
+      });
+      // It waits behind the quiet save, and counts when it starts
+      expect(result.current.submitCount).toBe(0);
+      expect(result.current.touched).toEqual({ name: true });
+
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await nextTask();
+      });
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      expect(onSubmit.mock.calls[1]).toEqual([{ ...initial, name: 'Janet' }]);
+      expect(result.current.submitCount).toBe(1);
+      expect(result.current.touched).toEqual(allTouched);
+
+      await act(async () => {
+        saves[1]!.resolve(undefined);
+        await click;
+      });
+      expect(result.current.submitCount).toBe(1);
+    });
+
+    test('after a resetKey switch, the previous record’s Save that waited behind a quiet save counts nothing on the new record', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
+      const { result, rerender } = renderAutoSaveForm(onSubmit, delay, { resetKey: 'a' });
+
+      act(() => {
+        result.current.setFieldValue('name', 'Jane');
+      });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      act(() => {
+        result.current.setFieldValue('name', 'Janet');
+      });
+      act(() => {
+        void result.current.handleSubmit();
+      });
+      expect(result.current.submitCount).toBe(0);
+
+      rerender({ values: initial, options: { resetKey: 'b' } });
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await nextTask();
+      });
+
+      // The Save still went out, for the previous record, and counted where its writes go: nowhere
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      expect(onSubmit.mock.calls[1]).toEqual([{ ...initial, name: 'Janet' }]);
+      expect(result.current.submitCount).toBe(0);
+      expect(result.current.touched).toEqual({});
+
+      await act(async () => {
+        saves[1]!.resolve(undefined);
+        await nextTask();
+      });
+      expect(result.current.submitCount).toBe(0);
     });
   });
 
@@ -465,14 +644,13 @@ describe('autoSave', () => {
       try {
         const boom = new Error('boom');
         const onSubmit = saving();
+        const throwing = mock(() => {
+          throw boom;
+        });
         const { result } = renderAutoSaveForm(onSubmit, delay, {
           // Not live: there the edit's own field check would run the validator first, and its throw reach setFieldValue
           validationMode: 'submit',
-          fieldValidators: {
-            name: () => {
-              throw boom;
-            },
-          },
+          fieldValidators: { name: throwing },
         });
 
         act(() => {
@@ -480,7 +658,8 @@ describe('autoSave', () => {
         });
         await sleep(5 * delay);
 
-        expect(result.current.submitCount).toBe(1);
+        // In submit mode only a submission runs the field validator: one ran
+        expect(throwing).toHaveBeenCalledTimes(1);
         expect(onSubmit).not.toHaveBeenCalled();
         expect(consoleError).toHaveBeenCalledWith('Form submission error:', boom);
       } finally {
@@ -1425,7 +1604,8 @@ describe('autoSave', () => {
 
     test("a held save isn't sent when its values turned invalid during the save", async () => {
       const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
-      const { result } = renderAutoSaveForm(onSubmit, 50);
+      const schema = recordingUserSchema();
+      const { result } = renderAutoSaveForm(onSubmit, 50, {}, schema);
 
       act(() => {
         result.current.setFieldValue('name', 'Jane');
@@ -1440,6 +1620,7 @@ describe('autoSave', () => {
         result.current.setFieldValue('email', 'not-an-email');
       });
       expect(result.current.isValid).toBe(false);
+      const checks = schema.mock.calls.length;
 
       await act(async () => {
         saves[0]!.resolve(undefined);
@@ -1448,7 +1629,8 @@ describe('autoSave', () => {
       await sleep(150);
 
       expect(onSubmit).toHaveBeenCalledTimes(1);
-      expect(result.current.submitCount).toBe(1);
+      // A submission would have checked the schema first, and stopped there: none started
+      expect(schema).toHaveBeenCalledTimes(checks);
     });
 
     test('saves an edit back to the held values once the save settles and the form follows its answer', async () => {
@@ -1772,18 +1954,19 @@ describe('autoSave', () => {
   });
 
   describe('values still validating', () => {
-    /** The user schema, checked after a delay, as a server round trip would be. */
-    const slowUserValidator: MaybeAsyncValidator<unknown, UserForm> = async (values) => {
-      await pause(40);
-      return validate(values, userValidator);
+    /** A form with the user schema, checked after a delay, as a server round trip would be, recording each check. */
+    const renderSlowForm = (onSubmit: (values: UserForm) => Promise<Result<UserForm, ValidationError[]>>) => {
+      const schema = mock(async (values: unknown) => {
+        await pause(40);
+        return validate(values, userValidator);
+      });
+      const rendered = renderHook(() => useForm(schema, { initialValues: initial, onSubmit, autoSave: { delay: 50 } }));
+      return { schema, ...rendered };
     };
-
-    const renderSlowForm = (onSubmit: (values: UserForm) => Promise<Result<UserForm, ValidationError[]>>) =>
-      renderHook(() => useForm(slowUserValidator, { initialValues: initial, onSubmit, autoSave: { delay: 50 } }));
 
     test('a held save waits for the validation of the values it would submit', async () => {
       const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
-      const { result } = renderSlowForm(onSubmit);
+      const { result, schema } = renderSlowForm(onSubmit);
 
       act(() => {
         result.current.setFieldValue('name', 'Jane');
@@ -1797,6 +1980,7 @@ describe('autoSave', () => {
       act(() => {
         result.current.setFieldValue('name', '');
       });
+      const checks = schema.mock.calls.length;
       // The save settles while '' is still being validated
       await act(async () => {
         saves[0]!.resolve(undefined);
@@ -1805,7 +1989,8 @@ describe('autoSave', () => {
       await sleep(150);
 
       expect(onSubmit).toHaveBeenCalledTimes(1);
-      expect(result.current.submitCount).toBe(1);
+      // A submission would have checked the schema first, and stopped there: none started
+      expect(schema).toHaveBeenCalledTimes(checks);
     });
 
     test("an edit whose validation finishes after the form unmounted isn't saved", async () => {
@@ -2043,7 +2228,8 @@ describe('autoSave', () => {
 
     test("a save dropped as stale doesn't come back as an invalid edit once the form is no longer stale", async () => {
       const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
-      const { result, rerender } = renderAutoSaveForm(onSubmit, 50);
+      const schema = recordingUserSchema();
+      const { result, rerender } = renderAutoSaveForm(onSubmit, 50, {}, schema);
 
       act(() => {
         result.current.setFieldValue('name', 'Jane');
@@ -2064,11 +2250,13 @@ describe('autoSave', () => {
       act(() => {
         result.current.setFieldValue('email', 'not-an-email');
       });
+      const checks = schema.mock.calls.length;
       rerender({ values: { ...initial }, options: {} });
       await wait();
 
       expect(onSubmit).toHaveBeenCalledTimes(1);
-      expect(result.current.submitCount).toBe(1);
+      // A submission would have checked the schema first, and stopped there: none started
+      expect(schema).toHaveBeenCalledTimes(checks);
     });
 
     test('an auto-save cancelled as overtaken goes out once the other user undoes their change', async () => {

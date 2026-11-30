@@ -1557,16 +1557,37 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
-   * Runs one submission of the given values: marks every field touched, counts the attempt,
-   * clears server errors, validates, runs the field validators, then calls `onSubmit`.
-   * `handleSubmit` decides when it runs, through the submit scheduler.
+   * Counts a submit attempt: marks touched the fields `values` hold and the paths of the schema and server errors the
+   * form has now, and raises `submitCount`. A submission counts once, when the app asked for it (`submitValues`).
+   *
+   * @param send - The submission's dispatch, which drops the writes once a `resetKey` switch retired its record
+   * @param values - The submission's values
+   */
+  const countAttempt = useCallback(
+    (send: (action: FormAction<TValues>) => void, values: TValues): void => {
+      const { clientErrors, serverErrors } = store.getState();
+      send({
+        type: 'MARK_ALL_TOUCHED',
+        fields: Array.from(
+          new Set([...collectFieldPaths(values), ...Object.keys(clientErrors), ...Object.keys(serverErrors)]),
+        ),
+      });
+      send({ type: 'INCREMENT_SUBMIT_COUNT' });
+    },
+    [store],
+  );
+
+  /**
+   * Runs one submission of the given values: counts the attempt when the app asked for it, clears server errors,
+   * validates, runs the field validators, then calls `onSubmit`. `submitValues` decides when it runs, through the
+   * submit scheduler.
    *
    * It runs the field validators that are on when it reaches them. A check whose validator is switched off before
    * they all end is still waited for, then counts as never run, as the form shows it.
    *
    * The submission belongs to the form state of `generation`. After a `resetKey` reset it still runs
-   * and resolves, but none of its writes land. It then runs the field validators its record had when `handleSubmit`
-   * was called, not the new record's, and every check counts, as a remount's would.
+   * and resolves, but none of its writes land. It then runs the field validators its record had at the call that
+   * hands it its `run` (`submitValues`), not the new record's, and every check counts, as a remount's would.
    *
    * It doesn't call `onSubmit` when the save would overwrite a newer version of the record: one that arrived
    * while it validated and made the form stale or was followed, or a staleness that a running submission hid
@@ -1576,15 +1597,16 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * is logged and resolves to the generic submit error.
    *
    * @param values - The form values to submit
-   * @param generation - The generation current when `handleSubmit` was called
-   * @param staleShown - Whether `isStale` read true when `handleSubmit` was called: the app chose to overwrite
-   * @param validatorsAtCall - The field validators when `handleSubmit` was called, for a record a `resetKey` reset
-   *   retired
+   * @param asked - Whether the app asked for it by the time it starts: it then counts as a submit attempt
+   * @param generation - The generation current at that call
+   * @param staleShown - Whether `isStale` read true at that call: the app chose to overwrite
+   * @param validatorsAtCall - The field validators at that call, for a record a `resetKey` reset retired
    * @returns Promise<Result<TResult, ValidationError[]>> - `onSubmit`'s Result, the validated data, or errors
    */
   const runSubmission = useCallback(
     async (
       values: TValues,
+      asked: boolean,
       generation: number,
       staleShown: boolean,
       validatorsAtCall: ReadonlyMap<FieldPath, RunnableValidator<TValues>>,
@@ -1593,7 +1615,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
 
       // Every statement is inside this try and every step is awaited, so its catch sees every throw and rejection
       try {
-        const { clientErrors, serverErrors, baselineEpoch, lastVersion, otherVersions } = store.getState();
+        const { baselineEpoch, lastVersion, otherVersions } = store.getState();
 
         // Whether the submitted values are still the baseline: a follow of new initialValues or a resetForm()
         // replaces them
@@ -1612,19 +1634,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           return now.isStale || (!isBaseline() && !deepEqual(now.values, values));
         };
 
-        // Mark all fields and error paths as touched (deep)
-        const valuePaths = collectFieldPaths(values);
-        const allPaths = Array.from(
-          new Set([...valuePaths, ...Object.keys(clientErrors), ...Object.keys(serverErrors)]),
-        );
-
-        send({
-          type: 'MARK_ALL_TOUCHED',
-          fields: allPaths,
-        });
-
-        // Increment submit count on every attempt (regardless of validation outcome)
-        send({ type: 'INCREMENT_SUBMIT_COUNT' });
+        // A submission the app asked for counts at its start, whatever its outcome. One auto-save started counts when
+        // the app's call joins it (submitValues), and one only auto-save asked for never does.
+        if (asked) countAttempt(send, values);
 
         // Clear any existing server errors
         send({
@@ -1792,6 +1804,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     [
       store,
       autoSaver,
+      countAttempt,
       checkSchema,
       afterSchemaLands,
       onSubmit,
@@ -1807,8 +1820,35 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
+   * Submits the values the form holds now through the submit scheduler, which shares or follows a submission that is
+   * running. The app's `handleSubmit` asks for its submission, so it counts as a submit attempt (`countAttempt`):
+   * at its start, or, for one auto-save started, at the call that joins it. Auto-save doesn't ask, so its saves
+   * never count.
+   *
+   * @param asks - Whether the app asked: `handleSubmit` does, auto-save doesn't
+   * @returns Promise<Result<TResult, ValidationError[]>> - What the submission this call started or joined resolves to
+   */
+  const submitValues = useCallback(
+    (asks: boolean): Promise<Result<TResult, ValidationError[]>> => {
+      const { generation, isStale, isSubmitting } = store.getState();
+      // What isStale read: a submission running hides it
+      const staleShown = isStale && !isSubmitting;
+      // The record's field validators, for a submission that runs once a resetKey switch retired the record
+      const validatorsAtCall = fieldValidatorsRef.current;
+      return submitSchedulerRef.current.submit(
+        () => store.getState().values,
+        (values, asked) => runSubmission(values, asked, generation, staleShown, validatorsAtCall),
+        // A scheduler holds one record's submissions, so the one this joins writes to this call's generation too
+        asks ? (values) => countAttempt(dispatchIn(generation), values) : undefined,
+      );
+    },
+    [store, runSubmission, countAttempt, dispatchIn],
+  );
+
+  /**
    * Handles form submission using the Railway-oriented programming pattern.
-   * Validates all fields, marks them as touched, and calls onSubmit if validation passes.
+   * Counts a submit attempt, which marks touched the fields the values hold and the paths of the schema and server
+   * errors the form has, then validates, and calls onSubmit if validation passes.
    * Returns a Promise that resolves to a Result and never rejects:
    * - `ok` with `onSubmit`'s `ok` value, or with the validated data when `onSubmit` returns nothing or is absent.
    *   Without `onSubmit`, nothing is saved, so the values stay edits.
@@ -1822,6 +1862,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * While a submission is running, a call with the same values shares its Promise, and a call
    * with changed values submits them once it finishes. Every call with an event calls `preventDefault()`.
+   * Calls that share a submission count once. One that shares an auto-save's counts at the call: an auto-save's
+   * save is no submit attempt.
    *
    * A submission belongs to the record the form held when it was called. After a `resetKey` change it
    * still runs and its Promise still resolves, but none of its results land on the new record's form,
@@ -1868,17 +1910,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const handleSubmit = useCallback(
     (e?: SyntheticEvent): Promise<Result<TResult, ValidationError[]>> => {
       e?.preventDefault();
-      const { generation, isStale, isSubmitting } = store.getState();
-      // What isStale read: a submission running hides it
-      const staleShown = isStale && !isSubmitting;
-      // The record's field validators, for a submission that runs once a resetKey switch retired the record
-      const validatorsAtCall = fieldValidatorsRef.current;
-      return submitSchedulerRef.current.submit(
-        () => store.getState().values,
-        (values) => runSubmission(values, generation, staleShown, validatorsAtCall),
-      );
+      return submitValues(true);
     },
-    [store, runSubmission],
+    [submitValues],
   );
 
   /**
@@ -1947,8 +1981,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * Decides auto-save's next step for the values the store holds now, and takes it. Values that changed start a new
    * version and its delay. Values the form hasn't checked get one schema check per version, and another once a follow
    * or reset starts a new baseline, or a check of other values lands in its place. A throw or rejection from the schema
-   * validator is logged. Otherwise, once nothing holds them, they're submitted through `handleSubmit`. Does nothing
-   * while auto-save is off or unmounted.
+   * validator is logged. Otherwise, once nothing holds them, they're submitted as `handleSubmit` submits, without
+   * asking for the submission, so the save is no submit attempt. Does nothing while auto-save is off or unmounted.
    */
   const runAutoSave = (): void => {
     if (!autoSaver.isOn()) return;
@@ -1971,8 +2005,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     if (step === 'check') {
       runUncalled((requestCheck) => requestCheck());
     } else if (step === 'submit') {
-      // handleSubmit never rejects, and the scheduler's onIdle reports the settle
-      void handleSubmit();
+      // A quiet save: no submit attempt. A submission never rejects, and the scheduler's onIdle reports the settle.
+      // Only ever made while no submission runs (isSubmitting, above), so it starts one.
+      void submitValues(false);
     }
   };
 
@@ -1998,15 +2033,17 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // Error Helper
   // ===========================================================================
 
-  // The form shows every error it has once a submit was attempted, until a reset, always in `mount` mode, and always
-  // while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody sees stops it
-  // saving. Otherwise an error waits for a touch. No list of touched fields decides it then, so an error shows on a
-  // field the values didn't hold when the submit ran, or that only came to exist later, with any schema.
+  // The form shows every error it has once the app attempted a submit, until a reset, always in `mount` mode, and
+  // always while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody sees stops it
+  // saving. An auto-save's own save is no submit attempt (countAttempt), so once auto-save is switched off, an error
+  // waits for a touch again unless the app attempted a submit. Otherwise an error waits for a touch. No list of
+  // touched fields decides it when every error shows, so one shows on a field the values didn't hold when the submit
+  // ran, or that only came to exist later, with any schema.
   const showsEveryError = validateOnMount || autoSaveOn || formState.submitCount > 0;
 
   /**
-   * The error at `key` while it shows: every error once the form shows them all ({@link showsEveryError}), and before
-   * that, once a touched path is at or below any path the error describes. Those are `key` when a server error wins
+   * The error at `key` while it shows: every error while the form shows them all ({@link showsEveryError}), and
+   * otherwise once a touched path is at or below any path the error describes. Those are `key` when a server error wins
    * there, and otherwise `key` and the fields its field validator's check read. `getFieldError` and the array helpers'
    * `getFieldError` both show errors by this one rule.
    */

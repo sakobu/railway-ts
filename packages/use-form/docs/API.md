@@ -369,9 +369,9 @@ const form = useForm(contactSchema, {
 Type: `boolean | AutoSaveOptions`
 Optional, Default: off
 
-Saves the form on its own as the user edits, through [`handleSubmit`](#handlesubmit), as a Save click does. `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
+Saves the form on its own as the user edits, with the submission a Save click runs ([`handleSubmit`](#handlesubmit)), except that its saves aren't submit attempts: they don't raise [`submitCount`](#submitcount) or mark fields touched. `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
 
-While it is on, [`getFieldError`](#getfielderror) shows every error as soon as it exists, as in `mount` mode. A form that saves on its own has no Save press to reveal an error, and an error nobody sees stops it saving.
+While it is on, [`getFieldError`](#getfielderror) shows every error as soon as it exists, as in `mount` mode. A form that saves on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit.
 
 It saves the current values once all of these hold: they have unsaved edits, they haven't gone out already, `delay` ms have passed since they last changed, the form's latest schema check passed them and the form shows them valid, the form isn't stale, and no submission is running. Whichever comes true last, it saves then. Switching off a field validator, or `clearServerErrors()`, is enough to send values their errors held. Values the schema rejected aren't sent, even with no error shown, until a later check passes them.
 
@@ -379,7 +379,7 @@ Values that reached `onSubmit`, or made the submission throw, aren't sent again 
 
 It pauses while `isStale` is true, and sends the edits made meanwhile once that clears.
 
-A Save click that is running holds it. Once that Save settles, auto-save decides again, and skips the values the Save just sent.
+A Save click that is running holds it. Once that Save settles, auto-save decides again, and skips the values the Save just sent. A Save click while auto-save is saving the same values shares that save, and counts as a submit attempt at the click.
 
 In `blur`, `submit` and `mount` modes it checks the schema once the delay ends. Field validators run in the save itself.
 
@@ -437,7 +437,7 @@ form.touched.email; // true
 form.touched.password; // false
 ```
 
-A submit, and `mount` mode, mark the fields the values hold then. It isn't what decides whether an error shows once a submit was attempted, in `mount` mode, or with `autoSave` on: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list.
+A submit marks the fields the values hold then and the paths of the schema and server errors the form already has. `mount` mode marks the fields the values hold. An auto-save's save marks nothing. It isn't what decides whether an error shows once a submit was attempted, in `mount` mode, or with `autoSave` on: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list.
 
 ### errors
 
@@ -588,7 +588,7 @@ A server error stays visible until the user changes the field, even if client va
 
 Type: `number`
 
-Number of times the form has been submitted (via handleSubmit), auto-save's submissions included. `resetForm()` and a `resetKey` change set it back to 0.
+The number of submit attempts: submissions the app asked for with [`handleSubmit()`](#handlesubmit), whether they passed or not, each counted as it starts. Calls that share a submission, as a double click does, count once. An auto-save's save doesn't count and marks no field touched, unless a `handleSubmit()` shares it while it runs: it then counts at that call. `resetForm()` and a `resetKey` change set it back to 0.
 Useful in `submit` mode for patterns like `submitCount === 0 || form.isValid`. Once it is above 0, [`getFieldError`](#getfielderror) shows every error.
 
 ```typescript
@@ -759,7 +759,7 @@ handleSubmit(e?: SyntheticEvent): Promise<Result<TResult, ValidationError[]>>
 
 **Overlapping submits:**
 
-- Same values as the running submission: the call shares its promise, so `onSubmit` does not run twice on a double-click during a slow request.
+- Same values as the running submission: the call shares its promise, so `onSubmit` does not run twice on a double-click during a slow request. The submission counts as one submit attempt, and when auto-save started it, it counts at the first call that shares it (step 2).
 - Different values: the call waits for the running submission, then submits the latest values. At most one follow-up waits, and it submits the values as they are when it starts, so edits made while it waits are included.
 
 **A save that would overwrite a newer version isn't sent.** Just before `onSubmit`, the submission checks whether a newer `initialValues` arrived that it would overwrite:
@@ -776,7 +776,7 @@ Then `onSubmit` isn't called, and `handleSubmit` resolves to `err([{ path: [], m
 **What it does:**
 
 1. Calls `preventDefault` on the event (if provided)
-2. Marks all fields as touched, and counts the attempt in [`submitCount`](#submitcount): from then on every error shows as soon as it exists (see [`getFieldError`](#getfielderror))
+2. Counts the attempt in [`submitCount`](#submitcount), and marks touched the fields the values hold and the paths of the schema and server errors the form already has: from then on every error shows as soon as it exists (see [`getFieldError`](#getfielderror)). A submission counts once, however many calls share it
 3. Clears existing server errors
 4. Runs schema validation (awaits if async). Its errors show, or a pass clears those of an earlier attempt, unless a check of newer values started meanwhile, as typing starts one
 5. If schema passes, runs the field validators that are on when it gets there, in parallel. Their checks show in `validatingFields` and `isValidating` until an edit, a follow or a reset changes the values they check: such a check ends in the form at once, and the submit still waits for it. Each result shows unless a check of that field started after the submit did. A check whose validator is switched off before it ends is still waited for, then counts as never run.
@@ -817,7 +817,7 @@ Reset form to initial values and clear errors.
 resetForm(): void
 ```
 
-It resets to the `initialValues` passed in the latest render, and sets `submitCount` back to 0, so an error waits for a touch again until the next submit. In `mount` mode it then validates and marks every field touched, as on mount, and the errors show.
+It resets to the `initialValues` passed in the latest render, and sets `submitCount` back to 0. In `submit`, `blur` and `live` modes with `autoSave` off, an error then waits for a touch again until the next submit. In `mount` mode it then validates and marks every field touched, as on mount, and every error shows. While `autoSave` is on, every error shows as soon as it exists, as before the reset.
 
 **Example:**
 
@@ -832,7 +832,7 @@ It resets to the `initialValues` passed in the latest render, and sets `submitCo
 
 Returns the error message for a field path, while it shows.
 
-**Once a submit was attempted, every error shows as soon as it exists**, until `resetForm()` or a [`resetKey`](#resetkey) change: also one on a field the values didn't hold when the submit ran, such as a required `address.city` once only the zip was typed, and one on a row added since. A submit that passed counts. In `mount` mode, and while [`autoSave`](#autosave) is on, every error shows from the start: neither has a Save press to reveal one. This holds with every schema.
+**Once a submit was attempted, every error shows as soon as it exists**, until `resetForm()` or a [`resetKey`](#resetkey) change: also one on a field the values didn't hold when the submit ran, such as a required `address.city` once only the zip was typed, and one on a row added since. A submit attempt is a submission the app asked for with [`handleSubmit()`](#handlesubmit), and one that passed counts. An auto-save's save is not one (see [`submitCount`](#submitcount)). Every error also shows from the start in `mount` mode, which shows a record's errors upfront, and while [`autoSave`](#autosave) is on, since an auto-save form has no Save press to reveal one. This holds with every schema.
 
 Otherwise an error is gated on user interaction:
 
@@ -849,7 +849,7 @@ Otherwise an error is gated on user interaction:
   the array helpers' `getFieldError` apply this: reading
   `touched.slug && errors.slug` yourself doesn't.
 
-Eliminates the common `touched[field] ? errors[field] : undefined` boilerplate. A gate of your own needs the submit count too, since [`touched`](#touched) lists only the fields the values held: `(form.touched.email || form.submitCount > 0) && form.errors.email`. In `mount` mode or with `autoSave` on, show it always.
+Eliminates the common `touched[field] ? errors[field] : undefined` boilerplate. A gate of your own needs the submit count too. A submit marks the fields the values hold and the paths of the schema and server errors the form already has, so [`touched`](#touched) misses an error the submit's own check finds on a field the values don't hold, and one on a field that comes to exist later: `(form.touched.email || form.submitCount > 0) && form.errors.email`. In `mount` mode or with `autoSave` on, show it always.
 
 ```typescript
 getFieldError<TField extends ExtractFieldPaths<TValues>>(

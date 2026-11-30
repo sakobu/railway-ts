@@ -83,9 +83,11 @@ export interface FormState<TValues extends Record<string, unknown>> {
   /**
    * Record of which fields have been interacted with by the user.
    * A field is marked as touched when it loses focus (onBlur) or when the user
-   * changes its value, depending on the validation mode. A submit, and `mount` mode,
-   * mark the fields the values hold then. Once a submit was attempted, it isn't what
-   * decides whether an error shows: {@link submitCount} is.
+   * changes its value, depending on the validation mode. A submit marks the fields the
+   * values hold then and the paths of the schema and server errors the form already has,
+   * and `mount` mode marks the fields the values hold. An auto-save's save marks nothing.
+   * It isn't what decides whether an error shows once a submit was attempted, in `mount`
+   * mode, or while `autoSave` is on: `getFieldError` then shows every error.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -132,9 +134,10 @@ export interface FormState<TValues extends Record<string, unknown>> {
   checks: ChecksState;
 
   /**
-   * Number of times the form has been submitted (via handleSubmit), auto-save's submissions included.
-   * Incremented at the start of each submission attempt, regardless of validation outcome, and back
-   * to 0 on `resetForm()` or a `resetKey` change. Once it is above 0, `getFieldError` shows every error.
+   * The number of submit attempts: submissions the app asked for with `handleSubmit`, whatever their
+   * outcome, each counted as it starts. Calls that share a submission count once. An auto-save's save
+   * doesn't count, unless a `handleSubmit` call shares it while it runs: it then counts at that call.
+   * Back to 0 on `resetForm()` or a `resetKey` change. Once it is above 0, `getFieldError` shows every error.
    * Useful in submit mode for patterns like `submitCount === 0 || form.isValid`.
    */
   submitCount: number;
@@ -419,7 +422,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
   savedValues?: ((result: TResult) => NoInfer<TValues>) | undefined;
 
   /**
-   * Saves the form on its own as the user edits, through `handleSubmit`, as a Save click does. Off by default.
+   * Saves the form on its own as the user edits, with the submission a Save click (`handleSubmit`) runs, except that
+   * its saves aren't submit attempts: they don't raise `submitCount` or mark fields touched. Off by default.
    * `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
    *
    * 1. It saves the current values as soon as the last of these holds: they have unsaved edits, they haven't gone out
@@ -432,7 +436,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *    `handleSubmit()`.
    * 3. It pauses while `isStale`, and sends the edits made meanwhile once that clears.
    * 4. A Save click that is running holds it, and once that Save settles it decides again, skipping the values the
-   *    Save just sent.
+   *    Save just sent. A Save click while it is saving the same values shares that save, and counts as a submit
+   *    attempt at the click.
    * 5. In `blur`, `submit` and `mount` modes it checks the schema once the delay ends, and field validators run in the
    *    save itself.
    * 6. It saves only values that differ from `initialValues` (`isDirty`), so pass what was saved back in as
@@ -445,7 +450,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *    `form.isDirty || form.isSubmitting`.
    * 8. A new `delay` applies from the next change, and a delay already running keeps its length.
    * 9. While it is on, `getFieldError` shows every error as soon as it exists, as in `mount` mode. A form that saves
-   *    on its own has no Save press to reveal an error, and an error nobody sees stops it saving.
+   *    on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched
+   *    off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit.
    *
    * @example
    * // Saves half a second after the user stops typing. The saved record comes back as initialValues.
@@ -1493,7 +1499,12 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /** Current values of all form fields. */
   values: TValues;
 
-  /** Record of which fields have been interacted with by the user. A submit, and `mount` mode, mark the fields the values hold then. */
+  /**
+   * Record of which fields have been interacted with by the user. A submit marks the fields the values hold then and
+   * the paths of the schema and server errors the form already has, and `mount` mode marks the fields the values hold.
+   * An auto-save's save marks nothing. It isn't what decides whether an error shows once a submit was attempted, in
+   * `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
+   */
   touched: Readonly<Record<FieldPath, boolean>>;
 
   /** Merged validation errors (server errors take precedence over field errors, which take precedence over client errors). */
@@ -1559,7 +1570,11 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    */
   isStale: boolean;
 
-  /** Number of times the form has been submitted via `handleSubmit`. Once it is above 0, `getFieldError` shows every error. */
+  /**
+   * The number of submit attempts: submissions the app asked for with `handleSubmit`, whatever their outcome. Calls
+   * that share a submission count once, and an auto-save's save doesn't count unless a `handleSubmit` call shares it.
+   * Once it is above 0, `getFieldError` shows every error.
+   */
   submitCount: number;
 
   // Field management
@@ -1623,8 +1638,9 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   // Form actions
 
   /**
-   * Validates all fields, marks them as touched, and calls `onSubmit` if valid. Resolves to a Railway `Result`
-   * and never rejects:
+   * Counts a submit attempt (`submitCount`), which marks touched the fields the values hold and the paths of the
+   * schema and server errors the form has, then validates all fields and calls `onSubmit` if valid. Calls that share
+   * a submission count once. Resolves to a Railway `Result` and never rejects:
    * - `ok` with `onSubmit`'s `ok` value, or with the values when `onSubmit` returns nothing or is absent. Without
    *   `onSubmit`, nothing is saved, so the values stay edits.
    * - `err` with the validation errors, or with `onSubmit`'s `err`. When a failed check read values the form no
@@ -1672,8 +1688,10 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * Returns the error message for a field while it shows, otherwise `undefined`.
    *
    * Once a submit was attempted (`submitCount > 0`), every error shows as soon as it exists, until `resetForm()` or a
-   * `resetKey` change: also one on a field the values didn't hold when the submit ran, or on a row added since. In
-   * `mount` mode, and while `autoSave` is on, every error shows from the start.
+   * `resetKey` change: also one on a field the values didn't hold when the submit ran, or on a row added since. A
+   * submit attempt is a submission the app asked for with `handleSubmit`; an auto-save's save is not one. Every error
+   * also shows from the start in `mount` mode, which shows a record's errors upfront, and while `autoSave` is on, since
+   * an auto-save form has no Save press to reveal one.
    *
    * Otherwise an error shows once the field or a field inside it is touched. A field validator's error also shows
    * once any field its check read is touched, its own or one it lists with `withDeps`. A schema or server error at the
