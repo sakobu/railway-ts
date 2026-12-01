@@ -350,12 +350,20 @@ describe('setValueByPath', () => {
     });
 
     test('a parent that is null is created the same way', () => {
-      const given: Priced = { prices: null };
+      const priced: Priced = { prices: null };
+      const listed: { items?: Array<{ name: string }> | null } = { items: null };
 
-      const result = setValueByPath(given, 'prices.101', 5, ['object']);
+      const object = setValueByPath(priced, 'prices.101', 5, ['object']);
+      // A null that were copied would give an object here: it is created as the list it is said to be
+      const list = setValueByPath(listed, 'items.0.name', 'x', ['list', 'object']);
+      // Where nothing is said, it is created from the next segment, as a missing parent is
+      const unsaid = setValueByPath(listed, 'items.0.name', 'x');
 
-      expect(result).toEqual({ prices: { '101': 5 } });
-      expect(Array.isArray(result.prices)).toBe(false);
+      expect(object).toEqual({ prices: { '101': 5 } });
+      expect(Array.isArray(object.prices)).toBe(false);
+      expect(list).toEqual({ items: [{ name: 'x' }] });
+      expect(Array.isArray(list.items)).toBe(true);
+      expect(Array.isArray(unsaid.items)).toBe(true);
     });
 
     test('a missing parent it says is a list is a list, as before', () => {

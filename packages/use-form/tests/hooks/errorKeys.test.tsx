@@ -289,7 +289,7 @@ describe('a parent that isn’t in the values is created as what the schema says
     expect(Array.isArray(result.current.values.prices)).toBe(false);
   });
 
-  test('an object that may be null, and is null in the values, is created as an object', () => {
+  test('a write under an object that may be null, and is null in the values, stores an object, not a list', () => {
     const nullable = S.object({ prices: S.union([S.object({ 101: S.required(S.number()) }), S.nullable()]) });
     const { result } = renderHook(() => useForm(nullable, { initialValues: { prices: null } }));
 

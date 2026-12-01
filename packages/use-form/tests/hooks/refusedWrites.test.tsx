@@ -873,7 +873,8 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
             .onBlur(),
         );
       }
-      // A sub-field that is neither a string nor a number, which names an index, names no field either
+      // A sub-field that is neither a string, which is a path, nor a number or a bigint, which names an index when it
+      // is a whole number from 0 up, names no field either, and logs the empty-path line
       for (const sub of [undefined, null, {}, Symbol('sub')]) {
         const items = () => result.current.arrayHelpers('items');
         expect(items().getFieldError(0, sub as never)).toBeUndefined();
