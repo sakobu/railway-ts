@@ -823,7 +823,7 @@ Reset form to initial values and clear errors.
 resetForm(): void
 ```
 
-It resets to the `initialValues` passed in the latest render, and sets `submitCount` back to 0. In `submit`, `blur` and `live` modes with `autoSave` off, an error then waits for a touch again until the next submit. In `mount` mode it then validates and marks every field touched, as on mount, and every error shows. While `autoSave` is on, every error shows as soon as it exists, as before the reset.
+It resets to the `initialValues` passed in the latest render, and sets `submitCount` back to 0. In `submit`, `blur` and `live` modes with `autoSave` off, an error then waits for a touch again until the next submit. In `mount` mode it then validates and marks the fields the values hold touched, as on mount, and every error shows. While `autoSave` is on, every error shows as soon as it exists, as before the reset.
 
 **Example:**
 
@@ -1245,7 +1245,7 @@ arrayHelpers<TField extends keyof TValues & string>(
 
 **Returns:** `ArrayHelpers` object with methods and field binding helpers.
 
-The helpers that change the list (`push`, `insert`, `remove`, `swap` and `replace`) take a field that is missing or `null` as an empty list. On a field that holds anything else, such as a number, an object or a string, they change nothing and log once per path, with every schema: `useForm: "<path>" holds no list, so the write was ignored.`
+The helpers that change the list (`push`, `insert`, `remove`, `swap` and `replace`) take a field with nothing in it, one that is missing, `null` or `''`, as an empty list. On a field that holds anything else, such as a number (`0` included), a boolean (`false` included), an object or a string with text, they change nothing and log once per path, with every schema: `useForm: "<path>" holds no list, so the write was ignored.`
 
 **Example:**
 

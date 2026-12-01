@@ -492,8 +492,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *   Best for reducing visual noise until user finishes with a field.
    *
    * - **"mount"**: Validate on mount and mark the fields the values hold as touched immediately, and again when the
-   *   form follows new `initialValues` or `resetKey` changes. No validation on change/blur. Every error shows from the
-   *   start. Best for displaying an existing record with validation errors visible upfront.
+   *   form follows new `initialValues`, on `resetForm()`, and when `resetKey` changes. No validation on change/blur.
+   *   Every error shows from the start. Best for displaying an existing record with validation errors visible upfront.
    *
    * - **"submit"**: Validate when a submit is attempted; besides, auto-save checks before it saves, and a record that
    *   arrives is checked as `initialValues` describes. A submit marks touched the fields the values hold and the
@@ -1696,7 +1696,7 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
 
   /**
    * Resets the form to its initial state — clears all values, errors, and touched state. In `mount` mode it then
-   * validates and marks every field touched, as on mount.
+   * validates and marks the fields the values hold touched, as on mount.
    *
    * @example
    * form.resetForm();
@@ -1836,9 +1836,9 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
 
   /**
    * Returns helper functions for managing array fields — add, remove, reorder, and bind HTML elements to items.
-   * The helpers that change the list take a field that is missing or `null` as an empty list. On a field that holds
-   * anything else they change nothing and log once per path: `useForm: "<path>" holds no list, so the write was
-   * ignored.`
+   * The helpers that change the list take a field with nothing in it, one that is missing, `null` or `''`, as an empty
+   * list. On a field that holds anything else, `0` and `false` included, they change nothing and log once per path:
+   * `useForm: "<path>" holds no list, so the write was ignored.`
    *
    * @example
    * const helpers = form.arrayHelpers("contacts");
