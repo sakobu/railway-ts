@@ -53,7 +53,7 @@ import type {
 export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string = ExtractFieldPaths<TItem>>(
   field: FieldPath,
   arrayValue: TItem[],
-  listForWrite: () => TItem[] | undefined,
+  listForWrite: () => readonly unknown[] | undefined,
   setFieldValue: (field: FieldPath, value: unknown) => void,
   getFieldProps: (field: string) => NativeFieldProps,
   getSelectFieldProps: (field: string) => NativeSelectProps,

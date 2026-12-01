@@ -387,6 +387,9 @@ const lineKey = (segments: readonly string[]): string => JSON.stringify(segments
  */
 const noListMessage = (path: FieldPath): string => `useForm: "${path}" holds no list, so the write was ignored.`;
 
+/** Whether a value is a list: its items are whatever it holds, so they read as `unknown`, not `any`. */
+const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
+
 /**
  * Logs `message` the first time `key` is logged into `seen`, and nothing after.
  *
@@ -2496,11 +2499,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       // The field's latest list, for a helper that changes it: a field with nothing in it (missing, `null` or `''`)
       // starts one. A path with no segment, or a field that holds anything else, gives none, and the write is ignored
       // and logged once.
-      const listForWrite = (): TItem[] | undefined => {
+      const listForWrite = (): readonly unknown[] | undefined => {
         if (namesNoField(field)) return undefined;
-        const held = getValueByPath<TValues, TItem[] | ''>(store.getState().values, field);
+        const held = getValueByPath(store.getState().values, field);
         if (held == null || held === '') return [];
-        if (Array.isArray(held)) return held;
+        if (isList(held)) return held;
         logOnce(holdsNoList, lineKey(pathSegments(field)), noListMessage(field));
         return undefined;
       };

@@ -55,8 +55,9 @@ const twice = [unionTwice, (member: Check): Check => S.discriminatedUnion('kind'
 describe('what a schema says of a path', () => {
   const fields = schemaFieldsOf(userSchema);
 
-  test('a railway schema can be asked', () => {
-    expect(fields.canAsk).toBe(true);
+  test('a railway schema can be asked: it says what it is, and which keys it has none at', () => {
+    expect(fields.holds([])).toBe('object');
+    expect(fields.knows('nmae')).toBe('none');
   });
 
   test('every path of the schema’s type is a field the schema has', () => {
@@ -221,6 +222,16 @@ describe('what a schema says of a path', () => {
     }
   });
 
+  test('a validator met again with a different part of the path left is walked again', () => {
+    const v = S.object({ a: S.optional(S.string()), q: S.optional(S.number()) });
+    const fields = schemaFieldsOf(S.object({ p: S.optional(S.union([v, S.object({ q: v })])) }));
+
+    // The first member meets `v` with `q.a` left, where `q` holds one value; the second meets it again with `a` left
+    expect(fields.knows('p.q.a')).toBe('field');
+    expect(fields.knows('p.q.q')).toBe('field');
+    expect(fields.knows('p.q.z')).toBe('none');
+  });
+
   test('a path no member of nested unions has visits a validator the unions name twice once', () => {
     for (const make of twice) {
       const leaf = counted({ kind: 'object', fields: { a: S.string() }, strict: true });
@@ -302,7 +313,7 @@ describe('where a schema doesn’t say', () => {
     ];
 
     for (const said of silent) {
-      expect(said.canAsk).toBe(false);
+      expect(said.holds([])).toBeUndefined();
       expect(said.knows('name')).toBe('unknown');
     }
   });
@@ -310,22 +321,21 @@ describe('where a schema doesn’t say', () => {
   test('a schema that holds one value can be asked, and has no field', () => {
     const text = schemaFieldsOf(S.chain(S.string(), S.minLength(1)));
 
-    expect(text.canAsk).toBe(true);
     expect(text.knows('name')).toBe('none');
   });
 
   test('a function around a schema says nothing, and withParts builds one that says it wraps the schema', () => {
     // As a debounce helper returns: a new function that calls the schema
     const around = (value: unknown, path?: string[]) => userSchema(value, path);
-    expect(schemaFieldsOf(around).canAsk).toBe(false);
+    expect(schemaFieldsOf(around).holds([])).toBeUndefined();
     expect(schemaFieldsOf(around).knows('nmae')).toBe('unknown');
 
     const said = schemaFieldsOf(S.withParts(around, { kind: 'wrapper', inner: userSchema }));
-    expect(said.canAsk).toBe(true);
+    expect(said.holds([])).toBe('object');
     expect(said.knows('address.city')).toBe('field');
     expect(said.knows('nmae')).toBe('none');
     // the function itself is as it was
-    expect(schemaFieldsOf(around).canAsk).toBe(false);
+    expect(schemaFieldsOf(around).knows('nmae')).toBe('unknown');
   });
 
   test('parts set by hand with no body can’t be asked, and asking never throws', () => {
@@ -336,7 +346,7 @@ describe('where a schema doesn’t say', () => {
       const broken = Object.assign((value: unknown) => S.string()(value), { [key]: parts });
 
       const alone = schemaFieldsOf(broken);
-      expect(alone.canAsk).toBe(false);
+      expect(alone.holds([])).toBeUndefined();
       expect(alone.knows('x')).toBe('unknown');
 
       const inside = schemaFieldsOf(S.object({ inside: broken }));
@@ -358,7 +368,7 @@ describe('where a schema doesn’t say', () => {
     // toStandardSchema() returns an object around the schema, for other libraries: the form can't ask it
     const converted = schemaFieldsOf(S.toStandardSchema(userSchema));
 
-    expect(converted.canAsk).toBe(false);
+    expect(converted.holds([])).toBeUndefined();
     expect(converted.knows('nmae')).toBe('unknown');
   });
 });
@@ -464,7 +474,7 @@ describe('what a schema says a value is', () => {
     expect(schemaFieldsOf(own).holds([])).toBeUndefined();
   });
 
-  test('a validator that nested unions name twice is visited once, above the path and where it ends', () => {
+  test('nested unions are walked, and asked what they hold, once for each validator, above the path and where it ends', () => {
     for (const make of twice) {
       // Above the path: the leaf has the field, below unions of it
       const above = counted({ kind: 'object', fields: { a: S.optional(city) }, strict: true });
@@ -482,6 +492,15 @@ describe('what a schema says a value is', () => {
     // Each union asks what its members hold, and its two members are one: one visit to the leaf. Without that, it is
     // visited 2 ** 12 times.
     expect(at.count.reads).toBe(1);
+
+    // Where the path ends, members that differ but hold the same one below: the union below, and it made optional
+    const shared = counted({ kind: 'object', fields: {}, strict: true });
+    const differing = nest(shared.validator, 12, (member) => S.union([member, S.optional(member)]));
+
+    expect(schemaFieldsOf(S.object({ f: differing })).holds(['f'])).toBe('object');
+    // What each validator holds is asked once per call: the leaf is read as a member, and once more through the
+    // optional() around it. Without that, each union asks both members all the way down: 2 ** 12 reads.
+    expect(shared.count.reads).toBe(2);
   });
 
   test('a key is taken as one key, whatever characters it holds', () => {

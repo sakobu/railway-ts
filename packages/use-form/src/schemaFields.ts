@@ -9,8 +9,6 @@ export type Known = 'field' | 'none' | 'unknown';
 
 /** What a form learns by asking its schema. */
 export type SchemaFields = {
-  /** Whether the schema says anything: a railway schema does, another library's or a validator of your own doesn't. */
-  canAsk: boolean;
   /**
    * What the schema says of a path, in dot or bracket notation. A path with no segment, such as `''`, ends at the
    * schema itself, a validator, so it is a field there with every schema. The form doesn't ask: it refuses a write
@@ -136,9 +134,21 @@ const agree = (a: Holds, b: Holds): Holds => (a === 'none' || a === b ? b : b ==
  * What a validator holds: a list for `array()`, `tupleOf()` and `tuple()`, an object for `object()` and
  * `discriminatedUnion()`, read through what wraps them ({@link shapeOf}). A union holds what its members agree on
  * ({@link agree}), so `union([object(…), nullable()])` holds an object.
+ *
+ * `asked` keeps each validator's answer for one call, since what a validator says never changes. So a validator that
+ * nested unions reach many times, as a member and made optional, say, is asked once, and the call is linear in the
+ * schema's size.
  */
-const heldBy = (validator: unknown): Holds => {
-  const shape = shapeOf(validator);
+const heldBy = (validator: unknown, asked: Map<unknown, Holds>): Holds => {
+  const known = asked.get(validator);
+  if (known !== undefined) return known;
+  const held = heldByShape(shapeOf(validator), asked);
+  asked.set(validator, held);
+  return held;
+};
+
+/** What a validator holds, from what it is made of ({@link heldBy}). */
+const heldByShape = (shape: Shape | undefined, asked: Map<unknown, Holds>): Holds => {
   if (shape === undefined) return 'unknown';
   switch (shape.kind) {
     case 'array':
@@ -150,9 +160,8 @@ const heldBy = (validator: unknown): Holds => {
       return 'object';
     }
     case 'union': {
-      // A member named twice is asked once: the same answer again agrees with itself, and adds nothing
       let held: Holds = 'none';
-      for (const member of new Set(shape.members)) held = agree(held, heldBy(member));
+      for (const member of shape.members) held = agree(held, heldBy(member, asked));
       return held;
     }
     case 'value': {
@@ -177,16 +186,16 @@ export const schemaFieldsOf = (schema: unknown): SchemaFields => {
     return first.value ? 'unknown' : 'none';
   };
   return {
-    canAsk: shapeOf(schema) !== undefined,
     knows: (path) => knowsKeys(pathSegments(path)),
     knowsKeys,
     holds: (keys) => {
       // What the validators at the path agree they hold, unless a part on the way doesn't say what is below it
       const walk = validatorsAt(schema, keys);
+      const asked = new Map<unknown, Holds>();
       let held: Holds = 'none';
       let step = walk.next();
       while (!step.done) {
-        held = agree(held, heldBy(step.value));
+        held = agree(held, heldBy(step.value, asked));
         step = walk.next();
       }
       return !step.value && (held === 'list' || held === 'object') ? held : undefined;
