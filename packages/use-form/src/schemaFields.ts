@@ -79,6 +79,11 @@ const said = (held: Holds | undefined): ContainerKind | undefined =>
 /**
  * What one walk of a schema keeps as it goes. The walk takes the keys one at a time, and a depth is how many it has
  * taken: the validators at depth `d` are the ones the first `d` keys lead to, and below a union, its members too.
+ *
+ * What each depth holds (`held`), and the answers kept in `met`, are whole only when the walk doesn't stop early. One
+ * that stops at the first field it finds (`firstField`) can stop inside a union, and that union's answer then covers
+ * only the members it visited before the stop. Nothing reads them then: that walk is asked only whether it found a
+ * field.
  */
 type Walk = {
   readonly keys: readonly string[];
@@ -125,7 +130,11 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
 
 /**
  * Takes `key` below a validator at `depth`, once per validator and depth (`met`), and returns what the validator holds.
- * It is marked before it is walked, so it is walked once even when it is met again inside its own walk.
+ *
+ * It is marked as met before it is walked, so one met again inside its own walk, at the same depth, isn't walked again.
+ * That matters only for parts set by hand under the key that name themselves, which are out of contract: a validator
+ * built by the package's combinators or by withParts names only validators that were there before it, so it is never
+ * met inside its own walk. With the mark, such parts end the walk; without it, they overflow the stack.
  */
 const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
   const met = (walk.met[depth] ??= new Map<unknown, Holds>());
@@ -182,6 +191,9 @@ const takeBelow = (shape: Shape | undefined, key: string, depth: number, walk: W
       return held;
     }
     case 'discriminatedUnion': {
+      // Its variants are walked, so a field below one is found and the parents below them count, but what each one
+      // holds is dropped: the union holds an object whatever its variants say, since it picks one by a field of the
+      // object it is given
       for (const variant of Object.values(shape.variants)) {
         if (isDone(walk)) break;
         take(variant, key, depth, walk);
