@@ -1544,7 +1544,7 @@ The Standard Schema v1 interface type. Re-exported for type annotations.
 
 ### What a Schema Says
 
-A validator built by a combinator says which combinator built it and the validators it was given. It is still a plain function, and runs as before: what it says sits under a symbol key, so `Object.keys`, spread and `JSON.stringify` don't see it. `@railway-ts/use-form` reads it to learn which fields a schema has.
+A validator built by a combinator says which combinator built it and the validators it was given. It is a plain function, and what it says changes nothing about how it runs: what it says sits under a symbol key, so `Object.keys`, spread and `JSON.stringify` don't see it. `@railway-ts/use-form` reads it to learn which fields a schema has.
 
 #### `partsOf`
 

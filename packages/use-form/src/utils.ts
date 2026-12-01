@@ -171,8 +171,8 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
 
 /**
  * A field validator's input at `path`: the value there, as {@link getValueByPath} reads it, except that a path with
- * no segment is the whole of `values`. A validator keyed `''`, or one that lists `''` with `withDeps`, has always read
- * the values so. The types reject both unless the values type has an index signature, such as `Record<string, string>`.
+ * no segment is the whole of `values`. A validator keyed `''`, or one that lists `''` with `withDeps`, reads the values
+ * so. The types reject both unless the values type has an index signature, such as `Record<string, string>`.
  * Only the field checks read through here: every other reader takes such a path as a field that isn't there.
  *
  * @param values - The values the check reads
