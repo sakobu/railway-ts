@@ -99,9 +99,9 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
 ): ArrayHelpers<TItem, TFieldPaths> => {
   // The path of a field in an item: the list path, the index and the sub-field joined with dots. The index is a whole
   // number from 0 up or a string of digits, written as it prints; the sub-field is a string, which is a path below the
-  // item, or a whole number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). Only untyped
-  // code passes anything else. The parts are judged in order, the list path first, and the first that names no field
-  // decides:
+  // item, or a whole number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). The types
+  // take any number as the index, `-1` and `NaN` included; anything else only untyped code passes. The parts are
+  // judged in order, the list path first, and the first that names no field decides:
   // - a list path that names none (no segment, or not a string), or a sub-field of a kind that is no path (`undefined`,
   //   `null`, a boolean, an object, a symbol), gives the empty path, so `''` gives no `.0.label`. The form reads it as a
   //   missing field and ignores a write or a touch with the empty-path line.
