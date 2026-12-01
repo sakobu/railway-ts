@@ -371,6 +371,19 @@ const EMPTY_PATH_MESSAGE = 'useForm: a write needs a field path, so the write wa
 /** The key the form logs a write with no path segment under: a symbol, so no path can equal it. */
 const NO_PATH = Symbol('no path');
 
+/** What the form logs once when `setValues` is given no object of values, whatever the schema. */
+const NOT_VALUES_MESSAGE = 'useForm: setValues needs an object of values, so the call was ignored.';
+
+/** The key the form logs `setValues` given no object of values under: a symbol, so no path can equal it. */
+const NOT_VALUES = Symbol('not values');
+
+/**
+ * Whether `setValues` was given an object of values: any object but a list, read by its own keys. `null`, `undefined`,
+ * a primitive, a list and a function are none.
+ */
+const isObjectOfValues = (given: unknown): boolean =>
+  typeof given === 'object' && given !== null && !Array.isArray(given);
+
 /**
  * The key a line that names a path is logged under: the path's segments, so one field is logged once however its path
  * is spelled (`a[0]`, `a.0`, `a.0.`), and a key that holds a dot is told apart from the path its characters spell.
@@ -631,10 +644,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // the form then takes every path as it did before it could ask.
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
-  // The lines this form has logged, so each is logged once. A refused write is keyed by its path's segments (lineKey),
-  // and a write with no path segment by NO_PATH, which no path can equal. An array helper's write to a field that holds
+  // The lines this form has logged, so each is logged once. A refused write is keyed by its path's segments (lineKey).
+  // A line logged once per form is keyed by a symbol of its own, which no path can equal: NO_PATH for a write with no
+  // path segment, and NOT_VALUES for setValues given no object of values. An array helper's write to a field that holds
   // no list is keyed by its path's segments in a set of its own, so it and a refusal of that path are each logged.
-  const [refused] = useState(() => new Set<string | typeof NO_PATH>());
+  const [refused] = useState(() => new Set<string | symbol>());
   const [holdsNoList] = useState(() => new Set<string>());
 
   /**
@@ -1464,6 +1478,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * A record to load goes in `initialValues` instead, which the form follows while it has no unsaved edits.
    *
+   * It needs an object of values: given `null`, `undefined`, a primitive, a list or a function, it changes nothing,
+   * starts no check, and logs `useForm: setValues needs an object of values, so the call was ignored.` once per form,
+   * with every schema. Any other object is read by its own keys.
+   *
    * With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain
    * objects given, and the rest applies. A plain object given with keys that loses every one of them is dropped with
    * them, so the field keeps what it held; one given empty is applied.
@@ -1494,15 +1512,21 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * };
    */
   const setValues = useCallback(
-    (newValues: DeepPartial<TValues>, shouldValidate = validateOnChange): void =>
+    (newValues: DeepPartial<TValues>, shouldValidate = validateOnChange): void => {
+      // Anything but an object of values changes nothing, with every schema, and is logged once per form
+      if (!isObjectOfValues(newValues)) {
+        logOnce(refused, NOT_VALUES, NOT_VALUES_MESSAGE);
+        return;
+      }
       runEvent((requestCheck) => {
         // Each key is a path it writes: the ones the schema has no field for are dropped, and the rest applies. When
         // every key is dropped, nothing applies. It names no field: its check reaches what it changed, and with nothing
         // changed, it's a schema check only
         const values = withoutRefused(newValues, askForKeys) ?? {};
         applyEdit({ type: 'SET_VALUES', values }, requestCheck, shouldValidate ? [] : undefined);
-      }),
-    [runEvent, applyEdit, askForKeys, validateOnChange],
+      });
+    },
+    [runEvent, applyEdit, askForKeys, refused, validateOnChange],
   );
 
   /**

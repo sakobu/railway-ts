@@ -475,6 +475,74 @@ describe('setValues and a plain object that loses every key it was given to refu
   });
 });
 
+describe('setValues needs an object of values', () => {
+  const notValues = 'useForm: setValues needs an object of values, so the call was ignored.';
+
+  /** The form, with a count of the validator's runs and of onValuesChange's calls. */
+  const renderCounted = (says: boolean) => {
+    const run = mock((value: unknown, path?: string[]) => schema(value, path));
+    const validator = says ? S.withParts(run, { kind: 'wrapper', inner: schema }) : run;
+    const onValuesChange = mock(() => {});
+    const { result } = renderHook(() => useForm(validator, { initialValues, onValuesChange }));
+    return { result, run, onValuesChange };
+  };
+
+  const schemas = [
+    ['a railway schema', true],
+    ['a validator that says nothing', false],
+  ] as const;
+
+  test.each(schemas)(
+    'with %s, null, undefined, a primitive, a list or a function changes nothing and logs once',
+    (_name, says) => {
+      const { result, run, onValuesChange } = renderCounted(says);
+      const before = result.current.values;
+      // What the mount called
+      const calls = onValuesChange.mock.calls.length;
+
+      for (const given of [null, undefined, 'abc', 5, true, 1n, Symbol('x'), [1, 2], () => ({ name: 'Grace' })]) {
+        act(() => result.current.setValues(given as never, true));
+      }
+
+      expect(result.current.values).toBe(before);
+      expect(run).not.toHaveBeenCalled();
+      expect(onValuesChange).toHaveBeenCalledTimes(calls);
+      expect(consoleError.mock.calls).toEqual([[notValues]]);
+    },
+  );
+
+  test.each(schemas)('with %s, a class instance’s own fields are applied, and nothing is logged', (_name, says) => {
+    class Patch {
+      name = 'Grace';
+    }
+    const { result } = renderCounted(says);
+
+    act(() => result.current.setValues(new Patch() as never, false));
+
+    expect(result.current.values.name).toBe('Grace');
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test.each(schemas)('with %s, a Date changes nothing, and nothing is logged', (_name, says) => {
+    const { result } = renderCounted(says);
+
+    act(() => result.current.setValues(new Date() as never, false));
+
+    expect(result.current.values).toEqual(initialValues);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('each form logs its own line', () => {
+    const first = renderCounted(true);
+    const second = renderCounted(true);
+
+    act(() => first.result.current.setValues(null as never));
+    act(() => second.result.current.setValues(null as never));
+
+    expect(consoleError.mock.calls).toEqual([[notValues], [notValues]]);
+  });
+});
+
 describe('a touch is never refused by the schema: it changes no value', () => {
   test('a touch at a path a cross-field rule places its error at runs the check and shows the error', () => {
     const range = S.chain(
