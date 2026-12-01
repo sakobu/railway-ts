@@ -214,6 +214,15 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(consoleError.mock.calls).toEqual([[refusal('address.')]]);
   });
 
+  test('setValues followed by setFieldValue at the same path logs the path once in all', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setValues({ address: { cty: 1 } } as never, false));
+    act(() => result.current.setFieldValue('address.cty', 1, false));
+
+    expect(consoleError.mock.calls).toEqual([[refusal('address.cty')]]);
+  });
+
   test('the same path in bracket notation, or with stray dots, is the same field: it is logged once', () => {
     const { result } = renderForm();
 

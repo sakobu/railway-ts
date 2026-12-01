@@ -320,6 +320,21 @@ describe('a parent that isn’t in the values is created as what the schema says
     expect(Array.isArray(result.current.values.items)).toBe(true);
   });
 
+  test('a parent held as null is created as what the schema says, and from the next segment where it doesn’t say', () => {
+    const listed = S.object({ items: S.optional(S.array(S.object({ label: S.string() }))) });
+    const around = (value: unknown, path?: string[]) => listed(value, path);
+
+    for (const validator of [listed, around]) {
+      // The values may hold null where the type says the field is a list or missing
+      const { result } = renderHook(() => useForm(validator, { initialValues: { items: null } as never }));
+
+      act(() => result.current.setFieldValue('items.0.label', 'x'));
+
+      expect(result.current.values).toEqual({ items: [{ label: 'x' }] });
+      expect(Array.isArray(result.current.values.items)).toBe(true);
+    }
+  });
+
   test('with a schema that doesn’t say, an all-digit segment under a missing parent still creates a list', () => {
     // A function of your own around the same schema says nothing, so the form can't ask it what `prices` is
     const around = (value: unknown, path?: string[]) => schema(value, path);
