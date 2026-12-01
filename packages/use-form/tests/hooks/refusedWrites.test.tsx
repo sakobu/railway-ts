@@ -1381,40 +1381,25 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
   });
 
   test('the list path is judged first, then the index, then the sub-field', () => {
-    const { result } = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
-    const write = (path: unknown, index: unknown, sub: unknown) =>
+    /** The lines a write through an item binding logs, on a form of its own. */
+    const linesOf = (path: unknown, index: unknown, sub: unknown) => {
+      consoleError.mockClear();
+      const { result } = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
       act(() =>
         result.current
           .arrayHelpers(path as never)
           .getFieldProps(index as never, sub as never)
           .onChange(change({ value: 'Z' })),
       );
+      return [...consoleError.mock.calls];
+    };
 
     // A list path that names no field: the empty-path line, whatever the index
-    write('', -1, 1);
-    expect(consoleError.mock.calls).toEqual([[empty]]);
-
+    expect(linesOf('', -1, 1)).toEqual([[empty]]);
     // An index that is none, whatever the sub-field: the item index line
-    consoleError.mockClear();
-    const other = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
-    act(() =>
-      other.result.current
-        .arrayHelpers('matrix')
-        .getFieldProps(-1, undefined as never)
-        .onChange(change({ value: 'Z' })),
-    );
-    expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
-
+    expect(linesOf('matrix', -1, undefined)).toEqual([[noItemIndex]]);
     // A whole index and a sub-field of a kind that is no path: the empty-path line
-    consoleError.mockClear();
-    const third = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
-    act(() =>
-      third.result.current
-        .arrayHelpers('matrix')
-        .getFieldProps(0, true as never)
-        .onChange(change({ value: 'Z' })),
-    );
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(linesOf('matrix', 0, true)).toEqual([[empty]]);
   });
 
   test.each(schemas)('with %s, a whole number from 0 up binds the row or the cell, as before', (_name, validator) => {
