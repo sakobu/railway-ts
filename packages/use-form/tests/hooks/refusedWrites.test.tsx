@@ -48,6 +48,18 @@ const refusal = (path: string): string => `useForm: the schema has no field "${p
 /** The line the form logs once for a write that names no field. */
 const empty = 'useForm: a write needs a field path, so the write was ignored.';
 
+/** The line the form logs once when setValues is given no object of values. */
+const notValues = 'useForm: setValues needs an object of values, so the call was ignored.';
+
+/** The line the form logs once when a list operation is given an index that is no whole number. */
+const noWhole = "useForm: an array helper's index must be a whole number, so the call was ignored.";
+
+/** The line an item write logs once per form when its index, or a number sub-field, is no whole number from 0 up. */
+const noItemIndex = "useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.";
+
+/** The line an array helper that writes logs once per path when its field holds no list. */
+const noList = (path: string): string => `useForm: "${path}" holds no list, so the write was ignored.`;
+
 let consoleError: ReturnType<typeof spyOn<Console, 'error'>>;
 beforeEach(() => {
   consoleError = spyOn(console, 'error').mockImplementation(() => {});
@@ -485,8 +497,6 @@ describe('setValues and a plain object that loses every key it was given to refu
 });
 
 describe('setValues needs an object of values', () => {
-  const notValues = 'useForm: setValues needs an object of values, so the call was ignored.';
-
   /** The form, with a count of the validator's runs and of onValuesChange's calls. */
   const renderCounted = (says: boolean) => {
     const run = mock((value: unknown, path?: string[]) => schema(value, path));
@@ -1004,6 +1014,20 @@ describe('a read with a path that names no field reads as a field that isn’t t
     }
   });
 
+  test('an item binding whose index, or number sub-field, is no whole number from 0 up has no error either', async () => {
+    const { result } = renderHook(() =>
+      useForm(schema, { initialValues, fieldValidators: { '': () => 'Whole' } as never }),
+    );
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    expect(result.current.getFieldError('' as never)).toBe('Whole');
+
+    expect(result.current.arrayHelpers('items').getFieldError(-1, 'label')).toBeUndefined();
+    // The types take a sub-field as a string
+    expect(result.current.arrayHelpers('items').getFieldError(0, 1.5 as never)).toBeUndefined();
+  });
+
   test('an array helper’s values is an empty list', () => {
     const { result } = renderForm();
 
@@ -1216,10 +1240,6 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
     ['a validator that says nothing', (value: unknown) => sheet(value)],
   ] as const;
 
-  /** The line an item write logs once per form when its index, or a number sub-field, is no whole number from 0 up. */
-  const noItemIndex =
-    "useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.";
-
   /** Indexes that are no whole number from 0 up. */
   const noIndex: readonly unknown[] = [undefined, null, true, {}, 'x', -1, Number.NaN, Infinity, -1n, 1e21, 1.5];
   /** The same, as a sub-field that is a number or a bigint. */
@@ -1260,6 +1280,39 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
     expect(result.current.touched).toEqual({});
     expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
   });
+
+  /** A binding's two handlers. */
+  type Handlers = { onChange: (event: never) => void; onBlur: () => void };
+  test.each<[string, (items: ArrayHelpers<Values['items'][number]>) => Handlers, never]>([
+    ['getFieldProps', (items) => items.getFieldProps(-1, 'label'), change({ value: 'x' })],
+    ['getSelectFieldProps', (items) => items.getSelectFieldProps(-1, 'label'), change({ value: 'x' })],
+    ['getSliderProps', (items) => items.getSliderProps(-1, 'qty'), change({ value: '3' })],
+    ['getCheckboxProps', (items) => items.getCheckboxProps(-1, 'label'), change({ checked: true })],
+    ['getSwitchProps', (items) => items.getSwitchProps(-1, 'label'), change({ checked: true })],
+    ['getFileFieldProps', (items) => items.getFileFieldProps(-1, 'label'), change({ files: [], multiple: false })],
+    [
+      'getRadioGroupOptionProps',
+      (items) => items.getRadioGroupOptionProps(-1, 'label', 'a'),
+      change({ checked: true }),
+    ],
+  ])(
+    '%s at index -1: its change and its blur each change nothing, and log the item-index line, not the empty-path one',
+    (_name, bind, event) => {
+      // A form for each handler, so each shows the line it logs
+      for (const handle of [(props: Handlers) => props.onChange(event), (props: Handlers) => props.onBlur()]) {
+        consoleError.mockClear();
+        const { result, onFieldChange } = renderForm();
+        const before = result.current.values;
+
+        act(() => handle(bind(result.current.arrayHelpers('items'))));
+
+        expect(result.current.values).toBe(before);
+        expect(result.current.touched).toEqual({});
+        expect(onFieldChange).not.toHaveBeenCalled();
+        expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
+      }
+    },
+  );
 
   test.each(schemas)(
     'with %s, a number sub-field that is none names no field, and logs the same line',
@@ -1453,7 +1506,6 @@ describe('an array helper’s values, when the field holds no list, is one froze
 });
 
 describe('a list operation’s index is a whole number', () => {
-  const noWhole = "useForm: an array helper's index must be a whole number, so the call was ignored.";
   const tagged = S.object({ tags: S.array(S.string()) });
   const schemas = [
     ['a railway schema', tagged],
@@ -1532,6 +1584,27 @@ describe('a list operation’s index is a whole number', () => {
 
     expect(consoleError.mock.calls).toEqual([['useForm: "tags" holds no list, so the write was ignored.'], [empty]]);
   });
+
+  test.each<[string, (helpers: ArrayHelpers<unknown>) => void]>([
+    ['insert(NaN)', (helpers) => helpers.insert(Number.NaN, 'Z')],
+    ['replace(NaN)', (helpers) => helpers.replace(Number.NaN, 'Z')],
+    ['swap(0, NaN)', (helpers) => helpers.swap(0, Number.NaN)],
+    ['swap(NaN, 0)', (helpers) => helpers.swap(Number.NaN, 0)],
+  ])('the field is judged first for %s too: only the line for the field is logged', (_name, call) => {
+    const aged = S.object({ age: S.number() });
+    // A field that holds no list. The types give no list operation on it.
+    const holdsNone = renderHook(() => useForm(aged, { initialValues: { age: 30 } }));
+    act(() => call(holdsNone.result.current.arrayHelpers('age' as never)));
+
+    expect(consoleError.mock.calls).toEqual([[noList('age')]]);
+
+    // A path that names no field
+    consoleError.mockClear();
+    const namesNone = renderHook(() => useForm(aged, { initialValues: { age: 30 } }));
+    act(() => call(namesNone.result.current.arrayHelpers('' as never)));
+
+    expect(consoleError.mock.calls).toEqual([[empty]]);
+  });
 });
 
 describe('an array helper on a field that holds no list', () => {
@@ -1544,8 +1617,6 @@ describe('an array helper on a field that holds no list', () => {
       }
     }
   });
-
-  const noList = (path: string): string => `useForm: "${path}" holds no list, so the write was ignored.`;
 
   test.each(listWrites)(
     '%s on a number, a boolean, an object or a string with text changes nothing, and logs once',
@@ -1644,5 +1715,28 @@ describe('a value an object inherits', () => {
     act(() => result.current.setFieldValue('name.first', 'A', false));
 
     expect<unknown>(result.current.values).toEqual({ name: { '0': 'a', '1': 'b', '2': 'c', first: 'A' } });
+  });
+});
+
+describe('the lines logged once per form', () => {
+  test('each has a memory of its own: four refusals log four lines, once each, and again log nothing', () => {
+    const { result } = renderForm();
+    const refuseEach = () => {
+      act(() => result.current.setFieldValue('', 1));
+      act(() => result.current.setValues(null as never));
+      act(() => result.current.arrayHelpers('tags').remove(Number.NaN));
+      act(() =>
+        result.current
+          .arrayHelpers('tags')
+          .getFieldProps(-1, 'x' as never)
+          .onChange(change({ value: 'Z' })),
+      );
+    };
+
+    refuseEach();
+    expect(consoleError.mock.calls).toEqual([[empty], [notValues], [noWhole], [noItemIndex]]);
+
+    refuseEach();
+    expect(consoleError).toHaveBeenCalledTimes(4);
   });
 });
