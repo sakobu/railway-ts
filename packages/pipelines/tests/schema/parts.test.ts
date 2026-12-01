@@ -295,6 +295,7 @@ describe('partsOf checks the body of what it reads', () => {
   const malformed: Record<string, unknown> = {
     'object without fields': { kind: 'object', strict: true },
     'object with null fields': { kind: 'object', fields: null, strict: true },
+    'object with fields a number': { kind: 'object', fields: 1, strict: true },
     'object without strict': { kind: 'object', fields: {} },
     'object with strict a string': { kind: 'object', fields: {}, strict: 'yes' },
     'array without item': { kind: 'array' },
@@ -306,6 +307,7 @@ describe('partsOf checks the body of what it reads', () => {
     'union with members a string': { kind: 'union', members: 'ab' },
     'discriminatedUnion without variants': { kind: 'discriminatedUnion', field: 'k' },
     'discriminatedUnion with null variants': { kind: 'discriminatedUnion', field: 'k', variants: null },
+    'discriminatedUnion with variants a number': { kind: 'discriminatedUnion', field: 'k', variants: 1 },
     'discriminatedUnion without field': { kind: 'discriminatedUnion', variants: {} },
     'discriminatedUnion with field a number': { kind: 'discriminatedUnion', field: 1, variants: {} },
     'required without inner': { kind: 'required' },
