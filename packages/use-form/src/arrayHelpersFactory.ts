@@ -28,6 +28,17 @@ const isItemIndex = (index: unknown): boolean =>
 const isSubField = (subField: unknown): boolean => typeof subField === 'string' || isWholeFromZero(subField);
 
 /**
+ * A list operation's index as a number, or undefined when it is no whole number. A number with no fraction is one,
+ * negative or infinite too, which is out of range; a bigint and a string of digits are their number. `NaN`, a number
+ * with a fraction, and any other value are none.
+ */
+const wholeIndex = (index: unknown): number | undefined => {
+  if (typeof index === 'bigint') return Number(index);
+  if (typeof index === 'string') return INDEX.test(index) ? Number(index) : undefined;
+  return typeof index === 'number' && Math.trunc(index) === index ? index : undefined;
+};
+
+/**
  * Factory function that creates an ArrayHelpers object for managing array fields in forms.
  * Provides type-safe methods to add, remove, update, and reorder array items, as well as
  * bind native HTML elements to fields within array items.
@@ -44,6 +55,7 @@ const isSubField = (subField: unknown): boolean => typeof subField === 'string' 
  * @param listForWrite - Reads the field's latest array. Each method that changes the array reads it when called,
  *   so it builds on changes made since the render, and changes nothing when there is none: undefined, for a path with
  *   no segment or a field that holds no list
+ * @param ignoreIndex - Logs, once per form, that a list operation was ignored for an index that is no whole number
  * @param setFieldValue - Function to update a field value in the form
  * @param getFieldProps - Function to get props for native text inputs
  * @param getSelectFieldProps - Function to get props for native select elements
@@ -71,6 +83,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   field: FieldPath,
   arrayValue: TItem[],
   listForWrite: () => readonly unknown[] | undefined,
+  ignoreIndex: () => void,
   setFieldValue: (field: FieldPath, value: unknown) => void,
   getFieldProps: (field: string) => NativeFieldProps,
   getSelectFieldProps: (field: string) => NativeSelectProps,
@@ -92,6 +105,14 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   const namesField = pathSegments(field).length > 0;
   const pathAt = (index: number, subField: TFieldPaths): FieldPath =>
     namesField && isItemIndex(index) && isSubField(subField) ? `${field}.${index}.${subField}` : '';
+
+  // A list operation's index as a number. One that is no whole number gives undefined, and the call is ignored and
+  // logged. Each operation reads the list first, so a field that names none or holds no list is judged before it.
+  const indexOf = (index: number): number | undefined => {
+    const at = wholeIndex(index);
+    if (at === undefined) ignoreIndex();
+    return at;
+  };
 
   return {
     /**
@@ -131,7 +152,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * If the index is out of bounds, no action is taken.
      * The form state is updated immutably.
      *
-     * @param index - The zero-based index of the item to remove
+     * @param index - The zero-based index of the item to remove: a whole number, or the call is ignored and logged
+     *   once per form
      *
      * @example
      * // Remove the second contact
@@ -140,9 +162,10 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      */
     remove: (index: number) => {
       const arrayValue = listForWrite();
-      if (!arrayValue || index < 0 || index >= arrayValue.length) return;
+      const at = arrayValue && indexOf(index);
+      if (!arrayValue || at === undefined || at < 0 || at >= arrayValue.length) return;
       const newArray = [...arrayValue];
-      newArray.splice(index, 1);
+      newArray.splice(at, 1);
       setFieldValue(field, newArray);
     },
 
@@ -151,7 +174,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * Items at and after the index are shifted to the right.
      * If the index is out of bounds, it's clamped to valid range [0, length].
      *
-     * @param index - The zero-based insertion position
+     * @param index - The zero-based insertion position: a whole number, or the call is ignored and logged once per form
      * @param value - The item to insert
      *
      * @example
@@ -161,8 +184,9 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      */
     insert: (index: number, value: TItem) => {
       const arrayValue = listForWrite();
-      if (!arrayValue) return;
-      const clamped = Math.max(0, Math.min(index, arrayValue.length));
+      const at = arrayValue && indexOf(index);
+      if (!arrayValue || at === undefined) return;
+      const clamped = Math.max(0, Math.min(at, arrayValue.length));
       const newArray = [...arrayValue];
       newArray.splice(clamped, 0, value);
       setFieldValue(field, newArray);
@@ -173,8 +197,9 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * If either index is out of bounds or they are equal, no action is taken.
      * Useful for drag-and-drop reordering interfaces.
      *
-     * @param indexA - The zero-based index of the first item
-     * @param indexB - The zero-based index of the second item
+     * @param indexA - The zero-based index of the first item: a whole number, or the call is ignored and logged once
+     *   per form
+     * @param indexB - The zero-based index of the second item, the same
      *
      * @example
      * // Swap first and second contacts
@@ -189,26 +214,30 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      */
     swap: (indexA: number, indexB: number) => {
       const arrayValue = listForWrite();
+      const atA = arrayValue && indexOf(indexA);
+      const atB = arrayValue && indexOf(indexB);
       if (
         !arrayValue ||
-        indexA === indexB ||
-        indexA < 0 ||
-        indexB < 0 ||
-        indexA >= arrayValue.length ||
-        indexB >= arrayValue.length
+        atA === undefined ||
+        atB === undefined ||
+        atA === atB ||
+        atA < 0 ||
+        atB < 0 ||
+        atA >= arrayValue.length ||
+        atB >= arrayValue.length
       ) {
         return;
       }
       const newArray = [...arrayValue];
 
-      const a = newArray[indexA];
-      const b = newArray[indexB];
+      const a = newArray[atA];
+      const b = newArray[atB];
       if (a === undefined || b === undefined) {
         return;
       }
 
-      newArray[indexA] = b;
-      newArray[indexB] = a;
+      newArray[atA] = b;
+      newArray[atB] = a;
       setFieldValue(field, newArray);
     },
 
@@ -216,7 +245,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * Replaces an entire item at the specified index with a new value.
      * If the index is out of bounds, no action is taken.
      *
-     * @param index - The zero-based index of the item to replace
+     * @param index - The zero-based index of the item to replace: a whole number, or the call is ignored and logged
+     *   once per form
      * @param value - The new item value
      *
      * @example
@@ -226,9 +256,10 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      */
     replace: (index: number, value: TItem) => {
       const arrayValue = listForWrite();
-      if (!arrayValue || index < 0 || index >= arrayValue.length) return;
+      const at = arrayValue && indexOf(index);
+      if (!arrayValue || at === undefined || at < 0 || at >= arrayValue.length) return;
       const newArray = [...arrayValue];
-      newArray[index] = value;
+      newArray[at] = value;
       setFieldValue(field, newArray);
     },
 

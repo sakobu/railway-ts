@@ -1139,9 +1139,12 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   push: (value: TItem) => void;
 
   /**
-   * Removes an item at the specified index.
+   * Removes an item at the specified index. An index out of range, such as `-1`, changes nothing.
    *
-   * @param index - The zero-based index of the item to remove
+   * @param index - The zero-based index of the item to remove. It must be a whole number: one that isn't, such as
+   *   `NaN`, `1.5` or `undefined`, makes the call do nothing and log
+   *   `useForm: an array helper's index must be a whole number, so the call was ignored.` once per form. A bigint or a
+   *   string of digits is taken as its number.
    *
    * @example
    * <button onClick={() => helpers.remove(index)}>Delete</button>
@@ -1149,9 +1152,11 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   remove: (index: number) => void;
 
   /**
-   * Inserts an item at the specified index. Items at and after the index shift to the right.
+   * Inserts an item at the specified index. Items at and after the index shift to the right. An index out of range
+   * adds the item at the nearer end.
    *
-   * @param index - The zero-based insertion position
+   * @param index - The zero-based insertion position. It must be a whole number, as for `remove`, or the call does
+   *   nothing and logs once per form.
    * @param value - The item to insert
    *
    * @example
@@ -1160,9 +1165,10 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   insert: (index: number, value: TItem) => void;
 
   /**
-   * Swaps the positions of two items. Useful for drag-and-drop reordering.
+   * Swaps the positions of two items. Useful for drag-and-drop reordering. An index out of range changes nothing.
    *
-   * @param indexA - The index of the first item
+   * @param indexA - The index of the first item. Each index must be a whole number, as for `remove`, or the call does
+   *   nothing and logs once per form.
    * @param indexB - The index of the second item
    *
    * @example
@@ -1171,9 +1177,10 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   swap: (indexA: number, indexB: number) => void;
 
   /**
-   * Replaces an entire item at the specified index with a new value.
+   * Replaces an entire item at the specified index with a new value. An index out of range changes nothing.
    *
-   * @param index - The zero-based index of the item to replace
+   * @param index - The zero-based index of the item to replace. It must be a whole number, as for `remove`, or the
+   *   call does nothing and logs once per form.
    * @param value - The new item value
    *
    * @example

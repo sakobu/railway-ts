@@ -1353,6 +1353,88 @@ describe('an array helper’s values, when the field holds no list, is one froze
   });
 });
 
+describe('a list operation’s index is a whole number', () => {
+  const noWhole = "useForm: an array helper's index must be a whole number, so the call was ignored.";
+  const tagged = S.object({ tags: S.array(S.string()) });
+  const schemas = [
+    ['a railway schema', tagged],
+    ['a validator that says nothing', (value: unknown) => tagged(value)],
+  ] as const;
+  const renderTags = (validator: (typeof schemas)[number][1]) =>
+    renderHook(() => useForm(validator, { initialValues: { tags: ['a', 'b', 'c'] } }));
+
+  /** A call of one list operation. The types take an index as a number. */
+  type ListCall = (helpers: ArrayHelpers<string>) => void;
+
+  // A whole number keeps its handling: out of range, remove, replace and swap do nothing, and insert adds at the
+  // nearer end. A bigint and a string of digits are their number.
+  const whole: ReadonlyArray<readonly [string, ListCall, readonly string[]]> = [
+    ['remove(-1)', (helpers) => helpers.remove(-1), ['a', 'b', 'c']],
+    ['remove(Infinity)', (helpers) => helpers.remove(Infinity), ['a', 'b', 'c']],
+    ["remove('1')", (helpers) => helpers.remove('1' as never), ['a', 'c']],
+    ['remove(1n)', (helpers) => helpers.remove(1n as never), ['a', 'c']],
+    ['insert(-1)', (helpers) => helpers.insert(-1, 'Z'), ['Z', 'a', 'b', 'c']],
+    ['insert(Infinity)', (helpers) => helpers.insert(Infinity, 'Z'), ['a', 'b', 'c', 'Z']],
+    ['insert(1n)', (helpers) => helpers.insert(1n as never, 'Z'), ['a', 'Z', 'b', 'c']],
+    ["replace('1')", (helpers) => helpers.replace('1' as never, 'Z'), ['a', 'Z', 'c']],
+    ['replace(1n)', (helpers) => helpers.replace(1n as never, 'Z'), ['a', 'Z', 'c']],
+    ['replace(-1)', (helpers) => helpers.replace(-1, 'Z'), ['a', 'b', 'c']],
+    ["swap('1', 0)", (helpers) => helpers.swap('1' as never, 0), ['b', 'a', 'c']],
+    ['swap(1n, 0)', (helpers) => helpers.swap(1n as never, 0), ['b', 'a', 'c']],
+    ['swap(-Infinity, 0)', (helpers) => helpers.swap(-Infinity, 0), ['a', 'b', 'c']],
+  ];
+
+  /** Indexes that are no whole number. */
+  const notWhole: readonly unknown[] = [Number.NaN, 1.5, undefined, null, true, {}, 'x', '-1', Symbol('index')];
+  const calls: ReadonlyArray<readonly [string, (index: unknown) => ListCall]> = [
+    ['remove', (index) => (helpers) => helpers.remove(index as never)],
+    ['insert', (index) => (helpers) => helpers.insert(index as never, 'Z')],
+    ['replace', (index) => (helpers) => helpers.replace(index as never, 'Z')],
+    ['swap, as the first index', (index) => (helpers) => helpers.swap(index as never, 0)],
+    ['swap, as the second index', (index) => (helpers) => helpers.swap(2, index as never)],
+  ];
+
+  test.each(schemas)('with %s, a whole number is handled as before, and nothing is logged', (_name, validator) => {
+    for (const [label, call, after] of whole) {
+      const { result } = renderTags(validator);
+
+      act(() => call(result.current.arrayHelpers('tags')));
+
+      expect<unknown>([label, result.current.values.tags]).toEqual([label, after]);
+    }
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test.each(schemas)(
+    'with %s, an index that is no whole number changes nothing, puts no key on the list, and logs once',
+    (_name, validator) => {
+      for (const [label, call] of calls) {
+        consoleError.mockClear();
+        const { result } = renderTags(validator);
+        const before = result.current.values;
+
+        for (const index of notWhole) act(() => call(index)(result.current.arrayHelpers('tags')));
+
+        expect([label, result.current.values]).toEqual([label, before]);
+        expect(result.current.values).toBe(before);
+        expect(Object.keys(result.current.values.tags)).toEqual(['0', '1', '2']);
+        expect([label, consoleError.mock.calls]).toEqual([label, [[noWhole]]]);
+      }
+    },
+  );
+
+  test('the field is judged first: on a field that holds no list, or a path that names none, that line is logged', () => {
+    const { result } = renderHook(() =>
+      useForm((value: unknown) => tagged(value), { initialValues: { tags: 30 } as never }),
+    );
+
+    act(() => result.current.arrayHelpers('tags').remove(Number.NaN));
+    act(() => result.current.arrayHelpers('' as never).swap(Number.NaN, 0));
+
+    expect(consoleError.mock.calls).toEqual([['useForm: "tags" holds no list, so the write was ignored.'], [empty]]);
+  });
+});
+
 describe('an array helper on a field that holds no list', () => {
   test('its values is an empty list, whatever the field holds instead', () => {
     for (const render of [renderList, renderSilentList]) {

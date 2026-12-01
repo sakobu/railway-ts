@@ -1283,11 +1283,13 @@ helpers.push({ name: '', email: '' });
 
 #### remove
 
-Remove item by index.
+Remove item by index. An index out of range, such as the `-1` that `findIndex` gives when nothing matches, changes nothing.
 
 ```typescript
 remove(index: number): void
 ```
+
+The index of `remove`, `insert`, `swap` and `replace` must be a whole number. One that isn't (`NaN`, a number with a fraction, `undefined`, `null`, a boolean, an object, a symbol, or a string that isn't digits) makes the call do nothing and log `useForm: an array helper's index must be a whole number, so the call was ignored.` once per form, with every schema. So `remove(Number(el.dataset.index))` with the attribute missing removes nothing. A bigint or a string of digits is taken as its number. The field is judged first: on a field that names none or holds no list, the call is ignored for that reason, with that line. No list operation throws.
 
 **Example:**
 
@@ -1297,7 +1299,7 @@ helpers.remove(2); // Remove third item
 
 #### insert
 
-Insert item at specific position.
+Insert item at specific position. An index out of range adds the item at the nearer end: `-1` at the start, `Infinity` at the end. The index must be a whole number, as for [`remove`](#remove).
 
 ```typescript
 insert(index: number, item: TItem): void
@@ -1311,7 +1313,7 @@ helpers.insert(1, { name: 'Jane', email: 'jane@example.com' });
 
 #### swap
 
-Swap two items by index.
+Swap two items by index. An index out of range changes nothing. Each index must be a whole number, as for [`remove`](#remove).
 
 ```typescript
 swap(indexA: number, indexB: number): void
@@ -1325,7 +1327,7 @@ helpers.swap(0, 2); // Swap first and third items
 
 #### replace
 
-Replace item at index.
+Replace item at index. An index out of range changes nothing. The index must be a whole number, as for [`remove`](#remove).
 
 ```typescript
 replace(index: number, item: TItem): void

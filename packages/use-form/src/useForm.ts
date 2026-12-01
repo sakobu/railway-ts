@@ -384,6 +384,12 @@ const NOT_VALUES = Symbol('not values');
 const isObjectOfValues = (given: unknown): boolean =>
   typeof given === 'object' && given !== null && !Array.isArray(given);
 
+/** What the form logs once when a list operation is given an index that is no whole number, whatever the schema. */
+const NO_INDEX_MESSAGE = "useForm: an array helper's index must be a whole number, so the call was ignored.";
+
+/** The key the form logs a list operation's index that is no whole number under: a symbol, so no path can equal it. */
+const NO_INDEX = Symbol('no index');
+
 /**
  * The key a line that names a path is logged under: the path's segments, so one field is logged once however its path
  * is spelled (`a[0]`, `a.0`, `a.0.`), and a key that holds a dot is told apart from the path its characters spell.
@@ -646,8 +652,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
 
   // The lines this form has logged, so each is logged once. A refused write is keyed by its path's segments (lineKey).
   // A line logged once per form is keyed by a symbol of its own, which no path can equal: NO_PATH for a write with no
-  // path segment, and NOT_VALUES for setValues given no object of values. An array helper's write to a field that holds
-  // no list is keyed by its path's segments in a set of its own, so it and a refusal of that path are each logged.
+  // path segment, NOT_VALUES for setValues given no object of values, and NO_INDEX for a list operation given an index
+  // that is no whole number. An array helper's write to a field that holds no list is keyed by its path's segments in
+  // a set of its own, so it and a refusal of that path are each logged.
   const [refused] = useState(() => new Set<string | symbol>());
   const [holdsNoList] = useState(() => new Set<string>());
 
@@ -2555,6 +2562,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         return undefined;
       };
 
+      // A list operation given an index that is no whole number is ignored, and logged once per form
+      const ignoreIndex = () => logOnce(refused, NO_INDEX, NO_INDEX_MESSAGE);
+
       // The list the field holds in this render, or the one frozen empty list when it holds anything else, so `values`
       // is always a list, and the same one while the field holds no list. Its items are typed as the field's, as the
       // form's values are.
@@ -2564,6 +2574,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         field,
         Array.isArray(held) ? held : NO_ITEMS,
         listForWrite,
+        ignoreIndex,
         setFieldValue,
         getFieldPropsAtPath,
         getSelectFieldPropsAtPath,
@@ -2576,7 +2587,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         getFieldIdAtPath,
       );
     },
-    [store, formState.values, shownError, setFieldValue, setFieldTouched, namesNoField, holdsNoList],
+    [store, formState.values, shownError, setFieldValue, setFieldTouched, namesNoField, holdsNoList, refused],
   );
 
   // ===========================================================================
