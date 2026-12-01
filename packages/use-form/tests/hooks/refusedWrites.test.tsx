@@ -7,6 +7,7 @@ import * as v from 'valibot';
 import { z } from 'zod';
 
 import { useForm } from '../../src/useForm';
+import { withDeps } from '../../src/withDeps';
 
 import type { ArrayHelpers } from '../../src/types';
 
@@ -608,6 +609,18 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
     expect(consoleError.mock.calls).toEqual([[empty], [empty]]);
   });
 
+  test('a symbol throws nowhere, and an id made of a path and an option takes nothing from a path that isn’t a string', () => {
+    const { result } = renderForm();
+    const sym = Symbol('path');
+
+    expect(result.current.getCheckboxGroupOptionProps(sym as never, 'a').id).toBe('-a');
+    expect(result.current.getRadioGroupOptionProps(sym as never, 'a').id).toBe('-a');
+    expect(result.current.getFieldId(sym as never, 'o')).toBe('-o');
+    // With no option, getFieldId gives back the path as given
+    expect<unknown>(result.current.getFieldId(sym as never)).toBe(sym);
+    for (const path of notStrings) expect(result.current.getFieldId(path as never, 'o')).toBe('-o');
+  });
+
   test('getFieldError reads no error there, even while the form shows every error it has', async () => {
     const { result } = renderHook(() => useForm(schema, { initialValues: { ...initialValues, count: 'x' } as never }));
     await act(async () => {
@@ -672,17 +685,19 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
             .getCheckboxProps(0, 'label' as never)
             .onBlur(),
         );
-        // A sub-field that isn't a string names no field either
+      }
+      // A sub-field that is neither a string nor a number, which names an index, names no field either
+      for (const sub of [undefined, null, {}, Symbol('sub')]) {
         const items = () => result.current.arrayHelpers('items');
-        expect(items().getFieldError(0, path as never)).toBeUndefined();
+        expect(items().getFieldError(0, sub as never)).toBeUndefined();
         act(() =>
           items()
-            .getFieldProps(0, path as never)
+            .getFieldProps(0, sub as never)
             .onChange(change({ value: 'x' })),
         );
         act(() =>
           items()
-            .getFieldProps(0, path as never)
+            .getFieldProps(0, sub as never)
             .onBlur(),
         );
       }
@@ -775,6 +790,92 @@ describe('a read with a path that names no field reads as a field that isn’t t
       expect(result.current.touched).toEqual({});
       expect(consoleError.mock.calls).toEqual([[empty]]);
     }
+  });
+});
+
+describe('a field validator keyed by an empty path reads the whole of the values, as before', () => {
+  // The types reject such a key, and a dependency on it
+  const named = S.object({ name: S.required(S.string()), other: S.optional(S.string()) });
+
+  test('it, and a withDeps that lists it, receive the values, and their errors clear once the values change', async () => {
+    const received: unknown[] = [];
+    const listed: unknown[] = [];
+    const fieldValidators = {
+      '': (value: unknown) => {
+        received.push(value);
+        return 'Whole';
+      },
+      other: withDeps<Record<string, unknown>, unknown, readonly ['']>([''], (_value, depValues) => {
+        listed.push(depValues['']);
+        return 'Other';
+      }),
+    };
+    const { result } = renderHook(() =>
+      useForm(named, { initialValues: { name: 'Ada' }, fieldValidators: fieldValidators as never }),
+    );
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(received.at(-1)).toEqual({ name: 'Ada' });
+    expect(listed.at(-1)).toEqual({ name: 'Ada' });
+    expect(result.current.fieldErrors).toEqual({ '': 'Whole', other: 'Other' });
+    expect(result.current.getFieldError('' as never)).toBe('Whole');
+
+    act(() => result.current.setFieldValue('name', 'Bob', false));
+
+    // The values they read changed, so their errors no longer describe them
+    expect(result.current.fieldErrors).toEqual({});
+    // A binding still reads an empty path as a field that isn't there
+    expect(result.current.getFieldProps('' as never).value).toBe('');
+    expect(result.current.arrayHelpers('' as never).values).toEqual([]);
+  });
+});
+
+describe('an array helper’s sub-field', () => {
+  const grid = S.object({ matrix: S.array(S.array(S.number())) });
+  const renderGrid = () =>
+    renderHook(() =>
+      useForm(grid, {
+        initialValues: {
+          matrix: [
+            [1, 2],
+            [3, 4],
+          ],
+        },
+      }),
+    );
+
+  test('a number names that index: the binding reads the cell, and its change writes it', () => {
+    const { result } = renderGrid();
+    // The types take a sub-field as a string
+    const cell = () => result.current.arrayHelpers('matrix').getFieldProps(0, 1 as never);
+
+    expect(cell().value).toBe(2);
+    expect(cell().name).toBe('matrix.0.1');
+
+    act(() => cell().onChange(change({ value: '9' })));
+
+    expect<unknown>(result.current.values.matrix).toEqual([
+      [1, '9'],
+      [3, 4],
+    ]);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('any other value that isn’t a string names no field: it reads as missing, and its write is refused', () => {
+    const { result } = renderGrid();
+    const before = result.current.values;
+
+    for (const sub of [undefined, null, {}, Symbol('sub')]) {
+      const cell = () => result.current.arrayHelpers('matrix').getFieldProps(0, sub as never);
+      expect(cell().value).toBe('');
+      act(() => cell().onChange(change({ value: '9' })));
+    }
+
+    expect(result.current.values).toBe(before);
+    expect(consoleError.mock.calls).toEqual([[empty]]);
   });
 });
 

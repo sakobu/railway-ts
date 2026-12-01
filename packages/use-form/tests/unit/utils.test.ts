@@ -18,7 +18,8 @@ import {
   errorsByPath,
   isPromiseLike,
   own,
-  valuesAt,
+  inputAt,
+  inputsAt,
 } from '../../src/utils';
 
 // Shaped like a dayjs value: a date picker creates a new one on every pick
@@ -134,15 +135,25 @@ describe('getValueByPath', () => {
   });
 });
 
-test('valuesAt reads each path, keyed by the path as given, and keeps a __proto__ path an own key', () => {
-  expect(valuesAt({ address: { city: 'Oslo' }, name: 'x' }, ['address.city', 'name', 'age'])).toEqual({
+test('inputsAt reads each path, keyed by the path as given, and keeps a __proto__ path an own key', () => {
+  expect(inputsAt({ address: { city: 'Oslo' }, name: 'x' }, ['address.city', 'name', 'age'])).toEqual({
     'address.city': 'Oslo',
     name: 'x',
     age: undefined,
   });
-  const read = valuesAt(Object.fromEntries([['__proto__', 'x']]), ['__proto__']);
+  const read = inputsAt(Object.fromEntries([['__proto__', 'x']]), ['__proto__']);
   expect(Object.entries(read)).toEqual([['__proto__', 'x']]);
   expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
+});
+
+test('a field validator’s input at a path with no segment is the whole of the values, where the reader finds none', () => {
+  const values = { name: 'x' };
+
+  for (const path of ['', '.']) {
+    expect(inputAt(values, path)).toBe(values);
+    expect(inputsAt(values, [path])).toEqual({ [path]: values });
+    expect(getValueByPath(values, path)).toBeUndefined();
+  }
 });
 
 describe('setValueByPath', () => {

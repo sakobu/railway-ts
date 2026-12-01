@@ -1,4 +1,4 @@
-import { deepEqual, getValueByPath, own } from './utils';
+import { deepEqual, inputAt, own } from './utils';
 
 import type {
   CheckId,
@@ -112,9 +112,12 @@ export const startFieldCheck = (
   return { ...checks, fields: { ...checks.fields, [key]: next } };
 };
 
-/** Whether `values` hold every input a check recorded: each path's value deep-equals the recorded one. */
+/**
+ * Whether `values` hold every input a check recorded: each input, read as a field validator reads it ({@link inputAt}),
+ * deep-equals the recorded one.
+ */
 export const inputsHeld = (inputs: CheckInputs, values: Record<string, unknown>): boolean =>
-  Object.entries(inputs).every(([path, value]) => deepEqual(getValueByPath(values, path), value));
+  Object.entries(inputs).every(([path, value]) => deepEqual(inputAt(values, path), value));
 
 /**
  * Ends every check that is pending, shows an error or is held back by the schema gate, and whose inputs `values` no

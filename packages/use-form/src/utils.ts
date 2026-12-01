@@ -48,6 +48,17 @@ export const normalizePath = (path: FieldPath): FieldPath =>
   typeof path === 'string' ? path.replace(/\[(\d+)\]/g, '.$1') : '';
 
 /**
+ * The HTML id of one option of a field: its path, a dash and the option. A path that isn't a string, which only untyped
+ * code passes, adds nothing, so a symbol can't make it throw: `-a`.
+ *
+ * @param path - The field's path, as given
+ * @param optionValue - The option
+ * @returns The id
+ */
+export const optionId = (path: FieldPath, optionValue: string | number): string =>
+  `${typeof path === 'string' ? path : ''}-${String(optionValue)}`;
+
+/**
  * Validation errors as the form keeps them: each message under its field's path. The key is the path's segments
  * joined with dots, then normalized as every path is ({@link normalizePath}), so bracket notation inside a segment
  * (`['addresses[0]', 'city']`, or the one segment of `refineAt('items[0].name', …)`) gives the dot path. An error at
@@ -158,15 +169,28 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
 };
 
 /**
- * The value at each path, read by {@link getValueByPath} and keyed by the path as given. Built with
+ * A field validator's input at `path`: the value there, as {@link getValueByPath} reads it, except that a path with
+ * no segment is the whole of `values`. A validator keyed `''`, or one that lists `''` with `withDeps`, which only
+ * untyped code can make, has always read the values so. Only the field checks read through here: every other reader
+ * takes such a path as a field that isn't there.
+ *
+ * @param values - The values the check reads
+ * @param path - The path of one of its inputs
+ * @returns The input
+ */
+export const inputAt = (values: Record<string, unknown>, path: FieldPath): unknown =>
+  pathSegments(path).length === 0 ? values : getValueByPath(values, path);
+
+/**
+ * A field validator's input at each path, read by {@link inputAt} and keyed by the path as given. Built with
  * `Object.fromEntries`, so a path named `__proto__` stays an own key.
  *
- * @param values - The values to read
- * @param paths - The paths to read them at
- * @returns Each path's value, by path
+ * @param values - The values the check reads
+ * @param paths - The paths of its inputs
+ * @returns Each input, by path
  */
-export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldPath[]): Record<FieldPath, unknown> =>
-  Object.fromEntries(paths.map((path) => [path, getValueByPath(values, path)]));
+export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldPath[]): Record<FieldPath, unknown> =>
+  Object.fromEntries(paths.map((path) => [path, inputAt(values, path)]));
 
 /**
  * Sets a value in a nested object using a path string, returning a new object.

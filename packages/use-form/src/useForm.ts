@@ -60,7 +60,9 @@ import {
   pathSegments,
   overlapsAny,
   own,
-  valuesAt,
+  inputAt,
+  inputsAt,
+  optionId,
 } from './utils';
 import { listedFieldsOf } from './withDeps';
 
@@ -186,14 +188,14 @@ const fieldCheckOf = <TValues extends Record<string, unknown>>(
   entry: unknown,
 ): RunnableValidator<TValues> | undefined => {
   if (isFieldValidatorFn(entry)) {
-    return { inputs: [key], check: (values) => mapAnswer(entry(getValueByPath(values, key)), errorOf) };
+    return { inputs: [key], check: (values) => mapAnswer(entry(inputAt(values, key)), errorOf) };
   }
   const listed = listedFieldsOf(entry);
   if (!listed) return undefined;
   const { deps, validate } = listed;
   return {
     inputs: [...new Set([key, ...deps.map(normalizePath)])],
-    check: (values) => mapAnswer(validate(getValueByPath(values, key), valuesAt(values, deps)), errorOf),
+    check: (values) => mapAnswer(validate(inputAt(values, key), inputsAt(values, deps)), errorOf),
   };
 };
 
@@ -309,7 +311,7 @@ const checkFieldsForSubmit = async <TValues extends Record<string, unknown>>(
   const runs = Array.from(validators, ([key, validator]) => ({
     key,
     validator,
-    inputs: valuesAt(values, validator.inputs),
+    inputs: inputsAt(values, validator.inputs),
     period: validatorPeriod(atStart, key),
   }));
   if (register) {
@@ -976,7 +978,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         for (const key of gated) {
           const validator = fieldValidatorsRef.current.get(key);
           if (!validator) continue;
-          const inputs = valuesAt(outcome.values, validator.inputs);
+          const inputs = inputsAt(outcome.values, validator.inputs);
           if (!gateRejects(errors, inputs)) released.push([key, inputs]);
         }
       }
@@ -1072,7 +1074,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         field: key,
         id,
         status: 'waiting',
-        inputs: valuesAt(values, validator.inputs),
+        inputs: inputsAt(values, validator.inputs),
       });
 
       const afterSchema = (schemaErrors: SchemaErrors): void => moveOnWithSchema(key, id, values, schemaErrors);
@@ -2199,7 +2201,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const getFieldId = useCallback(
     <TField extends ExtractFieldPaths<TValues>>(field: TField, optionValue?: string | number): string => {
-      return optionValue !== undefined ? `${field}-${String(optionValue)}` : field;
+      return optionValue !== undefined ? optionId(field, optionValue) : field;
     },
     [],
   );
@@ -2494,7 +2496,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const getFieldErrorAtPath = (path: string) => shownError(normalizePath(path));
 
       const getFieldIdAtPath = (path: string, optionValue?: string | number) =>
-        optionValue !== undefined ? `${path}-${String(optionValue)}` : path;
+        optionValue !== undefined ? optionId(path, optionValue) : path;
 
       // The field's latest list, for a helper that changes it: a field with nothing in it (missing, `null` or `''`)
       // starts one. A path with no segment, or a field that holds anything else, gives none, and the write is ignored
