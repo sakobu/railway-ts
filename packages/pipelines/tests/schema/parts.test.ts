@@ -366,7 +366,7 @@ describe('withParts', () => {
     ]);
   });
 
-  test('never throws: any validator can be given, any number of times, and each result says its own parts', () => {
+  test('throws nothing of its own: any validator can be given, any number of times, and each result says its own parts', () => {
     const user = S.object({ name: S.required(S.string()) });
 
     const value = S.withParts(user, { kind: 'value' });
@@ -379,6 +379,28 @@ describe('withParts', () => {
     expect(new Set([user, value, wrapper, again]).size).toBe(4);
     // what the validator it was given says is unchanged
     expect(S.partsOf(user)?.kind).toBe('object');
+  });
+
+  test('an error thrown by a getter of the parts it is given reaches the caller', () => {
+    const item = S.string();
+    const boom = new Error('boom');
+    class Broken {
+      readonly kind = 'array';
+      readonly item = item;
+      get length(): number {
+        throw boom;
+      }
+    }
+    const parts: S.SchemaParts = new Broken();
+
+    let thrown: unknown;
+    try {
+      S.withParts(item, parts);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBe(boom);
   });
 
   test('an async validator stays async', async () => {
