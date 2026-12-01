@@ -491,3 +491,29 @@ describe('a write with an empty path', () => {
     expect(run).not.toHaveBeenCalled();
   });
 });
+
+describe('a value an object inherits', () => {
+  test('reads as missing through a binding, and an own property reads as before', () => {
+    class Profile {
+      first = 'Ada';
+
+      get fullName() {
+        return `${this.first} Lovelace`;
+      }
+    }
+    // A class instance is not a type the form's values accept
+    const { result } = renderHook(() => useForm(silent, { initialValues: { profile: new Profile() } as never }));
+
+    expect(result.current.getFieldProps('profile.first' as never).value).toBe('Ada');
+    expect(result.current.getFieldProps('profile.fullName' as never).value).toBe('');
+  });
+
+  test('a write below a parseString() field holding a string is stored as it would be with a schema that says nothing', () => {
+    const named = S.object({ name: S.required(S.parseString()) });
+    const { result } = renderHook(() => useForm(named, { initialValues: { name: 'abc' } }));
+
+    act(() => result.current.setFieldValue('name.first', 'A', false));
+
+    expect<unknown>(result.current.values).toEqual({ name: { '0': 'a', '1': 'b', '2': 'c', first: 'A' } });
+  });
+});

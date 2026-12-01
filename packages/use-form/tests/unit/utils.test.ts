@@ -98,6 +98,23 @@ describe('getValueByPath', () => {
     expect(getValueByPath(parsed, '__proto__.x')).toBe(1);
   });
 
+  test('a value an object inherits reads as missing, and the value itself reads as before', () => {
+    class Profile {
+      first = 'Ada';
+
+      get fullName() {
+        return `${this.first} Lovelace`;
+      }
+    }
+    const values = { p: new Profile(), when: new Date(0) };
+
+    expect(getValueByPath(values, 'p.fullName')).toBeUndefined();
+    expect(getValueByPath(values, 'when.getTime')).toBeUndefined();
+    expect(getValueByPath(values, 'p.first')).toBe('Ada');
+    expect(getValueByPath(values, 'p')).toBe(values.p);
+    expect(getValueByPath(values, 'when')).toBe(values.when);
+  });
+
   test('a list index, the length of a list and a character of a string are read as they were', () => {
     const values = { list: ['a', 'b'], text: 'abc' };
 

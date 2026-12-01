@@ -52,7 +52,7 @@ const validator = v.object({
 
 **What a railway schema adds.** A schema built with @railway-ts/pipelines says what it is made of, and the form asks it which fields exist: a write to a field the schema doesn't have is refused ([`setFieldValue`](#setfieldvalue), [`setFieldTouched`](#setfieldtouched), [`setValues`](#setvalues)). A schema from another library (Zod, Valibot, ArkType), a validator of your own, or a railway schema turned into a Standard Schema object with `toStandardSchema()`, says nothing, so the form stores every write, as it did before it could ask.
 
-The form doesn't refuse where part of a railway schema says nothing either: below a validator of your own, below a `parseString()` or `parseJSON()` field, below a `literal()` of an object, and for the other keys of an object built with `{ strict: false }`.
+The form doesn't refuse where part of a railway schema says nothing either: below a validator of your own, below a `parseString()` or `parseJSON()` field, below a `literal()` of an object, and for the other keys of an object built with `{ strict: false }`. "Not refused" means the write is stored as it would be with a schema that doesn't say its fields, whatever the field holds: below a string it turns the string into an object of its characters with the new key, as `setFieldValue('name.first', 'A')` does to `'abc'`.
 
 The form does refuse a path below a field that holds one value, even when the types offer it. `values` is typed as the schema's output, so `getFieldProps('home.href')` compiles for a `parseURL()` field, and `getFieldProps('f.a')` for a chain that takes a string and transforms it into an object, though the form holds the string. A write there is ignored and logged, and the string is kept. Before this version it turned the string into an object of its characters.
 
@@ -423,7 +423,7 @@ Properties returned by useForm. The maps (`touched`, `errors` and the rest) are 
 
 Type: `TValues`
 
-Current form field values. The form reads and writes a key only as the object's own: a key the values only inherit, such as `constructor` or `toString`, reads as missing, and a write to it makes an own key.
+Current form field values. The form reads and writes a key only as the object's own: a key the values only inherit, such as `constructor` or `toString`, reads as missing, and a write to it makes an own key. So a value an object inherits reads as missing by path: a getter written in a class (`profile.fullName`), or a property a `File` exposes through its prototype (`avatar.name`). The value itself (`profile`, `avatar`) reads as before. Hold a value the form should read as an own property.
 
 ```typescript
 form.values.email; // "user@example.com"
