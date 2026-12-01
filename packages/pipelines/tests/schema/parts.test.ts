@@ -428,6 +428,8 @@ describe('withParts', () => {
 
     expect(said).not.toBe(mine);
     expect(S.partsOf(said)).toBeUndefined();
+    // it records nothing: no key holds what it couldn't read back
+    expect(Object.getOwnPropertySymbols(said)).toEqual([]);
     expect(said(1, ['a'])).toEqual(ok(1));
     expect(calls).toEqual([[1, ['a']]]);
   });
