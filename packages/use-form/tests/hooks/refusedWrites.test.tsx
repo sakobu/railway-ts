@@ -1189,6 +1189,101 @@ describe('an array helper’s sub-field', () => {
   });
 });
 
+describe('an array helper’s item index, and a number sub-field, is a whole number from 0 up', () => {
+  const sheet = S.object({
+    matrix: S.array(S.array(S.string())),
+    rows: S.array(S.object({ label: S.string(), address: S.optional(S.object({ city: S.string() })) })),
+  });
+  const sheetValues = {
+    matrix: [
+      ['a', 'b'],
+      ['c', 'd'],
+    ],
+    rows: [{ label: 'x' }, { label: 'y', address: { city: 'Oslo' } }],
+  };
+  const schemas = [
+    ['a railway schema', sheet],
+    ['a validator that says nothing', (value: unknown) => sheet(value)],
+  ] as const;
+
+  /** Indexes that are no whole number from 0 up. */
+  const noIndex: readonly unknown[] = [undefined, null, true, {}, 'x', -1, Number.NaN, Infinity, -1n, 1e21, 1.5];
+  /** The same, as a sub-field that is a number or a bigint. */
+  const noNumber: readonly unknown[] = [-1, Number.NaN, Infinity, -1n, 1e21, 1.5];
+
+  test.each(schemas)('with %s, an index that is none names no field, and nothing throws', (_name, validator) => {
+    const { result } = renderHook(() => useForm(validator, { initialValues: sheetValues }));
+    const before = result.current.values;
+    const helpers = () => result.current.arrayHelpers('matrix');
+
+    for (const index of [...noIndex, Symbol('index')]) {
+      const props = helpers().getFieldProps(index as never, 1 as never);
+      expect([index, props.name, props.id, props.value]).toEqual([index, '', '', '']);
+      expect(helpers().getFieldError(index as never, 1 as never)).toBeUndefined();
+      expect(helpers().getFieldId(index as never, 1 as never)).toBe('');
+      act(() => props.onChange(change({ value: 'Z' })));
+      act(() => props.onBlur());
+    }
+
+    expect(result.current.values).toBe(before);
+    expect(result.current.touched).toEqual({});
+    expect(consoleError.mock.calls).toEqual([[empty]]);
+  });
+
+  test.each(schemas)('with %s, a number sub-field that is none names no field', (_name, validator) => {
+    const { result } = renderHook(() => useForm(validator, { initialValues: sheetValues }));
+    const before = result.current.values;
+    const helpers = () => result.current.arrayHelpers('matrix');
+
+    for (const sub of noNumber) {
+      const props = helpers().getFieldProps(1, sub as never);
+      expect([sub, props.name, props.value]).toEqual([sub, '', '']);
+      expect(helpers().getFieldError(1, sub as never)).toBeUndefined();
+      act(() => props.onChange(change({ value: 'Z' })));
+    }
+
+    expect(result.current.values).toBe(before);
+    expect(consoleError.mock.calls).toEqual([[empty]]);
+  });
+
+  test.each(schemas)('with %s, a whole number from 0 up binds the row or the cell, as before', (_name, validator) => {
+    const { result } = renderHook(() => useForm(validator, { initialValues: sheetValues }));
+    const matrix = () => result.current.arrayHelpers('matrix');
+    const rows = () => result.current.arrayHelpers('rows');
+
+    for (const index of [1, 1n, '1']) {
+      expect([index, matrix().getFieldProps(index as never, 1 as never).name]).toEqual([index, 'matrix.1.1']);
+      expect(matrix().getFieldProps(index as never, 1 as never).value).toBe('d');
+    }
+    expect(matrix().getFieldProps(0, 1n as never).value).toBe('b');
+    expect(rows().getFieldProps(1, 'label').value).toBe('y');
+    expect(rows().getFieldProps(1, 'address.city').value).toBe('Oslo');
+
+    act(() =>
+      matrix()
+        .getFieldProps(0, 1 as never)
+        .onChange(change({ value: 'B' })),
+    );
+    act(() =>
+      matrix()
+        .getFieldProps(1n as never, 0 as never)
+        .onChange(change({ value: 'C' })),
+    );
+    act(() =>
+      rows()
+        .getFieldProps('0' as never, 'label')
+        .onChange(change({ value: 'X' })),
+    );
+
+    expect(result.current.values.matrix).toEqual([
+      ['a', 'B'],
+      ['C', 'd'],
+    ]);
+    expect(result.current.values.rows[0]?.label).toBe('X');
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
 describe('an array helper’s values, when the field holds no list, is one frozen empty list', () => {
   const withOther = S.object({ other: S.optional(S.string()), list: S.emptyAsOptional(S.array(S.string())) });
   /** Fields that hold no list, and paths that name no field, which the types reject. */

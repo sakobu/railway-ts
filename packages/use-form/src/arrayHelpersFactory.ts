@@ -1,4 +1,4 @@
-import { pathSegments } from './utils';
+import { INDEX, pathSegments } from './utils';
 
 import type {
   ArrayHelpers,
@@ -12,6 +12,20 @@ import type {
   NativeFileFieldProps,
   NativeRadioGroupOptionProps,
 } from './types';
+
+/**
+ * Whether a value is a whole number from 0 up, as an item's index or a sub-field that is a number must be: a number
+ * that is a safe integer and not negative, or a bigint that isn't negative. Each prints as its digits.
+ */
+const isWholeFromZero = (value: unknown): boolean =>
+  typeof value === 'bigint' ? value >= 0n : typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** Whether an item's index names a row: a whole number from 0 up, or a string of digits. */
+const isItemIndex = (index: unknown): boolean =>
+  typeof index === 'string' ? INDEX.test(index) : isWholeFromZero(index);
+
+/** Whether a sub-field names a field of an item: a string, which is a path, or a whole number from 0 up, an index. */
+const isSubField = (subField: unknown): boolean => typeof subField === 'string' || isWholeFromZero(subField);
 
 /**
  * Factory function that creates an ArrayHelpers object for managing array fields in forms.
@@ -68,16 +82,16 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   getFieldError: (field: string) => string | undefined,
   getFieldId: (field: string, optionValue?: string | number) => string,
 ): ArrayHelpers<TItem, TFieldPaths> => {
-  // The path of a field in an item. A sub-field that is a string is its path; a number or a bigint is written into the
-  // path as it prints (`getFieldProps(0, 1)` binds `matrix.0.1`). A list path that names no field (no segment, or not
-  // a string), or a sub-field of any other kind, which only untyped code passes, leaves nothing below it that is a
-  // field: the path is then empty, which the form reads as a missing field and refuses to write, and which has no
-  // error of its own. So `''` gives no `.0.label`.
+  // The path of a field in an item, the list path, the index and the sub-field joined with dots. The index is a whole
+  // number from 0 up or a string of digits, written as it prints; the sub-field is a string, which is a path below the
+  // item, or a whole number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). Anything
+  // else names no field, and so does a list path that names none (no segment, or not a string): only untyped code
+  // passes such a part. The path is then empty, so `''` gives no `.0.label` and `-1` no `matrix.-1.1`. The form reads
+  // the empty path as a missing field and refuses to write it, with every schema. The form can keep an error under the
+  // empty path, from a field validator keyed `''`: the item's getFieldError, below, doesn't read it.
   const namesField = pathSegments(field).length > 0;
-  const isSegment = (subField: TFieldPaths): boolean =>
-    typeof subField === 'string' || typeof subField === 'number' || typeof subField === 'bigint';
   const pathAt = (index: number, subField: TFieldPaths): FieldPath =>
-    namesField && isSegment(subField) ? `${field}.${index}.${subField}` : '';
+    namesField && isItemIndex(index) && isSubField(subField) ? `${field}.${index}.${subField}` : '';
 
   return {
     /**

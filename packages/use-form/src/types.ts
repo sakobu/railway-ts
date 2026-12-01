@@ -1085,6 +1085,12 @@ export type GetArrayItemType<TValues extends Record<string, unknown>, TField ext
  *
  * All mutations are performed immutably and trigger form state updates.
  *
+ * The item members (the bindings, `getFieldError` and `getFieldId`) take an item's index, a whole number from 0 up
+ * (a number that is a safe integer and not negative, a bigint that isn't negative, or a string of digits), and a
+ * sub-field, a path below the item or a whole number from 0 up, which names that index. Anything else names no field:
+ * the binding reads as a missing field, has no error, and its write is ignored and logged with
+ * `useForm: a write needs a field path, so the write was ignored.`, with every schema.
+ *
  * @template TItem - The type of items stored in the array
  * @template TFieldPaths - Union of valid field paths for the item type (auto-extracted)
  *
