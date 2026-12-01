@@ -83,6 +83,12 @@ describe('getValueByPath', () => {
     expect(getValueByPath<typeof obj, typeof obj>(obj, '')).toEqual(obj);
   });
 
+  test('a path that isn’t a string, which only untyped code passes, has no segment: the object itself is read', () => {
+    const obj = { name: 'John' };
+
+    for (const path of [undefined, null, 0]) expect(getValueByPath(obj, path as never)).toBe(obj);
+  });
+
   test.each(['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'name.constructor', 'list.constructor'])(
     'a key the values only inherit (%s) is not read',
     (path) => {

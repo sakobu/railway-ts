@@ -136,7 +136,8 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
   path: FieldPath,
 ): TValue | undefined => {
   let current: unknown = obj;
-  for (const part of pathSegments(path)) {
+  // A path that isn't a string, which only untyped code passes, has no segment: the object itself is read
+  for (const part of typeof path === 'string' ? pathSegments(path) : []) {
     current = readOwn(current, part);
   }
 
