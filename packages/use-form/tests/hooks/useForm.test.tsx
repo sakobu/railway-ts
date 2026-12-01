@@ -25,7 +25,7 @@ import {
   type UserWithAddressForm,
 } from '../fixtures/validators';
 
-import type { ArrayHelpers, UseFormReturn } from '../../src/types';
+import type { ArrayHelpers, NativeFieldProps, UseFormReturn } from '../../src/types';
 import type { InferSchemaType, MaybeAsyncValidator, Validator } from '@railway-ts/pipelines/schema';
 
 const draft: PublishForm = { title: 'Hello', status: 'draft', tags: [] };
@@ -2199,8 +2199,9 @@ describe('useForm', () => {
         expect(result.current.errors[`items.0.${key}`]).toBe(`Check ${key}`);
       });
 
+      const valid: Validator<unknown, { items: Row[] }> = (input) => ok(input as { items: Row[] });
+
       test('arrayHelpers: the six item members that read a value read the values the form holds now, after two changes and a setValues', () => {
-        const valid: Validator<unknown, { items: Row[] }> = (input) => ok(input as { items: Row[] });
         const first: Row = { label: 'a', category: 'x', qty: 1, done: false, active: false, file: null, size: 'S' };
         const { result } = renderHook(() => useForm(valid, { initialValues: { items: [first] } }));
         // What each member reads, each on a field of its own kind
@@ -2230,6 +2231,21 @@ describe('useForm', () => {
           }),
         );
         expect(reads()).toEqual({ label: 'd', category: 'y', qty: 7, done: true, active: true, sizeM: true });
+      });
+
+      test('arrayHelpers: an item binding reads the values of the same render as form.values', () => {
+        const { result } = renderHook(() => useForm(valid, { initialValues: { items: [{ ...row, label: 'a' }] } }));
+        let seen: unknown[] = [];
+
+        act(() => {
+          result.current.setFieldValue('items.0.label', 'b');
+          seen = [
+            result.current.values.items[0]?.label,
+            result.current.arrayHelpers('items').getFieldProps(0, 'label').value,
+          ];
+        });
+
+        expect(seen).toEqual(['a', 'a']);
       });
 
       // The schema has an error at the first row's label only
@@ -2262,6 +2278,54 @@ describe('useForm', () => {
           expect(blurred.current.errors).toEqual(found(blurChecks));
         },
       );
+
+      test.each<[string, 'live' | 'blur', (binding: NativeFieldProps) => void]>([
+        ['its change', 'live', (binding) => binding.onChange({ target: { value: 'b' } } as never)],
+        ['its blur', 'blur', (binding) => binding.onBlur()],
+      ])(
+        'arrayHelpers getFieldProps follows a validation mode changed after mount: %s checks the field once the mode is %s',
+        (_name, validationMode, use) => {
+          const { result, rerender } = renderHook(
+            ({ mode }: { mode: 'live' | 'blur' | 'submit' }) =>
+              useForm(labelChecked, { initialValues: { items: [row] }, validationMode: mode }),
+            { initialProps: { mode: 'submit' } },
+          );
+          rerender({ mode: validationMode });
+
+          act(() => use(result.current.arrayHelpers('items').getFieldProps(0, 'label')));
+
+          expect(result.current.errors).toEqual({ 'items.0.label': 'Check label' });
+        },
+      );
+
+      test.each<['live' | 'blur' | 'submit', boolean]>([
+        ['live', true],
+        ['blur', false],
+        ['submit', false],
+      ])(
+        'arrayHelpers push writes the list as setFieldValue does: in %s mode it checks the form: %p',
+        (validationMode, checks) => {
+          const { result } = renderHook(() =>
+            useForm(labelChecked, { initialValues: { items: [row] }, validationMode }),
+          );
+
+          act(() => result.current.arrayHelpers('items').push(row));
+
+          expect(result.current.values.items).toEqual([row, row]);
+          expect(result.current.errors).toEqual(checks ? { 'items.0.label': 'Check label' } : {});
+        },
+      );
+    });
+
+    test('arrayHelpers getRadioGroupOptionProps: a number option stays a number, as its value and as what its change writes', () => {
+      type Priorities = { items: { priority: number }[] };
+      const priorities: Validator<unknown, Priorities> = (input) => ok(input as Priorities);
+      const { result } = renderHook(() => useForm(priorities, { initialValues: { items: [{ priority: 1 }] } }));
+      const five = () => result.current.arrayHelpers('items').getRadioGroupOptionProps(0, 'priority', 5);
+
+      expect(five().value).toBe(5);
+      act(() => five().onChange({ target: { checked: true } } as never));
+      expect(result.current.values.items[0]?.priority).toBe(5);
     });
 
     describe('an array helper whose list path is nested and in bracket notation', () => {
@@ -2439,6 +2503,17 @@ describe('useForm', () => {
 
       expect(id).toBe('items.1.priority-5');
     });
+
+    test('arrayHelpers getFieldId returns path with the optionValue 0, as the radio option binding names it', () => {
+      type Priorities = { items: { priority: number }[] };
+      const priorities: Validator<unknown, Priorities> = (input) => ok(input as Priorities);
+      const { result } = renderHook(() => useForm(priorities, { initialValues: { items: [{ priority: 0 }] } }));
+      const helpers = result.current.arrayHelpers('items');
+
+      expect(helpers.getFieldId(0, 'priority', 0)).toBe('items.0.priority-0');
+      expect(helpers.getFieldId(0, 'priority', 0)).toBe(helpers.getRadioGroupOptionProps(0, 'priority', 0).id);
+    });
+
     test('two pushes in one handler keep both items', () => {
       const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
 
