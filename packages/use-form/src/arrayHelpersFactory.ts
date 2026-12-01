@@ -68,13 +68,16 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   getFieldError: (field: string) => string | undefined,
   getFieldId: (field: string, optionValue?: string | number) => string,
 ): ArrayHelpers<TItem, TFieldPaths> => {
-  // The path of a field in an item. A sub-field names its segment when it is a string, or a number, which names an
-  // index (`getFieldProps(0, 1)` binds `matrix.0.1`). A list path that names no field (no segment, or not a string),
-  // or a sub-field of any other kind, which only untyped code passes, leaves nothing below it that is a field: the path
-  // is then empty, which the form reads as a missing field and refuses to write. So `''` gives no `.0.label`.
+  // The path of a field in an item. A sub-field that is a string is its path; a number or a bigint is written into the
+  // path as it prints (`getFieldProps(0, 1)` binds `matrix.0.1`). A list path that names no field (no segment, or not
+  // a string), or a sub-field of any other kind, which only untyped code passes, leaves nothing below it that is a
+  // field: the path is then empty, which the form reads as a missing field and refuses to write, and which has no
+  // error of its own. So `''` gives no `.0.label`.
   const namesField = pathSegments(field).length > 0;
+  const isSegment = (subField: TFieldPaths): boolean =>
+    typeof subField === 'string' || typeof subField === 'number' || typeof subField === 'bigint';
   const pathAt = (index: number, subField: TFieldPaths): FieldPath =>
-    namesField && (typeof subField === 'string' || typeof subField === 'number') ? `${field}.${index}.${subField}` : '';
+    namesField && isSegment(subField) ? `${field}.${index}.${subField}` : '';
 
   return {
     /**
@@ -357,7 +360,11 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
       return getRadioGroupOptionProps(path, optionValue);
     },
 
-    getFieldError: (index: number, subField: TFieldPaths) => getFieldError(pathAt(index, subField)),
+    // An item path that names no field has no error, even one the form keeps under the empty path
+    getFieldError: (index: number, subField: TFieldPaths) => {
+      const path = pathAt(index, subField);
+      return path === '' ? undefined : getFieldError(path);
+    },
 
     getFieldId: (index: number, subField: TFieldPaths, optionValue?: string | number) =>
       getFieldId(pathAt(index, subField), optionValue),

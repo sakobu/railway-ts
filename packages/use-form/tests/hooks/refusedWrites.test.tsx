@@ -626,17 +626,6 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
     for (const path of notStrings) expect(result.current.getFieldId(path as never, 'o')).toBe('-o');
   });
 
-  test('getFieldError reads no error there, even while the form shows every error it has', async () => {
-    const { result } = renderHook(() => useForm(schema, { initialValues: { ...initialValues, count: 'x' } as never }));
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
-    act(() => result.current.setServerErrors([{ path: [], message: 'Service unavailable' }]));
-    expect(result.current.getFieldError('count')).toBeDefined();
-
-    for (const path of notStrings) expect(result.current.getFieldError(path as never)).toBeUndefined();
-  });
-
   type Form = ReturnType<typeof renderForm>['result']['current'];
   test.each<[string, (form: Form, path: never) => { onChange: (event: never) => void; onBlur: () => void }, never]>([
     ['getFieldProps', (form, path) => form.getFieldProps(path), change({ value: 'x' })],
@@ -775,7 +764,8 @@ describe('a read with a path that names no field reads as a field that isn’t t
     act(() => result.current.setServerErrors([{ path: [], message: 'Service unavailable' }]));
     expect(result.current.getFieldError('count')).toBeDefined();
 
-    for (const path of noField) expect(result.current.getFieldError(path as never)).toBeUndefined();
+    // No segment, and any path that isn't a string
+    for (const path of [...noField, null, 0, {}]) expect(result.current.getFieldError(path as never)).toBeUndefined();
 
     // A form with one: a field validator keyed '', which the types reject
     const keyed = renderHook(() => useForm(schema, { initialValues, fieldValidators: { '': () => 'Whole' } as never }));
@@ -786,6 +776,29 @@ describe('a read with a path that names no field reads as a field that isn’t t
     expect(keyed.result.current.getFieldError('' as never)).toBe('Whole');
     // A path that isn't a string is an empty path
     expect(keyed.result.current.getFieldError(undefined as never)).toBe('Whole');
+  });
+
+  test('an item binding that names no field has no error, though the form keeps one under the empty path', async () => {
+    const { result } = renderHook(() =>
+      useForm(schema, { initialValues, fieldValidators: { '': () => 'Whole' } as never }),
+    );
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    // The form's own getFieldError reads the error kept under the empty path
+    expect(result.current.getFieldError('' as never)).toBe('Whole');
+
+    // A list path that names no field
+    for (const path of noField) {
+      expect([path, result.current.arrayHelpers(path as never).getFieldError(0, 'label' as never)]).toEqual([
+        path,
+        undefined,
+      ]);
+    }
+    // A sub-field that names nothing
+    for (const sub of [undefined, null, {}]) {
+      expect([sub, result.current.arrayHelpers('items').getFieldError(0, sub as never)]).toEqual([sub, undefined]);
+    }
   });
 
   test('an array helper’s values is an empty list', () => {
@@ -864,6 +877,61 @@ describe('a field validator keyed by an empty path reads the whole of the values
     expect(result.current.getFieldProps('' as never).value).toBe('');
     expect(result.current.arrayHelpers('' as never).values).toEqual([]);
   });
+
+  test('a withDeps that lists a path that isn’t a string gets the whole values under that key, and nothing throws', async () => {
+    let got: Record<string, unknown> = {};
+    const fieldValidators = {
+      other: withDeps<Record<string, unknown>, unknown, readonly string[]>(
+        [undefined, null, 5] as never,
+        (_value, depValues) => {
+          got = { ...depValues };
+          return 'Other';
+        },
+      ),
+    };
+    const { result } = renderHook(() =>
+      useForm(named, { initialValues: { name: 'Ada' }, fieldValidators: fieldValidators as never }),
+    );
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(got).toEqual({ undefined: { name: 'Ada' }, null: { name: 'Ada' }, 5: { name: 'Ada' } });
+    expect(result.current.fieldErrors).toEqual({ other: 'Other' });
+  });
+
+  test('in live mode, a withDeps that lists it shows its error once the schema check it waits on lands', () => {
+    const fieldValidators = { other: withDeps<Record<string, unknown>, unknown, readonly ['']>([''], () => 'Other') };
+    const { result } = renderHook(() =>
+      useForm(named, { initialValues: { name: 'Ada' }, fieldValidators: fieldValidators as never }),
+    );
+
+    act(() => result.current.setFieldValue('other', 'x'));
+
+    expect(result.current.fieldErrors).toEqual({ other: 'Other' });
+  });
+
+  test('in live mode, a withDeps that lists it, held back by a schema error, runs once that error is gone', () => {
+    let failOther = true;
+    const gated = S.chain(
+      named,
+      S.refineAt<S.InferSchemaType<typeof named>>('other', () => !failOther, 'Taken'),
+    );
+    const fieldValidators = { other: withDeps<Record<string, unknown>, unknown, readonly ['']>([''], () => 'Other') };
+    const { result } = renderHook(() =>
+      useForm(gated, { initialValues: { name: 'Ada' }, fieldValidators: fieldValidators as never }),
+    );
+
+    // The schema rejects `other`, so its check is held back
+    act(() => result.current.setFieldValue('other', 'x'));
+    expect(result.current.fieldErrors).toEqual({});
+
+    failOther = false;
+    act(() => result.current.setFieldTouched('name', true));
+
+    expect(result.current.fieldErrors).toEqual({ other: 'Other' });
+  });
 });
 
 describe('an array helper’s sub-field', () => {
@@ -897,11 +965,27 @@ describe('an array helper’s sub-field', () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  test('any other value that isn’t a string names no field: it reads as missing, and its write is refused', () => {
+  test('a bigint names that index too: the binding reads the cell, and its change writes it', () => {
+    const { result } = renderGrid();
+    const cell = () => result.current.arrayHelpers('matrix').getFieldProps(0, 1n as never);
+
+    expect(cell().value).toBe(2);
+    expect(cell().name).toBe('matrix.0.1');
+
+    act(() => cell().onChange(change({ value: '9' })));
+
+    expect<unknown>(result.current.values.matrix).toEqual([
+      [1, '9'],
+      [3, 4],
+    ]);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('any other value, a boolean included, names no field: it reads as missing, and its write is refused', () => {
     const { result } = renderGrid();
     const before = result.current.values;
 
-    for (const sub of [undefined, null, {}, Symbol('sub')]) {
+    for (const sub of [true, false, undefined, null, {}, Symbol('sub')]) {
       const cell = () => result.current.arrayHelpers('matrix').getFieldProps(0, sub as never);
       expect(cell().value).toBe('');
       act(() => cell().onChange(change({ value: '9' })));
