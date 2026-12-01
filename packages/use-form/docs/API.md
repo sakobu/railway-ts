@@ -1259,9 +1259,9 @@ const helpers = form.arrayHelpers('contacts');
 
 #### values
 
-Type: `TItem[]`
+Type: `readonly TItem[]`
 
-Current array values. Always a list: when the field holds no list (missing, `null`, or any other value), or when its path names no field, one frozen empty list, the same object on every render. It is for reading: a write to it throws for that list, and changes the form's values without the form knowing for a stored one. Change the list with the helpers.
+Current array values. Always a list: when the field holds no list (missing, `null`, or any other value), or when its path names no field, one frozen empty list, the same object on every render. It is read-only, in its type too: it is the form's own state, or that frozen empty list, and neither is to be changed. A write to the frozen list throws, and a write to a stored one would change the form's values without the form knowing. So `helpers.values.push(x)` or `.sort()` doesn't compile, nor does passing `values` where a mutable list is asked for: change the list with the helpers, or copy it (`[...helpers.values]`).
 
 ```typescript
 helpers.values; // [{ name: "John", email: "john@example.com" }, ...]

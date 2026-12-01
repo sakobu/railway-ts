@@ -2324,7 +2324,7 @@ describe('useForm', () => {
 
     test('helpers.values is the array from the same render as form.values', () => {
       const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
-      let seen: string[] | undefined;
+      let seen: readonly string[] | undefined;
 
       act(() => {
         result.current.setFieldValue('tags', ['x']);

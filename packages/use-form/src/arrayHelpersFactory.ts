@@ -83,7 +83,7 @@ const wholeIndex = (index: unknown): number | undefined => {
  */
 export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string = ExtractFieldPaths<TItem>>(
   field: FieldPath,
-  arrayValue: TItem[],
+  arrayValue: readonly TItem[],
   listForWrite: () => readonly unknown[] | undefined,
   ignoreIndex: () => void,
   setFieldValue: (field: FieldPath, value: unknown) => void,

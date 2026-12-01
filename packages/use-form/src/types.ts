@@ -1121,15 +1121,17 @@ export type GetArrayItemType<TValues extends Record<string, unknown>, TField ext
 export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPaths<TItem>> {
   /**
    * Current array values. Use this to iterate over items when rendering. Always a list: when the field holds no list,
-   * or when its path names no field, one frozen empty list, the same object on every render. Read it, don't change it:
-   * change the list with the helpers below.
+   * or when its path names no field, one frozen empty list, the same object on every render.
+   *
+   * Read-only: it is the form's own state, or that frozen empty list, and neither is to be changed. Change the list with
+   * the helpers below, or copy it (`[...helpers.values]`) where a mutable list is needed.
    *
    * @example
    * helpers.values.map((item, index) => (
    *   <div key={index}>...</div>
    * ))
    */
-  values: TItem[];
+  values: readonly TItem[];
 
   /**
    * Adds a new item to the end of the array.

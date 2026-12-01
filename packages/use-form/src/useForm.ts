@@ -421,10 +421,9 @@ const noListMessage = (path: FieldPath): string => `useForm: "${path}" holds no 
 /**
  * An array helper's `values` when the field holds no list: one empty list, the same on every render, so an effect keyed
  * on it doesn't run again on renders that leave the field as it was. Frozen, so no caller can put an item in the list
- * every such field shares. Typed `never[]`, which fits any item type.
+ * every such field shares, and typed `readonly never[]`, a read-only list of any item type, as `values` is typed.
  */
-const NO_ITEMS: never[] = [];
-Object.freeze(NO_ITEMS);
+const NO_ITEMS: readonly never[] = Object.freeze([]);
 
 /** Whether a value is a list: its items are whatever it holds, so they read as `unknown`, not `any`. */
 const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);

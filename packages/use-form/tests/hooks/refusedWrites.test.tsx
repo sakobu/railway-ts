@@ -1413,12 +1413,15 @@ describe('an array helper’s values, when the field holds no list, is one froze
     expect(seen.size).toBe(1);
   });
 
-  test('it is frozen: a push to it throws, and the form is as it was', () => {
+  test('it is frozen and typed read-only: a push to it fails to compile and throws, and the form is as it was', () => {
     const { result } = renderWithEffect({ list: 30 }, 'list');
     const list = result.current.form.arrayHelpers('list').values;
 
     expect(Object.isFrozen(list)).toBe(true);
-    expect(() => list.push('x')).toThrow();
+    expect(() => {
+      // @ts-expect-error values is read-only
+      list.push('x');
+    }).toThrow(TypeError);
     expect(result.current.form.arrayHelpers('list').values).toEqual([]);
   });
 
