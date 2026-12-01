@@ -1249,7 +1249,7 @@ function ValibotForm() {
 | Feature                | @railway-ts/pipelines         | Zod                        | Valibot                  |
 | ---------------------- | ----------------------------- | -------------------------- | ------------------------ |
 | Error accumulation     | All errors in one pass        | First error per field      | All errors in one pass   |
-| Bundle size            | ~4 KB                         | ~13 KB                     | ~7 KB                    |
+| Bundle size            | ~5 KB                         | ~13 KB                     | ~7 KB                    |
 | Cross-field validation | `refineAt` (targeted)         | `.refine` / `.superRefine` | `v.forward` + `v.custom` |
 | Async validation       | `chainAsync`, `refineAtAsync` | `.refine` with async       | `v.pipeAsync`            |
 | Result type            | Native `Result<T, E>`         | Throws or `.safeParse`     | Throws or `.safeParse`   |
