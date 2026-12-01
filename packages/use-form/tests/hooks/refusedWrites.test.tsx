@@ -1206,43 +1206,129 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
     ['a validator that says nothing', (value: unknown) => sheet(value)],
   ] as const;
 
+  /** The line an item write logs once per form when its index, or a number sub-field, is no whole number from 0 up. */
+  const noItemIndex =
+    "useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.";
+
   /** Indexes that are no whole number from 0 up. */
   const noIndex: readonly unknown[] = [undefined, null, true, {}, 'x', -1, Number.NaN, Infinity, -1n, 1e21, 1.5];
   /** The same, as a sub-field that is a number or a bigint. */
   const noNumber: readonly unknown[] = [-1, Number.NaN, Infinity, -1n, 1e21, 1.5];
 
-  test.each(schemas)('with %s, an index that is none names no field, and nothing throws', (_name, validator) => {
+  test.each(schemas)(
+    'with %s, an index that is none names no field, its change and blur log a line of their own once, and nothing throws',
+    (_name, validator) => {
+      const { result } = renderHook(() => useForm(validator, { initialValues: sheetValues }));
+      const before = result.current.values;
+      const helpers = () => result.current.arrayHelpers('matrix');
+
+      for (const index of [...noIndex, Symbol('index')]) {
+        const props = helpers().getFieldProps(index as never, 1 as never);
+        expect([index, props.name, props.id, props.value]).toEqual([index, '', '', '']);
+        expect(helpers().getFieldError(index as never, 1 as never)).toBeUndefined();
+        expect(helpers().getFieldId(index as never, 1 as never)).toBe('');
+        act(() => props.onChange(change({ value: 'Z' })));
+        act(() => props.onBlur());
+      }
+
+      expect(result.current.values).toBe(before);
+      expect(result.current.touched).toEqual({});
+      expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
+    },
+  );
+
+  test.each(schemas)('with %s, a blur alone on such a binding logs the same line', (_name, validator) => {
     const { result } = renderHook(() => useForm(validator, { initialValues: sheetValues }));
-    const before = result.current.values;
-    const helpers = () => result.current.arrayHelpers('matrix');
 
-    for (const index of [...noIndex, Symbol('index')]) {
-      const props = helpers().getFieldProps(index as never, 1 as never);
-      expect([index, props.name, props.id, props.value]).toEqual([index, '', '', '']);
-      expect(helpers().getFieldError(index as never, 1 as never)).toBeUndefined();
-      expect(helpers().getFieldId(index as never, 1 as never)).toBe('');
-      act(() => props.onChange(change({ value: 'Z' })));
-      act(() => props.onBlur());
-    }
+    act(() =>
+      result.current
+        .arrayHelpers('matrix')
+        .getCheckboxProps(-1, 1 as never)
+        .onBlur(),
+    );
 
-    expect(result.current.values).toBe(before);
     expect(result.current.touched).toEqual({});
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
   });
 
-  test.each(schemas)('with %s, a number sub-field that is none names no field', (_name, validator) => {
-    const { result } = renderHook(() => useForm(validator, { initialValues: sheetValues }));
-    const before = result.current.values;
-    const helpers = () => result.current.arrayHelpers('matrix');
+  test.each(schemas)(
+    'with %s, a number sub-field that is none names no field, and logs the same line',
+    (_name, validator) => {
+      const { result } = renderHook(() => useForm(validator, { initialValues: sheetValues }));
+      const before = result.current.values;
+      const helpers = () => result.current.arrayHelpers('matrix');
 
-    for (const sub of noNumber) {
-      const props = helpers().getFieldProps(1, sub as never);
-      expect([sub, props.name, props.value]).toEqual([sub, '', '']);
-      expect(helpers().getFieldError(1, sub as never)).toBeUndefined();
-      act(() => props.onChange(change({ value: 'Z' })));
-    }
+      for (const sub of noNumber) {
+        const props = helpers().getFieldProps(1, sub as never);
+        expect([sub, props.name, props.value]).toEqual([sub, '', '']);
+        expect(helpers().getFieldError(1, sub as never)).toBeUndefined();
+        act(() => props.onChange(change({ value: 'Z' })));
+      }
 
-    expect(result.current.values).toBe(before);
+      expect(result.current.values).toBe(before);
+      expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
+    },
+  );
+
+  test('the line has a memory of its own: it is logged after the empty-path line, and that one after it', () => {
+    const emptyFirst = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
+    act(() => emptyFirst.result.current.setFieldValue('', 'x'));
+    act(() =>
+      emptyFirst.result.current
+        .arrayHelpers('matrix')
+        .getFieldProps(-1, 1 as never)
+        .onChange(change({ value: 'Z' })),
+    );
+
+    expect(consoleError.mock.calls).toEqual([[empty], [noItemIndex]]);
+
+    consoleError.mockClear();
+    const indexFirst = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
+    act(() =>
+      indexFirst.result.current
+        .arrayHelpers('matrix')
+        .getFieldProps(Number.NaN, 1 as never)
+        .onChange(change({ value: 'Z' })),
+    );
+    act(() => indexFirst.result.current.setFieldValue('', 'x'));
+
+    expect(consoleError.mock.calls).toEqual([[noItemIndex], [empty]]);
+  });
+
+  test('the list path is judged first, then the index, then the sub-field', () => {
+    const { result } = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
+    const write = (path: unknown, index: unknown, sub: unknown) =>
+      act(() =>
+        result.current
+          .arrayHelpers(path as never)
+          .getFieldProps(index as never, sub as never)
+          .onChange(change({ value: 'Z' })),
+      );
+
+    // A list path that names no field: the empty-path line, whatever the index
+    write('', -1, 1);
+    expect(consoleError.mock.calls).toEqual([[empty]]);
+
+    // An index that is none, whatever the sub-field: the item index line
+    consoleError.mockClear();
+    const other = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
+    act(() =>
+      other.result.current
+        .arrayHelpers('matrix')
+        .getFieldProps(-1, undefined as never)
+        .onChange(change({ value: 'Z' })),
+    );
+    expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
+
+    // A whole index and a sub-field of a kind that is no path: the empty-path line
+    consoleError.mockClear();
+    const third = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
+    act(() =>
+      third.result.current
+        .arrayHelpers('matrix')
+        .getFieldProps(0, true as never)
+        .onChange(change({ value: 'Z' })),
+    );
     expect(consoleError.mock.calls).toEqual([[empty]]);
   });
 

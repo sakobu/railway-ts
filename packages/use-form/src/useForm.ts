@@ -391,6 +391,16 @@ const NO_INDEX_MESSAGE = "useForm: an array helper's index must be a whole numbe
 const NO_INDEX = Symbol('no index');
 
 /**
+ * What the form logs once when an array helper's item binding is written or touched with an index, or a number
+ * sub-field, that is no whole number from 0 up, whatever the schema.
+ */
+const NO_ITEM_INDEX_MESSAGE =
+  "useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.";
+
+/** The key the form logs that line under: a symbol of its own, so neither a path nor the empty-path line suppresses it. */
+const NO_ITEM_INDEX = Symbol('no item index');
+
+/**
  * The key a line that names a path is logged under: the path's segments, so one field is logged once however its path
  * is spelled (`a[0]`, `a.0`, `a.0.`), and a key that holds a dot is told apart from the path its characters spell.
  *
@@ -652,9 +662,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
 
   // The lines this form has logged, so each is logged once. A refused write is keyed by its path's segments (lineKey).
   // A line logged once per form is keyed by a symbol of its own, which no path can equal: NO_PATH for a write with no
-  // path segment, NOT_VALUES for setValues given no object of values, and NO_INDEX for a list operation given an index
-  // that is no whole number. An array helper's write to a field that holds no list is keyed by its path's segments in
-  // a set of its own, so it and a refusal of that path are each logged.
+  // path segment, NOT_VALUES for setValues given no object of values, NO_INDEX for a list operation given an index
+  // that is no whole number, and NO_ITEM_INDEX for an item binding whose index or number sub-field is no whole number
+  // from 0 up. An array helper's write to a field that holds no list is keyed by its path's segments in a set of its
+  // own, so it and a refusal of that path are each logged.
   const [refused] = useState(() => new Set<string | symbol>());
   const [holdsNoList] = useState(() => new Set<string>());
 
@@ -2523,27 +2534,34 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const arrayHelpers = useCallback(
     <TItem = unknown>(field: string): ArrayHelpers<TItem, ExtractFieldPaths<TItem>> => {
+      // An item binding is given its path, or no path (undefined) when its index, or number sub-field, is no whole
+      // number from 0 up. Without a path it reads as a missing field, and its change and blur are ignored and logged
+      // once per form, under a key of its own, so the line shows even after the empty-path line has.
+      const ignoreItemWrite = () => logOnce(refused, NO_ITEM_INDEX, NO_ITEM_INDEX_MESSAGE);
+      const changeAt = (path: FieldPath | undefined) => (path === undefined ? ignoreItemWrite : setFieldValue);
+      const blurAt = (path: FieldPath | undefined) => (path === undefined ? ignoreItemWrite : setFieldTouched);
+
       // Local path-based wrappers to avoid generic casts
-      const getFieldPropsAtPath = (path: string) =>
-        createNativeFieldProps(path, formState.values, setFieldValue, setFieldTouched);
+      const getFieldPropsAtPath = (path: FieldPath | undefined) =>
+        createNativeFieldProps(path ?? '', formState.values, changeAt(path), blurAt(path));
 
-      const getSelectFieldPropsAtPath = (path: string) =>
-        createNativeSelectFieldProps(path, formState.values, setFieldValue, setFieldTouched);
+      const getSelectFieldPropsAtPath = (path: FieldPath | undefined) =>
+        createNativeSelectFieldProps(path ?? '', formState.values, changeAt(path), blurAt(path));
 
-      const getSliderPropsAtPath = (path: string) =>
-        createNativeSliderProps(path, formState.values, setFieldValue, setFieldTouched);
+      const getSliderPropsAtPath = (path: FieldPath | undefined) =>
+        createNativeSliderProps(path ?? '', formState.values, changeAt(path), blurAt(path));
 
-      const getCheckboxPropsAtPath = (path: string) =>
-        createNativeCheckboxProps(path, formState.values, setFieldValue, setFieldTouched);
+      const getCheckboxPropsAtPath = (path: FieldPath | undefined) =>
+        createNativeCheckboxProps(path ?? '', formState.values, changeAt(path), blurAt(path));
 
-      const getSwitchPropsAtPath = (path: string) =>
-        createNativeSwitchProps(path, formState.values, setFieldValue, setFieldTouched);
+      const getSwitchPropsAtPath = (path: FieldPath | undefined) =>
+        createNativeSwitchProps(path ?? '', formState.values, changeAt(path), blurAt(path));
 
-      const getFileFieldPropsAtPath = (path: string) =>
-        createNativeFileFieldProps(path, formState.values, setFieldValue, setFieldTouched);
+      const getFileFieldPropsAtPath = (path: FieldPath | undefined) =>
+        createNativeFileFieldProps(path ?? '', formState.values, changeAt(path), blurAt(path));
 
-      const getRadioGroupOptionPropsAtPath = (path: string, opt: string | number) =>
-        createRadioGroupOptionProps(path, opt, formState.values, setFieldValue, setFieldTouched);
+      const getRadioGroupOptionPropsAtPath = (path: FieldPath | undefined, opt: string | number) =>
+        createRadioGroupOptionProps(path ?? '', opt, formState.values, changeAt(path), blurAt(path));
 
       const getFieldErrorAtPath = (path: string) => shownError(normalizePath(path));
 

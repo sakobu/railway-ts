@@ -24,8 +24,8 @@ const isWholeFromZero = (value: unknown): boolean =>
 const isItemIndex = (index: unknown): boolean =>
   typeof index === 'string' ? INDEX.test(index) : isWholeFromZero(index);
 
-/** Whether a sub-field names a field of an item: a string, which is a path, or a whole number from 0 up, an index. */
-const isSubField = (subField: unknown): boolean => typeof subField === 'string' || isWholeFromZero(subField);
+/** Whether a sub-field is given as a number or a bigint: an index, when it is a whole number from 0 up. */
+const isNumber = (subField: unknown): boolean => typeof subField === 'number' || typeof subField === 'bigint';
 
 /**
  * A list operation's index as a number, or undefined when it is no whole number. A number with no fraction is one,
@@ -57,7 +57,9 @@ const wholeIndex = (index: unknown): number | undefined => {
  *   no segment or a field that holds no list
  * @param ignoreIndex - Logs, once per form, that a list operation was ignored for an index that is no whole number
  * @param setFieldValue - Function to update a field value in the form
- * @param getFieldProps - Function to get props for native text inputs
+ * @param getFieldProps - Function to get props for native text inputs. Each binding getter is given an item's path, or
+ *   undefined for an item whose index, or number sub-field, is no whole number from 0 up: it reads as a missing field,
+ *   and its change and blur are ignored and logged with a line of their own.
  * @param getSelectFieldProps - Function to get props for native select elements
  * @param getSliderProps - Function to get props for native range inputs
  * @param getCheckboxProps - Function to get props for native checkboxes
@@ -85,26 +87,35 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   listForWrite: () => readonly unknown[] | undefined,
   ignoreIndex: () => void,
   setFieldValue: (field: FieldPath, value: unknown) => void,
-  getFieldProps: (field: string) => NativeFieldProps,
-  getSelectFieldProps: (field: string) => NativeSelectProps,
-  getSliderProps: (field: string) => NativeSliderProps,
-  getCheckboxProps: (field: string) => NativeCheckboxProps,
-  getSwitchProps: (field: string) => NativeSwitchProps,
-  getFileFieldProps: (field: string) => NativeFileFieldProps,
-  getRadioGroupOptionProps: (field: string, optionValue: string | number) => NativeRadioGroupOptionProps,
+  getFieldProps: (field: FieldPath | undefined) => NativeFieldProps,
+  getSelectFieldProps: (field: FieldPath | undefined) => NativeSelectProps,
+  getSliderProps: (field: FieldPath | undefined) => NativeSliderProps,
+  getCheckboxProps: (field: FieldPath | undefined) => NativeCheckboxProps,
+  getSwitchProps: (field: FieldPath | undefined) => NativeSwitchProps,
+  getFileFieldProps: (field: FieldPath | undefined) => NativeFileFieldProps,
+  getRadioGroupOptionProps: (field: FieldPath | undefined, optionValue: string | number) => NativeRadioGroupOptionProps,
   getFieldError: (field: string) => string | undefined,
   getFieldId: (field: string, optionValue?: string | number) => string,
 ): ArrayHelpers<TItem, TFieldPaths> => {
-  // The path of a field in an item, the list path, the index and the sub-field joined with dots. The index is a whole
+  // The path of a field in an item: the list path, the index and the sub-field joined with dots. The index is a whole
   // number from 0 up or a string of digits, written as it prints; the sub-field is a string, which is a path below the
-  // item, or a whole number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). Anything
-  // else names no field, and so does a list path that names none (no segment, or not a string): only untyped code
-  // passes such a part. The path is then empty, so `''` gives no `.0.label` and `-1` no `matrix.-1.1`. The form reads
-  // the empty path as a missing field and refuses to write it, with every schema. The form can keep an error under the
-  // empty path, from a field validator keyed `''`: the item's getFieldError, below, doesn't read it.
+  // item, or a whole number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). Only untyped
+  // code passes anything else. The parts are judged in order, the list path first, and the first that names no field
+  // decides:
+  // - a list path that names none (no segment, or not a string), or a sub-field of a kind that is no path (`undefined`,
+  //   `null`, a boolean, an object, a symbol), gives the empty path, so `''` gives no `.0.label`. The form reads it as a
+  //   missing field and ignores a write or a touch with the empty-path line.
+  // - an index that is no whole number from 0 up, or a number sub-field that is none, gives no path: undefined, so `-1`
+  //   gives no `matrix.-1.1`. The form reads it as a missing field and ignores a write or a touch with a line of its
+  //   own.
+  // Either way, the item has no error: the form can keep one under the empty path, from a field validator keyed `''`,
+  // and the item's getFieldError, below, doesn't read it.
   const namesField = pathSegments(field).length > 0;
-  const pathAt = (index: number, subField: TFieldPaths): FieldPath =>
-    namesField && isItemIndex(index) && isSubField(subField) ? `${field}.${index}.${subField}` : '';
+  const pathAt = (index: number, subField: TFieldPaths): FieldPath | undefined => {
+    if (!namesField) return '';
+    if (!isItemIndex(index) || (isNumber(subField) && !isWholeFromZero(subField))) return undefined;
+    return typeof subField === 'string' || isNumber(subField) ? `${field}.${index}.${subField}` : '';
+  };
 
   // A list operation's index as a number. One that is no whole number gives undefined, and the call is ignored and
   // logged. Each operation reads the list first, so a field that names none or holds no list is judged before it.
@@ -408,10 +419,10 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
     // An item path that names no field has no error, even one the form keeps under the empty path
     getFieldError: (index: number, subField: TFieldPaths) => {
       const path = pathAt(index, subField);
-      return path === '' ? undefined : getFieldError(path);
+      return path === '' || path === undefined ? undefined : getFieldError(path);
     },
 
     getFieldId: (index: number, subField: TFieldPaths, optionValue?: string | number) =>
-      getFieldId(pathAt(index, subField), optionValue),
+      getFieldId(pathAt(index, subField) ?? '', optionValue),
   };
 };

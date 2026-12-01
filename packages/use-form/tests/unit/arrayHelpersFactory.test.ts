@@ -17,21 +17,21 @@ type TestItem = { id: number; name?: string };
 
 // Helper to create mock field prop functions
 const createMockFieldProps = () => ({
-  getFieldProps: mock((_field: string): NativeFieldProps => ({
+  getFieldProps: mock((_field: string | undefined): NativeFieldProps => ({
     id: 'test',
     name: 'test',
     value: '',
     onChange: () => {},
     onBlur: () => {},
   })),
-  getSelectFieldProps: mock((_field: string): NativeSelectProps => ({
+  getSelectFieldProps: mock((_field: string | undefined): NativeSelectProps => ({
     id: 'test',
     name: 'test',
     value: '',
     onChange: () => {},
     onBlur: () => {},
   })),
-  getSliderProps: mock((_field: string): NativeSliderProps => ({
+  getSliderProps: mock((_field: string | undefined): NativeSliderProps => ({
     id: 'test',
     name: 'test',
     type: 'range',
@@ -39,34 +39,36 @@ const createMockFieldProps = () => ({
     onChange: () => {},
     onBlur: () => {},
   })),
-  getCheckboxProps: mock((_field: string): NativeCheckboxProps => ({
+  getCheckboxProps: mock((_field: string | undefined): NativeCheckboxProps => ({
     id: 'test',
     name: 'test',
     checked: false,
     onChange: () => {},
     onBlur: () => {},
   })),
-  getSwitchProps: mock((_field: string): NativeSwitchProps => ({
+  getSwitchProps: mock((_field: string | undefined): NativeSwitchProps => ({
     id: 'test',
     name: 'test',
     checked: false,
     onChange: () => {},
     onBlur: () => {},
   })),
-  getFileFieldProps: mock((_field: string): NativeFileFieldProps => ({
+  getFileFieldProps: mock((_field: string | undefined): NativeFileFieldProps => ({
     id: 'test',
     name: 'test',
     onChange: () => {},
     onBlur: () => {},
   })),
-  getRadioGroupOptionProps: mock((_field: string, _optionValue: string | number): NativeRadioGroupOptionProps => ({
-    id: 'test',
-    name: 'test',
-    value: 'test',
-    checked: false,
-    onChange: () => {},
-    onBlur: () => {},
-  })),
+  getRadioGroupOptionProps: mock(
+    (_field: string | undefined, _optionValue: string | number): NativeRadioGroupOptionProps => ({
+      id: 'test',
+      name: 'test',
+      value: 'test',
+      checked: false,
+      onChange: () => {},
+      onBlur: () => {},
+    }),
+  ),
   getFieldError: mock((_field: string): string | undefined => undefined),
   getFieldId: mock((field: string, optionValue?: string | number): string =>
     optionValue !== undefined ? `${field}-${String(optionValue)}` : field,
@@ -961,7 +963,7 @@ describe('arrayHelpersFactory', () => {
   describe('field props methods', () => {
     test('getFieldProps constructs correct path and delegates', () => {
       type Contact = { email: string };
-      const mockGetFieldProps = mock((_field: string): NativeFieldProps => ({
+      const mockGetFieldProps = mock((_field: string | undefined): NativeFieldProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -995,7 +997,7 @@ describe('arrayHelpersFactory', () => {
 
     test('getSelectFieldProps constructs correct path and delegates', () => {
       type Item = { category: string };
-      const mockGetSelectFieldProps = mock((_field: string): NativeSelectProps => ({
+      const mockGetSelectFieldProps = mock((_field: string | undefined): NativeSelectProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -1029,7 +1031,7 @@ describe('arrayHelpersFactory', () => {
 
     test('getSliderProps constructs correct path and delegates', () => {
       type Item = { volume: number };
-      const mockGetSliderProps = mock((_field: string): NativeSliderProps => ({
+      const mockGetSliderProps = mock((_field: string | undefined): NativeSliderProps => ({
         id: 'test',
         name: 'test',
         type: 'range',
@@ -1064,7 +1066,7 @@ describe('arrayHelpersFactory', () => {
 
     test('getCheckboxProps constructs correct path and delegates', () => {
       type Item = { active: boolean };
-      const mockGetCheckboxProps = mock((_field: string): NativeCheckboxProps => ({
+      const mockGetCheckboxProps = mock((_field: string | undefined): NativeCheckboxProps => ({
         id: 'test',
         name: 'test',
         checked: false,
@@ -1098,7 +1100,7 @@ describe('arrayHelpersFactory', () => {
 
     test('getSwitchProps constructs correct path and delegates', () => {
       type Item = { enabled: boolean };
-      const mockGetSwitchProps = mock((_field: string): NativeSwitchProps => ({
+      const mockGetSwitchProps = mock((_field: string | undefined): NativeSwitchProps => ({
         id: 'test',
         name: 'test',
         checked: false,
@@ -1132,7 +1134,7 @@ describe('arrayHelpersFactory', () => {
 
     test('getFileFieldProps constructs correct path and delegates', () => {
       type Item = { avatar: File | null };
-      const mockGetFileFieldProps = mock((_field: string): NativeFileFieldProps => ({
+      const mockGetFileFieldProps = mock((_field: string | undefined): NativeFileFieldProps => ({
         id: 'test',
         name: 'test',
         onChange: () => {},
@@ -1166,7 +1168,7 @@ describe('arrayHelpersFactory', () => {
     test('getRadioGroupOptionProps constructs correct path and delegates with optionValue', () => {
       type Item = { size: string };
       const mockGetRadioGroupOptionProps = mock(
-        (_field: string, _optionValue: string | number): NativeRadioGroupOptionProps => ({
+        (_field: string | undefined, _optionValue: string | number): NativeRadioGroupOptionProps => ({
           id: 'test',
           name: 'test',
           value: 'test',
@@ -1202,7 +1204,7 @@ describe('arrayHelpersFactory', () => {
 
     test('field props methods work with different indices', () => {
       type Item = { name: string };
-      const mockGetFieldProps = mock((_field: string): NativeFieldProps => ({
+      const mockGetFieldProps = mock((_field: string | undefined): NativeFieldProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -1241,7 +1243,7 @@ describe('arrayHelpersFactory', () => {
     test('field props methods work with deeply nested objects', () => {
       type Member = { email: string; phone: string };
       type Team = { name: string; members: Member[] };
-      const mockGetFieldProps = mock((_field: string): NativeFieldProps => ({
+      const mockGetFieldProps = mock((_field: string | undefined): NativeFieldProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -1283,7 +1285,7 @@ describe('arrayHelpersFactory', () => {
     test('getRadioGroupOptionProps with number values', () => {
       type Item = { priority: number };
       const mockGetRadioGroupOptionProps = mock(
-        (_field: string, _optionValue: string | number): NativeRadioGroupOptionProps => ({
+        (_field: string | undefined, _optionValue: string | number): NativeRadioGroupOptionProps => ({
           id: 'test',
           name: 'test',
           value: 'test',
