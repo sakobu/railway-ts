@@ -4,7 +4,7 @@
 
 Schema-first React forms with full TypeScript safety, composable validation, and native HTML bindings.
 
-**~9.0 kB** minified + brotli (under 16 kB with [@railway-ts/pipelines](https://github.com/sakobu/railway-ts/tree/main/packages/pipelines) -- [smallest schema bundle on the benchmark](https://schemabenchmarks.dev))
+**~10.2 kB** minified + brotli (under 17 kB with [@railway-ts/pipelines](https://github.com/sakobu/railway-ts/tree/main/packages/pipelines) -- [smallest schema bundle on the benchmark](https://schemabenchmarks.dev))
 
 ## Why?
 
@@ -32,7 +32,7 @@ Bring your own Zod, Valibot, or ArkType via [Standard Schema](https://github.com
 bun add @railway-ts/use-form @railway-ts/pipelines  # or npm, pnpm, yarn
 ```
 
-Requires React 19, TypeScript 6.0+, Node.js 22.12+ and @railway-ts/pipelines 0.5.
+Requires React 19, TypeScript 6.0+, Node.js 22.12+ and @railway-ts/pipelines 0.7.
 
 ## Quick Start
 
@@ -221,6 +221,8 @@ Any [Standard Schema v1](https://github.com/standard-schema/standard-schema) lib
 - **Valibot** v1+
 - **ArkType** 2.0+
 - **@railway-ts/pipelines** (native)
+
+A schema built with @railway-ts/pipelines says which fields it has, and the form asks it: a write to a field the schema doesn't have is refused. Another library's schema can't be asked, so the form refuses no write for a field it doesn't have. See [what a railway schema adds](./docs/API.md#validator).
 
 See [Recipes: Standard Schema](./docs/RECIPES.md#standard-schema-bring-your-own-validator) for Zod and Valibot examples.
 
