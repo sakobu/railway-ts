@@ -1245,7 +1245,7 @@ arrayHelpers<TField extends keyof TValues & string>(
 
 **Returns:** `ArrayHelpers` object with methods and field binding helpers.
 
-The helpers that change the list (`push`, `insert`, `remove`, `swap` and `replace`) take a field with nothing in it, one that is missing, `null` or `''`, as an empty list. On a field that holds anything else, such as a number (`0` included), a boolean (`false` included), an object or a string with text, they change nothing and log once per path, with every schema: `useForm: "<path>" holds no list, so the write was ignored.` Their `values` is always a list: `[]` when the field holds no list.
+The helpers that change the list (`push`, `insert`, `remove`, `swap` and `replace`) take a field with nothing in it, one that is missing, `null` or `''`, as an empty list. On a field that holds anything else, such as a number (`0` included), a boolean (`false` included), an object or a string with text, they change nothing and log once per path, with every schema: `useForm: "<path>" holds no list, so the write was ignored.` Their `values` is always a list: when the field holds no list, one frozen empty list, the same object on every render, so an effect keyed on it doesn't run again until the field holds a list. Read `values`; to change the list, use the helpers.
 
 **Example:**
 
@@ -1259,7 +1259,7 @@ const helpers = form.arrayHelpers('contacts');
 
 Type: `TItem[]`
 
-Current array values. Always a list: `[]` when the field holds no list (missing, `null`, or any other value), or when its path names no field.
+Current array values. Always a list: when the field holds no list (missing, `null`, or any other value), or when its path names no field, one frozen empty list, the same object on every render. It is for reading: a write to it throws for that list, and changes the form's values without the form knowing for a stored one. Change the list with the helpers.
 
 ```typescript
 helpers.values; // [{ name: "John", email: "john@example.com" }, ...]

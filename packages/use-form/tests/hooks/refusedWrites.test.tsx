@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:
 import * as S from '@railway-ts/pipelines/schema';
 import { act, renderHook } from '@testing-library/react';
 import { type } from 'arktype';
+import { useEffect } from 'react';
 import * as v from 'valibot';
 import { z } from 'zod';
 
@@ -85,8 +86,8 @@ const renderSilentList = (values: object) => renderHook(() => useForm(silentList
 type ListWrite = <T>(helpers: ArrayHelpers<T>, item: T) => void;
 
 /**
- * Each helper that writes, with what it makes of a missing, `null` or empty-string field (undefined where it has nothing
- * to change in an empty list) and of `['a', 'b']`.
+ * Each helper that writes, with what it makes of a missing, `null` or empty-string field (undefined where it has
+ * nothing to change in an empty list) and of `['a', 'b']`.
  */
 const listWrites: ReadonlyArray<readonly [string, ListWrite, readonly string[] | undefined, readonly string[]]> = [
   ['push', (helpers, item) => helpers.push(item), ['x'], ['a', 'b', 'x']],
@@ -908,6 +909,75 @@ describe('an array helper’s sub-field', () => {
 
     expect(result.current.values).toBe(before);
     expect(consoleError.mock.calls).toEqual([[empty]]);
+  });
+});
+
+describe('an array helper’s values, when the field holds no list, is one frozen empty list', () => {
+  const withOther = S.object({ other: S.optional(S.string()), list: S.emptyAsOptional(S.array(S.string())) });
+  /** Fields that hold no list, and paths that name no field, which the types reject. */
+  const noList: ReadonlyArray<readonly [string, object, unknown]> = [
+    ['a missing field', {}, 'list'],
+    ['null', { list: null }, 'list'],
+    ['an empty string', { list: '' }, 'list'],
+    ['0', { list: 0 }, 'list'],
+    ['30', { list: 30 }, 'list'],
+    ['a string with text', { list: 'abc' }, 'list'],
+    ['an object', { list: { a: 1 } }, 'list'],
+    ["the path ''", { list: ['a'] }, ''],
+    ['the path undefined', { list: ['a'] }, undefined],
+  ];
+  /** The form, the helper's values as each render reads them, and how often an effect keyed on them runs. */
+  const renderWithEffect = (values: object, path: unknown) => {
+    const effect = { runs: 0 };
+    const rendered = renderHook(() => {
+      const form = useForm(withOther, { initialValues: values });
+      const list = form.arrayHelpers(path as never).values;
+      useEffect(() => {
+        effect.runs += 1;
+      }, [list]);
+      return { form, list };
+    });
+    return { ...rendered, effect };
+  };
+
+  test('it is the same object on every render and for every such field, and an effect keyed on it runs once', () => {
+    const seen = new Set<unknown>();
+
+    for (const [label, values, path] of noList) {
+      const { result, effect } = renderWithEffect(values, path);
+      const first = result.current.list;
+      // Renders that don't touch the field
+      for (const text of ['a', 'b', 'c']) act(() => result.current.form.setFieldValue('other', text));
+
+      expect([label, result.current.list === first, effect.runs]).toEqual([label, true, 1]);
+      seen.add(first);
+    }
+    expect(seen.size).toBe(1);
+  });
+
+  test('it is frozen: a push to it throws, and the form is as it was', () => {
+    const { result } = renderWithEffect({ list: 30 }, 'list');
+    const list = result.current.form.arrayHelpers('list').values;
+
+    expect(Object.isFrozen(list)).toBe(true);
+    expect(() => list.push('x')).toThrow();
+    expect(result.current.form.arrayHelpers('list').values).toEqual([]);
+  });
+
+  test('a field that holds a list still gives that list itself, and a new one after a write', () => {
+    const { result, effect } = renderWithEffect({ list: ['a'] }, 'list');
+    const stored = result.current.form.values.list;
+
+    expect<unknown>(result.current.list).toBe(stored);
+    for (const text of ['a', 'b', 'c']) act(() => result.current.form.setFieldValue('other', text));
+    expect<unknown>(result.current.list).toBe(stored);
+    expect(effect.runs).toBe(1);
+
+    act(() => result.current.form.arrayHelpers('list').push('b'));
+
+    expect(result.current.list).not.toBe(stored);
+    expect(result.current.list).toEqual(['a', 'b']);
+    expect(effect.runs).toBe(2);
   });
 });
 

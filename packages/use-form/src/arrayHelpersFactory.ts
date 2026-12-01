@@ -25,8 +25,8 @@ import type {
  * @template TFieldPaths - Union of valid field paths for the item type
  *
  * @param field - The path to the array field in the form
- * @param arrayValue - The field's array from the current render, exposed as `values`: an empty one when the field holds
- *   no list
+ * @param arrayValue - The field's array from the current render, exposed as `values`: one frozen empty list, the same
+ *   on every render, when the field holds no list
  * @param listForWrite - Reads the field's latest array. Each method that changes the array reads it when called,
  *   so it builds on changes made since the render, and changes nothing when there is none: undefined, for a path with
  *   no segment or a field that holds no list

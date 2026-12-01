@@ -389,6 +389,14 @@ const lineKey = (segments: readonly string[]): string => JSON.stringify(segments
  */
 const noListMessage = (path: FieldPath): string => `useForm: "${path}" holds no list, so the write was ignored.`;
 
+/**
+ * An array helper's `values` when the field holds no list: one empty list, the same on every render, so an effect keyed
+ * on it doesn't run again on renders that leave the field as it was. Frozen, so no caller can put an item in the list
+ * every such field shares. Typed `never[]`, which fits any item type.
+ */
+const NO_ITEMS: never[] = [];
+Object.freeze(NO_ITEMS);
+
 /** Whether a value is a list: its items are whatever it holds, so they read as `unknown`, not `any`. */
 const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
 
@@ -2510,13 +2518,14 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         return undefined;
       };
 
-      // The list the field holds in this render, or an empty one when it holds anything else, so `values` is always a
-      // list. Its items are typed as the field's, as the form's values are.
+      // The list the field holds in this render, or the one frozen empty list when it holds anything else, so `values`
+      // is always a list, and the same one while the field holds no list. Its items are typed as the field's, as the
+      // form's values are.
       const held = getValueByPath<TValues, TItem[]>(formState.values, field);
 
       return createArrayHelpers<TItem, ExtractFieldPaths<TItem>>(
         field,
-        Array.isArray(held) ? held : [],
+        Array.isArray(held) ? held : NO_ITEMS,
         listForWrite,
         setFieldValue,
         getFieldPropsAtPath,
