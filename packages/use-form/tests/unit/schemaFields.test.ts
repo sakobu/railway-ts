@@ -63,7 +63,10 @@ const holdsItself = (schema: unknown): ContainerKind | undefined => {
   const around = Object.defineProperty(() => undefined, PARTS, {
     value: { kind: 'object', fields: { itself: schema }, strict: true },
   });
-  return holds(schemaFieldsOf(around), ['itself']);
+  const fields = schemaFieldsOf(around);
+  // The one field is one the reader finds, so an answer that doesn't say comes from the schema, not from the object
+  expect(fields.forWrite(['itself']).known).toBe('field');
+  return holds(fields, ['itself']);
 };
 
 /** A union of two members that are one validator. */
