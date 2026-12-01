@@ -497,6 +497,53 @@ describe('autoSave', () => {
       });
       expect(result.current.submitCount).toBe(0);
     });
+
+    test('a count that throws at a Save click’s join is logged, and the click still shares the quiet save', async () => {
+      const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const boom = new Error('boom');
+        // A value whose walk throws once armed: only the count at the join walks the values while it is
+        let armed = false;
+        const tricky = {
+          get deep() {
+            if (armed) throw boom;
+            return 'x';
+          },
+        };
+        const { saves, onSubmit } = createGatedOnSubmit<Record<string, unknown>>();
+        const { result } = renderHook(() =>
+          useForm(alwaysValidValidator, { initialValues: { name: '' }, onSubmit, autoSave: { delay } }),
+        );
+
+        act(() => {
+          result.current.setFieldValue('tricky', tricky);
+        });
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+
+        let click!: Promise<Result<unknown, ValidationError[]>>;
+        act(() => {
+          armed = true;
+          try {
+            click = result.current.handleSubmit();
+          } finally {
+            armed = false;
+          }
+        });
+        expect(consoleError).toHaveBeenCalledWith('Form submission error:', boom);
+        // The count didn't happen
+        expect(result.current.submitCount).toBe(0);
+
+        await act(async () => {
+          saves[0]!.resolve(undefined);
+          await click;
+        });
+        // It shared the quiet save, and resolves as that save does
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect((await click).ok).toBe(true);
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
   });
 
   describe('its own check', () => {

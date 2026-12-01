@@ -1823,7 +1823,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * Submits the values the form holds now through the submit scheduler, which shares or follows a submission that is
    * running. The app's `handleSubmit` asks for its submission, so it counts as a submit attempt (`countAttempt`):
    * at its start, or, for one auto-save started, at the call that joins it. Auto-save doesn't ask, so its saves
-   * never count.
+   * never count. Never throws: a throw from the count at a join is logged, and the call still shares the submission.
    *
    * @param asks - Whether the app asked: `handleSubmit` does, auto-save doesn't
    * @returns Promise<Result<TResult, ValidationError[]>> - What the submission this call started or joined resolves to
@@ -1835,11 +1835,20 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const staleShown = isStale && !isSubmitting;
       // The record's field validators, for a submission that runs once a resetKey switch retired the record
       const validatorsAtCall = fieldValidatorsRef.current;
+      // Counts the running submission this call joins. A scheduler holds one record's submissions, so it writes to this
+      // call's generation too. It runs at the call, outside the submission's try, so its throw is logged here, as the
+      // submission logs one.
+      const countJoined = (values: TValues): void => {
+        try {
+          countAttempt(dispatchIn(generation), values);
+        } catch (error) {
+          console.error('Form submission error:', error);
+        }
+      };
       return submitSchedulerRef.current.submit(
         () => store.getState().values,
         (values, asked) => runSubmission(values, asked, generation, staleShown, validatorsAtCall),
-        // A scheduler holds one record's submissions, so the one this joins writes to this call's generation too
-        asks ? (values) => countAttempt(dispatchIn(generation), values) : undefined,
+        asks ? countJoined : undefined,
       );
     },
     [store, runSubmission, countAttempt, dispatchIn],
