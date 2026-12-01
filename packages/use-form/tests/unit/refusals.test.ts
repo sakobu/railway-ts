@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 
 import * as S from '@railway-ts/pipelines/schema';
 
-import { createRefusals, itemField, type ItemField, type Refusals } from '../../src/refusals';
+import { createRefusals, itemFieldsOf, type ItemField, type Refusals } from '../../src/refusals';
 import { schemaFieldsOf, type SchemaFields } from '../../src/schemaFields';
 
 // What a form refuses, and the six lines it logs for it, without rendering a hook
@@ -400,7 +400,7 @@ describe('the field an array helper’s item binding names', () => {
 
   // The types take a list path and a sub-field as strings and an index as a number: untyped code passes the rest
   test.each(rows)('%s', (_name, listPath, index, subField, named) => {
-    expect(itemField(listPath as never, index as never, subField as never)).toEqual(named);
+    expect(itemFieldsOf(listPath as never)(index as never, subField as never)).toEqual(named);
     expect(consoleError).not.toHaveBeenCalled();
   });
 });

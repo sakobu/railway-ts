@@ -106,11 +106,13 @@ const wholeIndex = (index: unknown): number | undefined => {
 };
 
 /**
- * The field an array helper's item binding names: the list path, the index and the sub-field joined with dots, or why
- * it names none. The index is a whole number from 0 up or a string of digits, written as it prints; the sub-field is a
- * string, which is a path below the item, or a whole number from 0 up, which names that index (`getFieldProps(0, 1)`
- * binds `matrix.0.1`). The types take any number as the index, `-1` and `NaN` included; anything else only untyped code
- * passes. The parts are judged in order, the list path first, and the first that names no field decides:
+ * The fields the item bindings of an array helper name, for the helper's list path: a function that gives, for an
+ * item's index and sub-field, the list path, the index and the sub-field joined with dots, or why they name none. The
+ * list path is judged once, here, and the index and the sub-field at each call. The index is a whole number from 0 up
+ * or a string of digits, written as it prints; the sub-field is a string, which is a path below the item, or a whole
+ * number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). The types take any number as the
+ * index, `-1` and `NaN` included; anything else only untyped code passes. The parts are judged in order, the list path
+ * first, and the first that names no field decides:
  * - a list path that names none (no segment, or not a string), or a sub-field of a kind that is no path (`undefined`,
  *   `null`, a boolean, an object, a symbol), names no field for its path, so `''` gives no `.0.label`. A write or a
  *   touch through it logs the empty-path line.
@@ -118,25 +120,25 @@ const wholeIndex = (index: unknown): number | undefined => {
  *   `-1` gives no `matrix.-1.1`. A write or a touch through it logs the item-index line.
  *
  * @param listPath - The array helper's list path
- * @param index - The item's index
- * @param subField - The path below the item, or the index below it
- * @returns The field's path, or why the item names none
+ * @returns For an item's index, and the path or the index below the item, the field's path, or why the item names none
  */
-export const itemField = (listPath: FieldPath, index: number, subField: string): ItemField => {
-  if (pathSegments(listPath).length === 0) return { noField: 'path' };
-  if (!isItemIndex(index) || (isNumberOrBigint(subField) && !isWholeFromZero(subField))) return { noField: 'index' };
-  return typeof subField === 'string' || isNumberOrBigint(subField)
-    ? { path: `${listPath}.${index}.${subField}` }
-    : { noField: 'path' };
+export const itemFieldsOf = (listPath: FieldPath): ((index: number, subField: string) => ItemField) => {
+  if (pathSegments(listPath).length === 0) return () => ({ noField: 'path' });
+  return (index, subField) => {
+    if (!isItemIndex(index) || (isNumberOrBigint(subField) && !isWholeFromZero(subField))) return { noField: 'index' };
+    return typeof subField === 'string' || isNumberOrBigint(subField)
+      ? { path: `${listPath}.${index}.${subField}` }
+      : { noField: 'path' };
+  };
 };
 
 /**
  * The writes and calls a form refuses, each logged with one line, once. With every schema: a write or a touch whose
- * path names no field, an item binding that names no field ({@link itemField}), an array helper's write to a field that
- * holds no list, a list operation's index that is no whole number, and `setValues` given no object of values. And a
- * write to a path the schema says it has no field at: a railway schema says what it is made of; any other schema says
- * nothing, so no write is refused for what it says. A path the schema doesn't say anything of (`unknown`) is never
- * refused. A refused write changes nothing, and no setter throws.
+ * path names no field, an item binding that names no field ({@link itemFieldsOf}), an array helper's write to a field
+ * that holds no list, a list operation's index that is no whole number, and `setValues` given no object of values. And
+ * a write to a path the schema says it has no field at: a railway schema says what it is made of; any other schema
+ * says nothing, so no write is refused for what it says. A path the schema doesn't say anything of (`unknown`) is
+ * never refused. A refused write changes nothing, and no setter throws.
  *
  * Each check that asks the schema is given what it says ({@link SchemaFields}), so a form whose schema changes asks the
  * new one, with the same memory of the lines it has logged.
@@ -198,9 +200,9 @@ export type Refusals = {
    */
   listIndex: (index: unknown) => number | undefined;
   /**
-   * Refuses a write or a touch through an item binding that names no field ({@link itemField}), with the line for why:
-   * the empty-path line for its path, logged once with every other write that names no field, and the item-index line
-   * for its index, logged once on its own.
+   * Refuses a write or a touch through an item binding that names no field ({@link itemFieldsOf}), with the line for
+   * why: the empty-path line for its path, logged once with every other write that names no field, and the item-index
+   * line for its index, logged once on its own.
    */
   refuseItemField: (why: 'path' | 'index') => void;
 };
