@@ -367,6 +367,28 @@ const refusedWriteMessage = (path: FieldPath): string =>
 const EMPTY_PATH_MESSAGE = 'useForm: a write needs a field path, so the write was ignored.';
 
 /**
+ * What the form logs when an array helper that writes finds no list at its field: the field holds something that is
+ * neither a list nor missing nor `null`.
+ *
+ * @param path - The path as the caller wrote it
+ * @returns The message
+ */
+const noListMessage = (path: FieldPath): string => `useForm: "${path}" holds no list, so the write was ignored.`;
+
+/**
+ * Logs `message` the first time `key` is logged into `seen`, and nothing after.
+ *
+ * @param seen - The keys logged so far
+ * @param key - What the line is about
+ * @param message - The line
+ */
+const logOnce = <TKey>(seen: Set<TKey>, key: TKey, message: string): void => {
+  if (seen.has(key)) return;
+  seen.add(key);
+  console.error(message);
+};
+
+/**
  * What `setValues` was given, without each key the form refuses: the keys of the plain objects in it, the keys that
  * lead to one being the path it writes, each key taken as it is. It looks inside a plain object only at a field the
  * schema has, since only there can a key be refused. Any other value is kept as it was given, and what it contains
@@ -577,19 +599,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // the form then takes every path as it did before it could ask.
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
-  // The refused writes this form has logged, by normalized path, so each is logged once
-  const [reported] = useState(() => new Set<FieldPath>());
-
-  // Logs a refusal the first time its key is refused
-  const refuse = useCallback(
-    (message: string, key: string): void => {
-      if (!reported.has(key)) {
-        reported.add(key);
-        console.error(message);
-      }
-    },
-    [reported],
-  );
+  // The lines this form has logged, so each is logged once. A refused write is keyed by its normalized path, and a
+  // write with no path segment by its message. An array helper's write to a field that holds no list is keyed by its
+  // normalized path in a set of its own, so it and a refusal of that path are each logged.
+  const [refused] = useState(() => new Set<FieldPath>());
+  const [holdsNoList] = useState(() => new Set<FieldPath>());
 
   /**
    * What the schema says of a write to `path`. On `none` the schema has no field there: the form refuses the write,
@@ -597,21 +611,28 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const refuseIfNone = useCallback(
     (known: Known, shown: FieldPath, key: FieldPath): Known => {
-      if (known === 'none') refuse(refusedWriteMessage(shown), key);
+      if (known === 'none') logOnce(refused, key, refusedWriteMessage(shown));
       return known;
     },
-    [refuse],
+    [refused],
   );
 
-  // A write with no path segment names no field: it is refused with every schema, before the schema is asked. Its
-  // message is the key, so it is logged once and no path can share it.
-  const askForWrite = useCallback(
-    (path: FieldPath): Known => {
-      if (pathSegments(path).length > 0) return refuseIfNone(fields.knows(path), path, normalizePath(path));
-      refuse(EMPTY_PATH_MESSAGE, EMPTY_PATH_MESSAGE);
-      return 'none';
+  // Whether a write names no field: a path with no segment. It is refused with every schema, before the schema is
+  // asked. Its message is the key, so it is logged once and no path can share it.
+  const namesNoField = useCallback(
+    (path: FieldPath): boolean => {
+      if (pathSegments(path).length > 0) return false;
+      logOnce(refused, EMPTY_PATH_MESSAGE, EMPTY_PATH_MESSAGE);
+      return true;
     },
-    [fields, refuse, refuseIfNone],
+    [refused],
+  );
+
+  // What the schema says of a write to `path`, once a path with no segment has been refused
+  const askForWrite = useCallback(
+    (path: FieldPath): Known =>
+      namesNoField(path) ? 'none' : refuseIfNone(fields.knows(path), path, normalizePath(path)),
+    [fields, namesNoField, refuseIfNone],
   );
 
   // The same, for the keys that lead to a field in what `setValues` was given: each is one key, whatever it holds. The
@@ -2457,10 +2478,21 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const getFieldIdAtPath = (path: string, optionValue?: string | number) =>
         optionValue !== undefined ? `${path}-${String(optionValue)}` : path;
 
+      // The field's latest list, for a helper that changes it: a missing or `null` field starts one. A path with no
+      // segment, or a field that holds anything else, gives none, and the write is ignored and logged once.
+      const listForWrite = (): TItem[] | undefined => {
+        if (namesNoField(field)) return undefined;
+        const held = getValueByPath<TValues, TItem[]>(store.getState().values, field);
+        if (held == null) return [];
+        if (Array.isArray(held)) return held;
+        logOnce(holdsNoList, normalizePath(field), noListMessage(field));
+        return undefined;
+      };
+
       return createArrayHelpers<TItem, ExtractFieldPaths<TItem>>(
         field,
         getValueByPath<TValues, TItem[]>(formState.values, field) || [],
-        () => getValueByPath<TValues, TItem[]>(store.getState().values, field) || [],
+        listForWrite,
         setFieldValue,
         getFieldPropsAtPath,
         getSelectFieldPropsAtPath,
@@ -2473,7 +2505,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         getFieldIdAtPath,
       );
     },
-    [store, formState.values, shownError, setFieldValue, setFieldTouched],
+    [store, formState.values, shownError, setFieldValue, setFieldTouched, namesNoField, holdsNoList],
   );
 
   // ===========================================================================

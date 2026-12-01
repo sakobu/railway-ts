@@ -22,7 +22,7 @@
   {
     "name": "@railway-ts/use-form",
     "path": "packages/use-form/dist/index.mjs",
-    "limit": "10 kB",
+    "limit": "11 kB",
     "ignore": ["react", "react-dom", "@railway-ts/pipelines"]
   },
   {

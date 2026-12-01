@@ -22,6 +22,36 @@ type User = S.InferSchemaType<typeof userSchema>;
 /** The paths of a type, as the keys of a record: a key missing, or one too many, is a compile error. */
 type TypedPaths<T> = Record<ExtractFieldPaths<T>, true>;
 
+type Check = S.Validator<unknown, unknown>;
+
+/** The key a validator's parts are read under. */
+const PARTS = Symbol.for('@railway-ts/pipelines/parts');
+
+/** A validator that says `parts`, and counts how often they are read: each read is one visit by a walk. */
+const counted = (parts: S.SchemaParts) => {
+  const count = { reads: 0 };
+  const validator: Check = Object.defineProperty((value: unknown) => S.string()(value), PARTS, {
+    get: () => {
+      count.reads += 1;
+      return parts;
+    },
+  });
+  return { validator, count };
+};
+
+/** `depth` unions in a row, each built by `make` from the one below it, around `leaf`. */
+const nest = (leaf: Check, depth: number, make: (member: Check) => Check): Check => {
+  let nested = leaf;
+  for (let level = 0; level < depth; level += 1) nested = make(nested);
+  return nested;
+};
+
+/** A union of two members that are one validator. */
+const unionTwice = (member: Check): Check => S.union([member, member]);
+
+/** The same, as a plain union and as a discriminated one. */
+const twice = [unionTwice, (member: Check): Check => S.discriminatedUnion('kind', { first: member, second: member })];
+
 describe('what a schema says of a path', () => {
   const fields = schemaFieldsOf(userSchema);
 
@@ -179,33 +209,24 @@ describe('what a schema says of a path', () => {
   });
 
   test('nested unions stop at the first member that has the field', () => {
-    const depth = 12;
-    const key = Symbol.for('@railway-ts/pipelines/parts');
-    // A leaf that counts how often its parts are read: each read is one visit by the walk
-    let reads = 0;
-    const leaf = Object.defineProperty((value: unknown) => S.string()(value), key, {
-      get: () => {
-        reads += 1;
-        return { kind: 'object', fields: { a: S.string() }, strict: true };
-      },
-    });
+    for (const make of twice) {
+      const leaf = counted({ kind: 'object', fields: { a: S.string() }, strict: true });
 
-    type Check = S.Validator<unknown, unknown>;
-    const nest = (make: (member: Check) => Check) => {
-      let nested: Check = leaf;
-      for (let level = 0; level < depth; level += 1) nested = make(nested);
-      return nested;
-    };
-
-    for (const nested of [
-      nest((member) => S.union([member, member])),
-      nest((member) => S.discriminatedUnion('kind', { first: member, second: member })),
-    ]) {
-      reads = 0;
-      expect(schemaFieldsOf(nested).knows('a')).toBe('field');
+      expect(schemaFieldsOf(nest(leaf.validator, 12, make)).knows('a')).toBe('field');
       // Each union asks its first member, which has the field, and no other: one visit to the leaf. Without the stop
-      // every member is asked, and the leaf is visited 2 ** depth times.
-      expect(reads).toBeLessThanOrEqual(1);
+      // every member is asked, and the leaf is visited 2 ** 12 times.
+      expect(leaf.count.reads).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('a path no member of nested unions has visits a validator the unions name twice once', () => {
+    for (const make of twice) {
+      const leaf = counted({ kind: 'object', fields: { a: S.string() }, strict: true });
+
+      expect(schemaFieldsOf(nest(leaf.validator, 12, make)).knows('zz')).toBe('none');
+      // Every member is asked, since none has the field, but the second member of each union is the first one, met
+      // already with as much of the path left: one visit to the leaf. Without that, it is visited 2 ** 12 times.
+      expect(leaf.count.reads).toBe(1);
     }
   });
 
@@ -440,6 +461,26 @@ describe('what a schema says a value is', () => {
     expect(schemaFieldsOf(S.array(S.string())).holds([])).toBe('list');
     expect(schemaFieldsOf(S.string()).holds([])).toBeUndefined();
     expect(schemaFieldsOf(own).holds([])).toBeUndefined();
+  });
+
+  test('a validator that nested unions name twice is visited once, above the path and where it ends', () => {
+    for (const make of twice) {
+      // Above the path: the leaf has the field, below unions of it
+      const above = counted({ kind: 'object', fields: { a: S.optional(city) }, strict: true });
+
+      expect(schemaFieldsOf(nest(above.validator, 12, make)).holds(['a'])).toBe('object');
+      // Every member is walked, since every field found counts, but the second member of each union is the first one,
+      // met already with as much of the path left: one visit to the leaf. Without that, it is visited 2 ** 12 times.
+      expect(above.count.reads).toBe(1);
+    }
+
+    // Where the path ends: the field holds unions of the leaf, which says it is an object
+    const at = counted({ kind: 'object', fields: {}, strict: true });
+
+    expect(schemaFieldsOf(S.object({ f: nest(at.validator, 12, unionTwice) })).holds(['f'])).toBe('object');
+    // Each union asks what its members hold, and its two members are one: one visit to the leaf. Without that, it is
+    // visited 2 ** 12 times.
+    expect(at.count.reads).toBe(1);
   });
 
   test('a key is taken as one key, whatever characters it holds', () => {

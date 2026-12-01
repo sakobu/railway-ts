@@ -59,8 +59,19 @@ const shapeOf = (validator: unknown): Shape | undefined => {
  * is below it: a validator that says nothing, or an object that isn't strict, at a key it doesn't list.
  *
  * Lazy, so a caller that has its answer stops the walk. Every answer about a path comes from this one walk.
+ *
+ * A validator met again with as much of the path left is walked once per walk: `met` holds the validators met, by how
+ * many segments were left. Walked again, it would yield the validators it yielded and return what it returned, which
+ * add nothing to an answer. So nested unions whose members are one validator are walked once each, not twice per union.
  */
-function* validatorsAt(validator: unknown, segments: readonly string[]): Generator<unknown, boolean> {
+function* validatorsAt(
+  validator: unknown,
+  segments: readonly string[],
+  met: Set<unknown>[] = [],
+): Generator<unknown, boolean> {
+  const seen = (met[segments.length] ??= new Set());
+  if (seen.has(validator)) return false;
+  seen.add(validator);
   const [segment, ...rest] = segments;
   if (segment === undefined) {
     yield validator;
@@ -71,19 +82,19 @@ function* validatorsAt(validator: unknown, segments: readonly string[]): Generat
   switch (shape.kind) {
     case 'object': {
       // A key the object doesn't list is one it rejects, unless it isn't strict: then it lets the key through
-      if (Object.hasOwn(shape.fields, segment)) return yield* validatorsAt(shape.fields[segment], rest);
+      if (Object.hasOwn(shape.fields, segment)) return yield* validatorsAt(shape.fields[segment], rest, met);
       return !shape.strict;
     }
     case 'array': {
       // A list that says a length has no field at or past it
       const isRow = INDEX.test(segment) && (shape.length === undefined || Number(segment) < shape.length);
       if (!isRow) return false;
-      return yield* validatorsAt(shape.item, rest);
+      return yield* validatorsAt(shape.item, rest, met);
     }
     case 'tuple': {
       const item = INDEX.test(segment) ? shape.items[Number(segment)] : undefined;
       if (item === undefined) return false;
-      return yield* validatorsAt(item, rest);
+      return yield* validatorsAt(item, rest, met);
     }
     case 'union':
     case 'discriminatedUnion': {
@@ -91,7 +102,7 @@ function* validatorsAt(validator: unknown, segments: readonly string[]): Generat
       const members = shape.kind === 'union' ? shape.members : Object.values(shape.variants);
       let silent = false;
       for (const member of members) {
-        if (yield* validatorsAt(member, segments)) silent = true;
+        if (yield* validatorsAt(member, segments, met)) silent = true;
       }
       return silent;
     }
@@ -132,8 +143,9 @@ const heldBy = (validator: unknown): Holds => {
       return 'object';
     }
     case 'union': {
+      // A member named twice is asked once: the same answer again agrees with itself, and adds nothing
       let held: Holds = 'none';
-      for (const member of shape.members) held = agree(held, heldBy(member));
+      for (const member of new Set(shape.members)) held = agree(held, heldBy(member));
       return held;
     }
     case 'value': {

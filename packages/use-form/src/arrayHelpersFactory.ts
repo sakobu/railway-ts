@@ -24,8 +24,9 @@ import type {
  *
  * @param field - The path to the array field in the form
  * @param arrayValue - The field's array from the current render, exposed as `values`
- * @param getArrayValue - Reads the field's latest array. Each method that changes the array reads it when called,
- *   so it builds on changes made since the render
+ * @param listForWrite - Reads the field's latest array. Each method that changes the array reads it when called,
+ *   so it builds on changes made since the render, and changes nothing when there is none: undefined, for a path with
+ *   no segment or a field that holds no list
  * @param setFieldValue - Function to update a field value in the form
  * @param getFieldProps - Function to get props for native text inputs
  * @param getSelectFieldProps - Function to get props for native select elements
@@ -52,7 +53,7 @@ import type {
 export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string = ExtractFieldPaths<TItem>>(
   field: FieldPath,
   arrayValue: TItem[],
-  getArrayValue: () => TItem[],
+  listForWrite: () => TItem[] | undefined,
   setFieldValue: (field: FieldPath, value: unknown) => void,
   getFieldProps: (field: string) => NativeFieldProps,
   getSelectFieldProps: (field: string) => NativeSelectProps,
@@ -91,7 +92,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.push({ name: "", email: "", phone: "" });
      */
     push: (value: TItem) => {
-      const arrayValue = getArrayValue();
+      const arrayValue = listForWrite();
+      if (!arrayValue) return;
       const newArray = [...arrayValue, value];
       setFieldValue(field, newArray);
     },
@@ -109,8 +111,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.remove(1);
      */
     remove: (index: number) => {
-      const arrayValue = getArrayValue();
-      if (index < 0 || index >= arrayValue.length) return;
+      const arrayValue = listForWrite();
+      if (!arrayValue || index < 0 || index >= arrayValue.length) return;
       const newArray = [...arrayValue];
       newArray.splice(index, 1);
       setFieldValue(field, newArray);
@@ -130,7 +132,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.insert(0, { name: "New Contact", email: "", phone: "" });
      */
     insert: (index: number, value: TItem) => {
-      const arrayValue = getArrayValue();
+      const arrayValue = listForWrite();
+      if (!arrayValue) return;
       const clamped = Math.max(0, Math.min(index, arrayValue.length));
       const newArray = [...arrayValue];
       newArray.splice(clamped, 0, value);
@@ -157,8 +160,15 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * };
      */
     swap: (indexA: number, indexB: number) => {
-      const arrayValue = getArrayValue();
-      if (indexA === indexB || indexA < 0 || indexB < 0 || indexA >= arrayValue.length || indexB >= arrayValue.length) {
+      const arrayValue = listForWrite();
+      if (
+        !arrayValue ||
+        indexA === indexB ||
+        indexA < 0 ||
+        indexB < 0 ||
+        indexA >= arrayValue.length ||
+        indexB >= arrayValue.length
+      ) {
         return;
       }
       const newArray = [...arrayValue];
@@ -187,8 +197,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.replace(0, { name: "John Doe", email: "john@example.com", phone: "555-0100" });
      */
     replace: (index: number, value: TItem) => {
-      const arrayValue = getArrayValue();
-      if (index < 0 || index >= arrayValue.length) return;
+      const arrayValue = listForWrite();
+      if (!arrayValue || index < 0 || index >= arrayValue.length) return;
       const newArray = [...arrayValue];
       newArray[index] = value;
       setFieldValue(field, newArray);

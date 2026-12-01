@@ -8,6 +8,8 @@ import { z } from 'zod';
 
 import { useForm } from '../../src/useForm';
 
+import type { ArrayHelpers } from '../../src/types';
+
 // A write to a field the schema says it doesn't have is refused: nothing changes, and the form logs it once.
 // A path the schema doesn't say anything of is written as before.
 
@@ -57,6 +59,29 @@ const renderForm = (validationMode: 'live' | 'blur' = 'live') => {
   const { result } = renderHook(() => useForm(counted, { initialValues, validationMode, onFieldChange }));
   return { result, run, onFieldChange };
 };
+
+/** A form whose `list` field the schema says is a list, started from any object, so `list` may hold anything. */
+const listed = S.object({ list: S.optional(S.array(S.string())) });
+const renderList = (values: object) => renderHook(() => useForm(listed, { initialValues: values }));
+
+/** The same around a validator of your own, which says nothing. */
+const silentListed = (value: unknown) => listed(value);
+const renderSilentList = (values: object) => renderHook(() => useForm(silentListed, { initialValues: values }));
+
+/** A list helper's write of the item `item`. */
+type ListWrite = <T>(helpers: ArrayHelpers<T>, item: T) => void;
+
+/**
+ * Each helper that writes, with what it makes of a missing or `null` field (undefined where it has nothing to change in
+ * an empty list) and of `['a', 'b']`.
+ */
+const listWrites: ReadonlyArray<readonly [string, ListWrite, readonly string[] | undefined, readonly string[]]> = [
+  ['push', (helpers, item) => helpers.push(item), ['x'], ['a', 'b', 'x']],
+  ['insert', (helpers, item) => helpers.insert(0, item), ['x'], ['x', 'a', 'b']],
+  ['remove', (helpers) => helpers.remove(0), undefined, ['b']],
+  ['swap', (helpers) => helpers.swap(0, 1), undefined, ['b', 'a']],
+  ['replace', (helpers, item) => helpers.replace(0, item), undefined, ['x', 'b']],
+];
 
 describe('a write to a field the schema doesn’t have', () => {
   test.each([
@@ -489,6 +514,101 @@ describe('a write with an empty path', () => {
 
     expect(onFieldChange).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
+  });
+
+  test.each(listWrites)('arrayHelpers("").%s changes nothing and logs the same line, once per form', (_name, write) => {
+    for (const render of [renderList, renderSilentList]) {
+      consoleError.mockClear();
+      const { result } = render({ list: ['a', 'b'] });
+      const before = result.current.values;
+
+      act(() => write(result.current.arrayHelpers('' as never), 'x'));
+      act(() => write(result.current.arrayHelpers('.' as never), 'x'));
+      act(() => result.current.setFieldValue('', 'x'));
+
+      expect(result.current.values).toBe(before);
+      expect(consoleError.mock.calls).toEqual([[empty]]);
+    }
+  });
+});
+
+describe('an array helper on a field that holds no list', () => {
+  const noList = (path: string): string => `useForm: "${path}" holds no list, so the write was ignored.`;
+
+  test.each(listWrites)('%s on a number, a plain object or a string changes nothing, and logs once', (_name, write) => {
+    for (const render of [renderList, renderSilentList]) {
+      for (const held of [30, { a: 1 }, 'abc']) {
+        consoleError.mockClear();
+        const { result } = render({ list: held });
+        const before = result.current.values;
+
+        act(() => write(result.current.arrayHelpers('list'), 'x'));
+        act(() => write(result.current.arrayHelpers('list'), 'y'));
+
+        expect(result.current.values).toBe(before);
+        expect(consoleError.mock.calls).toEqual([[noList('list')]]);
+      }
+    }
+  });
+
+  test('a falsy value is no list either: 0, false or an empty string', () => {
+    for (const held of [0, false, '']) {
+      consoleError.mockClear();
+      const { result } = renderList({ list: held });
+      const before = result.current.values;
+
+      act(() => result.current.arrayHelpers('list').push('x'));
+
+      expect(result.current.values).toBe(before);
+      expect(consoleError.mock.calls).toEqual([[noList('list')]]);
+    }
+  });
+
+  test('the line names the path as given, and the same field in bracket notation is logged once', () => {
+    const { result } = renderHook(() =>
+      useForm(silent, { initialValues: { name: '', rows: [{ list: 30 }] } as never }),
+    );
+
+    act(() => result.current.arrayHelpers('rows[0].list' as never).push('x'));
+    act(() => result.current.arrayHelpers('rows.0.list' as never).push('x'));
+
+    expect(consoleError.mock.calls).toEqual([[noList('rows[0].list')]]);
+  });
+
+  test('its line is logged apart from a refused write to the same path', () => {
+    const { result } = renderHook(() => useForm(schema, { initialValues: { ...initialValues, extras: 30 } as never }));
+
+    act(() => result.current.arrayHelpers('extras' as never).push('x'));
+    act(() => result.current.setFieldValue('extras', 'x'));
+
+    expect(consoleError.mock.calls).toEqual([[noList('extras')], [refusal('extras')]]);
+  });
+
+  test.each(listWrites)('%s on a missing or a null field works as before', (_name, write, fromEmpty) => {
+    for (const render of [renderList, renderSilentList]) {
+      for (const [values, held] of [
+        [{}, undefined],
+        [{ list: null }, null],
+      ] as const) {
+        const { result } = render(values);
+
+        act(() => write(result.current.arrayHelpers('list'), 'x'));
+
+        expect<unknown>(result.current.values.list).toEqual(fromEmpty ?? held);
+      }
+    }
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test.each(listWrites)('%s on a list works as before', (_name, write, _fromEmpty, fromList) => {
+    for (const render of [renderList, renderSilentList]) {
+      const { result } = render({ list: ['a', 'b'] });
+
+      act(() => write(result.current.arrayHelpers('list'), 'x'));
+
+      expect<unknown>(result.current.values.list).toEqual(fromList);
+    }
+    expect(consoleError).not.toHaveBeenCalled();
   });
 });
 
