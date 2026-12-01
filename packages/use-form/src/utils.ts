@@ -1,6 +1,6 @@
 import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
 
-import type { FieldPath } from './types';
+import type { ContainerKind, FieldPath } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
 /** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
@@ -161,8 +161,10 @@ export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldP
  * Creates intermediate objects and arrays as needed without mutating the original.
  * All updates are performed immutably using spreading.
  *
- * Internally normalizes bracket notation to dot notation and determines whether
- * to create objects or arrays based on whether the next path segment is numeric.
+ * Internally normalizes bracket notation to dot notation. A parent the object doesn't hold, or holds as `null`, is
+ * created as `parents` says it is: a list or an object. Where `parents` doesn't say, it is created from the next
+ * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a parent the
+ * object holds.
  *
  * @template TObj - The object type to update
  * @template TValue - The value type to set
@@ -170,6 +172,8 @@ export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldP
  * @param obj - The source object to set value in (not mutated)
  * @param path - Path to the value using dot or bracket notation
  * @param value - The value to set at the path
+ * @param parents - What the schema says each parent on the path is, one entry per segment but the last: the entry at
+ *   `i` is the value the first `i + 1` segments lead to, and `undefined` where the schema doesn't say
  * @returns A new object with the updated value
  *
  * @example
@@ -198,6 +202,12 @@ export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldP
  * // updated = { teams: [{ name: "Engineering" }] }
  *
  * @example
+ * // Create a missing parent as the schema says it is: an all-digit segment is then the object's key
+ * const form = {};
+ * const updated = setValueByPath(form, "prices.101", 5, ["object"]);
+ * // updated = { prices: { 101: 5 } }
+ *
+ * @example
  * // Deep nested update
  * const form = { users: [{ address: { city: "NYC" } }] };
  * const updated = setValueByPath(form, "users[0].address.zip", "10001");
@@ -207,6 +217,7 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   obj: TObj,
   path: FieldPath,
   value: TValue,
+  parents?: readonly (ContainerKind | undefined)[],
 ): TObj => {
   // A write names a field: an empty path names none
   const parts = pathSegments(path);
@@ -236,8 +247,9 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
     let nextNew: Container;
 
     if (nextOld == null) {
-      // Create missing container based on the next segment
-      nextNew = INDEX.test(parts[i + 1] ?? '') ? [] : {};
+      // Create the missing container as the schema says it is, or else from the next segment
+      const kind = parents?.[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
+      nextNew = kind === 'list' ? [] : {};
     } else if (Array.isArray(nextOld)) {
       nextNew = Array.from<unknown>(nextOld);
     } else {

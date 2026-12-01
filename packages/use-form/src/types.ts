@@ -1305,6 +1305,9 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
 // Action Types
 // =============================================================================
 
+/** What a schema says a value is: a list or an object. A write creates a parent the values don't hold as it. */
+export type ContainerKind = 'list' | 'object';
+
 /**
  * Union type of all possible form actions that can be dispatched to the form reducer.
  * These actions represent state transitions in the form lifecycle.
@@ -1421,6 +1424,12 @@ export type FormAction<TValues extends Record<string, unknown>> =
       field: FieldPath;
       /** The new value for the field */
       value: unknown;
+      /**
+       * What the schema says each parent on the path is, one entry per segment but the last: the entry at `i` is the
+       * value the first `i + 1` segments lead to, and `undefined` where the schema doesn't say. A parent the values
+       * don't hold is created as this says (see `setValueByPath`).
+       */
+      parents?: readonly (ContainerKind | undefined)[];
       /** Whether to trigger validation after setting the value */
       shouldValidate?: boolean;
     }

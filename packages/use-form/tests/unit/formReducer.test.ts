@@ -144,6 +144,20 @@ describe('formReducer', () => {
       // Unrelated error should remain
       expect(result.serverErrors['user.name']).toBe('Name error');
     });
+
+    test('creates a parent the values don’t hold as the action says it is', () => {
+      const priced: { name: string; prices?: Record<string, number> } = { name: 'John' };
+      const state = createInitialFormState(priced, undefined);
+
+      const result = formReducer(
+        state,
+        { type: 'SET_FIELD_VALUE', field: 'prices.101', value: 5, parents: ['object'] },
+        priced,
+      );
+
+      expect(result.values).toEqual({ name: 'John', prices: { '101': 5 } });
+      expect(Array.isArray(result.values.prices)).toBe(false);
+    });
   });
 
   describe('SET_VALUES', () => {

@@ -211,7 +211,7 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'SET_FIELD_VALUE': {
       if (getValueByPath(state.values, action.field) === action.value) return state;
 
-      return withEdit(state, setValueByPath(state.values, action.field, action.value));
+      return withEdit(state, setValueByPath(state.values, action.field, action.value, action.parents));
     }
 
     case 'SET_VALUES':

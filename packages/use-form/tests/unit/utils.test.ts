@@ -306,6 +306,74 @@ describe('setValueByPath', () => {
     expect(obj.level1.level2.level3).toBe('value');
     expect(result.level1.level2.level3).toBe('new value');
   });
+
+  describe('with what the schema says each parent is', () => {
+    type Priced = { name?: string; prices?: Record<string, number> | null };
+    type Listed = { name?: string; items?: Array<{ name: string }> };
+    type Nested = { a?: unknown };
+
+    test('a missing parent it says is an object is created as one, and an all-digit segment is its key', () => {
+      const given: Priced = { name: 'x' };
+
+      const result = setValueByPath(given, 'prices.101', 5, ['object']);
+
+      expect(result).toEqual({ name: 'x', prices: { '101': 5 } });
+      expect(Array.isArray(result.prices)).toBe(false);
+    });
+
+    test('a parent that is null is created the same way', () => {
+      const given: Priced = { prices: null };
+
+      const result = setValueByPath(given, 'prices.101', 5, ['object']);
+
+      expect(result).toEqual({ prices: { '101': 5 } });
+      expect(Array.isArray(result.prices)).toBe(false);
+    });
+
+    test('a missing parent it says is a list is a list, as before', () => {
+      const given: Listed = {};
+
+      const result = setValueByPath(given, 'items.0.name', 'x', ['list', 'object']);
+
+      expect(result).toEqual({ items: [{ name: 'x' }] });
+      expect(Array.isArray(result.items)).toBe(true);
+    });
+
+    test('a missing parent it says is a list, with a segment that is no index, gets nothing below it', () => {
+      const given: Listed = Object.freeze({ name: 'x' });
+
+      const result = setValueByPath(given, 'items.name', 'y', ['list']);
+
+      expect(result).toEqual({ name: 'x', items: [] });
+      expect(Object.keys(result.items ?? { missing: true })).toEqual([]);
+      expect(given).toEqual({ name: 'x' });
+    });
+
+    test('where it doesn’t say, the parent comes from the next segment, as before', () => {
+      const given: Nested = {};
+
+      expect(setValueByPath(given, 'a.0.name', 'x', [undefined, undefined])).toEqual({ a: [{ name: 'x' }] });
+      expect(setValueByPath(given, 'a.name', 'x', [undefined])).toEqual({ a: { name: 'x' } });
+      expect(setValueByPath(given, 'a.1', 'x', [])).toEqual({ a: [undefined, 'x'] });
+      // It says what the first parent is and not the second: the second comes from its next segment
+      expect(setValueByPath(given, 'a.5.1', 'x', ['object'])).toEqual({ a: { '5': [undefined, 'x'] } });
+    });
+
+    test('a parent that is in the values is left as it is, whatever it says', () => {
+      const tagged: { tags: Record<string, string> } = { tags: { '0': 'a' } };
+
+      expect(setValueByPath({ prices: [1] }, 'prices.1', 5, ['object'])).toEqual({ prices: [1, 5] });
+      expect(setValueByPath(tagged, 'tags.0', 'b', ['list'])).toEqual({ tags: { '0': 'b' } });
+      expect(setValueByPath(tagged, 'tags.x', 'b', ['list'])).toEqual({ tags: { '0': 'a', x: 'b' } });
+    });
+
+    test('two missing parents in a row are each created as it says', () => {
+      const given: Nested = {};
+
+      expect(setValueByPath(given, 'a.5.7', 'x', ['object', 'object'])).toEqual({ a: { '5': { '7': 'x' } } });
+      expect(setValueByPath(given, 'a.5.0', 'x', ['object', 'list'])).toEqual({ a: { '5': ['x'] } });
+    });
+  });
 });
 
 describe('isPathAffected', () => {

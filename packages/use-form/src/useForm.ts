@@ -1379,11 +1379,14 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const setFieldValue = useCallback(
     <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void => {
       if (askForWrite(field) === 'none') return;
+      // What the schema says each parent on the path is, so a parent the values don't hold is created as that
+      const keys = pathSegments(field);
+      const parents = keys.slice(0, -1).map((_, i) => fields.holds(keys.slice(0, i + 1)));
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
         // the values as they are after any onFieldChange cascade.
-        applyEdit({ type: 'SET_FIELD_VALUE', field, value }, requestCheck, shouldValidate ? [key] : undefined);
+        applyEdit({ type: 'SET_FIELD_VALUE', field, value, parents }, requestCheck, shouldValidate ? [key] : undefined);
 
         onFieldChangeRef.current?.(field, value, store.getState().values);
 
@@ -1393,7 +1396,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         }
       });
     },
-    [store, dispatch, runEvent, applyEdit, askForWrite, validateOnChange, touchOnChange],
+    [store, dispatch, runEvent, applyEdit, askForWrite, fields, validateOnChange, touchOnChange],
   );
 
   /**

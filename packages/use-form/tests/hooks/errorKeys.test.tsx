@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { ok } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
 import { act, renderHook } from '@testing-library/react';
 
@@ -252,5 +253,78 @@ describe('error keys', () => {
 
     expect<unknown>(merged.result.current.values).toEqual({ p: { name: 'a', meta: { x: 1 } } });
     expect<unknown>(written.result.current.values).toEqual({ p: { name: 'a', meta: { x: 1 } } });
+  });
+});
+
+describe('a parent that isn’t in the values is created as what the schema says it is', () => {
+  const schema = S.object({
+    name: S.required(S.string()),
+    prices: S.optional(S.object({ 101: S.required(S.number()), 7: S.optional(S.number()) })),
+  });
+
+  test('setFieldValue under an object that isn’t there yet creates the object, and a submit passes', async () => {
+    const { result } = renderHook(() => useForm(schema, { initialValues: { name: 'Ada' } }));
+
+    act(() => result.current.setFieldValue('prices.101', 5));
+
+    expect(result.current.values.prices).toEqual({ 101: 5 });
+    expect(Array.isArray(result.current.values.prices)).toBe(false);
+
+    let outcome!: Awaited<ReturnType<typeof result.current.handleSubmit>>;
+    await act(async () => {
+      outcome = await result.current.handleSubmit();
+    });
+    expect(outcome).toEqual(ok({ name: 'Ada', prices: { 101: 5 } }));
+  });
+
+  test('a binding under an object that isn’t there yet creates the object', () => {
+    const { result } = renderHook(() => useForm(schema, { initialValues: { name: 'Ada' } }));
+
+    act(() => result.current.getFieldProps('prices.101').onChange({ target: { value: '5' } } as never));
+
+    expect<unknown>(result.current.values.prices).toEqual({ 101: '5' });
+    expect(Array.isArray(result.current.values.prices)).toBe(false);
+  });
+
+  test('an object that may be null, and is null in the values, is created as an object', () => {
+    const nullable = S.object({ prices: S.union([S.object({ 101: S.required(S.number()) }), S.nullable()]) });
+    const { result } = renderHook(() => useForm(nullable, { initialValues: { prices: null } }));
+
+    act(() => result.current.setFieldValue('prices.101', 5));
+
+    expect(result.current.values.prices).toEqual({ 101: 5 });
+    expect(Array.isArray(result.current.values.prices)).toBe(false);
+  });
+
+  test('two objects in a row that aren’t there yet are both created as objects', () => {
+    const nested = S.object({ a: S.optional(S.object({ 5: S.optional(S.object({ 7: S.optional(S.string()) })) })) });
+    const { result } = renderHook(() => useForm(nested, { initialValues: {} }));
+
+    act(() => result.current.setFieldValue('a.5.7', 'x'));
+
+    expect(result.current.values).toEqual({ a: { 5: { 7: 'x' } } });
+    expect(Array.isArray(result.current.values.a)).toBe(false);
+    expect(Array.isArray(result.current.values.a?.[5])).toBe(false);
+  });
+
+  test('a list that isn’t there yet is created as a list, as before', () => {
+    const listed = S.object({ items: S.optional(S.array(S.object({ name: S.required(S.string()) }))) });
+    const { result } = renderHook(() => useForm(listed, { initialValues: {} }));
+
+    act(() => result.current.setFieldValue('items.0.name', 'x'));
+
+    expect(result.current.values).toEqual({ items: [{ name: 'x' }] });
+    expect(Array.isArray(result.current.values.items)).toBe(true);
+  });
+
+  test('with a schema that doesn’t say, an all-digit segment under a missing parent still creates a list', () => {
+    // A function of your own around the same schema says nothing, so the form can't ask it what `prices` is
+    const around = (value: unknown, path?: string[]) => schema(value, path);
+    const { result } = renderHook(() => useForm(around, { initialValues: { name: 'Ada' } }));
+
+    act(() => result.current.setFieldValue('prices.101', 5));
+
+    expect(Array.isArray(result.current.values.prices)).toBe(true);
+    expect(result.current.values.prices?.[101]).toBe(5);
   });
 });

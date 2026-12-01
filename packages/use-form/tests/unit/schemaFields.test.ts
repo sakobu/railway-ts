@@ -366,3 +366,161 @@ describe('what a schema says of a list of keys', () => {
     expect(schemaFieldsOf((value: unknown) => value).knowsKeys([])).toBe('unknown');
   });
 });
+
+describe('what a schema says a value is', () => {
+  const own = (value: unknown) => S.string()(value);
+  const city = S.object({ city: S.required(S.string()) });
+  const fields = schemaFieldsOf(
+    S.object({
+      name: S.required(S.string()),
+      meta: own,
+      list: S.array(S.string()),
+      pair: S.tuple([S.number(), S.string()] as const),
+      trio: S.tupleOf(S.number(), 3),
+      strict: city,
+      loose: S.object({ city: S.required(S.string()) }, { strict: false }),
+      tagged: S.discriminatedUnion('kind', { home: S.object({ kind: S.required(S.literal('home')) }) }),
+      required: S.required(city),
+      optional: S.optional(city),
+      emptyAsOptional: S.emptyAsOptional(city),
+      wrapper: S.withParts((value: unknown) => city(value), { kind: 'wrapper', inner: city }),
+      chained: S.chain(
+        city,
+        S.refineAt<S.InferSchemaType<typeof city>>('city', (value) => value.city !== '', 'm'),
+      ),
+      text: S.chain(S.string(), S.minLength(1)),
+      orders: S.array(S.object({ lines: S.optional(S.array(city)) })),
+    }),
+  );
+
+  test('a list, a tuple and a tupleOf list are lists', () => {
+    expect(fields.holds(['list'])).toBe('list');
+    expect(fields.holds(['pair'])).toBe('list');
+    expect(fields.holds(['trio'])).toBe('list');
+  });
+
+  test('an object, strict or not, and a discriminated union are objects', () => {
+    expect(fields.holds(['strict'])).toBe('object');
+    expect(fields.holds(['loose'])).toBe('object');
+    expect(fields.holds(['tagged'])).toBe('object');
+  });
+
+  test('required, optional, emptyAsOptional and a wrapper say what they wrap, and a chain what its first step says', () => {
+    for (const key of ['required', 'optional', 'emptyAsOptional', 'wrapper', 'chained']) {
+      expect([key, fields.holds([key])]).toEqual([key, 'object']);
+    }
+    expect(fields.holds(['text'])).toBeUndefined();
+  });
+
+  test('a validator that holds one value, or says nothing, doesn’t say', () => {
+    expect(fields.holds(['name'])).toBeUndefined();
+    expect(fields.holds(['meta'])).toBeUndefined();
+  });
+
+  test('a key the walk has no field for doesn’t say', () => {
+    expect(fields.holds(['nope'])).toBeUndefined();
+    expect(fields.holds(['strict', 'town'])).toBeUndefined();
+    expect(fields.holds(['loose', 'extra'])).toBeUndefined();
+    expect(fields.holds(['list', 'first'])).toBeUndefined();
+    expect(fields.holds(['pair', '2'])).toBeUndefined();
+    expect(fields.holds(['trio', '3'])).toBeUndefined();
+    expect(fields.holds(['name', 'first'])).toBeUndefined();
+    expect(fields.holds(['meta', 'x'])).toBeUndefined();
+  });
+
+  test('a nested path is walked through objects and lists', () => {
+    expect(fields.holds(['orders', '0'])).toBe('object');
+    expect(fields.holds(['orders', '3', 'lines'])).toBe('list');
+    expect(fields.holds(['orders', '3', 'lines', '12'])).toBe('object');
+    expect(fields.holds(['orders', '3', 'lines', '12', 'city'])).toBeUndefined();
+  });
+
+  test('no keys: what the schema itself is', () => {
+    expect(fields.holds([])).toBe('object');
+    expect(schemaFieldsOf(S.array(S.string())).holds([])).toBe('list');
+    expect(schemaFieldsOf(S.string()).holds([])).toBeUndefined();
+    expect(schemaFieldsOf(own).holds([])).toBeUndefined();
+  });
+
+  test('a key is taken as one key, whatever characters it holds', () => {
+    const dotted = schemaFieldsOf(S.object({ 'a.b': S.optional(city), '42': S.array(S.string()) }));
+
+    expect(dotted.holds(['a.b'])).toBe('object');
+    expect(dotted.holds(['a', 'b'])).toBeUndefined();
+    expect(dotted.holds(['42'])).toBe('list');
+  });
+
+  test('a schema from another library, or a validator of your own, doesn’t say', () => {
+    expect(schemaFieldsOf(z.object({ prices: z.object({ 101: z.number() }) })).holds(['prices'])).toBeUndefined();
+    expect(schemaFieldsOf((value: unknown, path?: string[]) => city(value, path)).holds([])).toBeUndefined();
+  });
+
+  describe('a union says what its members agree on, leaving out those that hold one value', () => {
+    const list = S.array(S.string());
+    const zip = S.object({ zip: S.required(S.string()) });
+    const unions = schemaFieldsOf(
+      S.object({
+        nullableObject: S.union([city, S.nullable()]),
+        nullableList: S.union([list, S.nullable()]),
+        nullFirst: S.union([S.nullable(), city]),
+        twoObjects: S.union([city, zip]),
+        objectOrList: S.union([city, list]),
+        withSilent: S.union([city, own]),
+        silentFirst: S.union([own, city]),
+        onlyValues: S.union([S.string(), S.nullable()]),
+        empty: S.union([]),
+        nested: S.union([S.union([city, S.nullable()]), S.union([S.string(), S.number()])]),
+        nestedSilent: S.union([S.union([city, own]), S.nullable()]),
+      }),
+    );
+
+    test('an object or a list that may be null is an object or a list', () => {
+      expect(unions.holds(['nullableObject'])).toBe('object');
+      expect(unions.holds(['nullableList'])).toBe('list');
+      expect(unions.holds(['nullFirst'])).toBe('object');
+    });
+
+    test('two objects are an object', () => {
+      expect(unions.holds(['twoObjects'])).toBe('object');
+    });
+
+    test('an object and a list, a member that says nothing, or no member left, don’t say', () => {
+      expect(unions.holds(['objectOrList'])).toBeUndefined();
+      expect(unions.holds(['withSilent'])).toBeUndefined();
+      expect(unions.holds(['silentFirst'])).toBeUndefined();
+      expect(unions.holds(['onlyValues'])).toBeUndefined();
+      expect(unions.holds(['empty'])).toBeUndefined();
+    });
+
+    test('a member that is a union says what its own members agree on', () => {
+      expect(unions.holds(['nested'])).toBe('object');
+      expect(unions.holds(['nestedSilent'])).toBeUndefined();
+    });
+  });
+
+  describe('below a union, the members with a field there say what it is', () => {
+    const point = S.object({ x: S.required(S.number()) });
+    const circle = S.object({ kind: S.required(S.literal('circle')), center: S.optional(point) });
+    const square = S.object({ kind: S.required(S.literal('square')), corners: S.optional(S.array(point)) });
+
+    test('a member that has no field there is left out', () => {
+      for (const shapes of [
+        schemaFieldsOf(S.object({ shape: S.discriminatedUnion('kind', { circle, square }) })),
+        schemaFieldsOf(S.object({ shape: S.union([circle, square, S.nullable()]) })),
+      ]) {
+        expect(shapes.holds(['shape', 'center'])).toBe('object');
+        expect(shapes.holds(['shape', 'corners'])).toBe('list');
+        expect(shapes.holds(['shape', 'kind'])).toBeUndefined();
+      }
+    });
+
+    test('members that disagree, or one that doesn’t say what is below it, don’t say', () => {
+      const listed = S.object({ center: S.optional(S.array(S.number())) });
+      const loose = S.object({ kind: S.required(S.string()) }, { strict: false });
+
+      expect(schemaFieldsOf(S.union([circle, listed])).holds(['center'])).toBeUndefined();
+      expect(schemaFieldsOf(S.union([circle, own])).holds(['center'])).toBeUndefined();
+      expect(schemaFieldsOf(S.union([circle, loose])).holds(['center'])).toBeUndefined();
+    });
+  });
+});

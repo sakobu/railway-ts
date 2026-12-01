@@ -2,7 +2,7 @@ import { partsOf, type SchemaParts } from '@railway-ts/pipelines/schema';
 
 import { INDEX, normalizePath } from './utils';
 
-import type { FieldPath } from './types';
+import type { ContainerKind, FieldPath } from './types';
 
 /** What a schema says of a path: it has a field there, it has none, or it doesn't say. */
 export type Known = 'field' | 'none' | 'unknown';
@@ -15,6 +15,8 @@ export type SchemaFields = {
   knows: (path: FieldPath) => Known;
   /** What the schema says of the keys that lead to a field, each taken as one key, whatever characters it holds. */
   knowsKeys: (keys: readonly string[]) => Known;
+  /** What the schema says the value at these keys is: a list, an object, or undefined when it doesn't say. */
+  holds: (keys: readonly string[]) => ContainerKind | undefined;
 };
 
 /**
@@ -51,48 +53,91 @@ const shapeOf = (validator: unknown): Shape | undefined => {
 };
 
 /**
- * One answer for several validators, asked in turn: a field when one has it, and then no other is asked. Else no
- * answer when one of them doesn't say, else none.
+ * Walks the path below a validator one segment at a time, and yields each validator it finds where the path ends: one,
+ * or below a union, one for each member that has a field there, in the order the walk meets them. A path that ends at
+ * a validator is a field there, whatever the validator holds. Returns whether the walk met a part that doesn't say what
+ * is below it: a validator that says nothing, or an object that isn't strict, at a key it doesn't list.
+ *
+ * Lazy, so a caller that has its answer stops the walk. Every answer about a path comes from this one walk.
  */
-const anyOf = (candidates: readonly unknown[], segments: readonly string[]): Known => {
-  let answer: Known = 'none';
-  for (const candidate of candidates) {
-    const known = knowsFrom(candidate, segments);
-    if (known === 'field') return known;
-    if (known === 'unknown') answer = known;
-  }
-  return answer;
-};
-
-/** What a validator says of the path below it. A path that ends here is a field, whatever the validator holds. */
-const knowsFrom = (validator: unknown, segments: readonly string[]): Known => {
+function* validatorsAt(validator: unknown, segments: readonly string[]): Generator<unknown, boolean> {
   const [segment, ...rest] = segments;
-  if (segment === undefined) return 'field';
+  if (segment === undefined) {
+    yield validator;
+    return false;
+  }
   const shape = shapeOf(validator);
-  if (shape === undefined) return 'unknown';
+  if (shape === undefined) return true;
   switch (shape.kind) {
     case 'object': {
       // A key the object doesn't list is one it rejects, unless it isn't strict: then it lets the key through
-      if (Object.hasOwn(shape.fields, segment)) return knowsFrom(shape.fields[segment], rest);
-      return shape.strict ? 'none' : 'unknown';
+      if (Object.hasOwn(shape.fields, segment)) return yield* validatorsAt(shape.fields[segment], rest);
+      return !shape.strict;
     }
     case 'array': {
       // A list that says a length has no field at or past it
       const isRow = INDEX.test(segment) && (shape.length === undefined || Number(segment) < shape.length);
-      return isRow ? knowsFrom(shape.item, rest) : 'none';
+      if (!isRow) return false;
+      return yield* validatorsAt(shape.item, rest);
     }
     case 'tuple': {
       const item = INDEX.test(segment) ? shape.items[Number(segment)] : undefined;
-      return item === undefined ? 'none' : knowsFrom(item, rest);
+      if (item === undefined) return false;
+      return yield* validatorsAt(item, rest);
     }
-    case 'union': {
-      return anyOf(shape.members, segments);
-    }
+    case 'union':
     case 'discriminatedUnion': {
-      return anyOf(Object.values(shape.variants), segments);
+      // Each member is walked in turn, and the walk stops where its caller stops it
+      const members = shape.kind === 'union' ? shape.members : Object.values(shape.variants);
+      let silent = false;
+      for (const member of members) {
+        if (yield* validatorsAt(member, segments)) silent = true;
+      }
+      return silent;
     }
     case 'value': {
       // A validator that checks one value has nothing below it
+      return false;
+    }
+  }
+}
+
+/**
+ * What a validator holds, as the form reads it to create a parent the values don't hold: a list, an object, `none` when
+ * nothing is written below it, or `unknown` when it doesn't say.
+ */
+type Holds = ContainerKind | 'none' | 'unknown';
+
+/**
+ * One answer for two validators that may each be the one holding the value: `none` adds nothing, since nothing is
+ * written below it, and two other answers say something only when they are the same and not `unknown`.
+ */
+const agree = (a: Holds, b: Holds): Holds => (a === 'none' || a === b ? b : b === 'none' ? a : 'unknown');
+
+/**
+ * What a validator holds: a list for `array()`, `tupleOf()` and `tuple()`, an object for `object()` and
+ * `discriminatedUnion()`, read through what wraps them ({@link shapeOf}). A union holds what its members agree on
+ * ({@link agree}), so `union([object(…), nullable()])` holds an object.
+ */
+const heldBy = (validator: unknown): Holds => {
+  const shape = shapeOf(validator);
+  if (shape === undefined) return 'unknown';
+  switch (shape.kind) {
+    case 'array':
+    case 'tuple': {
+      return 'list';
+    }
+    case 'object':
+    case 'discriminatedUnion': {
+      return 'object';
+    }
+    case 'union': {
+      let held: Holds = 'none';
+      for (const member of shape.members) held = agree(held, heldBy(member));
+      return held;
+    }
+    case 'value': {
+      // Nothing is written below a validator that checks one value
       return 'none';
     }
   }
@@ -102,14 +147,17 @@ const knowsFrom = (validator: unknown, segments: readonly string[]): Known => {
  * Asks a schema about its fields.
  *
  * @param schema - What the form was given: a railway schema, a Standard Schema, or any validator
- * @returns What the schema says. When it says nothing, every path is `unknown`.
+ * @returns What the schema says. When it says nothing, every path is `unknown`, and `holds` is undefined for every path.
  */
 export const schemaFieldsOf = (schema: unknown): SchemaFields => {
   const canAsk = shapeOf(schema) !== undefined;
   const knowsKeys = (keys: readonly string[]): Known => {
     // A write names a field: the schema as a whole isn't one
     if (keys.length === 0) return canAsk ? 'none' : 'unknown';
-    return knowsFrom(schema, keys);
+    // The first validator the walk finds is a field there, and the walk stops at it
+    const first = validatorsAt(schema, keys).next();
+    if (!first.done) return 'field';
+    return first.value ? 'unknown' : 'none';
   };
   return {
     canAsk,
@@ -120,5 +168,16 @@ export const schemaFieldsOf = (schema: unknown): SchemaFields => {
           .filter((segment) => segment !== ''),
       ),
     knowsKeys,
+    holds: (keys) => {
+      // What the validators at the path agree they hold, unless a part on the way doesn't say what is below it
+      const walk = validatorsAt(schema, keys);
+      let held: Holds = 'none';
+      let step = walk.next();
+      while (!step.done) {
+        held = agree(held, heldBy(step.value));
+        step = walk.next();
+      }
+      return !step.value && (held === 'list' || held === 'object') ? held : undefined;
+    },
   };
 };
