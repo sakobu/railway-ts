@@ -57,8 +57,10 @@ const frozenList = <T>(list: readonly T[]): readonly T[] => Object.freeze([...li
  * however it is spelled. The validators in it are kept as they are, and a key named `__proto__` is one of its own.
  */
 const frozenRecord = <T>(record: Readonly<Record<string, T>>): Readonly<Record<string, T>> => {
-  const copy: Record<string, T> = Object.create(null);
-  return Object.freeze(Object.assign(copy, record));
+  // Object.create's result is typed `any`, which the compiler doesn't check, so it is read as unknown and checked to be
+  // an object before the record is copied into it. It always is one, with no prototype.
+  const bare: unknown = Object.create(null);
+  return isObject(bare) ? Object.freeze(Object.assign(bare, record)) : record;
 };
 
 /** The parts, frozen, with each list or record in them a frozen shallow copy. `value` is always {@link VALUE}. */
