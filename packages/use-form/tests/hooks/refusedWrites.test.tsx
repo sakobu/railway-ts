@@ -279,6 +279,28 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
   });
 
+  test('a line logged stays logged through resetForm()', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setFieldValue('nmae', 'x'));
+    act(() => result.current.resetForm());
+    act(() => result.current.setFieldValue('nmae', 'y'));
+
+    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+  });
+
+  test('a line logged stays logged through a resetKey change', () => {
+    const { result, rerender } = renderHook(({ resetKey }) => useForm(schema, { initialValues, resetKey }), {
+      initialProps: { resetKey: 'first' },
+    });
+
+    act(() => result.current.setFieldValue('nmae', 'x'));
+    rerender({ resetKey: 'second' });
+    act(() => result.current.setFieldValue('nmae', 'y'));
+
+    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+  });
+
   test('a refused write made inside onFieldChange leaves the write that caused it, and the others, in place', () => {
     const run = mock((value: unknown, path?: string[]) => schema(value, path));
     const counted = S.withParts(run, { kind: 'wrapper', inner: schema });

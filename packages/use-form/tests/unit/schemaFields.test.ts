@@ -236,14 +236,21 @@ describe('what a schema says of a path', () => {
     expect(knows(schemaFieldsOf(S.discriminatedUnion('kind', { withField, own })), 'b')).toBe('unknown');
   });
 
-  test('nested unions stop at the first member that has the field', () => {
-    for (const make of twice) {
-      const leaf = counted({ kind: 'object', fields: { a: S.string() }, strict: true });
+  test('the question that stops at the first field reads no member after one that has it, in a union of either kind', () => {
+    const hasA = S.object({ a: S.string() });
+    const unions = [
+      (first: Check, second: Check): Check => S.union([first, second]),
+      (first: Check, second: Check): Check => S.discriminatedUnion('kind', { first, second }),
+    ];
 
-      expect(schemaFieldsOf(nest(leaf.validator, 12, make)).knowsKeys(['a'])).toBe('field');
-      // Each union asks its first member, which has the field, and no other: one visit to the leaf. Without the stop
-      // every member is asked, and the leaf is visited 2 ** 12 times.
-      expect(leaf.count.reads).toBeLessThanOrEqual(1);
+    for (const make of unions) {
+      const after = counted({ kind: 'object', fields: { a: S.string() }, strict: true });
+
+      expect(schemaFieldsOf(make(hasA, after.validator)).knowsKeys(['a'])).toBe('field');
+      // Nested: the first member of each union is the union below it, which has the field
+      expect(schemaFieldsOf(nest(hasA, 12, (member) => make(member, after.validator))).knowsKeys(['a'])).toBe('field');
+      // A member after the first that has the field is never read
+      expect(after.count.reads).toBe(0);
     }
   });
 

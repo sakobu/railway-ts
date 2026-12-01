@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as S from '@railway-ts/pipelines/schema';
 
 import { createRefusals } from '../../src/refusals';
-import { schemaFieldsOf } from '../../src/schemaFields';
+import { schemaFieldsOf, type SchemaFields } from '../../src/schemaFields';
 
 // What a form refuses, and the six lines it logs for it, without rendering a hook
 
@@ -19,6 +19,22 @@ const fields = schemaFieldsOf(
     custom: S.optional(own),
   }),
 );
+
+/** What `fields` says, with a count of each question asked of it. */
+const counting = () => {
+  const asked = { forWrite: 0, knowsKeys: 0 };
+  const reader: SchemaFields = {
+    knowsKeys: (keys) => {
+      asked.knowsKeys += 1;
+      return fields.knowsKeys(keys);
+    },
+    forWrite: (keys) => {
+      asked.forWrite += 1;
+      return fields.forWrite(keys);
+    },
+  };
+  return { reader, asked };
+};
 
 const refused = (path: string): string => `useForm: the schema has no field "${path}", so the write was ignored.`;
 const noPath = 'useForm: a write needs a field path, so the write was ignored.';
@@ -202,6 +218,18 @@ describe('a write', () => {
     expect(consoleError.mock.calls).toEqual([]);
   });
 
+  test('asks the schema one question, the one that answers for each parent, and none for a path with no segment', () => {
+    const refusals = createRefusals();
+    const { reader, asked } = counting();
+
+    expect(refusals.write('', reader)).toBeUndefined();
+    expect(asked).toEqual({ forWrite: 0, knowsKeys: 0 });
+
+    expect(refusals.write('a.b', reader)).toBeUndefined();
+    expect(asked).toEqual({ forWrite: 1, knowsKeys: 0 });
+    expect(consoleError.mock.calls).toEqual([[noPath], [refused('a.b')]]);
+  });
+
   test('a touch is refused only when its path names no field: the schema doesn’t refuse it', () => {
     const refusals = createRefusals();
 
@@ -266,6 +294,24 @@ describe('what setValues applies', () => {
     expect(refusals.valuesToApply(unsaid, fields)).toBe(unsaid);
     expect(refusals.valuesToApply(list, fields)).toBe(list);
     expect(consoleError.mock.calls).toEqual([]);
+
+    // A value that refers to itself, at a path the schema doesn't say anything of: kept as given, and nothing overflows
+    const loop: Record<string, unknown> = {};
+    loop['self'] = loop;
+    const cyclic = { meta: { extra: loop }, custom: loop };
+    expect(refusals.valuesToApply(cyclic, fields)).toBe(cyclic);
+    expect(consoleError.mock.calls).toEqual([]);
+  });
+
+  test('asks the schema the question that stops at the first field, never the one a write asks', () => {
+    const { reader, asked } = counting();
+
+    // name, address, then city inside address: one question each
+    expect(createRefusals().valuesToApply({ name: 'A', address: { city: 'X' } }, reader)).toEqual({
+      name: 'A',
+      address: { city: 'X' },
+    });
+    expect(asked).toEqual({ forWrite: 0, knowsKeys: 3 });
   });
 
   test('a schema that says nothing drops no key', () => {
