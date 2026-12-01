@@ -1524,7 +1524,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const setFieldTouched = useCallback(
     (field: FieldPath, isTouched = true, shouldValidate?: boolean): void => {
-      if (askForWrite(field) === 'none') return;
+      // A touch changes no value, so the schema doesn't refuse it: only a path that names no field is ignored
+      if (namesNoField(field)) return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         const wasTouched = own(store.getState().touched, key);
@@ -1544,7 +1545,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         }
       });
     },
-    [store, dispatch, runEvent, askForWrite, validateOnBlur, validateOnChange],
+    [store, dispatch, runEvent, namesNoField, validateOnBlur, validateOnChange],
   );
 
   // ===========================================================================

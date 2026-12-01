@@ -123,15 +123,15 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(consoleError).toHaveBeenCalledTimes(1);
   });
 
-  test('setFieldTouched does nothing and logs once', () => {
+  test('setFieldTouched is not refused: it marks the path touched, its check runs, and nothing is logged', () => {
     const { result, run } = renderForm('blur');
 
     act(() => result.current.setFieldTouched('nmae'));
     act(() => result.current.setFieldTouched('nmae', true, true));
 
-    expect(result.current.touched).toEqual({});
-    expect(run).not.toHaveBeenCalled();
-    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+    expect(result.current.touched).toEqual({ nmae: true });
+    expect(run).toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   test('setValues drops each key the schema doesn’t have, at any depth, and applies the rest', () => {
@@ -218,7 +218,7 @@ describe('a write to a field the schema doesn’t have', () => {
     for (const path of ['items[0].nope', 'items.0.nope', 'items.0.nope.', '.items[0].nope', 'items..0.nope']) {
       act(() => result.current.setFieldValue(path, 'x'));
     }
-    for (const path of ['nmae', 'nmae.', '.nmae', 'nmae..']) act(() => result.current.setFieldTouched(path));
+    for (const path of ['nmae', 'nmae.', '.nmae', 'nmae..']) act(() => result.current.setFieldValue(path, 'x'));
 
     expect(consoleError.mock.calls).toEqual([[refusal('items[0].nope')], [refusal('nmae')]]);
   });
@@ -314,18 +314,27 @@ describe('every member that writes follows', () => {
     ['getCheckboxGroupOptionProps', (form) => form.getCheckboxGroupOptionProps(nope, 'a'), change({ checked: true })],
     ['getFileFieldProps', (form) => form.getFileFieldProps(nope), change({ files: [], multiple: false })],
     ['getRadioGroupOptionProps', (form) => form.getRadioGroupOptionProps(nope, 'a'), change({ checked: true })],
-  ])('%s: a change and a blur on a path the schema doesn’t have do nothing', (_name, bind, event) => {
-    const { result, onFieldChange } = renderForm();
-    const before = result.current.values;
+  ])(
+    '%s: a change on a path the schema doesn’t have does nothing, and a blur marks it touched',
+    (_name, bind, event) => {
+      const { result, onFieldChange } = renderForm();
+      const before = result.current.values;
 
-    act(() => bind(result.current).onChange(event));
-    act(() => bind(result.current).onBlur());
+      act(() => bind(result.current).onChange(event));
 
-    expect(result.current.values).toBe(before);
-    expect(result.current.touched).toEqual({});
-    expect(onFieldChange).not.toHaveBeenCalled();
-    expect(consoleError.mock.calls).toEqual([[refusal('nope')]]);
-  });
+      expect(result.current.values).toBe(before);
+      expect(result.current.touched).toEqual({});
+      expect(onFieldChange).not.toHaveBeenCalled();
+      expect(consoleError.mock.calls).toEqual([[refusal('nope')]]);
+
+      // A touch changes no value, so the schema doesn't refuse it
+      act(() => bind(result.current).onBlur());
+
+      expect(result.current.values).toBe(before);
+      expect(result.current.touched).toEqual({ nope: true });
+      expect(consoleError).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test('the list helpers of a list the schema doesn’t have do nothing', () => {
     const { result } = renderForm();
@@ -386,6 +395,45 @@ describe('every member that writes follows', () => {
     expect(result.current.values.tags).toEqual(['a']);
     expect(result.current.values.items[0]?.label).toBe('b');
     expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe('a touch is never refused by the schema: it changes no value', () => {
+  test('a touch at a path a cross-field rule places its error at runs the check and shows the error', () => {
+    const range = S.chain(
+      S.object({ start: S.required(S.number()), end: S.required(S.number()) }),
+      S.refineAt<{ start: number; end: number }>('range', (value) => value.start <= value.end, 'End before start'),
+    );
+    const { result } = renderHook(() =>
+      useForm(range, { initialValues: { start: 2, end: 1 }, validationMode: 'blur' }),
+    );
+
+    act(() => result.current.setFieldTouched('range' as never, true, true));
+
+    expect(result.current.touched).toEqual({ range: true });
+    expect(result.current.getFieldError('range' as never)).toBe('End before start');
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('setFieldTouched at a field the schema doesn’t have marks it touched, and nothing is logged', () => {
+    const { result } = renderForm();
+    const before = result.current.values;
+
+    act(() => result.current.setFieldTouched('nmae'));
+
+    expect(result.current.values).toBe(before);
+    expect(result.current.touched).toEqual({ nmae: true });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('a path that names no field is still ignored, with the empty-path line', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setFieldTouched(''));
+    act(() => result.current.setFieldTouched(undefined as never));
+
+    expect(result.current.touched).toEqual({});
+    expect(consoleError.mock.calls).toEqual([[empty]]);
   });
 });
 

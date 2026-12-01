@@ -1629,8 +1629,9 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Marks a field as touched or untouched and optionally triggers validation. Validation runs once, after the
    * outermost call returns. By default the mode decides; `shouldValidate: true` checks the schema and the field
-   * validators the field reaches in any mode, and `false` never checks. With a railway schema, a path the schema has
-   * no field at is refused and logged once, as `setFieldValue` refuses it.
+   * validators the field reaches in any mode, and `false` never checks. A touch changes no value, so the schema never
+   * refuses it: a path the schema has no field at is marked too, which shows an error `refineAt` or the server placed
+   * there. A path that names no field is ignored and logged once, with every schema.
    *
    * @example
    * form.setFieldTouched("email");
