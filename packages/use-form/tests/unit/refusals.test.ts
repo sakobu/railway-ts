@@ -370,6 +370,7 @@ describe('the field an array helper’s item binding names', () => {
     ['the index true', 'matrix', true, 1, { noField: 'index' }],
     ['the index {}', 'matrix', {}, 1, { noField: 'index' }],
     ["the index 'x'", 'matrix', 'x', 1, { noField: 'index' }],
+    ["the index ''", 'matrix', '', 1, { noField: 'index' }],
     ["the index '-1'", 'matrix', '-1', 1, { noField: 'index' }],
     ['the index -1', 'matrix', -1, 1, { noField: 'index' }],
     ['the index NaN', 'matrix', Number.NaN, 1, { noField: 'index' }],
