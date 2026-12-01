@@ -25,7 +25,7 @@ import {
   type UserWithAddressForm,
 } from '../fixtures/validators';
 
-import type { UseFormReturn } from '../../src/types';
+import type { ArrayHelpers, UseFormReturn } from '../../src/types';
 import type { InferSchemaType, MaybeAsyncValidator, Validator } from '@railway-ts/pipelines/schema';
 
 const draft: PublishForm = { title: 'Hello', status: 'draft', tags: [] };
@@ -2162,6 +2162,42 @@ describe('useForm', () => {
       expect(props.name).toBe('preferences.0.size');
       expect(props.value).toBe('medium');
       expect(props.checked).toBe(true);
+    });
+
+    describe('an item binding at a row that exists', () => {
+      type Row = {
+        label: string;
+        category: string;
+        qty: number;
+        done: boolean;
+        active: boolean;
+        file: File | null;
+        size: string;
+      };
+      const row: Row = { label: '', category: '', qty: 0, done: false, active: false, file: null, size: '' };
+      // The schema has an error at each field of the first row
+      const rowsChecked: Validator<unknown, { items: Row[] }> = () =>
+        err(Object.keys(row).map((key) => ({ path: ['items', '0', key], message: `Check ${key}` })));
+
+      test.each<[string, (items: ArrayHelpers<Row>) => { onBlur: () => void }, keyof Row]>([
+        ['getFieldProps', (items) => items.getFieldProps(0, 'label'), 'label'],
+        ['getSelectFieldProps', (items) => items.getSelectFieldProps(0, 'category'), 'category'],
+        ['getSliderProps', (items) => items.getSliderProps(0, 'qty'), 'qty'],
+        ['getCheckboxProps', (items) => items.getCheckboxProps(0, 'done'), 'done'],
+        ['getSwitchProps', (items) => items.getSwitchProps(0, 'active'), 'active'],
+        ['getFileFieldProps', (items) => items.getFileFieldProps(0, 'file'), 'file'],
+        ['getRadioGroupOptionProps', (items) => items.getRadioGroupOptionProps(0, 'size', 'M'), 'size'],
+      ])('arrayHelpers %s: its blur touches the field, and in blur mode checks it', (_name, bind, key) => {
+        const { result } = renderHook(() =>
+          useForm(rowsChecked, { initialValues: { items: [row] }, validationMode: 'blur' }),
+        );
+        expect(result.current.errors).toEqual({});
+
+        act(() => bind(result.current.arrayHelpers('items')).onBlur());
+
+        expect(result.current.touched).toEqual({ [`items.0.${key}`]: true });
+        expect(result.current.errors[`items.0.${key}`]).toBe(`Check ${key}`);
+      });
     });
 
     test('arrayHelpers getFieldError returns undefined for untouched field', () => {
