@@ -209,8 +209,9 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
 
 /**
  * A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and
- * leaves the one it was given as it was, so it can be given any validator, any number of times, and never throws. A
- * `Validator` gives a `Validator`, and an `AsyncValidator` an `AsyncValidator`.
+ * leaves the one it was given as it was, so it can be given any validator, any number of times, and throws nothing of
+ * its own. An error thrown by a getter of the parts it is given reaches the caller. A `Validator` gives a `Validator`,
+ * and an `AsyncValidator` an `AsyncValidator`.
  *
  * It records the kind of `parts` and that kind's members, each read once, wherever it lives on the object it was given
  * (an inherited member or a getter counts), and nothing else: a key that is no part of the kind isn't recorded. So it
