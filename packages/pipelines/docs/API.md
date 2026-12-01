@@ -1552,7 +1552,7 @@ A validator built by a combinator says which combinator built it and the validat
 function partsOf(validator: unknown): SchemaParts | undefined;
 ```
 
-What a validator says about itself, or `undefined` when it says nothing.
+What a validator says about itself, or `undefined` when it says nothing. It reads the parts only when the validator holds them as its own: a function that inherits them, from its prototype or from `Function.prototype`, says nothing.
 
 ```typescript
 const name = required(string());
@@ -1582,18 +1582,23 @@ partsOf(minLength(3)); // undefined
 
 `tupleOf` says a length of 0 when `n` is no whole number from 0 to the largest array length (`2 ** 32 - 1`), because its validator accepts no array then.
 
-The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate` and `parseURL`. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
+The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen copies with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other.
 
-Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a `literal()` of an object, an array or a function (it matches by reference, so it can hold more than one value), `parseString()` (it accepts a list or an object too), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`): `partsOf` returns `undefined` for it.
+The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate` and `parseURL`. They all say the same frozen object. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
+
+Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a `literal()` of an object, an array or a function (it matches by reference, so it can hold more than one value), `parseString()` (it accepts a list or an object too), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`), and a key the function only inherits: `partsOf` returns `undefined` for it.
 
 #### `withParts`
 
 ```typescript
 function withParts<I, O>(validator: Validator<I, O>, parts: SchemaParts): Validator<I, O>;
+function withParts<I, O>(validator: AsyncValidator<I, O>, parts: SchemaParts): AsyncValidator<I, O>;
 function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
 ```
 
-A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and leaves the one it was given as it was, so it takes any validator, any number of times, and never throws. The parts are kept as a frozen copy.
+A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and leaves the one it was given as it was, so it takes any validator, any number of times, and never throws. A `Validator` gives a `Validator`, and an `AsyncValidator` an `AsyncValidator`. The parts are kept as a frozen copy.
+
+It records `parts` only when `partsOf` could read them back. Given parts that it couldn't, which the types reject (`null`, a kind it doesn't know, a kind without its body, such as `{ kind: 'object' }`), the validator it returns still runs `validator`, and says nothing.
 
 A function of your own around a schema says nothing. A debounced schema says what the schema holds like this:
 
@@ -1642,7 +1647,7 @@ type SchemaParts =
   | { readonly kind: 'value' };
 ```
 
-`length` is set only by `tupleOf(item, n)`, and is the exact length of the array: `n`, or 0 when `n` is no valid array length, which no array has. `array(item)` says no length. `MaybeAsyncValidator<never, unknown>` is a validator whatever it takes and returns. An object's fields and a tuple's items take anything, so they can be called directly.
+`length` is set only by `tupleOf(item, n)`, and is the exact length of the array: `n`, or 0 when `n` is no valid array length, which no array has. `array(item)` says no length. `fields` and `variants` are records with no prototype. `MaybeAsyncValidator<never, unknown>` is a validator whatever it takes and returns. An object's fields and a tuple's items take anything, so they can be called directly.
 
 ---
 

@@ -1,4 +1,4 @@
-import type { MaybeAsyncValidator, Validator } from './core';
+import type { AsyncValidator, MaybeAsyncValidator, Validator } from './core';
 
 /** A validator another one is made of, whatever it takes and returns. */
 type Part = MaybeAsyncValidator<never, unknown>;
@@ -12,8 +12,12 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * says a `chain`.
  *
  * A validator that checks one value says `value`: `string()`, `parseNumber()`, `literal()` of a primitive and the like.
- * A validator that {@link withParts} built around a function of your own, such as one that debounces a schema, says
- * what you gave it: `wrapper` for a function that runs another validator.
+ * They all say the same frozen object. A validator that {@link withParts} built around a function of your own, such as
+ * one that debounces a schema, says what you gave it: `wrapper` for a function that runs another validator.
+ *
+ * The `fields` of an `object` and the `variants` of a `discriminatedUnion` are records with no prototype, so
+ * `fields[key]` and `key in fields` answer for the schema's own fields only: `fields['constructor']` is undefined unless
+ * the schema has a field named so.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
  * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a validator of your own;
@@ -40,17 +44,22 @@ export type SchemaParts =
 /** From the global registry, so a second copy of the package still reads the parts another copy set. */
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 
-/** What every validator that checks one value says. */
+/** What every validator that checks one value says: this one frozen object. */
 export const VALUE: SchemaParts = Object.freeze({ kind: 'value' });
 
 /** A frozen shallow copy of a list of validators. The validators in it are kept as they are. */
 const frozenList = <T>(list: readonly T[]): readonly T[] => Object.freeze([...list]);
 
-/** A frozen shallow copy of a record of validators. The validators in it are kept as they are. */
-const frozenRecord = <T>(record: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
-  Object.freeze({ ...record });
+/**
+ * A frozen shallow copy of a record of validators, with no prototype, so a key it doesn't hold reads as undefined
+ * however it is spelled. The validators in it are kept as they are, and a key named `__proto__` is one of its own.
+ */
+const frozenRecord = <T>(record: Readonly<Record<string, T>>): Readonly<Record<string, T>> => {
+  const copy: Record<string, T> = Object.create(null);
+  return Object.freeze(Object.assign(copy, record));
+};
 
-/** The parts, frozen, with each list or record in them a frozen shallow copy. */
+/** The parts, frozen, with each list or record in them a frozen shallow copy. `value` is always {@link VALUE}. */
 const frozen = (parts: SchemaParts): SchemaParts => {
   switch (parts.kind) {
     case 'object': {
@@ -72,9 +81,11 @@ const frozen = (parts: SchemaParts): SchemaParts => {
     case 'required':
     case 'optional':
     case 'emptyAsOptional':
-    case 'wrapper':
-    case 'value': {
+    case 'wrapper': {
       return Object.freeze({ ...parts });
+    }
+    case 'value': {
+      return VALUE;
     }
   }
 };
@@ -168,7 +179,12 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
 
 /**
  * A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and
- * leaves the one it was given as it was, so it can be given any validator, any number of times, and never throws.
+ * leaves the one it was given as it was, so it can be given any validator, any number of times, and never throws. A
+ * `Validator` gives a `Validator`, and an `AsyncValidator` an `AsyncValidator`.
+ *
+ * It records `parts` only when {@link partsOf} could read them back. Given parts that it couldn't, which the types
+ * reject (`null`, a kind it doesn't know, a kind without its body), the new validator still runs `validator` and says
+ * nothing.
  *
  * Use it where a function of your own stands between a schema and whoever asks it what it is made of
  * ({@link partsOf}), as `@railway-ts/use-form` does.
@@ -189,13 +205,17 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
  * @returns A new validator, async when `validator` is
  */
 export function withParts<I, O>(validator: Validator<I, O>, parts: SchemaParts): Validator<I, O>;
+export function withParts<I, O>(validator: AsyncValidator<I, O>, parts: SchemaParts): AsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O> {
-  return mark((value: I, path?: string[]) => validator(value, path), parts);
+  const run = (value: I, path?: string[]) => validator(value, path);
+  // The check partsOf makes on what it reads, so parts it couldn't read back are not recorded
+  return isParts(parts) ? mark(run, parts) : run;
 }
 
 /**
- * What a validator says about itself, or undefined when it says nothing.
+ * What a validator says about itself, or undefined when it says nothing. It reads the parts only when the validator
+ * holds them as its own: a function that inherits them, from its prototype or from `Function.prototype`, says nothing.
  *
  * @example
  * const user = object({ name: required(string()) });
@@ -207,7 +227,7 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * @returns Its parts, or undefined
  */
 export const partsOf = (validator: unknown): SchemaParts | undefined => {
-  if (typeof validator !== 'function') return undefined;
+  if (typeof validator !== 'function' || !Object.hasOwn(validator, PARTS)) return undefined;
   const said: unknown = Reflect.get(validator, PARTS);
   return isParts(said) ? said : undefined;
 };

@@ -217,4 +217,23 @@ describe('what each export of the schema entry says', () => {
     expect(typeof built).toBe('function');
     expect(S.partsOf(built)?.kind ?? 'nothing').toBe(said);
   });
+
+  test.each(cases)('%s says %s with the parts key defined on Function.prototype', (_name, said, build) => {
+    const key = Symbol.for('@railway-ts/pipelines/parts');
+    Object.defineProperty(Function.prototype, key, {
+      value: { kind: 'wrapper', inner: S.string() },
+      configurable: true,
+    });
+    try {
+      expect(S.partsOf(build())?.kind ?? 'nothing').toBe(said);
+    } finally {
+      Reflect.deleteProperty(Function.prototype, key);
+    }
+  });
+
+  const valueCases = cases.filter(([, said]) => said === 'value');
+
+  test.each(valueCases)('%s says the one shared value object', (_name, _said, build) => {
+    expect(S.partsOf(build())).toBe(S.partsOf(S.string()));
+  });
 });

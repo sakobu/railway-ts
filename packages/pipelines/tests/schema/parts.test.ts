@@ -139,6 +139,45 @@ describe('partsOf', () => {
     expect(S.partsOf(user)?.kind).toBe('object');
   });
 
+  test('an object’s fields and a discriminated union’s variants are frozen records with no prototype', () => {
+    const circle = S.object({ kind: S.required(S.literal('circle')) });
+    const object = S.partsOf(S.object({}));
+    const union = S.partsOf(S.discriminatedUnion('kind', { circle }));
+    const fields = object?.kind === 'object' ? object.fields : undefined;
+    const variants = union?.kind === 'discriminatedUnion' ? union.variants : undefined;
+
+    for (const record of [fields, variants]) {
+      expect(record).toBeDefined();
+      if (record === undefined) return;
+      expect(Object.getPrototypeOf(record)).toBeNull();
+      expect(record['constructor']).toBeUndefined();
+      expect('toString' in record).toBe(false);
+      expect(Object.isFrozen(record)).toBe(true);
+    }
+    expect(variants?.['circle']).toBe(circle);
+  });
+
+  test('a field given under the computed key __proto__ is an own key of the fields', () => {
+    const inner = S.string();
+    const parts = S.partsOf(S.object({ ['__proto__']: inner }));
+    const fields = parts?.kind === 'object' ? parts.fields : {};
+
+    expect(Object.hasOwn(fields, '__proto__')).toBe(true);
+    expect(Object.keys(fields)).toEqual(['__proto__']);
+    expect(fields['__proto__']).toBe(inner);
+  });
+
+  test('every validator that says value says one shared frozen object', () => {
+    const value = S.partsOf(S.string());
+
+    expect(value).toEqual({ kind: 'value' });
+    expect(Object.isFrozen(value)).toBe(true);
+    expect(S.partsOf(S.number())).toBe(value);
+    expect(S.partsOf(S.literal('a'))).toBe(value);
+    expect(S.partsOf(S.stringEnum(['a']))).toBe(value);
+    expect(S.partsOf(S.withParts(S.string(), { kind: 'value' }))).toBe(value);
+  });
+
   test('what is under the key but isn’t parts this copy knows says nothing', () => {
     const key = Symbol.for('@railway-ts/pipelines/parts');
     const carrying = (value: unknown) => Object.defineProperty((input: unknown) => input, key, { value });
@@ -149,6 +188,36 @@ describe('partsOf', () => {
     expect(S.partsOf(carrying(null))).toBeUndefined();
     expect(S.partsOf(carrying(undefined))).toBeUndefined();
     expect(S.partsOf(carrying({ kind: 'value' }))).toEqual({ kind: 'value' });
+  });
+});
+
+describe('partsOf reads the parts only when the key is the function’s own', () => {
+  const key = Symbol.for('@railway-ts/pipelines/parts');
+
+  test('a function whose prototype is a marked validator says nothing', () => {
+    const mine = (value: unknown) => ok(value);
+    Object.setPrototypeOf(mine, S.object({ a: S.string() }));
+
+    expect(S.partsOf(mine)).toBeUndefined();
+  });
+
+  test('with the key on Function.prototype, a function of your own and parseString() say nothing', () => {
+    const text = S.string();
+    const user = S.object({ name: text });
+    Object.defineProperty(Function.prototype, key, {
+      value: { kind: 'object', fields: {}, strict: true },
+      configurable: true,
+    });
+    try {
+      expect(S.partsOf((value: unknown) => ok(value))).toBeUndefined();
+      expect(S.partsOf(S.parseString())).toBeUndefined();
+      // a validator a combinator built says its own parts
+      expect(S.partsOf(user)).toEqual({ kind: 'object', fields: { name: text }, strict: true });
+      expect(S.partsOf(text)).toEqual({ kind: 'value' });
+      expect(S.partsOf(S.array(text))).toEqual({ kind: 'array', item: text });
+    } finally {
+      Reflect.deleteProperty(Function.prototype, key);
+    }
   });
 });
 
@@ -292,6 +361,39 @@ describe('withParts', () => {
     expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(1);
     expect(parts?.kind === 'chain' && Object.isFrozen(parts.steps)).toBe(true);
     expect(Object.isFrozen(parts)).toBe(true);
+  });
+
+  test.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['a union whose members are a number', { kind: 'union', members: 5 }],
+    ['a string', 'value'],
+    ['an unknown kind', { kind: 'nope' }],
+    ['an object without its fields', { kind: 'object' }],
+    ['a wrapper without what it wraps', { kind: 'wrapper' }],
+  ])('given %s as parts, it returns a validator that runs the one it was given and says nothing', (_name, parts) => {
+    const calls: [unknown, string[] | undefined][] = [];
+    const mine = (value: unknown, path?: string[]) => {
+      calls.push([value, path]);
+      return ok(value);
+    };
+
+    // parts the types reject
+    const said = S.withParts(mine, parts as S.SchemaParts);
+
+    expect(said).not.toBe(mine);
+    expect(S.partsOf(said)).toBeUndefined();
+    expect(said(1, ['a'])).toEqual(ok(1));
+    expect(calls).toEqual([[1, ['a']]]);
+  });
+
+  test('given parts with fields or variants, the records it says have no prototype', () => {
+    const text = S.string();
+    const object = S.partsOf(S.withParts(text, { kind: 'object', fields: { a: text }, strict: true }));
+    const union = S.partsOf(S.withParts(text, { kind: 'discriminatedUnion', field: 'k', variants: { a: text } }));
+
+    expect(object?.kind === 'object' ? Object.getPrototypeOf(object.fields) : undefined).toBeNull();
+    expect(union?.kind === 'discriminatedUnion' ? Object.getPrototypeOf(union.variants) : undefined).toBeNull();
   });
 
   test('a combinator of your own, built from chain, says its own parts', () => {
