@@ -40,7 +40,7 @@ import {
 } from './formChecks';
 import { createInitialFormState, formReducer, isValidState, isValidatingState } from './formReducer';
 import { createFormStore, type FormStore } from './formStore';
-import { createRefusals } from './refusals';
+import { createRefusals, type ItemField } from './refusals';
 import { schemaFieldsOf } from './schemaFields';
 import { createStabilityCheck } from './stabilityCheck';
 import { isStandardSchema, fromStandardSchema, type FormValidator } from './standardSchema';
@@ -2371,33 +2371,32 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const arrayHelpers = useCallback(
     <TItem = unknown>(field: string): ArrayHelpers<TItem, ExtractFieldPaths<TItem>> => {
-      // An item binding is given its path, or no path (undefined) when its index, or number sub-field, is no whole
-      // number from 0 up. Without a path it reads as a missing field, and its change and blur are refused with a line
-      // of their own.
-      const changeAt = (path: FieldPath | undefined) => (path === undefined ? refusals.noItemIndex : setFieldValue);
-      const blurAt = (path: FieldPath | undefined) => (path === undefined ? refusals.noItemIndex : setFieldTouched);
+      // Binds an item binding to the field its item names. One that names a field is bound to its path, written with
+      // setFieldValue and touched with setFieldTouched. One that names none is bound to the empty path, so it reads as a
+      // missing field, and its change and blur are refused with the line for why it names none.
+      const bindItem = <TProps>(
+        item: ItemField,
+        create: (
+          path: FieldPath,
+          values: TValues,
+          change: (path: FieldPath, value: unknown) => void,
+          blur: (path: FieldPath, isTouched: boolean) => void,
+        ) => TProps,
+      ): TProps => {
+        if ('path' in item) return create(item.path, formState.values, setFieldValue, setFieldTouched);
+        const { noField } = item;
+        const refuse = (): void => refusals.noItemField(noField);
+        return create('', formState.values, refuse, refuse);
+      };
 
-      // Local path-based wrappers to avoid generic casts
-      const getFieldPropsAtPath = (path: FieldPath | undefined) =>
-        createNativeFieldProps(path ?? '', formState.values, changeAt(path), blurAt(path));
-
-      const getSelectFieldPropsAtPath = (path: FieldPath | undefined) =>
-        createNativeSelectFieldProps(path ?? '', formState.values, changeAt(path), blurAt(path));
-
-      const getSliderPropsAtPath = (path: FieldPath | undefined) =>
-        createNativeSliderProps(path ?? '', formState.values, changeAt(path), blurAt(path));
-
-      const getCheckboxPropsAtPath = (path: FieldPath | undefined) =>
-        createNativeCheckboxProps(path ?? '', formState.values, changeAt(path), blurAt(path));
-
-      const getSwitchPropsAtPath = (path: FieldPath | undefined) =>
-        createNativeSwitchProps(path ?? '', formState.values, changeAt(path), blurAt(path));
-
-      const getFileFieldPropsAtPath = (path: FieldPath | undefined) =>
-        createNativeFileFieldProps(path ?? '', formState.values, changeAt(path), blurAt(path));
-
-      const getRadioGroupOptionPropsAtPath = (path: FieldPath | undefined, opt: string | number) =>
-        createRadioGroupOptionProps(path ?? '', opt, formState.values, changeAt(path), blurAt(path));
+      const getFieldPropsAt = (item: ItemField) => bindItem(item, createNativeFieldProps);
+      const getSelectFieldPropsAt = (item: ItemField) => bindItem(item, createNativeSelectFieldProps);
+      const getSliderPropsAt = (item: ItemField) => bindItem(item, createNativeSliderProps);
+      const getCheckboxPropsAt = (item: ItemField) => bindItem(item, createNativeCheckboxProps);
+      const getSwitchPropsAt = (item: ItemField) => bindItem(item, createNativeSwitchProps);
+      const getFileFieldPropsAt = (item: ItemField) => bindItem(item, createNativeFileFieldProps);
+      const getRadioGroupOptionPropsAt = (item: ItemField, option: string | number) =>
+        bindItem(item, (path, values, change, blur) => createRadioGroupOptionProps(path, option, values, change, blur));
 
       const getFieldErrorAtPath = (path: string) => shownError(normalizePath(path));
 
@@ -2416,15 +2415,15 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         field,
         Array.isArray(held) ? held : NO_ITEMS,
         listForWrite,
-        refusals.noIndex,
+        refusals.listIndex,
         setFieldValue,
-        getFieldPropsAtPath,
-        getSelectFieldPropsAtPath,
-        getSliderPropsAtPath,
-        getCheckboxPropsAtPath,
-        getSwitchPropsAtPath,
-        getFileFieldPropsAtPath,
-        getRadioGroupOptionPropsAtPath,
+        getFieldPropsAt,
+        getSelectFieldPropsAt,
+        getSliderPropsAt,
+        getCheckboxPropsAt,
+        getSwitchPropsAt,
+        getFileFieldPropsAt,
+        getRadioGroupOptionPropsAt,
         getFieldErrorAtPath,
         getFieldIdAtPath,
       );

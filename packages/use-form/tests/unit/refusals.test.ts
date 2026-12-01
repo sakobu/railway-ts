@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 
 import * as S from '@railway-ts/pipelines/schema';
 
-import { createRefusals } from '../../src/refusals';
+import { createRefusals, itemField, type ItemField, type Refusals } from '../../src/refusals';
 import { schemaFieldsOf, type SchemaFields } from '../../src/schemaFields';
 
 // What a form refuses, and the six lines it logs for it, without rendering a hook
@@ -75,14 +75,14 @@ describe('the six lines, each exactly as written', () => {
   });
 
   test('a list operation given an index that is no whole number', () => {
-    createRefusals().noIndex();
+    expect(createRefusals().listIndex(Number.NaN)).toBeUndefined();
     expect(consoleError.mock.calls).toEqual([
       ["useForm: an array helper's index must be a whole number, so the call was ignored."],
     ]);
   });
 
   test('an item binding whose index is no whole number from 0 up', () => {
-    createRefusals().noItemIndex();
+    createRefusals().noItemField('index');
     expect(consoleError.mock.calls).toEqual([
       ["useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored."],
     ]);
@@ -94,8 +94,8 @@ describe('the six lines, each exactly as written', () => {
     refusals.write('', fields);
     refusals.listToWrite('name', { name: 'Ada' });
     refusals.takesValues(null);
-    refusals.noIndex();
-    refusals.noItemIndex();
+    refusals.listIndex(Number.NaN);
+    refusals.noItemField('index');
 
     expect(consoleError.mock.calls).toEqual([
       [refused('nmae')],
@@ -158,8 +158,8 @@ describe('a line that names no path is logged once per form', () => {
 
   test('a list operation given an index that is no whole number', () => {
     const refusals = createRefusals();
-    refusals.noIndex();
-    refusals.noIndex();
+    refusals.listIndex(Number.NaN);
+    refusals.listIndex(Number.NaN);
 
     expect(consoleError.mock.calls).toEqual([[noIndex]]);
   });
@@ -167,9 +167,9 @@ describe('a line that names no path is logged once per form', () => {
   test('the item-index line has a memory of its own: it is logged on a form that logged the empty-path line', () => {
     const refusals = createRefusals();
     refusals.write('', fields);
-    refusals.noItemIndex();
-    refusals.noItemIndex();
-    refusals.noIndex();
+    refusals.noItemField('index');
+    refusals.noItemField('index');
+    refusals.listIndex(Number.NaN);
 
     expect(consoleError.mock.calls).toEqual([[noPath], [noItemIndex], [noIndex]]);
   });
@@ -341,5 +341,150 @@ describe('the list an array helper writes', () => {
 
     for (const path of Object.keys(values)) expect(refusals.listToWrite(path, values)).toBeUndefined();
     expect(consoleError.mock.calls).toEqual(Object.keys(values).map((path) => [noList(path)]));
+  });
+});
+
+describe('the field an array helper’s item binding names', () => {
+  const sym = Symbol('x');
+  /** Each row: what it shows, the list path, the index, the sub-field, and the field the item names or why it names none. */
+  const rows: ReadonlyArray<readonly [string, unknown, unknown, unknown, ItemField]> = [
+    // A whole number from 0 up, as a number, a bigint or a string of digits, binds the row or the cell
+    ['the index 0 and the sub-field 1', 'matrix', 0, 1, { path: 'matrix.0.1' }],
+    ['the index 1', 'matrix', 1, 1, { path: 'matrix.1.1' }],
+    ['the index 1n', 'matrix', 1n, 1, { path: 'matrix.1.1' }],
+    ["the index '1'", 'matrix', '1', 1, { path: 'matrix.1.1' }],
+    ['the sub-field 1n', 'matrix', 0, 1n, { path: 'matrix.0.1' }],
+    ["the sub-field 'label'", 'rows', 1, 'label', { path: 'rows.1.label' }],
+    ["the sub-field 'address.city'", 'rows', 1, 'address.city', { path: 'rows.1.address.city' }],
+    // An index that is no whole number from 0 up names no field, for its index
+    ['the index undefined', 'matrix', undefined, 1, { noField: 'index' }],
+    ['the index null', 'matrix', null, 1, { noField: 'index' }],
+    ['the index true', 'matrix', true, 1, { noField: 'index' }],
+    ['the index {}', 'matrix', {}, 1, { noField: 'index' }],
+    ["the index 'x'", 'matrix', 'x', 1, { noField: 'index' }],
+    ["the index '-1'", 'matrix', '-1', 1, { noField: 'index' }],
+    ['the index -1', 'matrix', -1, 1, { noField: 'index' }],
+    ['the index NaN', 'matrix', Number.NaN, 1, { noField: 'index' }],
+    ['the index Infinity', 'matrix', Infinity, 1, { noField: 'index' }],
+    ['the index -1n', 'matrix', -1n, 1, { noField: 'index' }],
+    ['the index 1e21', 'matrix', 1e21, 1, { noField: 'index' }],
+    ['the index 1.5', 'matrix', 1.5, 1, { noField: 'index' }],
+    ['the index a symbol', 'matrix', sym, 1, { noField: 'index' }],
+    // So does a sub-field that is a number or a bigint and no whole number from 0 up
+    ['the sub-field -1', 'matrix', 1, -1, { noField: 'index' }],
+    ['the sub-field NaN', 'matrix', 1, Number.NaN, { noField: 'index' }],
+    ['the sub-field Infinity', 'matrix', 1, Infinity, { noField: 'index' }],
+    ['the sub-field -1n', 'matrix', 1, -1n, { noField: 'index' }],
+    ['the sub-field 1e21', 'matrix', 1, 1e21, { noField: 'index' }],
+    ['the sub-field 1.5', 'matrix', 1, 1.5, { noField: 'index' }],
+    // A sub-field of a kind that is no path names no field, for its path
+    ['the sub-field undefined', 'matrix', 0, undefined, { noField: 'path' }],
+    ['the sub-field null', 'matrix', 0, null, { noField: 'path' }],
+    ['the sub-field true', 'matrix', 0, true, { noField: 'path' }],
+    ['the sub-field false', 'matrix', 0, false, { noField: 'path' }],
+    ['the sub-field {}', 'matrix', 0, {}, { noField: 'path' }],
+    ['the sub-field a symbol', 'matrix', 0, sym, { noField: 'path' }],
+    // So does a list path that names no field: no segment, or not a string
+    ["the list path ''", '', 0, 'label', { noField: 'path' }],
+    ["the list path '.'", '.', 0, 'label', { noField: 'path' }],
+    ['the list path undefined', undefined, 0, 'label', { noField: 'path' }],
+    ['the list path null', null, 0, 'label', { noField: 'path' }],
+    ['the list path 0', 0, 0, 'label', { noField: 'path' }],
+    ['the list path {}', {}, 0, 'label', { noField: 'path' }],
+    // Judged in order, the list path, then the index, then the sub-field: the first that names no field decides
+    ["the list path '' before the index -1", '', -1, 1, { noField: 'path' }],
+    ["the list path '' before the sub-field true", '', 0, true, { noField: 'path' }],
+    ['the index -1 before the sub-field undefined', 'matrix', -1, undefined, { noField: 'index' }],
+    ['the index NaN before the sub-field true', 'matrix', Number.NaN, true, { noField: 'index' }],
+  ];
+
+  // The types take a list path and a sub-field as strings and an index as a number: untyped code passes the rest
+  test.each(rows)('%s', (_name, listPath, index, subField, named) => {
+    expect(itemField(listPath as never, index as never, subField as never)).toEqual(named);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe('a list operation’s index', () => {
+  /** Each row: what it shows, the index given, and the index as a number, or undefined when the call is refused. */
+  const rows: ReadonlyArray<readonly [string, unknown, number | undefined]> = [
+    // A whole number, out of range included, and a bigint or a string of digits as its number
+    ['0', 0, 0],
+    ['2', 2, 2],
+    ['-1', -1, -1],
+    ['Infinity', Infinity, Infinity],
+    ['-Infinity', -Infinity, -Infinity],
+    ['1n', 1n, 1],
+    ['-1n', -1n, -1],
+    ["'1'", '1', 1],
+    // No whole number: refused, and logged
+    ['NaN', Number.NaN, undefined],
+    ['1.5', 1.5, undefined],
+    ['undefined', undefined, undefined],
+    ['null', null, undefined],
+    ['true', true, undefined],
+    ['{}', {}, undefined],
+    ["'x'", 'x', undefined],
+    ["'-1'", '-1', undefined],
+    ['a symbol', Symbol('index'), undefined],
+  ];
+
+  test.each(rows)('%s', (_name, index, at) => {
+    expect(createRefusals().listIndex(index)).toBe(at);
+    expect(consoleError.mock.calls).toEqual(at === undefined ? [[noIndex]] : []);
+  });
+
+  test('two that are no whole number, on one form, log one line', () => {
+    const refusals = createRefusals();
+
+    expect(refusals.listIndex(Number.NaN)).toBeUndefined();
+    expect(refusals.listIndex(1.5)).toBeUndefined();
+    expect(consoleError.mock.calls).toEqual([[noIndex]]);
+  });
+});
+
+describe('an item binding that names no field', () => {
+  test('for its path, it logs the empty-path line, once with a write, a touch and a list read that name no field', () => {
+    const itemFirst = createRefusals();
+    itemFirst.noItemField('path');
+    expect(itemFirst.write('', fields)).toBeUndefined();
+    expect(itemFirst.touch('')).toBe(false);
+    expect(itemFirst.listToWrite('', {})).toBeUndefined();
+    itemFirst.noItemField('path');
+
+    expect(consoleError.mock.calls).toEqual([[noPath]]);
+
+    const firsts: ReadonlyArray<(refusals: Refusals) => void> = [
+      (refusals) => refusals.write('', fields),
+      (refusals) => refusals.touch(''),
+      (refusals) => refusals.listToWrite('', {}),
+    ];
+    for (const first of firsts) {
+      consoleError.mockClear();
+      const refusals = createRefusals();
+      first(refusals);
+      refusals.noItemField('path');
+
+      expect(consoleError.mock.calls).toEqual([[noPath]]);
+    }
+  });
+
+  test('for its index, it logs the item-index line, once, with a memory of its own', () => {
+    const pathFirst = createRefusals();
+    pathFirst.write('', fields);
+    pathFirst.noItemField('index');
+    pathFirst.noItemField('index');
+    pathFirst.listIndex(Number.NaN);
+
+    expect(consoleError.mock.calls).toEqual([[noPath], [noItemIndex], [noIndex]]);
+
+    consoleError.mockClear();
+    const indexFirst = createRefusals();
+    indexFirst.noItemField('index');
+    indexFirst.noItemField('path');
+    indexFirst.listIndex(Number.NaN);
+    indexFirst.noItemField('index');
+
+    expect(consoleError.mock.calls).toEqual([[noItemIndex], [noPath], [noIndex]]);
   });
 });

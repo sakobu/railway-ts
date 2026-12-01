@@ -2,6 +2,7 @@ import { describe, test, expect, mock } from 'bun:test';
 
 import { createArrayHelpers } from '../../src/arrayHelpersFactory';
 
+import type { ItemField } from '../../src/refusals';
 import type {
   NativeFieldProps,
   NativeSelectProps,
@@ -17,21 +18,21 @@ type TestItem = { id: number; name?: string };
 
 // Helper to create mock field prop functions
 const createMockFieldProps = () => ({
-  getFieldProps: mock((_field: string | undefined): NativeFieldProps => ({
+  getFieldProps: mock((_item: ItemField): NativeFieldProps => ({
     id: 'test',
     name: 'test',
     value: '',
     onChange: () => {},
     onBlur: () => {},
   })),
-  getSelectFieldProps: mock((_field: string | undefined): NativeSelectProps => ({
+  getSelectFieldProps: mock((_item: ItemField): NativeSelectProps => ({
     id: 'test',
     name: 'test',
     value: '',
     onChange: () => {},
     onBlur: () => {},
   })),
-  getSliderProps: mock((_field: string | undefined): NativeSliderProps => ({
+  getSliderProps: mock((_item: ItemField): NativeSliderProps => ({
     id: 'test',
     name: 'test',
     type: 'range',
@@ -39,42 +40,40 @@ const createMockFieldProps = () => ({
     onChange: () => {},
     onBlur: () => {},
   })),
-  getCheckboxProps: mock((_field: string | undefined): NativeCheckboxProps => ({
+  getCheckboxProps: mock((_item: ItemField): NativeCheckboxProps => ({
     id: 'test',
     name: 'test',
     checked: false,
     onChange: () => {},
     onBlur: () => {},
   })),
-  getSwitchProps: mock((_field: string | undefined): NativeSwitchProps => ({
+  getSwitchProps: mock((_item: ItemField): NativeSwitchProps => ({
     id: 'test',
     name: 'test',
     checked: false,
     onChange: () => {},
     onBlur: () => {},
   })),
-  getFileFieldProps: mock((_field: string | undefined): NativeFileFieldProps => ({
+  getFileFieldProps: mock((_item: ItemField): NativeFileFieldProps => ({
     id: 'test',
     name: 'test',
     onChange: () => {},
     onBlur: () => {},
   })),
-  getRadioGroupOptionProps: mock(
-    (_field: string | undefined, _optionValue: string | number): NativeRadioGroupOptionProps => ({
-      id: 'test',
-      name: 'test',
-      value: 'test',
-      checked: false,
-      onChange: () => {},
-      onBlur: () => {},
-    }),
-  ),
+  getRadioGroupOptionProps: mock((_item: ItemField, _optionValue: string | number): NativeRadioGroupOptionProps => ({
+    id: 'test',
+    name: 'test',
+    value: 'test',
+    checked: false,
+    onChange: () => {},
+    onBlur: () => {},
+  })),
   getFieldError: mock((_field: string): string | undefined => undefined),
   getFieldId: mock((field: string, optionValue?: string | number): string =>
     optionValue !== undefined ? `${field}-${String(optionValue)}` : field,
   ),
-  // Logs that a list operation's index is no whole number
-  ignoreIndex: mock(() => {}),
+  // A list operation's index as a number: each index these tests give is a whole number
+  listIndex: mock((index: number): number | undefined => index),
 });
 
 describe('arrayHelpersFactory', () => {
@@ -88,7 +87,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -116,7 +115,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -143,7 +142,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -174,7 +173,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -201,7 +200,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -228,7 +227,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -255,7 +254,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -282,7 +281,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -309,7 +308,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -336,7 +335,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -366,7 +365,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -393,7 +392,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -420,7 +419,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -447,7 +446,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -474,7 +473,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -501,7 +500,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -528,7 +527,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -558,7 +557,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -585,7 +584,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -612,7 +611,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -639,7 +638,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -666,7 +665,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -693,7 +692,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -720,7 +719,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -747,7 +746,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -775,7 +774,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         sparse,
         () => sparse,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -806,7 +805,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -833,7 +832,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -860,7 +859,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -887,7 +886,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -914,7 +913,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -941,7 +940,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -963,7 +962,7 @@ describe('arrayHelpersFactory', () => {
   describe('field props methods', () => {
     test('getFieldProps constructs correct path and delegates', () => {
       type Contact = { email: string };
-      const mockGetFieldProps = mock((_field: string | undefined): NativeFieldProps => ({
+      const mockGetFieldProps = mock((_item: ItemField): NativeFieldProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -977,7 +976,7 @@ describe('arrayHelpersFactory', () => {
         'contacts',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mockGetFieldProps,
         mocks.getSelectFieldProps,
@@ -992,12 +991,12 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getFieldProps(0, 'email');
 
-      expect(mockGetFieldProps).toHaveBeenCalledWith('contacts.0.email');
+      expect(mockGetFieldProps).toHaveBeenCalledWith({ path: 'contacts.0.email' });
     });
 
     test('getSelectFieldProps constructs correct path and delegates', () => {
       type Item = { category: string };
-      const mockGetSelectFieldProps = mock((_field: string | undefined): NativeSelectProps => ({
+      const mockGetSelectFieldProps = mock((_item: ItemField): NativeSelectProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -1011,7 +1010,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mockGetSelectFieldProps,
@@ -1026,12 +1025,12 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getSelectFieldProps(2, 'category');
 
-      expect(mockGetSelectFieldProps).toHaveBeenCalledWith('items.2.category');
+      expect(mockGetSelectFieldProps).toHaveBeenCalledWith({ path: 'items.2.category' });
     });
 
     test('getSliderProps constructs correct path and delegates', () => {
       type Item = { volume: number };
-      const mockGetSliderProps = mock((_field: string | undefined): NativeSliderProps => ({
+      const mockGetSliderProps = mock((_item: ItemField): NativeSliderProps => ({
         id: 'test',
         name: 'test',
         type: 'range',
@@ -1046,7 +1045,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1061,12 +1060,12 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getSliderProps(1, 'volume');
 
-      expect(mockGetSliderProps).toHaveBeenCalledWith('items.1.volume');
+      expect(mockGetSliderProps).toHaveBeenCalledWith({ path: 'items.1.volume' });
     });
 
     test('getCheckboxProps constructs correct path and delegates', () => {
       type Item = { active: boolean };
-      const mockGetCheckboxProps = mock((_field: string | undefined): NativeCheckboxProps => ({
+      const mockGetCheckboxProps = mock((_item: ItemField): NativeCheckboxProps => ({
         id: 'test',
         name: 'test',
         checked: false,
@@ -1080,7 +1079,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1095,12 +1094,12 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getCheckboxProps(0, 'active');
 
-      expect(mockGetCheckboxProps).toHaveBeenCalledWith('items.0.active');
+      expect(mockGetCheckboxProps).toHaveBeenCalledWith({ path: 'items.0.active' });
     });
 
     test('getSwitchProps constructs correct path and delegates', () => {
       type Item = { enabled: boolean };
-      const mockGetSwitchProps = mock((_field: string | undefined): NativeSwitchProps => ({
+      const mockGetSwitchProps = mock((_item: ItemField): NativeSwitchProps => ({
         id: 'test',
         name: 'test',
         checked: false,
@@ -1114,7 +1113,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1129,12 +1128,12 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getSwitchProps(3, 'enabled');
 
-      expect(mockGetSwitchProps).toHaveBeenCalledWith('items.3.enabled');
+      expect(mockGetSwitchProps).toHaveBeenCalledWith({ path: 'items.3.enabled' });
     });
 
     test('getFileFieldProps constructs correct path and delegates', () => {
       type Item = { avatar: File | null };
-      const mockGetFileFieldProps = mock((_field: string | undefined): NativeFileFieldProps => ({
+      const mockGetFileFieldProps = mock((_item: ItemField): NativeFileFieldProps => ({
         id: 'test',
         name: 'test',
         onChange: () => {},
@@ -1147,7 +1146,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1162,13 +1161,13 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getFileFieldProps(0, 'avatar');
 
-      expect(mockGetFileFieldProps).toHaveBeenCalledWith('items.0.avatar');
+      expect(mockGetFileFieldProps).toHaveBeenCalledWith({ path: 'items.0.avatar' });
     });
 
     test('getRadioGroupOptionProps constructs correct path and delegates with optionValue', () => {
       type Item = { size: string };
       const mockGetRadioGroupOptionProps = mock(
-        (_field: string | undefined, _optionValue: string | number): NativeRadioGroupOptionProps => ({
+        (_item: ItemField, _optionValue: string | number): NativeRadioGroupOptionProps => ({
           id: 'test',
           name: 'test',
           value: 'test',
@@ -1184,7 +1183,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1199,12 +1198,12 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getRadioGroupOptionProps(0, 'size', 'L');
 
-      expect(mockGetRadioGroupOptionProps).toHaveBeenCalledWith('items.0.size', 'L');
+      expect(mockGetRadioGroupOptionProps).toHaveBeenCalledWith({ path: 'items.0.size' }, 'L');
     });
 
     test('field props methods work with different indices', () => {
       type Item = { name: string };
-      const mockGetFieldProps = mock((_field: string | undefined): NativeFieldProps => ({
+      const mockGetFieldProps = mock((_item: ItemField): NativeFieldProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -1218,7 +1217,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mockGetFieldProps,
         mocks.getSelectFieldProps,
@@ -1235,15 +1234,15 @@ describe('arrayHelpersFactory', () => {
       helpers.getFieldProps(1, 'name');
       helpers.getFieldProps(2, 'name');
 
-      expect(mockGetFieldProps).toHaveBeenNthCalledWith(1, 'items.0.name');
-      expect(mockGetFieldProps).toHaveBeenNthCalledWith(2, 'items.1.name');
-      expect(mockGetFieldProps).toHaveBeenNthCalledWith(3, 'items.2.name');
+      expect(mockGetFieldProps).toHaveBeenNthCalledWith(1, { path: 'items.0.name' });
+      expect(mockGetFieldProps).toHaveBeenNthCalledWith(2, { path: 'items.1.name' });
+      expect(mockGetFieldProps).toHaveBeenNthCalledWith(3, { path: 'items.2.name' });
     });
 
     test('field props methods work with deeply nested objects', () => {
       type Member = { email: string; phone: string };
       type Team = { name: string; members: Member[] };
-      const mockGetFieldProps = mock((_field: string | undefined): NativeFieldProps => ({
+      const mockGetFieldProps = mock((_item: ItemField): NativeFieldProps => ({
         id: 'test',
         name: 'test',
         value: '',
@@ -1262,7 +1261,7 @@ describe('arrayHelpersFactory', () => {
         'teams',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mockGetFieldProps,
         mocks.getSelectFieldProps,
@@ -1278,14 +1277,14 @@ describe('arrayHelpersFactory', () => {
       helpers.getFieldProps(0, 'name');
       helpers.getFieldProps(1, 'members');
 
-      expect(mockGetFieldProps).toHaveBeenNthCalledWith(1, 'teams.0.name');
-      expect(mockGetFieldProps).toHaveBeenNthCalledWith(2, 'teams.1.members');
+      expect(mockGetFieldProps).toHaveBeenNthCalledWith(1, { path: 'teams.0.name' });
+      expect(mockGetFieldProps).toHaveBeenNthCalledWith(2, { path: 'teams.1.members' });
     });
 
     test('getRadioGroupOptionProps with number values', () => {
       type Item = { priority: number };
       const mockGetRadioGroupOptionProps = mock(
-        (_field: string | undefined, _optionValue: string | number): NativeRadioGroupOptionProps => ({
+        (_item: ItemField, _optionValue: string | number): NativeRadioGroupOptionProps => ({
           id: 'test',
           name: 'test',
           value: 'test',
@@ -1301,7 +1300,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1316,7 +1315,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.getRadioGroupOptionProps(0, 'priority', 5);
 
-      expect(mockGetRadioGroupOptionProps).toHaveBeenCalledWith('items.0.priority', 5);
+      expect(mockGetRadioGroupOptionProps).toHaveBeenCalledWith({ path: 'items.0.priority' }, 5);
     });
   });
 
@@ -1330,7 +1329,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1355,7 +1354,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         initial,
         () => initial,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         setFieldValue,
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1383,7 +1382,7 @@ describe('arrayHelpersFactory', () => {
         'contacts',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1412,7 +1411,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1443,7 +1442,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1474,7 +1473,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1505,7 +1504,7 @@ describe('arrayHelpersFactory', () => {
         'items',
         items,
         () => items,
-        mocks.ignoreIndex,
+        mocks.listIndex,
         () => {},
         mocks.getFieldProps,
         mocks.getSelectFieldProps,
@@ -1533,7 +1532,7 @@ describe('arrayHelpersFactory', () => {
       'items',
       [{ id: 1 }],
       () => current,
-      mocks.ignoreIndex,
+      mocks.listIndex,
       setFieldValue,
       mocks.getFieldProps,
       mocks.getSelectFieldProps,

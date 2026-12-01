@@ -1,7 +1,10 @@
-import { getValueByPath, isPlainObject, pathSegments } from './utils';
+import { INDEX, getValueByPath, isPlainObject, pathSegments } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
 import type { ContainerKind, FieldPath } from './types';
+
+/** The field an item binding names, or why it names none. */
+export type ItemField = { readonly path: FieldPath } | { readonly noField: 'path' | 'index' };
 
 /**
  * What the form logs when it refuses a write: the schema says it has no field at the path. Once per field.
@@ -38,8 +41,8 @@ const NO_ITEM_INDEX_MESSAGE =
   "useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.";
 
 // The keys the lines logged once per form are logged under: symbols, so no path can equal one, and no path can
-// suppress such a line or be suppressed by it. The item-index line has a key of its own, so it shows even after the
-// empty-path line has.
+// suppress such a line or be suppressed by it. Each line has a key of its own, so it shows whichever of the others a
+// form has logged.
 const NO_PATH = Symbol('no path');
 const NOT_VALUES = Symbol('not values');
 const NO_INDEX = Symbol('no index');
@@ -78,10 +81,62 @@ const isObjectOfValues = (given: unknown): boolean =>
 const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
 
 /**
- * The writes a form refuses, each logged with one line, once. A write is refused when its path names no field, with
- * every schema, or when the schema says it has no field there. A railway schema says what it is made of; any other
- * schema says nothing, so no write is refused for what it says. A path the schema doesn't say anything of (`unknown`)
- * is never refused. A refused write changes nothing, and no setter throws.
+ * Whether a value is a whole number from 0 up, as an item's index or a sub-field that is a number must be: a number
+ * that is a safe integer and not negative, or a bigint that isn't negative. Each prints as its digits.
+ */
+const isWholeFromZero = (value: unknown): boolean =>
+  typeof value === 'bigint' ? value >= 0n : typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** Whether an item's index names a row: a whole number from 0 up, or a string of digits. */
+const isItemIndex = (index: unknown): boolean =>
+  typeof index === 'string' ? INDEX.test(index) : isWholeFromZero(index);
+
+/** Whether a sub-field is given as a number or a bigint: an index, when it is a whole number from 0 up. */
+const isNumber = (subField: unknown): boolean => typeof subField === 'number' || typeof subField === 'bigint';
+
+/**
+ * A list operation's index as a number, or undefined when it is no whole number. A number with no fraction is one,
+ * negative or infinite too, which is out of range; a bigint and a string of digits are their number. `NaN`, a number
+ * with a fraction, and any other value are none.
+ */
+const wholeIndex = (index: unknown): number | undefined => {
+  if (typeof index === 'bigint') return Number(index);
+  if (typeof index === 'string') return INDEX.test(index) ? Number(index) : undefined;
+  return typeof index === 'number' && Math.trunc(index) === index ? index : undefined;
+};
+
+/**
+ * The field an array helper's item binding names: the list path, the index and the sub-field joined with dots, or why
+ * it names none. The index is a whole number from 0 up or a string of digits, written as it prints; the sub-field is a
+ * string, which is a path below the item, or a whole number from 0 up, which names that index (`getFieldProps(0, 1)`
+ * binds `matrix.0.1`). The types take any number as the index, `-1` and `NaN` included; anything else only untyped code
+ * passes. The parts are judged in order, the list path first, and the first that names no field decides:
+ * - a list path that names none (no segment, or not a string), or a sub-field of a kind that is no path (`undefined`,
+ *   `null`, a boolean, an object, a symbol), names no field for its path, so `''` gives no `.0.label`. A write or a
+ *   touch through it logs the empty-path line.
+ * - an index that is no whole number from 0 up, or a number sub-field that is none, names no field for its index, so
+ *   `-1` gives no `matrix.-1.1`. A write or a touch through it logs the item-index line.
+ *
+ * @param listPath - The array helper's list path
+ * @param index - The item's index
+ * @param subField - The path below the item, or the index below it
+ * @returns The field's path, or why the item names none
+ */
+export const itemField = (listPath: FieldPath, index: number, subField: string): ItemField => {
+  if (pathSegments(listPath).length === 0) return { noField: 'path' };
+  if (!isItemIndex(index) || (isNumber(subField) && !isWholeFromZero(subField))) return { noField: 'index' };
+  return typeof subField === 'string' || isNumber(subField)
+    ? { path: `${listPath}.${index}.${subField}` }
+    : { noField: 'path' };
+};
+
+/**
+ * The writes and calls a form refuses, each logged with one line, once. With every schema: a write or a touch whose
+ * path names no field, an item binding that names no field ({@link itemField}), an array helper's write to a field that
+ * holds no list, a list operation's index that is no whole number, and `setValues` given no object of values. And a
+ * write to a path the schema says it has no field at: a railway schema says what it is made of; any other schema says
+ * nothing, so no write is refused for what it says. A path the schema doesn't say anything of (`unknown`) is never
+ * refused. A refused write changes nothing, and no setter throws.
  *
  * Each check that asks the schema is given what it says ({@link SchemaFields}), so a form whose schema changes asks the
  * new one, with the same memory of the lines it has logged.
@@ -130,10 +185,20 @@ export type Refusals = {
    * @returns The list, or undefined when the write is refused
    */
   listToWrite: (path: FieldPath, values: Record<string, unknown>) => readonly unknown[] | undefined;
-  /** Refuses a list operation given an index that is no whole number. */
-  noIndex: () => void;
-  /** Refuses a write or a touch through an item binding whose index, or number sub-field, is no whole number from 0 up. */
-  noItemIndex: () => void;
+  /**
+   * The index a list operation was given, as a number: a whole number, out of range included, or a bigint or a string
+   * of digits as its number. One that is no whole number is refused.
+   *
+   * @param index - What the list operation was given
+   * @returns The index, or undefined when the call is refused
+   */
+  listIndex: (index: unknown) => number | undefined;
+  /**
+   * Refuses a write or a touch through an item binding that names no field ({@link itemField}), with the line for why:
+   * the empty-path line for its path, logged once with every other write that names no field, and the item-index line
+   * for its index, logged once on its own.
+   */
+  noItemField: (why: 'path' | 'index') => void;
 };
 
 /**
@@ -149,10 +214,13 @@ export const createRefusals = (): Refusals => {
   const logged = new Set<string | symbol>();
   const holdsNoList = new Set<string>();
 
+  /** Logs the empty-path line, once per form, for every write, touch or item binding that names no field. */
+  const logNoPath = (): void => logOnce(logged, NO_PATH, EMPTY_PATH_MESSAGE);
+
   /** Whether a path, whose segments these are, names no field: then a write there is refused, with every schema. */
   const namesNoField = (segments: readonly string[]): boolean => {
     if (segments.length > 0) return false;
-    logOnce(logged, NO_PATH, EMPTY_PATH_MESSAGE);
+    logNoPath();
     return true;
   };
 
@@ -219,7 +287,14 @@ export const createRefusals = (): Refusals => {
       logOnce(holdsNoList, lineKey(segments), noListMessage(path));
       return undefined;
     },
-    noIndex: () => logOnce(logged, NO_INDEX, NO_INDEX_MESSAGE),
-    noItemIndex: () => logOnce(logged, NO_ITEM_INDEX, NO_ITEM_INDEX_MESSAGE),
+    listIndex: (index) => {
+      const at = wholeIndex(index);
+      if (at === undefined) logOnce(logged, NO_INDEX, NO_INDEX_MESSAGE);
+      return at;
+    },
+    noItemField: (why) => {
+      if (why === 'path') logNoPath();
+      else logOnce(logged, NO_ITEM_INDEX, NO_ITEM_INDEX_MESSAGE);
+    },
   };
 };
