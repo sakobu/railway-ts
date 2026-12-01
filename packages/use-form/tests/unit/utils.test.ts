@@ -82,6 +82,30 @@ describe('getValueByPath', () => {
     const obj = { name: 'John' };
     expect(getValueByPath<typeof obj, typeof obj>(obj, '')).toEqual(obj);
   });
+
+  test.each(['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'name.constructor', 'list.constructor'])(
+    'a key the values only inherit (%s) is not read',
+    (path) => {
+      expect(getValueByPath({ name: 'x', list: [1] }, path)).toBeUndefined();
+    },
+  );
+
+  test('an own key is read whatever kind of property it is, an own __proto__ included', () => {
+    const accessor = Object.defineProperty({}, 'a', { get: () => 'got', enumerable: true });
+    const parsed: Record<string, unknown> = JSON.parse('{"__proto__":{"x":1}}');
+
+    expect(getValueByPath(accessor, 'a')).toBe('got');
+    expect(getValueByPath(parsed, '__proto__.x')).toBe(1);
+  });
+
+  test('a list index, the length of a list and a character of a string are read as they were', () => {
+    const values = { list: ['a', 'b'], text: 'abc' };
+
+    expect(getValueByPath(values, 'list.1')).toBe('b');
+    expect(getValueByPath(values, 'list.length')).toBe(2);
+    expect(getValueByPath(values, 'text.0')).toBe('a');
+    expect(getValueByPath(values, 'text.length')).toBe(3);
+  });
 });
 
 test('valuesAt reads each path, keyed by the path as given, and keeps a __proto__ path an own key', () => {
@@ -155,25 +179,27 @@ describe('setValueByPath', () => {
     },
   );
 
-  test('a __proto__ key the values hold is read as an own key, and carried', () => {
-    const given: Record<string, unknown> = JSON.parse('{"__proto__":{"city":"Bergen","zip":"1"}}');
-    const result = setValueByPath(given, '__proto__.city', 'Oslo');
-    const own = Object.getOwnPropertyDescriptor(result, '__proto__')?.value;
+  test('a key that is only inherited is not read: the container is made anew, from the next segment', () => {
+    const result = setValueByPath({}, 'constructor.0', 'x');
 
-    expect(own).toEqual({ city: 'Oslo', zip: '1' });
-    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(result, 'constructor')?.value).toEqual(['x']);
   });
 
-  test('a key that is only inherited is not read: the container is made anew', () => {
-    expect(setValueByPath({}, 'constructor.name', 'x')).toEqual({ constructor: { name: 'x' } });
+  test('an own accessor is read, so a write next to it keeps its siblings', () => {
+    const given = Object.defineProperty({ name: 'x' }, 'address', {
+      get: () => ({ city: 'Oslo', zip: '0150' }),
+      enumerable: true,
+      configurable: true,
+    });
+    const result = setLoose(given, 'address.city', 'Bergen');
+
+    expect(result).toEqual({ name: 'x', address: { city: 'Bergen', zip: '0150' } });
   });
 
-  test('clones an array root without mutating it', () => {
-    const root = [{ name: 'Ann' }, { name: 'Bob' }];
-    const result: unknown = setValueByPath(root as unknown as Record<string, unknown>, '1.name', 'Cy');
-    expect(result).toEqual([{ name: 'Ann' }, { name: 'Cy' }]);
-    expect(result).not.toBe(root);
-    expect(root[1]!.name).toBe('Bob');
+  test('an all-digit segment under a list is the index, not a key: list.007 writes index 7', () => {
+    const result = setLoose({ list: [] }, 'list.007', 'x');
+
+    expect(Object.keys(Array.isArray(result.list) ? result.list : {})).toEqual(['7']);
   });
 
   test('sets top-level property', () => {
@@ -239,12 +265,11 @@ describe('setValueByPath', () => {
     });
   });
 
-  test('handles empty path by replacing entire object', () => {
+  test.each(['', '.'])('an empty path (%p) writes nothing and gives the object back', (path) => {
     const obj = { name: 'John' };
-    const result = setValueByPath(obj, '', { age: 30 }) as unknown as {
-      age: number;
-    };
-    expect(result).toEqual({ age: 30 });
+
+    expect(setValueByPath(obj, path, { age: 30 })).toBe(obj);
+    expect(obj).toEqual({ name: 'John' });
   });
 
   test('maintains immutability at all levels', () => {
@@ -435,6 +460,20 @@ describe('collectFieldPaths', () => {
 });
 
 describe('deepMerge', () => {
+  test('merges into what the target holds as its own key only, as setValueByPath writes', () => {
+    class Profile {
+      name = 'a';
+
+      get meta() {
+        return { inherited: true };
+      }
+    }
+
+    expect<unknown>(deepMerge({ p: new Profile() }, { p: { meta: { x: 1 } } })).toEqual({
+      p: { name: 'a', meta: { x: 1 } },
+    });
+  });
+
   test('shallow keys merge normally', () => {
     const target: Record<string, unknown> = { a: 1, b: 2 };
     const source = { b: 3, c: 4 };

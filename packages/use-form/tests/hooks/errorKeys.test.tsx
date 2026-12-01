@@ -180,4 +180,77 @@ describe('error keys', () => {
       expect(Object.hasOwn(Object.prototype, 'city')).toBe(false);
     });
   });
+
+  test('an own accessor in the values is read, so a write next to it keeps its siblings', () => {
+    const schema = S.object({
+      name: S.required(S.string()),
+      address: S.required(S.object({ city: S.required(S.string()), zip: S.required(S.string()) })),
+    });
+    // An own accessor, as an observable or a getter on a record has
+    const initialValues = {
+      name: 'x',
+      get address() {
+        return { city: 'Oslo', zip: '0150' };
+      },
+    };
+    const { result } = renderHook(() => useForm(schema, { initialValues }));
+
+    act(() => result.current.setFieldValue('address.city', 'Bergen'));
+
+    expect(result.current.values).toEqual({ name: 'x', address: { city: 'Bergen', zip: '0150' } });
+  });
+
+  describe('a key the values only inherit is not read', () => {
+    const names = S.object({
+      constructor: S.required(S.string()),
+      toString: S.required(S.string()),
+      ['__proto__']: S.required(S.string()),
+    });
+    // The values hold none of these keys, which the form's types reject
+    const renderMissing = () => renderHook(() => useForm(names, { initialValues: {} as never }));
+
+    test.each(['constructor', 'toString', '__proto__'] as const)('getFieldProps(%p).value is empty', (field) => {
+      const { result } = renderMissing();
+
+      expect(result.current.getFieldProps(field).value).toBe('');
+    });
+
+    test('setFieldValue writes an own key, whatever the prototype holds', () => {
+      const { result } = renderMissing();
+
+      act(() => result.current.setFieldValue('toString', 'mine'));
+
+      expect(Object.getOwnPropertyDescriptor(result.current.values, 'toString')?.value).toBe('mine');
+    });
+
+    test('a list helper on a missing list stores the list as an own key, and doesn’t throw', () => {
+      const lists = S.object({ ['__proto__']: S.array(S.string()) });
+      const { result } = renderHook(() => useForm(lists, { initialValues: {} as never }));
+
+      act(() => result.current.arrayHelpers('__proto__').push('a'));
+
+      expect(Object.getOwnPropertyDescriptor(result.current.values, '__proto__')?.value).toEqual(['a']);
+      expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
+    });
+  });
+
+  test('setValues and setFieldValue give the same result below a getter the class defines', () => {
+    class Profile {
+      name = 'a';
+
+      get meta() {
+        return { inherited: true };
+      }
+    }
+    const nothing = (value: unknown, path?: string[]) => S.object({ p: S.object({}) })(value, path);
+    const render = () => renderHook(() => useForm(nothing, { initialValues: { p: new Profile() } as never }));
+    const merged = render();
+    const written = render();
+
+    act(() => merged.result.current.setValues({ p: { meta: { x: 1 } } }, false));
+    act(() => written.result.current.setFieldValue('p.meta.x', 1, false));
+
+    expect<unknown>(merged.result.current.values).toEqual({ p: { name: 'a', meta: { x: 1 } } });
+    expect<unknown>(written.result.current.values).toEqual({ p: { name: 'a', meta: { x: 1 } } });
+  });
 });

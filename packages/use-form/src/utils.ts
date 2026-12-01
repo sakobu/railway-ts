@@ -9,9 +9,20 @@ export const INDEX = /^\d+$/;
 /** What a write builds: a list, or an object keyed by strings. */
 type Container = Record<string, unknown> | unknown[];
 
-/** The value held as the container's own `key`: none for a key it only inherits, such as `constructor`. */
-const ownValue = (container: object, key: string | number): unknown =>
-  Object.getOwnPropertyDescriptor(container, key)?.value;
+/**
+ * The value a container holds as its own `key`, of any kind of property, an accessor included: none for a key it only
+ * inherits, such as `constructor`. The form reads and writes a key only as the object's own. A string holds its
+ * characters and its length.
+ */
+const readOwn = (container: unknown, key: string | number): unknown => {
+  const held = typeof container === 'string' ? new String(container) : container;
+  return (typeof held === 'object' || typeof held === 'function') && held !== null && Object.hasOwn(held, key)
+    ? Reflect.get(held, key)
+    : undefined;
+};
+
+/** The segments of a path, in canonical form: none for an empty path, such as `''` or `'.'`. */
+export const pathSegments = (path: FieldPath): string[] => normalizePath(path).split('.').filter(Boolean);
 
 /**
  * Sets `key` of the container as its own property, by defining it, so a key named `__proto__` is a key and never the
@@ -126,12 +137,9 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
 ): TValue | undefined => {
   if (!path) return obj as unknown as TValue;
 
-  const parts = normalizePath(path).split('.').filter(Boolean);
-
   let current: unknown = obj;
-  for (const part of parts) {
-    if (current == null) return undefined;
-    current = (current as Record<string, unknown>)[part];
+  for (const part of pathSegments(path)) {
+    current = readOwn(current, part);
   }
 
   return current as TValue | undefined;
@@ -200,12 +208,12 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   path: FieldPath,
   value: TValue,
 ): TObj => {
-  if (!path) return value as unknown as TObj;
+  // A write names a field: an empty path names none
+  const parts = pathSegments(path);
+  if (parts.length === 0) return obj;
 
-  const parts = normalizePath(path).split('.').filter(Boolean);
-
-  // Clone the root (list or object)
-  const result: TObj = Array.isArray(obj) ? Object.assign([], obj) : { ...obj };
+  // Clone the root: the form's values are an object
+  const result: TObj = { ...obj };
   let currNew: Container = result;
   let currOld: unknown = obj;
 
@@ -224,7 +232,7 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
     }
 
     // Prepare next container: what is held as the key's own value, copied
-    const nextOld: unknown = typeof currOld === 'object' && currOld !== null ? ownValue(currOld, key) : undefined;
+    const nextOld: unknown = typeof currOld === 'object' && currOld !== null ? readOwn(currOld, key) : undefined;
     let nextNew: Container;
 
     if (nextOld == null) {
@@ -534,7 +542,7 @@ export const deepMerge = <T extends Record<string, unknown>>(target: T, source: 
   for (const key of Object.keys(source)) {
     if (key === '__proto__') continue;
     const value = source[key];
-    const before = target[key];
+    const before = readOwn(target, key);
     result[key] = isPlainObject(value) && isMergeTarget(before) ? deepMerge(before, value) : value;
   }
 

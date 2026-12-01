@@ -57,6 +57,7 @@ import {
   isPromiseLike,
   mapAnswer,
   normalizePath,
+  pathSegments,
   overlapsAny,
   own,
   valuesAt,
@@ -362,6 +363,9 @@ const checkFieldsForSubmit = async <TValues extends Record<string, unknown>>(
 const refusedWriteMessage = (path: FieldPath): string =>
   `useForm: the schema has no field "${path}", so the write was ignored.`;
 
+/** What the form logs once when a write has no path segment: it names no field, whatever the schema. */
+const EMPTY_PATH_MESSAGE = 'useForm: a write needs a field path, so the write was ignored.';
+
 /**
  * What `setValues` was given, without each key the form refuses: the keys of the plain objects in it, the keys that
  * lead to one being the path it writes, each key taken as it is. It looks inside a plain object only at a field the
@@ -573,8 +577,19 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // the form then takes every path as it did before it could ask.
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
-  // The paths whose refused write this form has logged, normalized, so each is logged once
+  // The refused writes this form has logged, by normalized path, so each is logged once
   const [reported] = useState(() => new Set<FieldPath>());
+
+  // Logs a refusal the first time its key is refused
+  const refuse = useCallback(
+    (message: string, key: string): void => {
+      if (!reported.has(key)) {
+        reported.add(key);
+        console.error(message);
+      }
+    },
+    [reported],
+  );
 
   /**
    * What the schema says of a write to `path`. On `none` the schema has no field there: the form refuses the write,
@@ -582,18 +597,21 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const refuseIfNone = useCallback(
     (known: Known, shown: FieldPath, key: FieldPath): Known => {
-      if (known === 'none' && !reported.has(key)) {
-        reported.add(key);
-        console.error(refusedWriteMessage(shown));
-      }
+      if (known === 'none') refuse(refusedWriteMessage(shown), key);
       return known;
     },
-    [reported],
+    [refuse],
   );
 
+  // A write with no path segment names no field: it is refused with every schema, before the schema is asked. Its
+  // message is the key, so it is logged once and no path can share it.
   const askForWrite = useCallback(
-    (path: FieldPath): Known => refuseIfNone(fields.knows(path), path, normalizePath(path)),
-    [fields, refuseIfNone],
+    (path: FieldPath): Known => {
+      if (pathSegments(path).length > 0) return refuseIfNone(fields.knows(path), path, normalizePath(path));
+      refuse(EMPTY_PATH_MESSAGE, EMPTY_PATH_MESSAGE);
+      return 'none';
+    },
+    [fields, refuse, refuseIfNone],
   );
 
   // The same, for the keys that lead to a field in what `setValues` was given: each is one key, whatever it holds. The

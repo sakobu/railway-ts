@@ -14,6 +14,9 @@ import { useForm } from '../../src/useForm';
 /** A validator of your own: it says nothing, so the form doesn't know what is below it. */
 const own = (value: unknown) => S.string()(value);
 
+/** A validator of your own for a form of `{ name }`. */
+const silent = (value: unknown) => S.object({ name: S.string() })(value);
+
 const schema = S.object({
   name: S.required(S.string()),
   count: S.required(S.number()),
@@ -61,7 +64,6 @@ describe('a write to a field the schema doesn’t have', () => {
     ['address.cty', 'a key a nested object doesn’t list'],
     ['name.first', 'below a field that holds one value'],
     ['tags.0.x', 'below a list item that holds one value'],
-    ['', 'the empty path'],
     ['items.first', 'a segment under a list that isn’t an index'],
     ['items.0.nope', 'a key a list item doesn’t list'],
     ['point.2', 'a tuple index past its end'],
@@ -303,7 +305,7 @@ describe('every member that writes follows', () => {
     act(() => extras().replace(0, 'c'));
 
     expect(result.current.values).toBe(before);
-    expect(result.current.values).toEqual({ ...initialValues, extras: ['a', 'b'] } as never);
+    expect<unknown>(result.current.values).toEqual({ ...initialValues, extras: ['a', 'b'] });
     expect(consoleError.mock.calls).toEqual([[refusal('extras')]]);
   });
 
@@ -365,7 +367,7 @@ describe('a write the schema doesn’t refuse', () => {
 
     act(() => result.current.setFieldValue('extra', 1, false));
 
-    expect(result.current.values).toEqual({ name: '', extra: 1 } as never);
+    expect<unknown>(result.current.values).toEqual({ name: '', extra: 1 });
     expect(consoleError).not.toHaveBeenCalled();
   });
 
@@ -381,7 +383,7 @@ describe('a write the schema doesn’t refuse', () => {
     act(() => result.current.setFieldTouched('nmae', true, false));
     act(() => result.current.setValues({ other: 2 } as never, false));
 
-    expect(result.current.values).toEqual({ name: '', nmae: 1, other: 2 } as never);
+    expect<unknown>(result.current.values).toEqual({ name: '', nmae: 1, other: 2 });
     expect(result.current.touched).toEqual({ nmae: true });
     expect(consoleError).not.toHaveBeenCalled();
   });
@@ -412,7 +414,7 @@ describe('a path the types offer below a field that holds one value', () => {
     act(() => result.current.getFieldProps('home.href').onChange({ target: { value: 'x' } } as never));
     act(() => result.current.getFieldProps('home.href').onChange({ target: { value: 'y' } } as never));
 
-    expect(result.current.values).toEqual({ home: 'https://a.test/' } as never);
+    expect<unknown>(result.current.values).toEqual({ home: 'https://a.test/' });
     expect(consoleError.mock.calls).toEqual([[refusal('home.href')]]);
   });
 
@@ -427,7 +429,7 @@ describe('a path the types offer below a field that holds one value', () => {
 
     act(() => result.current.getFieldProps('f.a').onChange({ target: { value: 'y' } } as never));
 
-    expect(result.current.values).toEqual({ f: '{"a":"x"}' } as never);
+    expect<unknown>(result.current.values).toEqual({ f: '{"a":"x"}' });
     expect(consoleError.mock.calls).toEqual([[refusal('f.a')]]);
   });
 });
@@ -439,14 +441,15 @@ describe('a write below a field the form can’t say holds one value', () => {
 
     act(() => result.current.setFieldValue('tags.0', 'z', false));
 
-    expect(result.current.values).toEqual({ tags: ['z', 'b'] } as never);
+    expect<unknown>(result.current.values).toEqual({ tags: ['z', 'b'] });
     expect(consoleError).not.toHaveBeenCalled();
   });
 });
 
 describe('setValues and a key named __proto__', () => {
   test('setValues ignores it in what it is given, and stores the rest', () => {
-    const { result } = renderForm();
+    // A validator that says nothing, so the form's own merge is what drops the key
+    const { result } = renderHook(() => useForm(silent, { initialValues: { name: 'x' } }));
     const parsed: unknown = JSON.parse('{"__proto__":{"x":1},"name":"Ada"}');
 
     act(() => result.current.setValues(parsed as never, false));
@@ -455,5 +458,36 @@ describe('setValues and a key named __proto__', () => {
     expect(Object.hasOwn(result.current.values, '__proto__')).toBe(false);
     expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
     expect(Object.hasOwn(Object.prototype, 'x')).toBe(false);
+  });
+});
+
+describe('a write with an empty path', () => {
+  const empty = 'useForm: a write needs a field path, so the write was ignored.';
+  test.each([
+    ['a validator that says nothing', () => renderHook(() => useForm(silent, { initialValues: { name: '' } }))],
+    ['a railway schema', () => renderHook(() => useForm(schema, { initialValues }))],
+  ])('with %s, setFieldValue and setFieldTouched change nothing and log once', (_name, render) => {
+    const { result } = render();
+    const before = result.current.values;
+
+    act(() => result.current.setFieldValue('', 'x', true));
+    act(() => result.current.setFieldValue('.', 'y'));
+    act(() => result.current.setFieldTouched(''));
+    act(() => result.current.setFieldTouched('.', true, true));
+
+    expect(result.current.values).toBe(before);
+    expect(result.current.touched).toEqual({});
+    expect(consoleError.mock.calls).toEqual([[empty]]);
+  });
+
+  test('onFieldChange isn’t called and no check starts', () => {
+    const onFieldChange = mock(() => {});
+    const run = mock((value: unknown) => silent(value));
+    const { result } = renderHook(() => useForm(run, { initialValues: { name: '' }, onFieldChange }));
+
+    act(() => result.current.setFieldValue('', 'x', true));
+
+    expect(onFieldChange).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 });
