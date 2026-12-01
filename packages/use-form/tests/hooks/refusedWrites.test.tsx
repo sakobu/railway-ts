@@ -403,3 +403,57 @@ describe('a write the schema doesn’t refuse', () => {
     expect(result.current.values).toEqual({ name: '', extra: 1 });
   });
 });
+
+describe('a path the types offer below a field that holds one value', () => {
+  test('home.href, below parseURL() holding a URL string, is refused and logged once, and the string is kept', () => {
+    const urlSchema = S.object({ home: S.required(S.parseURL()) });
+    const { result } = renderHook(() => useForm(urlSchema, { initialValues: { home: 'https://a.test/' } as never }));
+
+    act(() => result.current.getFieldProps('home.href').onChange({ target: { value: 'x' } } as never));
+    act(() => result.current.getFieldProps('home.href').onChange({ target: { value: 'y' } } as never));
+
+    expect(result.current.values).toEqual({ home: 'https://a.test/' } as never);
+    expect(consoleError.mock.calls).toEqual([[refusal('home.href')]]);
+  });
+
+  test('f.a, below a string that is transformed into an object, is refused and logged once, and the string is kept', () => {
+    const parsed = S.chain(
+      S.string(),
+      S.transform<string, { a: string }>((text) => ({ a: text })),
+      S.object({ a: S.required(S.string()) }),
+    );
+    const jsonSchema = S.object({ f: S.required(parsed) });
+    const { result } = renderHook(() => useForm(jsonSchema, { initialValues: { f: '{"a":"x"}' } as never }));
+
+    act(() => result.current.getFieldProps('f.a').onChange({ target: { value: 'y' } } as never));
+
+    expect(result.current.values).toEqual({ f: '{"a":"x"}' } as never);
+    expect(consoleError.mock.calls).toEqual([[refusal('f.a')]]);
+  });
+});
+
+describe('a write below a field the form can’t say holds one value', () => {
+  test('a parseString() field holding a list can write a row, and nothing is logged', () => {
+    const tagsSchema = S.object({ tags: S.required(S.parseString()) });
+    const { result } = renderHook(() => useForm(tagsSchema, { initialValues: { tags: ['a', 'b'] } as never }));
+
+    act(() => result.current.setFieldValue('tags.0', 'z', false));
+
+    expect(result.current.values).toEqual({ tags: ['z', 'b'] } as never);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe('setValues and a key named __proto__', () => {
+  test('setValues ignores it in what it is given, and stores the rest', () => {
+    const { result } = renderForm();
+    const parsed: unknown = JSON.parse('{"__proto__":{"x":1},"name":"Ada"}');
+
+    act(() => result.current.setValues(parsed as never, false));
+
+    expect(result.current.values.name).toBe('Ada');
+    expect(Object.hasOwn(result.current.values, '__proto__')).toBe(false);
+    expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
+    expect(Object.hasOwn(Object.prototype, 'x')).toBe(false);
+  });
+});

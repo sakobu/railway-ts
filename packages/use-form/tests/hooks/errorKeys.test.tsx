@@ -132,4 +132,52 @@ describe('error keys', () => {
     expect(result.current.values).toEqual({ '42': 'y', name: 'x' });
     expect(result.current.getFieldError('42')).toBeUndefined();
   });
+
+  describe('a field named __proto__ is written as an own key', () => {
+    const filled = S.chain(S.string(), S.nonEmpty('Required'));
+    const schema = S.object({ ['__proto__']: S.required(filled), name: S.required(filled) });
+    // The values hold no such key, which the form's types reject
+    const renderMissing = () => renderHook(() => useForm(schema, { initialValues: { name: 'x' } as never }));
+    const submitted = async () => {
+      const rendered = renderMissing();
+      await act(async () => {
+        await rendered.result.current.handleSubmit();
+      });
+      expect(rendered.result.current.getFieldError('__proto__')).toBe('Field is required');
+      return rendered.result;
+    };
+    const ownProto = (values: object): unknown => Object.getOwnPropertyDescriptor(values, '__proto__')?.value;
+
+    test('setFieldValue fills it in, and its error clears', async () => {
+      const result = await submitted();
+
+      act(() => result.current.setFieldValue('__proto__', 'y'));
+
+      expect(ownProto(result.current.values)).toBe('y');
+      expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
+      expect(result.current.getFieldError('__proto__')).toBeUndefined();
+    });
+
+    test('its binding fills it in, and its error clears', async () => {
+      const result = await submitted();
+
+      act(() => result.current.getFieldProps('__proto__').onChange({ target: { value: 'y' } } as never));
+
+      expect(ownProto(result.current.values)).toBe('y');
+      expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
+      expect(result.current.getFieldError('__proto__')).toBeUndefined();
+    });
+
+    test('a write below it, under a validator that says nothing, changes no prototype', () => {
+      const nothing = (value: unknown, path?: string[]) => S.object({ name: S.required(S.string()) })(value, path);
+      const { result } = renderHook(() => useForm(nothing, { initialValues: { name: 'x' } }));
+
+      act(() => result.current.setFieldValue('__proto__.city', 'Oslo'));
+
+      expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
+      expect(Reflect.get(result.current.values, 'city')).toBeUndefined();
+      expect(ownProto(result.current.values)).toEqual({ city: 'Oslo' });
+      expect(Object.hasOwn(Object.prototype, 'city')).toBe(false);
+    });
+  });
 });

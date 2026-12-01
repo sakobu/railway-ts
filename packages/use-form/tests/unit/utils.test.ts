@@ -96,6 +96,10 @@ test('valuesAt reads each path, keyed by the path as given, and keeps a __proto_
 });
 
 describe('setValueByPath', () => {
+  /** The values hold something other than the path's type says: a value of the wrong kind is the case. */
+  const setLoose = (obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> =>
+    setValueByPath(obj, path, value);
+
   test('an all-digit segment is the key of a plain object, and an index of a list', () => {
     expect(setValueByPath({ '42': '' }, '42', 'y')).toEqual({ '42': 'y' });
     expect(setValueByPath({ a: { '42': '' } }, 'a.42', 'y')).toEqual({ a: { '42': 'y' } });
@@ -118,7 +122,50 @@ describe('setValueByPath', () => {
   });
 
   test('a non-digit segment under a list is still dropped', () => {
-    expect(setValueByPath({ list: ['a'] }, 'list.first', 'z')).toEqual({ list: ['a'] });
+    const result = setValueByPath({ list: ['a'] }, 'list.first', 'z');
+    expect(result).toEqual({ list: ['a'] });
+    expect(Object.keys(result.list)).toEqual(['0']);
+  });
+
+  test('below a value that is neither a list nor a plain object, an all-digit segment writes nothing', () => {
+    expect(setLoose({ when: new Date(0) }, 'when.0', 'V')).toEqual({ when: {} });
+    expect(setLoose({ tags: '' }, 'tags.0', 'V')).toEqual({ tags: {} });
+    expect(setLoose({ tags: 'ab' }, 'tags.0', 'V')).toEqual({ tags: { '0': 'a', '1': 'b' } });
+    expect(setLoose({ n: 5 }, 'n.0.x', 'V')).toEqual({ n: {} });
+  });
+
+  test('below such a value, a segment that is not all digits is written as before', () => {
+    expect(setLoose({ tags: 'ab' }, 'tags.x', 'V')).toEqual({ tags: { '0': 'a', '1': 'b', x: 'V' } });
+    expect(setLoose({ when: new Date(0) }, 'when.x', 'V')).toEqual({ when: { x: 'V' } });
+  });
+
+  test.each(['__proto__', '__proto__.city', 'a.__proto__.b'])(
+    '%s is written as an own key, and no prototype changes',
+    (path) => {
+      const given = { a: { keep: 1 } };
+      const result = setValueByPath(given, path, 'Oslo');
+
+      expect(Object.hasOwn(result, '__proto__') || Object.hasOwn(result.a, '__proto__')).toBe(true);
+      expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(result.a)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(given)).toBe(Object.prototype);
+      expect(Object.hasOwn(Object.prototype, 'city')).toBe(false);
+      expect(Object.hasOwn(Object.prototype, 'b')).toBe(false);
+      expect(given).toEqual({ a: { keep: 1 } });
+    },
+  );
+
+  test('a __proto__ key the values hold is read as an own key, and carried', () => {
+    const given: Record<string, unknown> = JSON.parse('{"__proto__":{"city":"Bergen","zip":"1"}}');
+    const result = setValueByPath(given, '__proto__.city', 'Oslo');
+    const own = Object.getOwnPropertyDescriptor(result, '__proto__')?.value;
+
+    expect(own).toEqual({ city: 'Oslo', zip: '1' });
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  });
+
+  test('a key that is only inherited is not read: the container is made anew', () => {
+    expect(setValueByPath({}, 'constructor.name', 'x')).toEqual({ constructor: { name: 'x' } });
   });
 
   test('clones an array root without mutating it', () => {

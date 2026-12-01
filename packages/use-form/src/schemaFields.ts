@@ -1,6 +1,6 @@
 import { partsOf, type SchemaParts } from '@railway-ts/pipelines/schema';
 
-import { normalizePath } from './utils';
+import { INDEX, normalizePath } from './utils';
 
 import type { FieldPath } from './types';
 
@@ -16,9 +16,6 @@ export type SchemaFields = {
   /** What the schema says of the keys that lead to a field, each taken as one key, whatever characters it holds. */
   knowsKeys: (keys: readonly string[]) => Known;
 };
-
-/** A list index, as a path segment. */
-const INDEX = /^\d+$/;
 
 /**
  * The parts that say what a value is made of, not the five kinds that lead to another validator: four wrap one, and a

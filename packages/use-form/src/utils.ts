@@ -4,7 +4,22 @@ import type { FieldPath } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
 /** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
-const INDEX = /^\d+$/;
+export const INDEX = /^\d+$/;
+
+/** What a write builds: a list, or an object keyed by strings. */
+type Container = Record<string, unknown> | unknown[];
+
+/** The value held as the container's own `key`: none for a key it only inherits, such as `constructor`. */
+const ownValue = (container: object, key: string | number): unknown =>
+  Object.getOwnPropertyDescriptor(container, key)?.value;
+
+/**
+ * Sets `key` of the container as its own property, by defining it, so a key named `__proto__` is a key and never the
+ * prototype's setter.
+ */
+const define = (container: Container, key: string | number, value: unknown): void => {
+  Object.defineProperty(container, key, { value, writable: true, enumerable: true, configurable: true });
+};
 
 /**
  * Canonical (dot) form for a field path. Numeric bracket segments are
@@ -189,48 +204,44 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
 
   const parts = normalizePath(path).split('.').filter(Boolean);
 
-  // Clone the root (array/object)
-  const result: unknown = Array.isArray(obj) ? [...(obj as unknown[])] : { ...obj };
-  let currNew: Record<string, unknown> | unknown[] = Array.isArray(result)
-    ? (result as unknown[])
-    : (result as Record<string, unknown>);
+  // Clone the root (list or object)
+  const result: TObj = Array.isArray(obj) ? Object.assign([], obj) : { ...obj };
+  let currNew: Container = result;
   let currOld: unknown = obj;
 
   for (let i = 0; i < parts.length; i++) {
-    const keyStr = parts[i]!;
-    // An all-digit segment is an index where the container is a list, and the key where it is a plain object
-    const inList = Array.isArray(currNew);
-    if (inList && !INDEX.test(keyStr)) break;
+    const segment = parts[i]!;
+    // Where the old container is a list, a segment is its index: all digits, or the write is dropped. Where it is a
+    // plain object, a segment is its key. Below any other value, only a segment that isn't all digits writes.
+    const inList = Array.isArray(currOld);
+    if (INDEX.test(segment) ? !inList && !isPlainObject(currOld) : inList) break;
+    const key = inList ? Number(segment) : segment;
 
     if (i === parts.length - 1) {
       // Final set
-      if (Array.isArray(currNew)) currNew[Number(keyStr)] = value;
-      else currNew[keyStr] = value;
+      define(currNew, key, value);
       break;
     }
 
-    // Prepare next container
-    let nextOld: unknown = undefined;
-    if (currOld != null && typeof currOld === 'object') {
-      nextOld = Array.isArray(currOld) ? currOld[Number(keyStr)] : (currOld as Record<string, unknown>)[keyStr];
-    }
-    let nextNew: Record<string, unknown> | unknown[];
+    // Prepare next container: what is held as the key's own value, copied
+    const nextOld: unknown = typeof currOld === 'object' && currOld !== null ? ownValue(currOld, key) : undefined;
+    let nextNew: Container;
 
     if (nextOld == null) {
       // Create missing container based on the next segment
       nextNew = INDEX.test(parts[i + 1] ?? '') ? [] : {};
+    } else if (Array.isArray(nextOld)) {
+      nextNew = Array.from<unknown>(nextOld);
     } else {
-      nextNew = Array.isArray(nextOld) ? [...(nextOld as unknown[])] : { ...(nextOld as Record<string, unknown>) };
+      nextNew = typeof nextOld === 'object' ? { ...nextOld } : Object.fromEntries(Object.entries(nextOld));
     }
 
-    if (Array.isArray(currNew)) currNew[Number(keyStr)] = nextNew;
-    else currNew[keyStr] = nextNew;
-
+    define(currNew, key, nextNew);
     currNew = nextNew;
-    currOld = nextOld ?? (Array.isArray(nextNew) ? [] : {});
+    currOld = nextOld ?? nextNew;
   }
 
-  return result as TObj;
+  return result;
 };
 
 /**
