@@ -402,6 +402,7 @@ describe('the field an array helper’s item binding names', () => {
     // Judged in order, the list path, then the index, then the sub-field: the first that names no field decides
     ["the list path '' before the index -1", '', -1, 1, { noField: 'path' }],
     ["the list path '' before the sub-field true", '', 0, true, { noField: 'path' }],
+    ["the list path '' before the sub-field -1", '', 0, -1, { noField: 'path' }],
     ['the index -1 before the sub-field undefined', 'matrix', -1, undefined, { noField: 'index' }],
     ['the index NaN before the sub-field true', 'matrix', Number.NaN, true, { noField: 'index' }],
   ];
