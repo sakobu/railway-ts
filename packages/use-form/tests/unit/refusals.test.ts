@@ -53,12 +53,12 @@ afterEach(() => {
 
 describe('the six lines, each exactly as written', () => {
   test('a write to a field the schema has none at', () => {
-    expect(createRefusals().write('nmae', fields)).toBeUndefined();
+    expect(createRefusals().parentsToWrite('nmae', fields)).toBeUndefined();
     expect(consoleError.mock.calls).toEqual([['useForm: the schema has no field "nmae", so the write was ignored.']]);
   });
 
   test('a write with no path segment', () => {
-    expect(createRefusals().write('', fields)).toBeUndefined();
+    expect(createRefusals().parentsToWrite('', fields)).toBeUndefined();
     expect(consoleError.mock.calls).toEqual([['useForm: a write needs a field path, so the write was ignored.']]);
   });
 
@@ -82,7 +82,7 @@ describe('the six lines, each exactly as written', () => {
   });
 
   test('an item binding whose index is no whole number from 0 up', () => {
-    createRefusals().noItemField('index');
+    createRefusals().refuseItemField('index');
     expect(consoleError.mock.calls).toEqual([
       ["useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored."],
     ]);
@@ -90,12 +90,12 @@ describe('the six lines, each exactly as written', () => {
 
   test('each is logged on a form that has logged the other five', () => {
     const refusals = createRefusals();
-    refusals.write('nmae', fields);
-    refusals.write('', fields);
+    refusals.parentsToWrite('nmae', fields);
+    refusals.parentsToWrite('', fields);
     refusals.listToWrite('name', { name: 'Ada' });
     refusals.takesValues(null);
     refusals.listIndex(Number.NaN);
-    refusals.noItemField('index');
+    refusals.refuseItemField('index');
 
     expect(consoleError.mock.calls).toEqual([
       [refused('nmae')],
@@ -112,7 +112,7 @@ describe('a line that names a path is logged once per field', () => {
   test('a write the schema refuses, however its path is spelled', () => {
     const refusals = createRefusals();
 
-    for (const path of ['name[0]', 'name.0', 'name.0.']) expect(refusals.write(path, fields)).toBeUndefined();
+    for (const path of ['name[0]', 'name.0', 'name.0.']) expect(refusals.parentsToWrite(path, fields)).toBeUndefined();
     // It names the path as the first write spelled it
     expect(consoleError.mock.calls).toEqual([[refused('name[0]')]]);
   });
@@ -122,8 +122,8 @@ describe('a line that names a path is logged once per field', () => {
 
     // setValues asks of the one key `a.b`, a write of the keys `a` and `b`: two fields, each refused once
     expect(refusals.valuesToApply({ 'a.b': 1 }, fields)).toEqual({});
-    expect(refusals.write('a.b', fields)).toBeUndefined();
-    expect(refusals.write('a.b', fields)).toBeUndefined();
+    expect(refusals.parentsToWrite('a.b', fields)).toBeUndefined();
+    expect(refusals.parentsToWrite('a.b', fields)).toBeUndefined();
     expect(refusals.valuesToApply({ 'a.b': 1 }, fields)).toEqual({});
     expect(consoleError.mock.calls).toEqual([[refused('a.b')], [refused('a.b')]]);
   });
@@ -142,9 +142,9 @@ describe('a line that names no path is logged once per form', () => {
   test('a write with no path segment, whichever write it is', () => {
     const refusals = createRefusals();
 
-    expect(refusals.write('', fields)).toBeUndefined();
-    expect(refusals.write('.', fields)).toBeUndefined();
-    expect(refusals.touch('')).toBe(false);
+    expect(refusals.parentsToWrite('', fields)).toBeUndefined();
+    expect(refusals.parentsToWrite('.', fields)).toBeUndefined();
+    expect(refusals.takesTouch('')).toBe(false);
     expect(refusals.listToWrite('', { '': [] })).toBeUndefined();
     expect(consoleError.mock.calls).toEqual([[noPath]]);
   });
@@ -166,9 +166,9 @@ describe('a line that names no path is logged once per form', () => {
 
   test('the item-index line has a memory of its own: it is logged on a form that logged the empty-path line', () => {
     const refusals = createRefusals();
-    refusals.write('', fields);
-    refusals.noItemField('index');
-    refusals.noItemField('index');
+    refusals.parentsToWrite('', fields);
+    refusals.refuseItemField('index');
+    refusals.refuseItemField('index');
     refusals.listIndex(Number.NaN);
 
     expect(consoleError.mock.calls).toEqual([[noPath], [noItemIndex], [noIndex]]);
@@ -179,19 +179,19 @@ describe('each line is logged for its own reason', () => {
   test('a refusal of a path and a no-list line for the same path are each logged', () => {
     const refusals = createRefusals();
 
-    expect(refusals.write('count', fields)).toBeUndefined();
+    expect(refusals.parentsToWrite('count', fields)).toBeUndefined();
     expect(refusals.listToWrite('count', { count: 3 })).toBeUndefined();
     expect(consoleError.mock.calls).toEqual([[refused('count')], [noList('count')]]);
   });
 
   test('one path refused by a write and by what setValues applies is logged once, either way round', () => {
     const writeFirst = createRefusals();
-    writeFirst.write('nmae', fields);
+    writeFirst.parentsToWrite('nmae', fields);
     writeFirst.valuesToApply({ nmae: 'A' }, fields);
 
     const valuesFirst = createRefusals();
     valuesFirst.valuesToApply({ nmae: 'A' }, fields);
-    valuesFirst.write('nmae', fields);
+    valuesFirst.parentsToWrite('nmae', fields);
 
     expect(consoleError.mock.calls).toEqual([[refused('nmae')], [refused('nmae')]]);
   });
@@ -199,9 +199,9 @@ describe('each line is logged for its own reason', () => {
   test('a new schema is asked, with the memory of the lines logged', () => {
     const refusals = createRefusals();
 
-    expect(refusals.write('city', schemaFieldsOf(S.object({ name: S.string() })))).toBeUndefined();
-    expect(refusals.write('city', schemaFieldsOf(S.object({ zip: S.string() })))).toBeUndefined();
-    expect(refusals.write('city', schemaFieldsOf(S.object({ city: S.string() })))).toEqual([]);
+    expect(refusals.parentsToWrite('city', schemaFieldsOf(S.object({ name: S.string() })))).toBeUndefined();
+    expect(refusals.parentsToWrite('city', schemaFieldsOf(S.object({ zip: S.string() })))).toBeUndefined();
+    expect(refusals.parentsToWrite('city', schemaFieldsOf(S.object({ city: S.string() })))).toEqual([]);
     expect(consoleError.mock.calls).toEqual([[refused('city')]]);
   });
 });
@@ -210,11 +210,11 @@ describe('a write', () => {
   test('to a field the schema has, or doesn’t say of, goes on with what the schema says of each parent', () => {
     const refusals = createRefusals();
 
-    expect(refusals.write('address.city', fields)).toEqual(['object']);
-    expect(refusals.write('tags[3]', fields)).toEqual(['list']);
-    expect(refusals.write('meta.extra.deep', fields)).toEqual(['object', undefined]);
-    expect(refusals.write('custom.a.b', fields)).toEqual([undefined, undefined]);
-    expect(refusals.write('a.b', schemaFieldsOf(own))).toEqual([undefined]);
+    expect(refusals.parentsToWrite('address.city', fields)).toEqual(['object']);
+    expect(refusals.parentsToWrite('tags[3]', fields)).toEqual(['list']);
+    expect(refusals.parentsToWrite('meta.extra.deep', fields)).toEqual(['object', undefined]);
+    expect(refusals.parentsToWrite('custom.a.b', fields)).toEqual([undefined, undefined]);
+    expect(refusals.parentsToWrite('a.b', schemaFieldsOf(own))).toEqual([undefined]);
     expect(consoleError.mock.calls).toEqual([]);
   });
 
@@ -222,10 +222,10 @@ describe('a write', () => {
     const refusals = createRefusals();
     const { reader, asked } = counting();
 
-    expect(refusals.write('', reader)).toBeUndefined();
+    expect(refusals.parentsToWrite('', reader)).toBeUndefined();
     expect(asked).toEqual({ forWrite: 0, knowsKeys: 0 });
 
-    expect(refusals.write('a.b', reader)).toBeUndefined();
+    expect(refusals.parentsToWrite('a.b', reader)).toBeUndefined();
     expect(asked).toEqual({ forWrite: 1, knowsKeys: 0 });
     expect(consoleError.mock.calls).toEqual([[noPath], [refused('a.b')]]);
   });
@@ -233,9 +233,9 @@ describe('a write', () => {
   test('a touch is refused only when its path names no field: the schema doesn’t refuse it', () => {
     const refusals = createRefusals();
 
-    expect(refusals.touch('nmae')).toBe(true);
-    expect(refusals.touch('name.first')).toBe(true);
-    expect(refusals.touch('.')).toBe(false);
+    expect(refusals.takesTouch('nmae')).toBe(true);
+    expect(refusals.takesTouch('name.first')).toBe(true);
+    expect(refusals.takesTouch('.')).toBe(false);
     expect(consoleError.mock.calls).toEqual([[noPath]]);
   });
 });
@@ -446,24 +446,24 @@ describe('a list operation’s index', () => {
 describe('an item binding that names no field', () => {
   test('for its path, it logs the empty-path line, once with a write, a touch and a list read that name no field', () => {
     const itemFirst = createRefusals();
-    itemFirst.noItemField('path');
-    expect(itemFirst.write('', fields)).toBeUndefined();
-    expect(itemFirst.touch('')).toBe(false);
+    itemFirst.refuseItemField('path');
+    expect(itemFirst.parentsToWrite('', fields)).toBeUndefined();
+    expect(itemFirst.takesTouch('')).toBe(false);
     expect(itemFirst.listToWrite('', {})).toBeUndefined();
-    itemFirst.noItemField('path');
+    itemFirst.refuseItemField('path');
 
     expect(consoleError.mock.calls).toEqual([[noPath]]);
 
     const firsts: ReadonlyArray<(refusals: Refusals) => void> = [
-      (refusals) => refusals.write('', fields),
-      (refusals) => refusals.touch(''),
+      (refusals) => refusals.parentsToWrite('', fields),
+      (refusals) => refusals.takesTouch(''),
       (refusals) => refusals.listToWrite('', {}),
     ];
     for (const first of firsts) {
       consoleError.mockClear();
       const refusals = createRefusals();
       first(refusals);
-      refusals.noItemField('path');
+      refusals.refuseItemField('path');
 
       expect(consoleError.mock.calls).toEqual([[noPath]]);
     }
@@ -471,19 +471,19 @@ describe('an item binding that names no field', () => {
 
   test('for its index, it logs the item-index line, once, with a memory of its own', () => {
     const pathFirst = createRefusals();
-    pathFirst.write('', fields);
-    pathFirst.noItemField('index');
-    pathFirst.noItemField('index');
+    pathFirst.parentsToWrite('', fields);
+    pathFirst.refuseItemField('index');
+    pathFirst.refuseItemField('index');
     pathFirst.listIndex(Number.NaN);
 
     expect(consoleError.mock.calls).toEqual([[noPath], [noItemIndex], [noIndex]]);
 
     consoleError.mockClear();
     const indexFirst = createRefusals();
-    indexFirst.noItemField('index');
-    indexFirst.noItemField('path');
+    indexFirst.refuseItemField('index');
+    indexFirst.refuseItemField('path');
     indexFirst.listIndex(Number.NaN);
-    indexFirst.noItemField('index');
+    indexFirst.refuseItemField('index');
 
     expect(consoleError.mock.calls).toEqual([[noItemIndex], [noPath], [noIndex]]);
   });

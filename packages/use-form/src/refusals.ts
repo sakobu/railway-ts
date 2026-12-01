@@ -92,7 +92,7 @@ const isItemIndex = (index: unknown): boolean =>
   typeof index === 'string' ? INDEX.test(index) : isWholeFromZero(index);
 
 /** Whether a sub-field is given as a number or a bigint: an index, when it is a whole number from 0 up. */
-const isNumber = (subField: unknown): boolean => typeof subField === 'number' || typeof subField === 'bigint';
+const isNumberOrBigint = (subField: unknown): boolean => typeof subField === 'number' || typeof subField === 'bigint';
 
 /**
  * A list operation's index as a number, or undefined when it is no whole number. A number with no fraction is one,
@@ -124,8 +124,8 @@ const wholeIndex = (index: unknown): number | undefined => {
  */
 export const itemField = (listPath: FieldPath, index: number, subField: string): ItemField => {
   if (pathSegments(listPath).length === 0) return { noField: 'path' };
-  if (!isItemIndex(index) || (isNumber(subField) && !isWholeFromZero(subField))) return { noField: 'index' };
-  return typeof subField === 'string' || isNumber(subField)
+  if (!isItemIndex(index) || (isNumberOrBigint(subField) && !isWholeFromZero(subField))) return { noField: 'index' };
+  return typeof subField === 'string' || isNumberOrBigint(subField)
     ? { path: `${listPath}.${index}.${subField}` }
     : { noField: 'path' };
 };
@@ -143,21 +143,25 @@ export const itemField = (listPath: FieldPath, index: number, subField: string):
  */
 export type Refusals = {
   /**
-   * Checks a write to the field `path` names, as `setFieldValue` makes it: refused when the path has no segment, before
-   * the schema is asked, or when the schema says it has no field there.
+   * The parents a write to the field `path` names goes through, as `setFieldValue` makes it: for each, what the schema
+   * says it is, a list or an object, or undefined where it doesn't say, so a parent the values don't hold is created as
+   * that. A write with no parent goes through none: an empty list.
+   *
+   * The write is refused when the path has no segment, before the schema is asked, or when the schema says it has no
+   * field there. Then the answer is undefined, and no list: an item of the list is undefined only in a write that goes
+   * on.
    *
    * @param path - The path, in dot or bracket notation
    * @param fields - What the schema says
-   * @returns What the schema says of each parent on the way, so a parent the values don't hold is created as that, or
-   *   undefined when the write is refused
+   * @returns What the schema says of each parent on the way, or undefined when the write is refused
    */
-  write: (path: FieldPath, fields: SchemaFields) => readonly (ContainerKind | undefined)[] | undefined;
+  parentsToWrite: (path: FieldPath, fields: SchemaFields) => readonly (ContainerKind | undefined)[] | undefined;
   /**
-   * Whether a touch of the field `path` names goes on. A touch changes no value, so the schema doesn't refuse it: only
-   * a path with no segment is refused.
+   * Whether the form takes a touch of the field `path` names, as `setFieldTouched` makes it. A touch changes no value,
+   * so the schema doesn't refuse it: only a path with no segment is refused.
    */
-  touch: (path: FieldPath) => boolean;
-  /** Whether `setValues` takes what it was given: an object of values, read by its own keys. */
+  takesTouch: (path: FieldPath) => boolean;
+  /** Whether `setValues` takes what it was given: an object of values, read by its own keys. Anything else is refused. */
   takesValues: (given: unknown) => boolean;
   /**
    * What `setValues` applies of what it was given: each key the schema has no field for is dropped, at any depth of the
@@ -198,7 +202,7 @@ export type Refusals = {
    * the empty-path line for its path, logged once with every other write that names no field, and the item-index line
    * for its index, logged once on its own.
    */
-  noItemField: (why: 'path' | 'index') => void;
+  refuseItemField: (why: 'path' | 'index') => void;
 };
 
 /**
@@ -265,13 +269,13 @@ export const createRefusals = (): Refusals => {
   };
 
   return {
-    write: (path, fields) => {
+    parentsToWrite: (path, fields) => {
       const segments = pathSegments(path);
       if (namesNoField(segments)) return undefined;
       const { known, parents } = fields.forWrite(segments);
       return refuseIfNone(known, path, segments) === 'none' ? undefined : parents;
     },
-    touch: (path) => !namesNoField(pathSegments(path)),
+    takesTouch: (path) => !namesNoField(pathSegments(path)),
     takesValues: (given) => {
       if (isObjectOfValues(given)) return true;
       logOnce(logged, NOT_VALUES, NOT_VALUES_MESSAGE);
@@ -292,7 +296,7 @@ export const createRefusals = (): Refusals => {
       if (at === undefined) logOnce(logged, NO_INDEX, NO_INDEX_MESSAGE);
       return at;
     },
-    noItemField: (why) => {
+    refuseItemField: (why) => {
       if (why === 'path') logNoPath();
       else logOnce(logged, NO_ITEM_INDEX, NO_ITEM_INDEX_MESSAGE);
     },

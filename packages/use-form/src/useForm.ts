@@ -1305,7 +1305,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void => {
       // What the schema says of each parent on the way, so a parent the values don't hold is created as that, or
       // undefined when the write is refused
-      const parents = refusals.write(field, fields);
+      const parents = refusals.parentsToWrite(field, fields);
       if (parents === undefined) return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
@@ -1416,7 +1416,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const setFieldTouched = useCallback(
     (field: FieldPath, isTouched = true, shouldValidate?: boolean): void => {
       // A touch changes no value, so the schema doesn't refuse it: only a path that names no field is ignored
-      if (!refusals.touch(field)) return;
+      if (!refusals.takesTouch(field)) return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         const wasTouched = own(store.getState().touched, key);
@@ -2385,7 +2385,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       ): TProps => {
         if ('path' in item) return create(item.path, formState.values, setFieldValue, setFieldTouched);
         const { noField } = item;
-        const refuse = (): void => refusals.noItemField(noField);
+        const refuse = (): void => refusals.refuseItemField(noField);
         return create('', formState.values, refuse, refuse);
       };
 
