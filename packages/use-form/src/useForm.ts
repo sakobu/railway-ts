@@ -70,6 +70,7 @@ import type {
   ArrayHelpers,
   CheckId,
   CheckInputs,
+  ContainerKind,
   DeepPartial,
   ExtractFieldPaths,
   FieldCheckResult,
@@ -684,22 +685,27 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     [refused],
   );
 
-  // Whether a write names no field: a path with no segment. It is refused with every schema, before the schema is
-  // asked, and logged once per form, under a key no path can equal, so no path can suppress its line or be suppressed
-  // by it.
+  // Whether a write names no field: its path, whose segments these are, has none. It is refused with every schema,
+  // before the schema is asked, and logged once per form, under a key no path can equal, so no path can suppress its
+  // line or be suppressed by it.
   const namesNoField = useCallback(
-    (path: FieldPath): boolean => {
-      if (pathSegments(path).length > 0) return false;
+    (segments: readonly string[]): boolean => {
+      if (segments.length > 0) return false;
       logOnce(refused, NO_PATH, EMPTY_PATH_MESSAGE);
       return true;
     },
     [refused],
   );
 
-  // What the schema says of a write to `path`, once a path with no segment has been refused
+  // What the schema says of each parent on the way to the field a write to `path` names, whose segments these are, so
+  // a parent the values don't hold is created as that: undefined when the write is refused. A path with no segment is
+  // refused before the schema is asked.
   const askForWrite = useCallback(
-    (path: FieldPath): Known =>
-      namesNoField(path) ? 'none' : refuseIfNone(fields.knows(path), path, pathSegments(path)),
+    (path: FieldPath, segments: readonly string[]): readonly (ContainerKind | undefined)[] | undefined => {
+      if (namesNoField(segments)) return undefined;
+      const { known, parents } = fields.forWrite(segments);
+      return refuseIfNone(known, path, segments) === 'none' ? undefined : parents;
+    },
     [fields, namesNoField, refuseIfNone],
   );
 
@@ -1465,10 +1471,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const setFieldValue = useCallback(
     <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void => {
-      if (askForWrite(field) === 'none') return;
-      // What the schema says each parent on the path is, so a parent the values don't hold is created as that
-      const keys = pathSegments(field);
-      const parents = keys.slice(0, -1).map((_, i) => fields.holds(keys.slice(0, i + 1)));
+      const parents = askForWrite(field, pathSegments(field));
+      if (parents === undefined) return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
@@ -1483,7 +1487,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         }
       });
     },
-    [store, dispatch, runEvent, applyEdit, askForWrite, fields, validateOnChange, touchOnChange],
+    [store, dispatch, runEvent, applyEdit, askForWrite, validateOnChange, touchOnChange],
   );
 
   /**
@@ -1581,7 +1585,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const setFieldTouched = useCallback(
     (field: FieldPath, isTouched = true, shouldValidate?: boolean): void => {
       // A touch changes no value, so the schema doesn't refuse it: only a path that names no field is ignored
-      if (namesNoField(field)) return;
+      if (namesNoField(pathSegments(field))) return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         const wasTouched = own(store.getState().touched, key);
@@ -2574,11 +2578,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       // starts one. A path with no segment, or a field that holds anything else, gives none, and the write is ignored
       // and logged once.
       const listForWrite = (): readonly unknown[] | undefined => {
-        if (namesNoField(field)) return undefined;
+        const segments = pathSegments(field);
+        if (namesNoField(segments)) return undefined;
         const held = getValueByPath(store.getState().values, field);
         if (held == null || held === '') return [];
         if (isList(held)) return held;
-        logOnce(holdsNoList, lineKey(pathSegments(field)), noListMessage(field));
+        logOnce(holdsNoList, lineKey(segments), noListMessage(field));
         return undefined;
       };
 

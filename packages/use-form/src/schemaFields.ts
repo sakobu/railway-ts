@@ -1,27 +1,30 @@
 import { partsOf, type SchemaParts } from '@railway-ts/pipelines/schema';
 
-import { INDEX, pathSegments } from './utils';
+import { INDEX } from './utils';
 
-import type { ContainerKind, FieldPath } from './types';
+import type { ContainerKind } from './types';
 
 /** What a schema says of a path: it has a field there, it has none, or it doesn't say. */
 export type Known = 'field' | 'none' | 'unknown';
 
-/** What a form learns by asking its schema. */
+/** What a form learns by asking its schema. Each key is taken as one key, whatever characters it holds. */
 export type SchemaFields = {
   /**
-   * What the schema says of a path, in dot or bracket notation. A path with no segment, such as `''`, ends at the
-   * schema itself, a validator, so it is a field there with every schema. The form doesn't ask: it refuses a write
-   * with no path segment before it asks.
-   */
-  knows: (path: FieldPath) => Known;
-  /**
-   * What the schema says of the keys that lead to a field, each taken as one key, whatever characters it holds. No
-   * keys end at the schema itself, as the empty path does.
+   * What the schema says of the keys that lead to a field. The walk stops at the first field it finds where the keys
+   * end. No keys end at the schema itself, a validator, so they are a field there with every schema.
    */
   knowsKeys: (keys: readonly string[]) => Known;
-  /** What the schema says the value at these keys is: a list, an object, or undefined when it doesn't say. */
-  holds: (keys: readonly string[]) => ContainerKind | undefined;
+  /**
+   * What the schema says of a write to the field these keys lead to, and of each parent on the way, from one walk of
+   * the schema. No keys are a field with no parent, with every schema: the form doesn't ask, since it refuses a write
+   * with no path segment before it asks.
+   */
+  forWrite: (keys: readonly string[]) => {
+    /** What the schema says of the path: it has a field there, it has none, or it doesn't say. */
+    known: Known;
+    /** For each key but the last, what the schema says the value at the keys up to and including it is. */
+    parents: readonly (ContainerKind | undefined)[];
+  };
 };
 
 /**
@@ -31,11 +34,11 @@ export type SchemaFields = {
 type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' | 'chain' }>;
 
 /**
- * What a validator holds: required(), optional(), emptyAsOptional() and a wrapper of your own hold what they wrap, and
- * a chain what its first step holds. Undefined when the validator doesn't say.
+ * What a validator is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what they wrap,
+ * and a chain what its first step is. Undefined when the validator doesn't say.
  *
  * Validators built by the package's combinators and by withParts only name validators that were there before them, so
- * this ends for those, and so does every walk below. Parts set by hand under the key that name themselves are out of
+ * this ends for those, and so does the walk below. Parts set by hand under the key that name themselves are out of
  * contract.
  */
 const shapeOf = (validator: unknown): Shape | undefined => {
@@ -58,67 +61,6 @@ const shapeOf = (validator: unknown): Shape | undefined => {
 };
 
 /**
- * Walks the path below a validator one segment at a time, and yields each validator it finds where the path ends: one,
- * or below a union, one for each member that has a field there, in the order the walk meets them. A path that ends at
- * a validator is a field there, whatever the validator holds. Returns whether the walk met a part that doesn't say what
- * is below it: a validator that says nothing, or an object that isn't strict, at a key it doesn't list.
- *
- * Lazy, so a caller that has its answer stops the walk. Every answer about a path comes from this one walk.
- *
- * A validator met again with as much of the path left is walked once per walk: `met` holds the validators met, by how
- * many segments were left. Walked again, it would yield the validators it yielded and return what it returned, which
- * add nothing to an answer. So nested unions whose members are one validator are walked once each, not twice per union.
- */
-function* validatorsAt(
-  validator: unknown,
-  segments: readonly string[],
-  met: Set<unknown>[] = [],
-): Generator<unknown, boolean> {
-  const seen = (met[segments.length] ??= new Set());
-  if (seen.has(validator)) return false;
-  seen.add(validator);
-  const [segment, ...rest] = segments;
-  if (segment === undefined) {
-    yield validator;
-    return false;
-  }
-  const shape = shapeOf(validator);
-  if (shape === undefined) return true;
-  switch (shape.kind) {
-    case 'object': {
-      // A key the object doesn't list is one it rejects, unless it isn't strict: then it lets the key through
-      if (Object.hasOwn(shape.fields, segment)) return yield* validatorsAt(shape.fields[segment], rest, met);
-      return !shape.strict;
-    }
-    case 'array': {
-      // A list that says a length has no field at or past it
-      const isRow = INDEX.test(segment) && (shape.length === undefined || Number(segment) < shape.length);
-      if (!isRow) return false;
-      return yield* validatorsAt(shape.item, rest, met);
-    }
-    case 'tuple': {
-      const item = INDEX.test(segment) ? shape.items[Number(segment)] : undefined;
-      if (item === undefined) return false;
-      return yield* validatorsAt(item, rest, met);
-    }
-    case 'union':
-    case 'discriminatedUnion': {
-      // Each member is walked in turn, and the walk stops where its caller stops it
-      const members = shape.kind === 'union' ? shape.members : Object.values(shape.variants);
-      let silent = false;
-      for (const member of members) {
-        if (yield* validatorsAt(member, segments, met)) silent = true;
-      }
-      return silent;
-    }
-    case 'value': {
-      // A validator that checks one value has nothing below it
-      return false;
-    }
-  }
-}
-
-/**
  * What a validator holds, as the form reads it to create a parent the values don't hold: a list, an object, `none` when
  * nothing is written below it, or `unknown` when it doesn't say.
  */
@@ -130,75 +72,158 @@ type Holds = ContainerKind | 'none' | 'unknown';
  */
 const agree = (a: Holds, b: Holds): Holds => (a === 'none' || a === b ? b : b === 'none' ? a : 'unknown');
 
+/** What a parent is, from what the validators at it agree they hold: a list, an object, or undefined. */
+const said = (held: Holds | undefined): ContainerKind | undefined =>
+  held === 'list' || held === 'object' ? held : undefined;
+
 /**
- * What a validator holds: a list for `array()`, `tupleOf()` and `tuple()`, an object for `object()` and
- * `discriminatedUnion()`, read through what wraps them ({@link shapeOf}). A union holds what its members agree on
- * ({@link agree}), so `union([object(…), nullable()])` holds an object.
- *
- * `asked` keeps each validator's answer for one call, since what a validator says never changes. So a validator that
- * nested unions reach many times, as a member and made optional, say, is asked once, and the call is linear in the
- * schema's size.
+ * What one walk of a schema keeps as it goes. The walk takes the keys one at a time, and a depth is how many it has
+ * taken: the validators at depth `d` are the ones the first `d` keys lead to, and below a union, its members too.
  */
-const heldBy = (validator: unknown, asked: Map<unknown, Holds>): Holds => {
-  const known = asked.get(validator);
+type Walk = {
+  readonly keys: readonly string[];
+  /** Whether it stops at the first field it finds where the keys end, for a caller that needs no more. */
+  readonly firstField: boolean;
+  /**
+   * For each depth, the validators met there and what each holds. A validator met again at a depth is walked once: met
+   * again, it would find the fields it found and meet the parts it met, which add nothing to an answer, so the walk
+   * takes what it holds from here. So nested unions whose members are one validator are walked once each, not twice
+   * per union, and the walk is linear in the schema's size.
+   */
+  readonly met: Map<unknown, Holds>[];
+  /**
+   * For each depth, what the validators the keys lead to there agree they hold. Below a union, every member that has a
+   * field there counts, whatever it says of the keys after it, and a member that has none is left out.
+   */
+  readonly held: Holds[];
+  /**
+   * The depth of the shallowest part that doesn't say what is below it: a validator that says nothing, or an object
+   * that isn't strict, at a key it doesn't list. The number of keys when the walk met none. Nothing is said of a parent
+   * below it, nor of the path when no field is found.
+   */
+  silentFrom: number;
+  /** Whether a validator is where the keys end: a field there, whatever the validator holds. */
+  found: boolean;
+};
+
+/** Whether the walk has its answer: it stops at the first field, and found one. */
+const isDone = (walk: Walk): boolean => walk.firstField && walk.found;
+
+/**
+ * The walk reaches a validator the first `depth` keys lead to. Where the keys end, it is a field there, whatever it
+ * holds, and its parts aren't read. Otherwise the next key is taken below it, and what it holds counts toward what the
+ * validators at its depth hold.
+ */
+const reach = (validator: unknown, depth: number, walk: Walk): void => {
+  const key = walk.keys[depth];
+  if (key === undefined) {
+    walk.found = true;
+    return;
+  }
+  walk.held[depth] = agree(walk.held[depth] ?? 'none', take(validator, key, depth, walk));
+};
+
+/**
+ * Takes `key` below a validator at `depth`, once per validator and depth (`met`), and returns what the validator holds.
+ * It is marked before it is walked, so it is walked once even when it is met again inside its own walk.
+ */
+const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
+  const met = (walk.met[depth] ??= new Map<unknown, Holds>());
+  const known = met.get(validator);
   if (known !== undefined) return known;
-  const held = heldByShape(shapeOf(validator), asked);
-  asked.set(validator, held);
+  met.set(validator, 'none');
+  const held = takeBelow(shapeOf(validator), key, depth, walk);
+  met.set(validator, held);
   return held;
 };
 
-/** What a validator holds, from what it is made of ({@link heldBy}). */
-const heldByShape = (shape: Shape | undefined, asked: Map<unknown, Holds>): Holds => {
-  if (shape === undefined) return 'unknown';
+/** Marks a part that doesn't say what is below it at `depth`. */
+const silentAt = (depth: number, walk: Walk): void => {
+  walk.silentFrom = Math.min(walk.silentFrom, depth);
+};
+
+/**
+ * Takes `key` below what a validator at `depth` is made of, and returns what it holds: a list for `array()`, `tupleOf()`
+ * and `tuple()`, an object for `object()` and `discriminatedUnion()`, `none` for a validator that checks one value,
+ * whatever the key. A union holds what its members agree on ({@link agree}), so `union([object(…), nullable()])` holds
+ * an object.
+ */
+const takeBelow = (shape: Shape | undefined, key: string, depth: number, walk: Walk): Holds => {
+  if (shape === undefined) {
+    silentAt(depth, walk);
+    return 'unknown';
+  }
   switch (shape.kind) {
-    case 'array':
-    case 'tuple': {
-      return 'list';
-    }
-    case 'object':
-    case 'discriminatedUnion': {
+    case 'object': {
+      // A key the object doesn't list is one it rejects, unless it isn't strict: then it lets the key through
+      if (Object.hasOwn(shape.fields, key)) reach(shape.fields[key], depth + 1, walk);
+      else if (!shape.strict) silentAt(depth, walk);
       return 'object';
     }
+    case 'array': {
+      // A list that says a length has no field at or past it
+      if (INDEX.test(key) && (shape.length === undefined || Number(key) < shape.length)) {
+        reach(shape.item, depth + 1, walk);
+      }
+      return 'list';
+    }
+    case 'tuple': {
+      const item = INDEX.test(key) ? shape.items[Number(key)] : undefined;
+      if (item !== undefined) reach(item, depth + 1, walk);
+      return 'list';
+    }
     case 'union': {
+      // Each member is walked in turn, at the union's depth, until the walk has its answer
       let held: Holds = 'none';
-      for (const member of shape.members) held = agree(held, heldBy(member, asked));
+      for (const member of shape.members) {
+        if (isDone(walk)) break;
+        held = agree(held, take(member, key, depth, walk));
+      }
       return held;
     }
+    case 'discriminatedUnion': {
+      for (const variant of Object.values(shape.variants)) {
+        if (isDone(walk)) break;
+        take(variant, key, depth, walk);
+      }
+      return 'object';
+    }
     case 'value': {
-      // Nothing is written below a validator that checks one value
+      // A validator that checks one value has nothing below it
       return 'none';
     }
   }
 };
 
 /**
+ * Walks the keys from a schema, once. Every answer about a path comes from this one walk.
+ *
+ * @param firstField - Whether it stops at the first field it finds where the keys end
+ */
+const walkFrom = (schema: unknown, keys: readonly string[], firstField: boolean): Walk => {
+  const walk: Walk = { keys, firstField, met: [], held: [], silentFrom: keys.length, found: false };
+  reach(schema, 0, walk);
+  return walk;
+};
+
+/** What the schema says of the path a walk took: a field when it found one, else whether a part on the way is silent. */
+const knownBy = (walk: Walk): Known => (walk.found ? 'field' : walk.silentFrom < walk.keys.length ? 'unknown' : 'none');
+
+/**
  * Asks a schema about its fields.
  *
  * @param schema - What the form was given: a railway schema, a Standard Schema, or any validator
- * @returns What the schema says. When it says nothing, every path with a segment is `unknown`, and `holds` is
- *   undefined for every path.
+ * @returns What the schema says. When it says nothing, every path with a key is `unknown`, and nothing is said of a
+ *   parent.
  */
-export const schemaFieldsOf = (schema: unknown): SchemaFields => {
-  const knowsKeys = (keys: readonly string[]): Known => {
-    // The first validator the walk finds is a field there, and the walk stops at it
-    const first = validatorsAt(schema, keys).next();
-    if (!first.done) return 'field';
-    return first.value ? 'unknown' : 'none';
-  };
-  return {
-    knows: (path) => knowsKeys(pathSegments(path)),
-    knowsKeys,
-    holds: (keys) => {
-      // What the validators at the path agree they hold, unless a part on the way doesn't say what is below it
-      const walk = validatorsAt(schema, keys);
-      const asked = new Map<unknown, Holds>();
-      let held: Holds = 'none';
-      let step = walk.next();
-      while (!step.done) {
-        held = agree(held, heldBy(step.value, asked));
-        step = walk.next();
-      }
-      return !step.value && (held === 'list' || held === 'object') ? held : undefined;
-    },
-  };
-};
+export const schemaFieldsOf = (schema: unknown): SchemaFields => ({
+  knowsKeys: (keys) => knownBy(walkFrom(schema, keys, true)),
+  forWrite: (keys) => {
+    const walk = walkFrom(schema, keys, false);
+    return {
+      known: knownBy(walk),
+      // The parent at key `i` is at depth `i + 1`, and nothing is said of it below a silent part
+      parents: keys.slice(0, -1).map((_, i) => (i < walk.silentFrom ? said(walk.held[i + 1]) : undefined)),
+    };
+  },
+});
