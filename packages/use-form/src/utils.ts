@@ -40,9 +40,10 @@ const define = (container: Container, key: string | number, value: unknown): voi
  * and the field checks and validators) are keyed by this canonical form, so
  * lookups using either "r1.0" or "r1[0]" resolve to the same entry once normalized.
  *
- * Every path the form is given goes through here first. A path that isn't a string, which only untyped code passes,
- * names no field: it is the empty path, so a write with one is refused as a write with `''` is, and a read reads a
- * field that isn't there, as one with `''` does.
+ * Every path the form reads or writes at goes through here first, a field validator's inputs included; a binding's
+ * `id` and `name`, and `getFieldId`, echo the path as given instead. A path that isn't a string, which only untyped
+ * code passes, names no field: it is the empty path, so a write with one is refused as a write with `''` is, and a read
+ * reads as one with `''` does.
  */
 export const normalizePath = (path: FieldPath): FieldPath =>
   typeof path === 'string' ? path.replace(/\[(\d+)\]/g, '.$1') : '';

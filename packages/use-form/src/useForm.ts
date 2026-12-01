@@ -381,8 +381,8 @@ const NO_PATH = Symbol('no path');
 const lineKey = (segments: readonly string[]): string => JSON.stringify(segments);
 
 /**
- * What the form logs when an array helper that writes finds no list at its field: the field holds something that is
- * neither a list nor missing nor `null`.
+ * What the form logs when an array helper that writes finds no list at its field: the field holds a value that is no
+ * list and isn't empty, empty being missing, `null` or `''`.
  *
  * @param path - The path as the caller wrote it
  * @returns The message

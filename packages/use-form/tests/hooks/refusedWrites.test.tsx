@@ -563,9 +563,13 @@ describe('a write with an empty path', () => {
 
       act(() => write(result.current.arrayHelpers('' as never), 'x'));
       act(() => write(result.current.arrayHelpers('.' as never), 'x'));
-      act(() => result.current.setFieldValue('', 'x'));
 
+      // The helper refuses the write itself: remove, swap and replace would write nothing on an empty list anyway
       expect(result.current.values).toBe(before);
+      expect(consoleError.mock.calls).toEqual([[empty]]);
+
+      // A write with an empty path shares the line, logged once per form
+      act(() => result.current.setFieldValue('', 'x'));
       expect(consoleError.mock.calls).toEqual([[empty]]);
     }
   });
@@ -733,15 +737,14 @@ describe('a read with a path that names no field reads as a field that isn’t t
       Object.entries(props).filter(([key, value]) => typeof value !== 'function' && key !== 'id' && key !== 'name'),
     );
 
+  // On this form, reading the whole of the values would show in each of these: the radio's option is what the values
+  // read as text, so it would be checked
   test.each<[string, (form: Form, path: never) => object]>([
     ['getFieldProps', (form, path) => form.getFieldProps(path)],
     ['getSelectFieldProps', (form, path) => form.getSelectFieldProps(path)],
     ['getCheckboxProps', (form, path) => form.getCheckboxProps(path)],
     ['getSwitchProps', (form, path) => form.getSwitchProps(path)],
-    ['getSliderProps', (form, path) => form.getSliderProps(path)],
-    ['getCheckboxGroupOptionProps', (form, path) => form.getCheckboxGroupOptionProps(path, 'a')],
-    ['getFileFieldProps', (form, path) => form.getFileFieldProps(path)],
-    ['getRadioGroupOptionProps', (form, path) => form.getRadioGroupOptionProps(path, 'a')],
+    ['getRadioGroupOptionProps', (form, path) => form.getRadioGroupOptionProps(path, '[object Object]')],
   ])('%s reads as for a field the values don’t hold', (_name, bind) => {
     const { result } = renderForm();
     const missing = readOf(bind(result.current, 'nope' as never));
@@ -749,10 +752,39 @@ describe('a read with a path that names no field reads as a field that isn’t t
     for (const path of noField) expect([path, readOf(bind(result.current, path as never))]).toEqual([path, missing]);
   });
 
-  test('getFieldError reads no error there', () => {
+  // These read the same whether they read a missing field or the whole of the values: a slider takes an object as 0,
+  // a checkbox group as no list, and a file input reads nothing
+  test.each<[string, (form: Form, path: never) => object]>([
+    ['getSliderProps', (form, path) => form.getSliderProps(path)],
+    ['getCheckboxGroupOptionProps', (form, path) => form.getCheckboxGroupOptionProps(path, 'a')],
+    ['getFileFieldProps', (form, path) => form.getFileFieldProps(path)],
+  ])('%s renders the props it renders for a field the values don’t hold', (_name, bind) => {
     const { result } = renderForm();
+    const missing = readOf(bind(result.current, 'nope' as never));
+
+    for (const path of noField) expect([path, readOf(bind(result.current, path as never))]).toEqual([path, missing]);
+  });
+
+  test('getFieldError reads an error there only when the form keeps one under that path', async () => {
+    // A form with errors, none under an empty path: a failed submit, and a whole-form server error
+    const { result } = renderHook(() => useForm(schema, { initialValues: { ...initialValues, count: 'x' } as never }));
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    act(() => result.current.setServerErrors([{ path: [], message: 'Service unavailable' }]));
+    expect(result.current.getFieldError('count')).toBeDefined();
 
     for (const path of noField) expect(result.current.getFieldError(path as never)).toBeUndefined();
+
+    // A form with one: a field validator keyed '', which the types reject
+    const keyed = renderHook(() => useForm(schema, { initialValues, fieldValidators: { '': () => 'Whole' } as never }));
+    await act(async () => {
+      await keyed.result.current.handleSubmit();
+    });
+
+    expect(keyed.result.current.getFieldError('' as never)).toBe('Whole');
+    // A path that isn't a string is an empty path
+    expect(keyed.result.current.getFieldError(undefined as never)).toBe('Whole');
   });
 
   test('an array helper’s values is an empty list', () => {
