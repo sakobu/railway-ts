@@ -47,6 +47,8 @@ const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 /** What every validator that checks one value says: this one frozen object. */
 export const VALUE: SchemaParts = Object.freeze({ kind: 'value' });
 
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
 /** A frozen shallow copy of a list of validators. The validators in it are kept as they are. */
 const frozenList = <T>(list: readonly T[]): readonly T[] => Object.freeze([...list]);
 
@@ -109,62 +111,88 @@ const KINDS: Readonly<Record<SchemaParts['kind'], true>> = {
 
 const isKind = (kind: string): kind is SchemaParts['kind'] => Object.hasOwn(KINDS, kind);
 
-const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
-
 /** What is under a key of a body. The key is a global one, so other code can set it to anything. */
 const read = (body: object, key: string): unknown => Reflect.get(body, key);
 
+/** Whether a member is a validator. What it returns is checked where it is called. */
+const isPart = (value: unknown): value is Part => typeof value === 'function';
+
+/** Whether a member is a list. What is read from it is checked where it is used. */
+const isListOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
+
+/** Whether a member is a record. What is read from it is checked where it is used. */
+const isRecordOf = <T>(value: unknown): value is Readonly<Record<string, T>> => isObject(value);
+
 /**
- * Whether a body has the containers its kind's parts must have. It doesn't look inside a list or a record: what is
- * read from them is checked where it is used, and `partsOf` of something that isn't a marked function says nothing.
- * A kind added to or taken from {@link SchemaParts} fails to compile here until its check is written.
+ * The parts of `kind` a body says: the kind and that kind's members, each read once, wherever it lives on the body (an
+ * inherited member or a getter counts), and nothing else. False when a member isn't the container its kind's parts
+ * must have. It doesn't look inside a list or a record: what is read from them is checked where it is used, and
+ * `partsOf` of something that isn't a marked function says nothing. A kind added to or taken from {@link SchemaParts}
+ * fails to compile here until its members are read.
  */
-const hasBody = (kind: SchemaParts['kind'], body: object): boolean => {
+const bodyOf = (kind: SchemaParts['kind'], body: object): SchemaParts | false => {
   switch (kind) {
     case 'object': {
-      return isObject(read(body, 'fields')) && typeof read(body, 'strict') === 'boolean';
+      const fields = read(body, 'fields');
+      const strict = read(body, 'strict');
+      return isRecordOf<FieldPart>(fields) && typeof strict === 'boolean' && { kind, fields, strict };
     }
     case 'array': {
+      const item = read(body, 'item');
       const length = read(body, 'length');
-      return typeof read(body, 'item') === 'function' && (length === undefined || typeof length === 'number');
+      if (!isPart(item)) return false;
+      return length === undefined ? { kind, item } : typeof length === 'number' && { kind, item, length };
     }
     case 'tuple': {
-      return Array.isArray(read(body, 'items'));
+      const items = read(body, 'items');
+      return isListOf<FieldPart>(items) && { kind, items };
     }
     case 'union': {
-      return Array.isArray(read(body, 'members'));
+      const members = read(body, 'members');
+      return isListOf<Part>(members) && { kind, members };
     }
     case 'discriminatedUnion': {
-      return typeof read(body, 'field') === 'string' && isObject(read(body, 'variants'));
+      const field = read(body, 'field');
+      const variants = read(body, 'variants');
+      return typeof field === 'string' && isRecordOf<Part>(variants) && { kind, field, variants };
     }
     case 'required':
     case 'optional':
     case 'emptyAsOptional':
     case 'wrapper': {
-      return typeof read(body, 'inner') === 'function';
+      const inner = read(body, 'inner');
+      return isPart(inner) && { kind, inner };
     }
     case 'chain': {
-      return Array.isArray(read(body, 'steps'));
+      const steps = read(body, 'steps');
+      return isListOf<Part>(steps) && { kind, steps };
     }
     case 'value': {
-      return true;
+      return VALUE;
     }
   }
 };
 
+/**
+ * The parts something says, when they are parts of a kind this copy knows, with the body that kind has ({@link bodyOf}):
+ * the kind and its members, as read, and nothing else. Undefined otherwise.
+ */
+const readParts = (value: unknown): SchemaParts | undefined => {
+  if (!isObject(value)) return undefined;
+  const kind = read(value, 'kind');
+  if (typeof kind !== 'string' || !isKind(kind)) return undefined;
+  return bodyOf(kind, value) || undefined;
+};
+
 /** Whether something is parts of a kind this copy knows, with the body that kind has. */
-const isParts = (value: unknown): value is SchemaParts =>
-  isObject(value) &&
-  'kind' in value &&
-  typeof value.kind === 'string' &&
-  isKind(value.kind) &&
-  hasBody(value.kind, value);
+const isParts = (value: unknown): value is SchemaParts => readParts(value) !== undefined;
 
 /**
  * Records what a validator says about itself, on the validator. For the function a combinator of this package has just
  * built, and for nothing else: a validator is marked once, as it is built, so what it says never changes, and it can
  * only name validators that were there before it. The parts are kept as a frozen copy, so a list or a record changed
- * afterwards changes nothing.
+ * afterwards changes nothing. They are copied as given, so they must hold the kind's members and nothing else, as the
+ * combinators' parts do and as {@link readParts} reads them.
  *
  * Not part of the package's API: {@link withParts} is.
  *
@@ -182,9 +210,10 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
  * leaves the one it was given as it was, so it can be given any validator, any number of times, and never throws. A
  * `Validator` gives a `Validator`, and an `AsyncValidator` an `AsyncValidator`.
  *
- * It records `parts` only when {@link partsOf} could read them back. Given parts that it couldn't, which the types
- * reject (`null`, a kind it doesn't know, a kind without its body), the new validator still runs `validator` and says
- * nothing.
+ * It records the kind of `parts` and that kind's members, each read once, wherever it lives on the object it was given
+ * (an inherited member or a getter counts), and nothing else: a key that is no part of the kind isn't recorded. So it
+ * records `parts` only when {@link partsOf} could read them back. Given parts that it couldn't, which the types reject
+ * (`null`, a kind it doesn't know, a kind without its body), the new validator still runs `validator` and says nothing.
  *
  * Use it where a function of your own stands between a schema and whoever asks it what it is made of
  * ({@link partsOf}), as `@railway-ts/use-form` does.
@@ -209,8 +238,9 @@ export function withParts<I, O>(validator: AsyncValidator<I, O>, parts: SchemaPa
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O> {
   const run = (value: I, path?: string[]) => validator(value, path);
-  // The check partsOf makes on what it reads, so parts it couldn't read back are not recorded
-  return isParts(parts) ? mark(run, parts) : run;
+  // The parts as partsOf reads them, so what is recorded is what was checked, and parts it couldn't read back say nothing
+  const said = readParts(parts);
+  return said === undefined ? run : mark(run, said);
 }
 
 /**

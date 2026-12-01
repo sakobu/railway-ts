@@ -1598,7 +1598,7 @@ function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaPart
 
 A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and leaves the one it was given as it was, so it takes any validator, any number of times, and never throws. A `Validator` gives a `Validator`, and an `AsyncValidator` an `AsyncValidator`. The parts are kept as a frozen copy.
 
-It records `parts` only when `partsOf` could read them back. Given parts that it couldn't, which the types reject (`null`, a kind it doesn't know, a kind without its body, such as `{ kind: 'object' }`), the validator it returns still runs `validator`, and says nothing.
+It records the kind of `parts` and that kind's members, each read once, wherever it lives on the object you gave it: a member a class instance has through a getter, or one an object inherits, is recorded. Only a kind's own members are recorded, for every kind: `withParts(v, { kind: 'wrapper', inner, note: 1 })` says `{ kind: 'wrapper', inner }`. So it records `parts` only when `partsOf` could read them back. Given parts that it couldn't, which the types reject (`null`, a kind it doesn't know, a kind without its body, such as `{ kind: 'object' }`), the validator it returns still runs `validator`, and says nothing.
 
 A function of your own around a schema says nothing. A debounced schema says what the schema holds like this:
 

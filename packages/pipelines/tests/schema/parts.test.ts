@@ -396,6 +396,74 @@ describe('withParts', () => {
     expect(union?.kind === 'discriminatedUnion' ? Object.getPrototypeOf(union.variants) : undefined).toBeNull();
   });
 
+  describe('what it records is what partsOf reads back: the kind and its members, read wherever they live', () => {
+    const item = S.string();
+
+    test('a member a class instance has through a getter is recorded', () => {
+      class Triple {
+        readonly kind = 'array';
+        readonly item = item;
+        get length() {
+          return 3;
+        }
+      }
+      const parts: S.SchemaParts = new Triple();
+
+      expect(S.partsOf(S.withParts(item, parts))).toEqual({ kind: 'array', item, length: 3 });
+    });
+
+    test('members an object inherits from its prototype are recorded', () => {
+      const fields = { a: item };
+      // Object.create is typed to return anything
+      const inherited: S.SchemaParts = Object.create({ kind: 'object', fields, strict: true });
+
+      const said = S.partsOf(S.withParts(item, inherited));
+      expect(said).toEqual({ kind: 'object', fields: { a: item }, strict: true });
+      expect(said?.kind === 'object' ? said.fields['a'] : undefined).toBe(item);
+    });
+
+    test('each member is read once, so what is checked is what is recorded', () => {
+      let reads = 0;
+      const parts = {
+        kind: 'wrapper',
+        // Reads as a validator the first time only
+        get inner() {
+          reads += 1;
+          return reads === 1 ? item : undefined;
+        },
+      };
+
+      // The getter's type allows undefined, which the types reject
+      const said = S.partsOf(S.withParts(item, parts as S.SchemaParts));
+      expect(said).toEqual({ kind: 'wrapper', inner: item });
+      expect(reads).toBe(1);
+    });
+
+    test.each<[string, S.SchemaParts, readonly string[]]>([
+      ['object', { kind: 'object', fields: { a: item }, strict: true }, ['kind', 'fields', 'strict']],
+      ['array', { kind: 'array', item }, ['kind', 'item']],
+      ['array with a length', { kind: 'array', item, length: 2 }, ['kind', 'item', 'length']],
+      ['tuple', { kind: 'tuple', items: [item] }, ['kind', 'items']],
+      ['union', { kind: 'union', members: [item] }, ['kind', 'members']],
+      [
+        'discriminatedUnion',
+        { kind: 'discriminatedUnion', field: 'k', variants: { a: item } },
+        ['kind', 'field', 'variants'],
+      ],
+      ['required', { kind: 'required', inner: item }, ['kind', 'inner']],
+      ['optional', { kind: 'optional', inner: item }, ['kind', 'inner']],
+      ['emptyAsOptional', { kind: 'emptyAsOptional', inner: item }, ['kind', 'inner']],
+      ['wrapper', { kind: 'wrapper', inner: item }, ['kind', 'inner']],
+      ['chain', { kind: 'chain', steps: [item] }, ['kind', 'steps']],
+      ['value', { kind: 'value' }, ['kind']],
+    ])('%s: a key that is no part of the kind isn’t recorded', (_name, parts, keys) => {
+      const withNote = { ...parts, note: 1 };
+
+      const said = S.partsOf(S.withParts(item, withNote));
+      expect(said === undefined ? undefined : Object.keys(said)).toEqual([...keys]);
+    });
+  });
+
   test('a combinator of your own, built from chain, says its own parts', () => {
     const slug = () => S.withParts(S.chain(S.string(), S.minLength(1)), { kind: 'value' });
 
