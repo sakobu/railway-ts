@@ -191,6 +191,51 @@ describe('partsOf', () => {
   });
 });
 
+describe('what a validator says is frozen, for every kind', () => {
+  const text = S.string();
+  const circle = S.object({ kind: S.required(S.literal('circle')) });
+
+  test.each<[string, unknown]>([
+    ['object()', S.object({ a: text })],
+    ['array()', S.array(text)],
+    ['tupleOf()', S.tupleOf(text, 2)],
+    ['tuple()', S.tuple([text])],
+    ['union()', S.union([text, S.number()])],
+    ['discriminatedUnion()', S.discriminatedUnion('kind', { circle })],
+    ['required()', S.required(text)],
+    ['optional()', S.optional(text)],
+    ['emptyAsOptional()', S.emptyAsOptional(text)],
+    ['chain()', S.chain(text, S.minLength(1))],
+    ['chainAsync()', S.chainAsync(text)],
+    ['string()', text],
+  ])('built by %s', (_name, validator) => {
+    const parts = S.partsOf(validator);
+
+    expect(parts).toBeDefined();
+    expect(Object.isFrozen(parts)).toBe(true);
+  });
+
+  test.each<[string, S.SchemaParts]>([
+    ['object', { kind: 'object', fields: { a: text }, strict: true }],
+    ['array', { kind: 'array', item: text }],
+    ['array with a length', { kind: 'array', item: text, length: 2 }],
+    ['tuple', { kind: 'tuple', items: [text] }],
+    ['union', { kind: 'union', members: [text] }],
+    ['discriminatedUnion', { kind: 'discriminatedUnion', field: 'kind', variants: { circle } }],
+    ['required', { kind: 'required', inner: text }],
+    ['optional', { kind: 'optional', inner: text }],
+    ['emptyAsOptional', { kind: 'emptyAsOptional', inner: text }],
+    ['wrapper', { kind: 'wrapper', inner: text }],
+    ['chain', { kind: 'chain', steps: [text] }],
+    ['value', { kind: 'value' }],
+  ])('built by withParts, of kind %s', (_name, given) => {
+    const parts = S.partsOf(S.withParts(text, given));
+
+    expect(parts).toBeDefined();
+    expect(Object.isFrozen(parts)).toBe(true);
+  });
+});
+
 describe('partsOf reads the parts only when the key is the function’s own', () => {
   const key = Symbol.for('@railway-ts/pipelines/parts');
 
