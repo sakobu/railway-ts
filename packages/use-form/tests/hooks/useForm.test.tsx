@@ -2200,6 +2200,32 @@ describe('useForm', () => {
       });
     });
 
+    test('arrayHelpers getFileFieldProps has no value, and its change stores the File the input holds', () => {
+      type Uploads = { uploads: { file: File | null }[] };
+      const uploadsValidator: Validator<unknown, Uploads> = (input) => ok(input as Uploads);
+      const file = new File(['a'], 'a.txt');
+      const { result } = renderHook(() => useForm(uploadsValidator, { initialValues: { uploads: [{ file: null }] } }));
+
+      const props = result.current.arrayHelpers('uploads').getFileFieldProps(0, 'file');
+      expect('value' in props).toBe(false);
+
+      // A file input's value is a made-up path: the binding stores the File from its files
+      act(() => props.onChange({ target: { files: [file], multiple: false, value: 'C:\\fakepath\\a.txt' } } as never));
+
+      expect(result.current.values.uploads[0]?.file).toBe(file);
+    });
+
+    test('arrayHelpers getFieldProps reads a Date as a date input does, and getSelectFieldProps reads it as JSON', () => {
+      type Meetings = { meetings: { on: Date }[] };
+      const meetingsValidator: Validator<unknown, Meetings> = (input) => ok(input as Meetings);
+      const on = new Date('2024-01-15T00:00:00.000Z');
+      const { result } = renderHook(() => useForm(meetingsValidator, { initialValues: { meetings: [{ on }] } }));
+      const meetings = result.current.arrayHelpers('meetings');
+
+      expect(meetings.getFieldProps(0, 'on').value).toBe('2024-01-15');
+      expect(meetings.getSelectFieldProps(0, 'on').value).toBe('"2024-01-15T00:00:00.000Z"');
+    });
+
     test('arrayHelpers getFieldError returns undefined for untouched field', () => {
       const { result } = renderHook(() =>
         useForm(userWithContactsValidator, {
