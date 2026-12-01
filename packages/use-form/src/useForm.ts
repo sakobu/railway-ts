@@ -420,29 +420,36 @@ const logOnce = <TKey>(seen: Set<TKey>, key: TKey, message: string): void => {
  * isn't looked at: one that isn't a plain object, such as an array or a `File`, and one at a path the schema doesn't
  * speak for. An object that loses nothing, and holds nothing that does, is returned as it is, not copied.
  *
+ * A plain object given with keys that loses every one of them is dropped with them, at any depth, so the field keeps
+ * what it held: `{ name: { first: 'A' } }` over a string `name` drops `name`. An object given empty loses nothing.
+ *
  * @param given - What `setValues` was given
  * @param askForKeys - What the schema says of a write to the field the keys lead to: `none` refuses it
  * @param prefix - The keys that lead to `given`, none at the root
- * @returns `given` without the refused keys
+ * @returns `given` without the refused keys, or undefined when it was given keys and lost every one
  */
 const withoutRefused = (
   given: Record<string, unknown>,
   askForKeys: (keys: readonly string[]) => Known,
   prefix: readonly string[] = [],
-): Record<string, unknown> => {
+): Record<string, unknown> | undefined => {
+  const entries = Object.entries(given);
   let changed = false;
   const kept: [string, unknown][] = [];
-  for (const [key, value] of Object.entries(given)) {
+  for (const [key, value] of entries) {
     const keys = [...prefix, key];
     const known = askForKeys(keys);
-    if (known === 'none') {
+    const lookedInside = known === 'field' && isPlainObject(value);
+    const inner = lookedInside ? withoutRefused(value, askForKeys, keys) : value;
+    // A key the schema has no field for, or an object that lost every key it was given, is dropped
+    if (known === 'none' || (lookedInside && inner === undefined)) {
       changed = true;
       continue;
     }
-    const inner = known === 'field' && isPlainObject(value) ? withoutRefused(value, askForKeys, keys) : value;
     if (inner !== value) changed = true;
     kept.push([key, inner]);
   }
+  if (kept.length === 0 && entries.length > 0) return undefined;
   return changed ? Object.fromEntries(kept) : given;
 };
 
@@ -1457,6 +1464,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * A record to load goes in `initialValues` instead, which the form follows while it has no unsaved edits.
    *
+   * With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain
+   * objects given, and the rest applies. A plain object given with keys that loses every one of them is dropped with
+   * them, so the field keeps what it held; one given empty is applied.
+   *
    * @param newValues - Partial object containing the fields to update. A plain nested object merges into a plain object
    *   or a class instance with fields there, as `setFieldValue` on each of its keys would, except that an all-digit key
    *   is written into a class instance, where `setFieldValue` doesn't write it. Over any other value, such as a list, a
@@ -1485,9 +1496,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const setValues = useCallback(
     (newValues: DeepPartial<TValues>, shouldValidate = validateOnChange): void =>
       runEvent((requestCheck) => {
-        // Each key is a path it writes: the ones the schema has no field for are dropped, and the rest applies.
-        // It names no field: its check reaches what it changed, and with nothing changed, it's a schema check only
-        const values = withoutRefused(newValues, askForKeys);
+        // Each key is a path it writes: the ones the schema has no field for are dropped, and the rest applies. When
+        // every key is dropped, nothing applies. It names no field: its check reaches what it changed, and with nothing
+        // changed, it's a schema check only
+        const values = withoutRefused(newValues, askForKeys) ?? {};
         applyEdit({ type: 'SET_VALUES', values }, requestCheck, shouldValidate ? [] : undefined);
       }),
     [runEvent, applyEdit, askForKeys, validateOnChange],

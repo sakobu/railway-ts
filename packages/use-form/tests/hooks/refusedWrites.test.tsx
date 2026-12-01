@@ -208,7 +208,9 @@ describe('a write to a field the schema doesn’t have', () => {
     act(() => result.current.setValues({ address: { '': 1 } } as never, false));
     act(() => result.current.setValues({ address: { '': 2 } } as never, false));
 
-    expect(Object.keys(result.current.values.address ?? { kept: true })).toEqual([]);
+    // `address` lost the one key it was given, so it is dropped too: the values hold no `address`, as before
+    expect(result.current.values).toEqual(initialValues);
+    expect(Object.hasOwn(result.current.values, 'address')).toBe(false);
     expect(consoleError.mock.calls).toEqual([[refusal('address.')]]);
   });
 
@@ -398,6 +400,81 @@ describe('every member that writes follows', () => {
   });
 });
 
+describe('setValues and a plain object that loses every key it was given to refusals', () => {
+  // It is dropped with them, at any depth, so the field keeps what it held
+  const nested = S.object({
+    a: S.optional(S.object({ b: S.optional(S.object({ c: S.optional(S.string()) })) })),
+    prefs: S.optional(S.object({ theme: S.optional(S.string()) }, { strict: false })),
+  });
+
+  test('a field that holds one value keeps it, and the refused key is logged', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setValues({ name: { first: 'A' } } as never, false));
+
+    expect(result.current.values.name).toBe('Ada');
+    expect(consoleError.mock.calls).toEqual([[refusal('name.first')]]);
+  });
+
+  test('a field that holds a list keeps it', () => {
+    const { result } = renderHook(() => useForm(schema, { initialValues: { ...initialValues, tags: ['a'] } }));
+
+    act(() => result.current.setValues({ tags: { first: 1 } } as never, false));
+
+    expect(result.current.values.tags).toEqual(['a']);
+    expect(consoleError.mock.calls).toEqual([[refusal('tags.first')]]);
+  });
+
+  test('an object field the values don’t hold stays out of them', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setValues({ address: { cty: 'x' } } as never, false));
+
+    expect(Object.hasOwn(result.current.values, 'address')).toBe(false);
+    expect(result.current.values).toEqual(initialValues);
+  });
+
+  test('an object field the values hold keeps what it held, and a key it keeps is applied', () => {
+    const { result } = renderHook(() =>
+      useForm(schema, { initialValues: { ...initialValues, address: { city: 'Oslo' } } }),
+    );
+
+    act(() => result.current.setValues({ address: { cty: 'x' } } as never, false));
+    expect(result.current.values.address).toEqual({ city: 'Oslo' });
+
+    act(() => result.current.setValues({ address: { cty: 'x', city: 'Rome' } } as never, false));
+    expect(result.current.values.address).toEqual({ city: 'Rome' });
+  });
+
+  test('at any depth: the inner object is dropped, then the one that held it', () => {
+    const { result } = renderHook(() => useForm(nested, { initialValues: {} }));
+
+    act(() => result.current.setValues({ a: { b: { nope: 1 } } } as never, false));
+
+    expect(result.current.values).toEqual({});
+    expect(consoleError.mock.calls).toEqual([[refusal('a.b.nope')]]);
+  });
+
+  test('an object given empty is applied as before', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setValues({ address: {} }, false));
+
+    expect<unknown>(result.current.values.address).toEqual({});
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('a key the schema doesn’t speak for is kept, so an object that holds one is applied', () => {
+    const { result } = renderHook(() => useForm(nested, { initialValues: {} }));
+
+    // `theme.x` is below a string; `extra` is a key of an object that isn't strict
+    act(() => result.current.setValues({ prefs: { theme: { x: 1 }, extra: 1 } } as never, false));
+
+    expect<unknown>(result.current.values).toEqual({ prefs: { extra: 1 } });
+    expect(consoleError.mock.calls).toEqual([[refusal('prefs.theme.x')]]);
+  });
+});
+
 describe('a touch is never refused by the schema: it changes no value', () => {
   test('a touch at a path a cross-field rule places its error at runs the check and shows the error', () => {
     const range = S.chain(
@@ -408,7 +485,7 @@ describe('a touch is never refused by the schema: it changes no value', () => {
       useForm(range, { initialValues: { start: 2, end: 1 }, validationMode: 'blur' }),
     );
 
-    act(() => result.current.setFieldTouched('range' as never, true, true));
+    act(() => result.current.setFieldTouched('range', true, true));
 
     expect(result.current.touched).toEqual({ range: true });
     expect(result.current.getFieldError('range' as never)).toBe('End before start');
