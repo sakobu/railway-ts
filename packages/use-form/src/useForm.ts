@@ -655,8 +655,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     [validatorOrSchema],
   );
 
-  // What the schema says of its fields. A railway schema says what it is made of. Any other schema says nothing, and
-  // the form then takes every path as it did before it could ask.
+  // What the schema says of its fields. A railway schema says what it is made of, so a write to a field it doesn't have
+  // is refused. Any other schema says nothing, so no write is refused for what the schema says. What doesn't come from
+  // the schema holds with every schema: a write with a path that names no field is ignored, and so are an array
+  // helper's call on a field that holds no list or with an index that is no index, and setValues given no object of
+  // values; and a path is read and written as the object's own keys.
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
   // The lines this form has logged, so each is logged once. A refused write is keyed by its path's segments (lineKey).

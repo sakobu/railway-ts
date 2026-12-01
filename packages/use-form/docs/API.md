@@ -892,16 +892,20 @@ const schema = S.chain(
   S.refineAt('confirm', (v) => v.password === v.confirm, 'Passwords must match'),
 );
 
-// In a fieldset that owns both inputs — error becomes visible once any
-// descendant of `confirm` is touched (or `confirm` itself, for a leaf).
+// In a fieldset that owns both inputs: before a submit, in `submit`, `blur` or
+// `live` mode without auto-save, the error shows once `confirm`, or any field
+// below it, is touched. Once a submit was attempted, in `mount` mode, or with
+// `autoSave` on, it shows as soon as the form has it.
 {form.getFieldError('confirm') && <p className="err">{form.getFieldError('confirm')}</p>}
 ```
 
 The descendant scan uses a path-prefix check that guards against sibling
 collisions — `r2` does not match a touch on `r20`. `getFieldError` never
 aggregates _across_ paths: it only returns an error attached at the queried
-path, gated on touch of the path or any of its descendants, or, for a
-field-validator error, of a field its check read.
+path. Once a submit was attempted, in `mount` mode, or with `autoSave` on, it
+returns that error as soon as the form has it. Otherwise the error waits for a
+touch of the path or any of its descendants, or, for a field-validator error,
+of a field its check read.
 
 ### getFieldId
 
