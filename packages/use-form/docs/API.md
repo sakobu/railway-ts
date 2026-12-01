@@ -140,7 +140,7 @@ initialValues: {
 
 The form follows new `initialValues`, such as a refetched record:
 
-- With no unsaved edits, the form shows the new values in the same render. Its errors then describe them: it re-validates in `live` and `mount` modes, in `blur` mode once a field was blurred, after a submit attempt, and whenever errors already show. A mode that wouldn't have validated yet still doesn't. Field validators follow the edit rules, since the follow changes the values as an edit does ([`fieldValidators`](#fieldvalidators)): an error whose values it changed drops, in `live` mode each validator whose field or listed field it changed runs again, and a check of values it left as they were keeps running and lands.
+- With no unsaved edits, the form shows the new values in the same render. Its errors then describe them, as the mode says, here and wherever else the form follows a version (below): it re-validates in `live` and `mount` modes, in `blur` mode once a field was touched, after a submit attempt, and whenever errors already show or are being checked. A mode that wouldn't have validated yet still doesn't. An auto-save's save is no submit attempt, so it doesn't change that: in `submit` mode, and in `blur` mode with no field touched, a valid form that has only saved quietly shows the errors of a record that arrives once the next edit is checked, as for the record it started with. `mount` mode shows a record's errors as it arrives. Field validators follow the edit rules, since the follow changes the values as an edit does ([`fieldValidators`](#fieldvalidators)): an error whose values it changed drops, in `live` mode each validator whose field or listed field it changed runs again, and a check of values it left as they were keeps running and lands.
 - With edits, they stay, and [`isStale`](#isstale) reports that a newer version arrived. An edit that undoes every unsaved edit leaves none, so the form then shows the latest version, as a form with no edits does.
 - Values that equal the latest `initialValues` count as having no edits, so the next version is followed. That covers a save made outside `onSubmit` whose record is passed back in, a wrapper that feeds the values back as `initialValues`, and typing that matches the latest version. The form doesn't see a save made outside `onSubmit`, though: when the server changes the record, for example by trimming a value, the form keeps the typed values and shows `isStale`. In an edit form, save in `onSubmit`. While `isSubmitting`, matching values still count as edits: the version may be an optimistic write that a failed save rolls back.
 - New values are compared by content, so an inline object is fine. After a successful save, the saved record passed back in is followed. Pass [`savedValues`](#savedvalues) so the form knows which version is the save's answer. Without it, the form takes a version that arrived during the save, or else the next one, for the answer, so:
@@ -371,9 +371,9 @@ const form = useForm(contactSchema, {
 Type: `boolean | AutoSaveOptions`
 Optional, Default: off
 
-Saves the form on its own as the user edits, with the submission a Save click runs ([`handleSubmit`](#handlesubmit)), except that its saves aren't submit attempts: they don't raise [`submitCount`](#submitcount) or mark fields touched. `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
+Saves the form on its own as the user edits, with the submission a Save click runs ([`handleSubmit`](#handlesubmit)), except that its saves aren't submit attempts: they don't raise [`submitCount`](#submitcount), and they mark no field touched apart from those a failed save places an error on, which it marks as [`setServerErrors`](#setservererrors) does. `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
 
-While it is on, [`getFieldError`](#getfielderror) shows every error as soon as it exists, as in `mount` mode. A form that saves on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit.
+While it is on, [`getFieldError`](#getfielderror) shows every error as soon as it exists, as in `mount` mode. A form that saves on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit. An error a failed save placed on a field stays shown, since that field is marked.
 
 It saves the current values once all of these hold: they have unsaved edits, they haven't gone out already, `delay` ms have passed since they last changed, the form's latest schema check passed them and the form shows them valid, the form isn't stale, and no submission is running. Whichever comes true last, it saves then. Switching off a field validator, or `clearServerErrors()`, is enough to send values their errors held. Values the schema rejected aren't sent, even with no error shown, until a later check passes them.
 
@@ -384,6 +384,8 @@ It pauses while `isStale` is true, and sends the edits made meanwhile once that 
 A Save click that is running holds it. Once that Save settles, auto-save decides again, and skips the values the Save just sent. A Save click while auto-save is saving the same values shares that save, and counts as a submit attempt at the click.
 
 In `blur`, `submit` and `mount` modes it checks the schema once the delay ends. Field validators run in the save itself.
+
+A record that arrives, as new `initialValues` or as a save's answer, is checked as the mode says (see [`initialValues`](#initialvalues)), and its saves don't change that, since they aren't submit attempts. So in `submit` mode, and in `blur` mode with no field touched, the errors of a record that arrives show once the next edit is checked. In `live` and `mount` modes they show as it arrives.
 
 It saves only values that differ from `initialValues` (`isDirty`). So pass what was saved back in as `initialValues`, as an edit form does with the saved record: `isDirty` then compares against what the server holds. With `initialValues` that never change, an edit back to them after an earlier save counts as clean and isn't saved, though the server still holds the earlier save.
 
@@ -439,7 +441,7 @@ form.touched.email; // true
 form.touched.password; // false
 ```
 
-A submit marks the fields the values hold then and the paths of the schema and server errors the form already has. `mount` mode marks the fields the values hold. An auto-save's save marks nothing. It isn't what decides whether an error shows once a submit was attempted, in `mount` mode, or with `autoSave` on: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list.
+A submit marks the fields the values hold then and the paths of the schema and server errors the form already has. `mount` mode marks the fields the values hold. An auto-save's save marks no field, apart from those a failed save places an error on: any failed save marks them, as [`setServerErrors`](#setservererrors) does. It isn't what decides whether an error shows once a submit was attempted, in `mount` mode, or with `autoSave` on: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list.
 
 ### errors
 
@@ -590,7 +592,7 @@ A server error stays visible until the user changes the field, even if client va
 
 Type: `number`
 
-The number of submit attempts: submissions the app asked for with [`handleSubmit()`](#handlesubmit), whether they passed or not, each counted as it starts. Calls that share a submission, as a double click does, count once. An auto-save's save doesn't count and marks no field touched, unless a `handleSubmit()` shares it while it runs: it then counts at that call. `resetForm()` and a `resetKey` change set it back to 0.
+The number of submit attempts: submissions the app asked for with [`handleSubmit()`](#handlesubmit), whether they passed or not, each counted as it starts. Calls that share a submission, as a double click does, count once. An auto-save's save doesn't count, unless a `handleSubmit()` shares it while it runs: it then counts at that call. It marks no field touched either, apart from those a failed save places an error on (see [`touched`](#touched)). `resetForm()` and a `resetKey` change set it back to 0.
 Useful in `submit` mode for patterns like `submitCount === 0 || form.isValid`. Once it is above 0, [`getFieldError`](#getfielderror) shows every error.
 
 ```typescript

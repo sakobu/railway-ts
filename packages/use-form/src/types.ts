@@ -85,9 +85,10 @@ export interface FormState<TValues extends Record<string, unknown>> {
    * A field is marked as touched when it loses focus (onBlur) or when the user
    * changes its value, depending on the validation mode. A submit marks the fields the
    * values hold then and the paths of the schema and server errors the form already has,
-   * and `mount` mode marks the fields the values hold. An auto-save's save marks nothing.
-   * It isn't what decides whether an error shows once a submit was attempted, in `mount`
-   * mode, or while `autoSave` is on: `getFieldError` then shows every error.
+   * and `mount` mode marks the fields the values hold. An auto-save's save marks no field,
+   * apart from those a failed save places an error on, which any failed save marks, as
+   * `setServerErrors` does. It isn't what decides whether an error shows once a submit was
+   * attempted, in `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -263,7 +264,10 @@ export type ChecksState = {
  * form's, not their number.
  */
 export type FollowChecks = {
-  /** Whether it asks for a check: as the mode calls for, or since the form validated, showed errors or was checking */
+  /**
+   * Whether it asks for a check: as the mode calls for, once a field was touched in `blur` mode, after a submit attempt,
+   * which an auto-save's save is not, or while errors show or a check runs
+   */
   readonly check: boolean;
   /**
    * The paths whose value it changed (`changedPaths`), whose validators it re-checks as an edit does: in `live` mode
@@ -329,6 +333,11 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * edits keeps them, and `isStale` reports that a newer version arrived. Values that equal the latest
    * `initialValues` count as having no edits, except while `isSubmitting`, when the version may be an
    * optimistic write.
+   *
+   * A record the form follows is checked as the mode says: in `live` and `mount` modes, in `blur` mode once a
+   * field was touched, after a submit attempt, and while errors show or a check runs. An auto-save's save is no
+   * submit attempt, so a form that has only saved quietly shows a record's errors in `submit` mode, and in `blur`
+   * mode with no field touched, once the next edit is checked.
    *
    * New values are compared by content, so an inline object is fine as long as it's built from the same
    * data the same way on every render.
@@ -423,7 +432,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
 
   /**
    * Saves the form on its own as the user edits, with the submission a Save click (`handleSubmit`) runs, except that
-   * its saves aren't submit attempts: they don't raise `submitCount` or mark fields touched. Off by default.
+   * its saves aren't submit attempts: they don't raise `submitCount`, and mark no field touched apart from those a
+   * failed save places an error on, as `setServerErrors` marks them. Off by default.
    * `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
    *
    * 1. It saves the current values as soon as the last of these holds: they have unsaved edits, they haven't gone out
@@ -452,6 +462,11 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * 9. While it is on, `getFieldError` shows every error as soon as it exists, as in `mount` mode. A form that saves
    *    on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched
    *    off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit.
+   *    An error a failed save placed on a field stays shown, since that field is marked.
+   * 10. A record that arrives, as new `initialValues` or as a save's answer, is checked as the mode says, and its
+   *    saves don't change that, since they aren't submit attempts. So in `submit` mode, and in `blur` mode with no
+   *    field touched, the errors of a record that arrives show once the next edit is checked. In `live` and `mount`
+   *    modes they show as it arrives.
    *
    * @example
    * // Saves half a second after the user stops typing. The saved record comes back as initialValues.
@@ -476,7 +491,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *   new `initialValues` or `resetKey` changes. No validation on change/blur. Every error shows from the start.
    *   Best for displaying an existing record with validation errors visible upfront.
    *
-   * - **"submit"**: Validate only when the form is submitted. Mark all fields as touched on submit. From then on every error shows.
+   * - **"submit"**: Validate only when the form is submitted. A submit marks touched the fields the values hold and the
+   *   paths of the schema and server errors the form already has. From then on every error shows.
    *   Best for simple forms where you want minimal interruption during data entry.
    *
    * @default "live"
@@ -1502,7 +1518,8 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Record of which fields have been interacted with by the user. A submit marks the fields the values hold then and
    * the paths of the schema and server errors the form already has, and `mount` mode marks the fields the values hold.
-   * An auto-save's save marks nothing. It isn't what decides whether an error shows once a submit was attempted, in
+   * An auto-save's save marks no field, apart from those a failed save places an error on, which any failed save
+   * marks, as `setServerErrors` does. It isn't what decides whether an error shows once a submit was attempted, in
    * `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
    */
   touched: Readonly<Record<FieldPath, boolean>>;

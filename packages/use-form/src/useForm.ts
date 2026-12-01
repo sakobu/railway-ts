@@ -1169,9 +1169,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * the schema errors at the paths it changed. A follow drops every server error. A check whose inputs it left as they
    * were keeps running.
    *
-   * It asks for a schema check when the mode calls for it, when the form has validated before (a blurred field in
+   * It asks for a schema check when the mode calls for it, when the form has validated before (a touched field in
    * `blur` mode, a submit attempt in any mode), or when errors were shown or still being checked. A mode that wouldn't
-   * have validated yet still doesn't. In `live` mode the check reaches each path the follow changed
+   * have validated yet still doesn't. An auto-save's save is no submit attempt, so it doesn't count here: in `submit`
+   * mode, and in `blur` mode with no field touched, a form that has only saved quietly doesn't check a record it
+   * follows, and its errors wait for the next edit's check. In `live` mode the check reaches each path the follow changed
    * ({@link changedPaths}), so it re-runs the validators whose inputs it changed, as an edit of them would.
    *
    * @param prev - The state before the follow
@@ -2045,7 +2047,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // The form shows every error it has once the app attempted a submit, until a reset, always in `mount` mode, and
   // always while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody sees stops it
   // saving. An auto-save's own save is no submit attempt (countAttempt), so once auto-save is switched off, an error
-  // waits for a touch again unless the app attempted a submit. Otherwise an error waits for a touch. No list of
+  // waits for a touch again unless the app attempted a submit: one a failed save placed is on a field it marked, and
+  // stays shown. Otherwise an error waits for a touch. No list of
   // touched fields decides it when every error shows, so one shows on a field the values didn't hold when the submit
   // ran, or that only came to exist later, with any schema.
   const showsEveryError = validateOnMount || autoSaveOn || formState.submitCount > 0;

@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 
+import { err, ok, type Result } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { z } from 'zod';
@@ -284,8 +285,16 @@ describe('with auto-save on, every error shows from the start', () => {
   /** Short enough to wait for a save. */
   const saveDelay = 20;
 
-  const renderAutoSave = (schema: Schema, validationMode: ValidationMode, delay = noSaveDelay) => {
-    const onSubmit = mock(() => {});
+  const renderAutoSave = (
+    schema: Schema,
+    validationMode: ValidationMode,
+    delay = noSaveDelay,
+    answer?: S.ValidationError[],
+  ) => {
+    // Saves, or with an answer, fails with it, as a server that rejects the save does
+    const onSubmit = mock((values: Values): Promise<Result<Values, S.ValidationError[]>> =>
+      Promise.resolve(answer === undefined ? ok(values) : err(answer)),
+    );
     const rendered = renderHook(
       ({ autoSave }: { autoSave: boolean }) =>
         useForm(schema, { initialValues: valid, validationMode, onSubmit, ...(autoSave && { autoSave: { delay } }) }),
@@ -379,6 +388,25 @@ describe('with auto-save on, every error shows from the start', () => {
       expect(onSubmit).toHaveBeenCalledTimes(1);
       expect(result.current.submitCount).toBe(0);
       expect(result.current.errors['address.city']).toBe(error);
+      expect(cityError(result)).toBeUndefined();
+    });
+
+    test('a quiet save that fails marks the field its error is on, and that error stays shown once auto-save is off', async () => {
+      const { result, rerender, onSubmit } = renderAutoSave(schema, 'live', saveDelay, [
+        { path: ['rows'], message: 'Too many rows' },
+      ]);
+      await quietSave(result, onSubmit);
+
+      // Marked as setServerErrors marks one. The save is still no submit attempt.
+      expect(result.current.submitCount).toBe(0);
+      expect(result.current.touched).toEqual({ name: true, rows: true });
+
+      await typeZip(result);
+      expect(result.current.errors['address.city']).toBeDefined();
+      rerender({ autoSave: false });
+
+      expect(result.current.getFieldError('rows')).toBe('Too many rows');
+      // An error on a field nobody touched waits for a touch
       expect(cityError(result)).toBeUndefined();
     });
   });

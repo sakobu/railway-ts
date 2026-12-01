@@ -185,7 +185,7 @@ const form = useForm(validator, {
 
 ## Step 5: Submission and Server Errors
 
-When the user submits, `handleSubmit` validates the form, marks all fields as touched, and calls your `onSubmit` callback if validation passes. From then on `getFieldError` shows every error as soon as it exists, also on a field added since. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
+When the user submits, `handleSubmit` marks touched the fields the values hold and the paths of the schema and server errors the form already has, validates the form, and calls your `onSubmit` callback if validation passes. From then on `getFieldError` shows every error as soon as it exists, also on a field added since. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
 
 ```tsx
 import { err, ok } from '@railway-ts/pipelines/result';

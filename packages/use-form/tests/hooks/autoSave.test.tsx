@@ -546,6 +546,143 @@ describe('autoSave', () => {
     });
   });
 
+  // A record that arrives is checked as the mode says, and an auto-save's save, no submit attempt, doesn't change that:
+  // in submit mode, and in blur mode with no field touched, a valid form that saved quietly doesn't check a record
+  // that arrives, and its errors wait for the next edit, as the record the form started with does. The form follows a
+  // record in three places, each driven here.
+  describe('a record that arrives after a quiet save', () => {
+    type Mode = NonNullable<FormOptions<UserForm>['validationMode']>;
+
+    /** The record that arrives: its required name is empty. */
+    const arriving: UserForm = { ...initial, name: '' };
+
+    /** An auto-save form in `mode`, whose schema records its checks. */
+    const renderIn = (mode: Mode, onSubmit: FormOptions<UserForm>['onSubmit']) => {
+      const schema = recordingUserSchema();
+      return { schema, ...renderAutoSaveForm(onSubmit, delay, { validationMode: mode }, schema) };
+    };
+    type Rendered = ReturnType<typeof renderIn>;
+    type Form = Rendered['result']['current'];
+
+    const arrive = ({ rerender }: Rendered, mode: Mode): void => {
+      rerender({ values: arriving, options: { validationMode: mode } });
+    };
+
+    /**
+     * The three ways the form follows a record. Each saves a valid edit quietly, runs `showError` just before the
+     * record arrives, and resolves once the form follows it, with the schema's checks counted before it arrived.
+     */
+    const ways: [string, (mode: Mode, showError: (form: Form) => void) => Promise<Rendered & { checks: number }>][] = [
+      [
+        'as new initialValues, with no unsaved edits',
+        async (mode, showError) => {
+          const onSubmit = saving();
+          const form = renderIn(mode, onSubmit);
+          act(() => {
+            form.result.current.setFieldValue('name', 'Jane');
+          });
+          await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+          await act(async () => {});
+
+          act(() => showError(form.result.current));
+          const checks = form.schema.mock.calls.length;
+          arrive(form, mode);
+          await act(async () => {});
+          return { ...form, checks };
+        },
+      ],
+      [
+        'during the save, followed when it succeeds',
+        async (mode, showError) => {
+          const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
+          const form = renderIn(mode, onSubmit);
+          act(() => {
+            form.result.current.setFieldValue('name', 'Jane');
+          });
+          await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+
+          act(() => showError(form.result.current));
+          const checks = form.schema.mock.calls.length;
+          arrive(form, mode);
+          expect(form.result.current.values.name).toBe('Jane');
+          await act(async () => {
+            saves[0]!.resolve(undefined);
+            await nextTask();
+          });
+          return { ...form, checks };
+        },
+      ],
+      [
+        'under an unsaved edit, followed when an edit undoes it',
+        async (mode, showError) => {
+          const onSubmit = saving();
+          const form = renderIn(mode, onSubmit);
+          act(() => {
+            form.result.current.setFieldValue('name', 'Jane');
+          });
+          await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+          await act(async () => {});
+          act(() => {
+            form.result.current.setFieldValue('name', 'Janet');
+          });
+
+          act(() => showError(form.result.current));
+          const checks = form.schema.mock.calls.length;
+          arrive(form, mode);
+          expect(form.result.current.values.name).toBe('Janet');
+          act(() => {
+            form.result.current.setFieldValue('name', 'Jane');
+          });
+          await act(async () => {});
+          return { ...form, checks };
+        },
+      ],
+    ];
+
+    const noError = (): void => {};
+    const serverError = (form: Form): void => {
+      form.setServerErrors([{ path: ['email'], message: 'Taken' }]);
+    };
+
+    describe.each(ways)('that arrives %s', (_name, follow) => {
+      test.each(['submit', 'blur'] as const)(
+        '%s mode, nothing touched: no check is asked for, and no error exists until the next edit',
+        async (mode) => {
+          const { result, schema, checks } = await follow(mode, noError);
+          expect(result.current.values).toEqual(arriving);
+          expect(result.current.touched).toEqual({});
+
+          await sleep(3 * delay);
+          expect(schema).toHaveBeenCalledTimes(checks);
+          expect(result.current.errors).toEqual({});
+
+          act(() => {
+            result.current.setFieldValue('age', 30);
+          });
+          await sleep(3 * delay);
+          // Auto-save's own check of the edit
+          expect(result.current.errors.name).toBe('Name is required');
+        },
+      );
+
+      test.each(['live', 'mount'] as const)('%s mode: the error exists at once', async (mode) => {
+        const { result } = await follow(mode, noError);
+
+        expect(result.current.values).toEqual(arriving);
+        expect(result.current.errors.name).toBe('Name is required');
+      });
+
+      test('submit mode, with an error showing before it arrived: it is checked', async () => {
+        const { result, schema, checks } = await follow('submit', serverError);
+
+        expect(result.current.values).toEqual(arriving);
+        expect(schema).toHaveBeenCalledTimes(checks + 1);
+        // The follow dropped the server error, and the check found the record's
+        expect(result.current.errors).toEqual({ name: 'Name is required' });
+      });
+    });
+  });
+
   describe('its own check', () => {
     test('an edit made without validation is checked, then saved', async () => {
       const onSubmit = saving();
