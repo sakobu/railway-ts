@@ -441,6 +441,11 @@ describe('withParts', () => {
 
     test.each<[string, S.SchemaParts, readonly string[]]>([
       ['object', { kind: 'object', fields: { a: item }, strict: true }, ['kind', 'fields', 'strict']],
+      [
+        'object that isn’t strict',
+        { kind: 'object', fields: { a: item }, strict: false },
+        ['kind', 'fields', 'strict'],
+      ],
       ['array', { kind: 'array', item }, ['kind', 'item']],
       ['array with a length', { kind: 'array', item, length: 2 }, ['kind', 'item', 'length']],
       ['tuple', { kind: 'tuple', items: [item] }, ['kind', 'items']],
@@ -456,10 +461,11 @@ describe('withParts', () => {
       ['wrapper', { kind: 'wrapper', inner: item }, ['kind', 'inner']],
       ['chain', { kind: 'chain', steps: [item] }, ['kind', 'steps']],
       ['value', { kind: 'value' }, ['kind']],
-    ])('%s: a key that is no part of the kind isn’t recorded', (_name, parts, keys) => {
+    ])('%s: each member is recorded as given, and a key that is no part of the kind isn’t', (_name, parts, keys) => {
       const withNote = { ...parts, note: 1 };
 
       const said = S.partsOf(S.withParts(item, withNote));
+      expect(said).toEqual(parts);
       expect(said === undefined ? undefined : Object.keys(said)).toEqual([...keys]);
     });
   });
