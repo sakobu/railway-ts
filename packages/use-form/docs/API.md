@@ -646,7 +646,7 @@ An all-digit segment is an index where the values hold a list, and the key itsel
 
 **A field the schema doesn't have.** With a railway schema, a write to a path the schema says it has no field at is refused: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: the schema has no field "<path>", so the write was ignored.` once per path. That covers a key no object lists (`'emial'`), anything below a field that holds one value (`'email.first'`), a segment under a list that isn't an index (`'addresses.first'`), a tuple index past its end, and an index at or past the length of a `tupleOf` list. A field under an object that isn't there yet, and an item of an `array()` list at any index, are fields the schema has. The bindings and the array helpers write through `setFieldValue` and `setFieldTouched`, so they follow. See [what a railway schema adds](#validator) for the schemas this doesn't apply to.
 
-**An empty path.** A write with an empty path (`''`, or `'.'`, which has no segment) names no field, so `setFieldValue`, `setFieldTouched` and the array helpers that change a list ignore it with every schema: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: a write needs a field path, so the write was ignored.` once. A path that isn't a string, which the types reject but untyped code can pass, is taken as an empty path everywhere: a write with one is ignored and logged the same way, under the same "once", and a read with one, such as `getFieldError`, a binding or the array helpers, doesn't throw.
+**An empty path.** A write with an empty path (`''`, or `'.'`, which has no segment) names no field, so `setFieldValue`, `setFieldTouched` and the array helpers that change a list ignore it with every schema: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: a write needs a field path, so the write was ignored.` once. A path that isn't a string, which the types reject but untyped code can pass, is taken as an empty path everywhere: a write with one is ignored and logged the same way, under the same "once". A read with a path that names no field, either kind, reads as a field that isn't there: a binding's value is empty, a checkbox or switch unchecked, a select or radio has nothing selected, `getFieldError` gives `undefined`, and an array helper's `values` is `[]`. The item bindings of such an array helper name no field either, so they read blank and their writes are ignored and logged as above, never written to a field named `0`. A binding's `id` and `name`, and `getFieldId`, give back the path as given.
 
 ### setFieldTouched
 
@@ -1245,7 +1245,7 @@ arrayHelpers<TField extends keyof TValues & string>(
 
 **Returns:** `ArrayHelpers` object with methods and field binding helpers.
 
-The helpers that change the list (`push`, `insert`, `remove`, `swap` and `replace`) take a field with nothing in it, one that is missing, `null` or `''`, as an empty list. On a field that holds anything else, such as a number (`0` included), a boolean (`false` included), an object or a string with text, they change nothing and log once per path, with every schema: `useForm: "<path>" holds no list, so the write was ignored.`
+The helpers that change the list (`push`, `insert`, `remove`, `swap` and `replace`) take a field with nothing in it, one that is missing, `null` or `''`, as an empty list. On a field that holds anything else, such as a number (`0` included), a boolean (`false` included), an object or a string with text, they change nothing and log once per path, with every schema: `useForm: "<path>" holds no list, so the write was ignored.` Their `values` is always a list: `[]` when the field holds no list.
 
 **Example:**
 
@@ -1259,7 +1259,7 @@ const helpers = form.arrayHelpers('contacts');
 
 Type: `TItem[]`
 
-Current array values.
+Current array values. Always a list: `[]` when the field holds no list (missing, `null`, or any other value), or when its path names no field.
 
 ```typescript
 helpers.values; // [{ name: "John", email: "john@example.com" }, ...]

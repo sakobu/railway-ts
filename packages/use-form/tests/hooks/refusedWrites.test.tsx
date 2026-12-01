@@ -63,6 +63,12 @@ const renderForm = (validationMode: 'live' | 'blur' = 'live') => {
   return { result, run, onFieldChange };
 };
 
+/** The same form as renderForm's, with a validator of your own around the schema, which says nothing. */
+const renderSilentForm = () => renderHook(() => useForm((value: unknown) => schema(value), { initialValues }));
+
+/** A change event with the given target, as a binding's onChange takes it. */
+const change = (target: Record<string, unknown>) => ({ target }) as never;
+
 /**
  * A form whose `list` field the schema says is a list that may be left empty, as an empty optional field is, started
  * from any object, so `list` may hold anything.
@@ -294,7 +300,6 @@ describe('a write to a field the schema doesn’t have', () => {
 });
 
 describe('every member that writes follows', () => {
-  const change = (target: Record<string, unknown>) => ({ target }) as never;
   type Form = ReturnType<typeof renderForm>['result']['current'];
   const nope = 'nope' as never;
 
@@ -568,9 +573,6 @@ describe('a write with an empty path', () => {
 describe('a path that isn’t a string, which only untyped code passes', () => {
   // It names no field, so the form takes it as an empty path. The form's types reject such a path.
   const notStrings: readonly unknown[] = [undefined, null, 0, {}];
-  const change = (target: Record<string, unknown>) => ({ target }) as never;
-  /** The same form as renderForm's, with a validator of your own around the schema, which says nothing. */
-  const renderSilentForm = () => renderHook(() => useForm((value: unknown) => schema(value), { initialValues }));
 
   test.each([undefined, null, 0, {}])(
     'getFieldProps and arrayHelpers read %p as no path, and the form renders',
@@ -657,7 +659,7 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
 
       for (const path of notStrings) {
         const helpers = () => result.current.arrayHelpers(path as never);
-        expect<unknown>(helpers().values).toBe(result.current.arrayHelpers('' as never).values);
+        expect<unknown>(helpers().values).toEqual([]);
         expect(helpers().getFieldError(0, 'label' as never)).toBeUndefined();
         for (const [, write] of listWrites) act(() => write(helpers(), 'x'));
         act(() =>
@@ -706,7 +708,87 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
   });
 });
 
+describe('a read with a path that names no field reads as a field that isn’t there', () => {
+  // No segment, or not a string. The form's types reject the last.
+  const noField: readonly unknown[] = ['', '.', undefined];
+  type Form = ReturnType<typeof renderForm>['result']['current'];
+  /** What a binding reads: its props without the handlers, and without the id and name, which echo the path given. */
+  const readOf = (props: object) =>
+    Object.fromEntries(
+      Object.entries(props).filter(([key, value]) => typeof value !== 'function' && key !== 'id' && key !== 'name'),
+    );
+
+  test.each<[string, (form: Form, path: never) => object]>([
+    ['getFieldProps', (form, path) => form.getFieldProps(path)],
+    ['getSelectFieldProps', (form, path) => form.getSelectFieldProps(path)],
+    ['getCheckboxProps', (form, path) => form.getCheckboxProps(path)],
+    ['getSwitchProps', (form, path) => form.getSwitchProps(path)],
+    ['getSliderProps', (form, path) => form.getSliderProps(path)],
+    ['getCheckboxGroupOptionProps', (form, path) => form.getCheckboxGroupOptionProps(path, 'a')],
+    ['getFileFieldProps', (form, path) => form.getFileFieldProps(path)],
+    ['getRadioGroupOptionProps', (form, path) => form.getRadioGroupOptionProps(path, 'a')],
+  ])('%s reads as for a field the values don’t hold', (_name, bind) => {
+    const { result } = renderForm();
+    const missing = readOf(bind(result.current, 'nope' as never));
+
+    for (const path of noField) expect([path, readOf(bind(result.current, path as never))]).toEqual([path, missing]);
+  });
+
+  test('getFieldError reads no error there', () => {
+    const { result } = renderForm();
+
+    for (const path of noField) expect(result.current.getFieldError(path as never)).toBeUndefined();
+  });
+
+  test('an array helper’s values is an empty list', () => {
+    const { result } = renderForm();
+
+    for (const path of noField) expect([path, result.current.arrayHelpers(path as never).values]).toEqual([path, []]);
+  });
+
+  test('the item bindings of such an array helper read blank, and their writes change nothing and log once', () => {
+    for (const render of [renderForm, renderSilentForm]) {
+      consoleError.mockClear();
+      const { result } = render();
+      const before = result.current.values;
+      const missing = readOf(result.current.getFieldProps('nope' as never));
+
+      for (const path of noField) {
+        const helpers = () => result.current.arrayHelpers(path as never);
+        expect([path, readOf(helpers().getFieldProps(0, 'label' as never))]).toEqual([path, missing]);
+        expect(helpers().getCheckboxProps(0, 'label' as never).checked).toBe(false);
+        act(() =>
+          helpers()
+            .getFieldProps(0, 'label' as never)
+            .onChange(change({ value: 'x' })),
+        );
+        act(() =>
+          helpers()
+            .getFieldProps(0, 'label' as never)
+            .onBlur(),
+        );
+      }
+
+      // Not written to a top-level field named 0, as `.0.label` would spell it
+      expect(result.current.values).toBe(before);
+      expect(Object.hasOwn(result.current.values, '0')).toBe(false);
+      expect(result.current.touched).toEqual({});
+      expect(consoleError.mock.calls).toEqual([[empty]]);
+    }
+  });
+});
+
 describe('an array helper on a field that holds no list', () => {
+  test('its values is an empty list, whatever the field holds instead', () => {
+    for (const render of [renderList, renderSilentList]) {
+      for (const held of [30, 'abc', { a: 1 }, 0, false, '', null]) {
+        const { result } = render({ list: held });
+
+        expect([held, result.current.arrayHelpers('list').values]).toEqual([held, []]);
+      }
+    }
+  });
+
   const noList = (path: string): string => `useForm: "${path}" holds no list, so the write was ignored.`;
 
   test.each(listWrites)(

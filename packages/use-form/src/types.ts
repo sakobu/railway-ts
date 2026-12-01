@@ -1111,7 +1111,8 @@ export type GetArrayItemType<TValues extends Record<string, unknown>, TField ext
  */
 export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPaths<TItem>> {
   /**
-   * Current array values. Use this to iterate over items when rendering.
+   * Current array values. Use this to iterate over items when rendering. Always a list: `[]` when the field holds no
+   * list, or when its path names no field.
    *
    * @example
    * helpers.values.map((item, index) => (
@@ -1838,7 +1839,8 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * Returns helper functions for managing array fields — add, remove, reorder, and bind HTML elements to items.
    * The helpers that change the list take a field with nothing in it, one that is missing, `null` or `''`, as an empty
    * list. On a field that holds anything else, `0` and `false` included, they change nothing and log once per path:
-   * `useForm: "<path>" holds no list, so the write was ignored.`
+   * `useForm: "<path>" holds no list, so the write was ignored.` `values` is always a list: `[]` when the field holds
+   * no list.
    *
    * @example
    * const helpers = form.arrayHelpers("contacts");

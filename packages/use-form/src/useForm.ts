@@ -2508,9 +2508,13 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         return undefined;
       };
 
+      // The list the field holds in this render, or an empty one when it holds anything else, so `values` is always a
+      // list. Its items are typed as the field's, as the form's values are.
+      const held = getValueByPath<TValues, TItem[]>(formState.values, field);
+
       return createArrayHelpers<TItem, ExtractFieldPaths<TItem>>(
         field,
-        getValueByPath<TValues, TItem[]>(formState.values, field) || [],
+        Array.isArray(held) ? held : [],
         listForWrite,
         setFieldValue,
         getFieldPropsAtPath,

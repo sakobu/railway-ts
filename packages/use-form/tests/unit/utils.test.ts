@@ -78,15 +78,11 @@ describe('getValueByPath', () => {
     expect(getValueByPath(obj, 'user.name')).toBeUndefined();
   });
 
-  test('handles empty path', () => {
-    const obj = { name: 'John' };
-    expect(getValueByPath<typeof obj, typeof obj>(obj, '')).toEqual(obj);
-  });
-
-  test('a path that isn’t a string, which only untyped code passes, has no segment: the object itself is read', () => {
+  test('a path that names no field reads as a field that isn’t there: no segment, or not a string', () => {
     const obj = { name: 'John' };
 
-    for (const path of [undefined, null, 0]) expect(getValueByPath(obj, path as never)).toBe(obj);
+    // A path that isn't a string only comes from untyped code
+    for (const path of ['', '.', undefined, null, 0, {}]) expect(getValueByPath(obj, path as never)).toBeUndefined();
   });
 
   test.each(['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'name.constructor', 'list.constructor'])(

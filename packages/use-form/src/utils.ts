@@ -41,8 +41,8 @@ const define = (container: Container, key: string | number, value: unknown): voi
  * lookups using either "r1.0" or "r1[0]" resolve to the same entry once normalized.
  *
  * Every path the form is given goes through here first. A path that isn't a string, which only untyped code passes,
- * names no field: it is the empty path, so a write with one is refused as a write with `''` is, and a read finds
- * what `''` finds.
+ * names no field: it is the empty path, so a write with one is refused as a write with `''` is, and a read reads a
+ * field that isn't there, as one with `''` does.
  */
 export const normalizePath = (path: FieldPath): FieldPath =>
   typeof path === 'string' ? path.replace(/\[(\d+)\]/g, '.$1') : '';
@@ -99,7 +99,9 @@ export const mapAnswer = <T, U>(
 /**
  * Retrieves a value from a nested object using a path string.
  * Supports both dot notation for object properties and bracket notation for array indices.
- * Returns undefined if any part of the path doesn't exist.
+ * Returns undefined if any part of the path doesn't exist. A path that names no field, one with no segment such as
+ * `''` or `'.'`, or one that isn't a string, reads as a field that isn't there: undefined. Every binding and array
+ * helper reads the form's values through here, so each reads such a path as a missing field.
  *
  * Internally normalizes bracket notation to dot notation (e.g., "arr[0]" → "arr.0")
  * and traverses the object tree to find the value.
@@ -135,13 +137,20 @@ export const mapAnswer = <T, U>(
  * // Missing path returns undefined
  * const user = { name: "John" };
  * getValueByPath(user, "address.city"); // undefined
+ *
+ * @example
+ * // A path that names no field returns undefined, not the object
+ * getValueByPath({ name: "John" }, ""); // undefined
  */
 export const getValueByPath = <TObj extends Record<string, unknown>, TValue = unknown>(
   obj: TObj,
   path: FieldPath,
 ): TValue | undefined => {
+  // A path that names no field reads as a field that isn't there
+  const segments = pathSegments(path);
+  if (segments.length === 0) return undefined;
   let current: unknown = obj;
-  for (const part of pathSegments(path)) {
+  for (const part of segments) {
     current = readOwn(current, part);
   }
 

@@ -1,3 +1,5 @@
+import { pathSegments } from './utils';
+
 import type {
   ArrayHelpers,
   ExtractFieldPaths,
@@ -23,7 +25,8 @@ import type {
  * @template TFieldPaths - Union of valid field paths for the item type
  *
  * @param field - The path to the array field in the form
- * @param arrayValue - The field's array from the current render, exposed as `values`
+ * @param arrayValue - The field's array from the current render, exposed as `values`: an empty one when the field holds
+ *   no list
  * @param listForWrite - Reads the field's latest array. Each method that changes the array reads it when called,
  *   so it builds on changes made since the render, and changes nothing when there is none: undefined, for a path with
  *   no segment or a field that holds no list
@@ -65,10 +68,12 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   getFieldError: (field: string) => string | undefined,
   getFieldId: (field: string, optionValue?: string | number) => string,
 ): ArrayHelpers<TItem, TFieldPaths> => {
-  // The path of a field in an item. A list field or a sub-field that isn't a string, which only untyped code passes,
-  // names no field, and nothing below it is one either: the path is then empty, which the form takes as no path.
+  // The path of a field in an item. A list path that names no field (no segment, or not a string), or a sub-field that
+  // isn't a string, which only untyped code passes, leaves nothing below it that is a field: the path is then empty,
+  // which the form reads as a missing field and refuses to write. So `''` gives no `.0.label`, a top-level field `0`.
+  const namesField = pathSegments(field).length > 0;
   const pathAt = (index: number, subField: TFieldPaths): FieldPath =>
-    typeof field === 'string' && typeof subField === 'string' ? `${field}.${index}.${subField}` : '';
+    namesField && typeof subField === 'string' ? `${field}.${index}.${subField}` : '';
 
   return {
     /**
