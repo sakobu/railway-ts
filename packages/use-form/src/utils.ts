@@ -266,8 +266,7 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   let currNew: Container = result;
   let currOld: unknown = obj;
 
-  for (let i = 0; i < parts.length; i++) {
-    const segment = parts[i]!;
+  for (const [i, segment] of parts.entries()) {
     // Where the old container is a list, a segment is its index: all digits, or the write is dropped. Where it is a
     // plain object, a segment is its key. Below any other value, only a segment that isn't all digits writes.
     const inList = Array.isArray(currOld);
