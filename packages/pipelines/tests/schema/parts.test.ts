@@ -118,6 +118,12 @@ describe('partsOf', () => {
     expect(S.partsOf(undefined)).toBeUndefined();
   });
 
+  test('something that isn’t a function says nothing, even when it carries parts under the key', () => {
+    const key = Symbol.for('@railway-ts/pipelines/parts');
+
+    expect(S.partsOf(Object.defineProperty({}, key, { value: { kind: 'value' } }))).toBeUndefined();
+  });
+
   test('saying what it is changes nothing about how a validator runs', () => {
     const user = S.object({ name: S.required(S.string()), tags: S.array(S.string()) });
 
@@ -381,26 +387,78 @@ describe('withParts', () => {
     expect(S.partsOf(user)?.kind).toBe('object');
   });
 
-  test('an error thrown by a getter of the parts it is given reaches the caller', () => {
+  describe('an error thrown by a getter of the parts it is given reaches the caller, wherever the getter runs', () => {
     const item = S.string();
     const boom = new Error('boom');
-    class Broken {
-      readonly kind = 'array';
-      readonly item = item;
-      get length(): number {
-        throw boom;
+
+    test.each<[string, () => S.SchemaParts]>([
+      [
+        'the kind',
+        () => ({
+          get kind(): 'value' {
+            throw boom;
+          },
+        }),
+      ],
+      [
+        'a member: an array’s length',
+        () =>
+          new (class Broken {
+            readonly kind = 'array';
+            readonly item = item;
+            get length(): number {
+              throw boom;
+            }
+          })(),
+      ],
+      [
+        'a field of the fields record',
+        () => ({
+          kind: 'object',
+          fields: {
+            get a(): S.Validator<unknown, string> {
+              throw boom;
+            },
+          },
+          strict: true,
+        }),
+      ],
+      [
+        'a variant of the variants record',
+        () => ({
+          kind: 'discriminatedUnion',
+          field: 'k',
+          variants: {
+            get a(): S.Validator<unknown, string> {
+              throw boom;
+            },
+          },
+        }),
+      ],
+      [
+        'an item of a tuple’s items',
+        () => {
+          const items: S.Validator<unknown, string>[] = [item];
+          Object.defineProperty(items, 0, {
+            get() {
+              throw boom;
+            },
+          });
+          return { kind: 'tuple', items };
+        },
+      ],
+    ])('a getter of %s', (_name, parts) => {
+      const given = parts();
+
+      let thrown: unknown;
+      try {
+        S.withParts(item, given);
+      } catch (error) {
+        thrown = error;
       }
-    }
-    const parts: S.SchemaParts = new Broken();
 
-    let thrown: unknown;
-    try {
-      S.withParts(item, parts);
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBe(boom);
+      expect(thrown).toBe(boom);
+    });
   });
 
   test('an async validator stays async', async () => {
