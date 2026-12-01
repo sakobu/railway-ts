@@ -152,9 +152,8 @@ describe('a write to a field the schema doesn’t have', () => {
 
     act(() => result.current.setValues({ meta: cyclic, payload: { a: { nmae: 1 } } } as never, false));
 
-    const values = result.current.values as Record<string, unknown>;
-    expect(values['meta']).toBe(cyclic);
-    expect(values['payload']).toEqual({ a: { nmae: 1 } });
+    expect<unknown>(result.current.values.meta).toBe(cyclic);
+    expect<unknown>(result.current.values.payload).toEqual({ a: { nmae: 1 } });
     expect(consoleError).not.toHaveBeenCalled();
   });
 
@@ -514,6 +513,24 @@ describe('a write with an empty path', () => {
 
     expect(onFieldChange).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
+  });
+
+  test('its line is logged apart from the refused paths: no path suppresses it, and it suppresses none', () => {
+    // A path that spells the line, and an empty key, which setValues refuses as a key like any other
+    const emptyFirst = renderHook(() => useForm(schema, { initialValues }));
+    act(() => emptyFirst.result.current.setFieldValue('', 'x'));
+    act(() => emptyFirst.result.current.setFieldValue(empty, 'x'));
+    act(() => emptyFirst.result.current.setValues({ '': 1 } as never, false));
+
+    expect(consoleError.mock.calls).toEqual([[empty], [refusal(empty)], [refusal('')]]);
+
+    consoleError.mockClear();
+    const pathFirst = renderHook(() => useForm(schema, { initialValues }));
+    act(() => pathFirst.result.current.setFieldValue(empty, 'x'));
+    act(() => pathFirst.result.current.setValues({ '': 1 } as never, false));
+    act(() => pathFirst.result.current.setFieldValue('', 'x'));
+
+    expect(consoleError.mock.calls).toEqual([[refusal(empty)], [refusal('')], [empty]]);
   });
 
   test.each(listWrites)('arrayHelpers("").%s changes nothing and logs the same line, once per form', (_name, write) => {

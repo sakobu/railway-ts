@@ -115,6 +115,13 @@ describe('getValueByPath', () => {
     expect(getValueByPath(values, 'when')).toBe(values.when);
   });
 
+  test('an own key of a function the values hold is read as it was, and a key it only inherits reads as missing', () => {
+    const values = { fn: Object.assign(() => 'called', { extra: 'x' }) };
+
+    expect(getValueByPath(values, 'fn.extra')).toBe('x');
+    expect(getValueByPath(values, 'fn.call')).toBeUndefined();
+  });
+
   test('a list index, the length of a list and a character of a string are read as they were', () => {
     const values = { list: ['a', 'b'], text: 'abc' };
 
@@ -195,6 +202,14 @@ describe('setValueByPath', () => {
       expect(given).toEqual({ a: { keep: 1 } });
     },
   );
+
+  test('a __proto__ key the values hold is read as an own key, so a write below it keeps its siblings', () => {
+    const given: Record<string, unknown> = JSON.parse('{"__proto__":{"city":"Bergen","zip":"1"}}');
+    const result = setValueByPath(given, '__proto__.city', 'Oslo');
+
+    expect(Object.getOwnPropertyDescriptor(result, '__proto__')?.value).toEqual({ city: 'Oslo', zip: '1' });
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  });
 
   test('a key that is only inherited is not read: the container is made anew, from the next segment', () => {
     const result = setValueByPath({}, 'constructor.0', 'x');

@@ -366,6 +366,9 @@ const refusedWriteMessage = (path: FieldPath): string =>
 /** What the form logs once when a write has no path segment: it names no field, whatever the schema. */
 const EMPTY_PATH_MESSAGE = 'useForm: a write needs a field path, so the write was ignored.';
 
+/** The key the form logs a write with no path segment under: a symbol, so no path can equal it. */
+const NO_PATH = Symbol('no path');
+
 /**
  * What the form logs when an array helper that writes finds no list at its field: the field holds something that is
  * neither a list nor missing nor `null`.
@@ -600,9 +603,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
   // The lines this form has logged, so each is logged once. A refused write is keyed by its normalized path, and a
-  // write with no path segment by its message. An array helper's write to a field that holds no list is keyed by its
-  // normalized path in a set of its own, so it and a refusal of that path are each logged.
-  const [refused] = useState(() => new Set<FieldPath>());
+  // write with no path segment by NO_PATH, which no path can equal. An array helper's write to a field that holds no
+  // list is keyed by its normalized path in a set of its own, so it and a refusal of that path are each logged.
+  const [refused] = useState(() => new Set<FieldPath | typeof NO_PATH>());
   const [holdsNoList] = useState(() => new Set<FieldPath>());
 
   /**
@@ -618,11 +621,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   // Whether a write names no field: a path with no segment. It is refused with every schema, before the schema is
-  // asked. Its message is the key, so it is logged once and no path can share it.
+  // asked, and logged once per form, under a key no path can equal, so no path can suppress its line or be suppressed
+  // by it.
   const namesNoField = useCallback(
     (path: FieldPath): boolean => {
       if (pathSegments(path).length > 0) return false;
-      logOnce(refused, EMPTY_PATH_MESSAGE, EMPTY_PATH_MESSAGE);
+      logOnce(refused, NO_PATH, EMPTY_PATH_MESSAGE);
       return true;
     },
     [refused],

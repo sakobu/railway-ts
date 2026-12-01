@@ -135,8 +135,6 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
   obj: TObj,
   path: FieldPath,
 ): TValue | undefined => {
-  if (!path) return obj as unknown as TValue;
-
   let current: unknown = obj;
   for (const part of pathSegments(path)) {
     current = readOwn(current, part);
@@ -174,7 +172,8 @@ export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldP
  * @param value - The value to set at the path
  * @param parents - What the schema says each parent on the path is, one entry per segment but the last: the entry at
  *   `i` is the value the first `i + 1` segments lead to, and `undefined` where the schema doesn't say
- * @returns A new object with the updated value
+ * @returns A new object with the updated value, or `obj` itself, unchanged, for a path with no segment (`''` or `'.'`),
+ *   which names no field
  *
  * @example
  * // Update existing nested property

@@ -216,12 +216,15 @@ describe('error keys', () => {
       expect(result.current.getFieldProps(field).value).toBe('');
     });
 
-    test('setFieldValue writes an own key, whatever the prototype holds', () => {
+    test('setFieldValue writes an own key, even with the value the prototype holds there', () => {
       const { result } = renderMissing();
 
-      act(() => result.current.setFieldValue('toString', 'mine'));
+      // Object.prototype.toString: a reader that found the inherited member would see this value there already, and
+      // drop the write
+      const inherited: unknown = Reflect.get(Object.prototype, 'toString');
+      act(() => result.current.setFieldValue('toString', inherited));
 
-      expect(Object.getOwnPropertyDescriptor(result.current.values, 'toString')?.value).toBe('mine');
+      expect(Object.getOwnPropertyDescriptor(result.current.values, 'toString')?.value).toBe(inherited);
     });
 
     test('a list helper on a missing list stores the list as an own key, and doesn’t throw', () => {

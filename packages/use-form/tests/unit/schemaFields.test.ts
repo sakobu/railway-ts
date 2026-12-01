@@ -92,9 +92,11 @@ describe('what a schema says of a path', () => {
     expect(fields.knows('role.x')).toBe('none');
   });
 
-  test('the schema as a whole isn’t a field', () => {
-    expect(fields.knows('')).toBe('none');
-    expect(fields.knows('.')).toBe('none');
+  test('a path with no segment ends at the schema itself, a field there with every schema: the form doesn’t ask', () => {
+    // The form refuses a write with no path segment before it asks the schema, so no answer here decides a write
+    expect(fields.knows('')).toBe('field');
+    expect(fields.knows('.')).toBe('field');
+    expect(schemaFieldsOf((value: unknown) => value).knows('')).toBe('field');
   });
 
   test('empty segments of a path are dropped, so a stray dot names the same field', () => {
@@ -182,8 +184,7 @@ describe('what a schema says of a path', () => {
     expect(schemaFieldsOf(S.union([withField, own])).knows('a')).toBe('field');
     expect(schemaFieldsOf(S.union([own, withField])).knows('a')).toBe('field');
     expect(schemaFieldsOf(S.discriminatedUnion('kind', { circle, own })).knows('a')).toBe('field');
-    // no member has it: one that doesn't say wins over those that say none
-    expect(schemaFieldsOf(S.union([withField, own])).knows('b')).toBe('unknown');
+    // no member has it, and every member says so
     expect(schemaFieldsOf(S.union([withField, withField])).knows('b')).toBe('none');
   });
 
@@ -192,6 +193,7 @@ describe('what a schema says of a path', () => {
     const withField = S.object({ a: S.required(S.string()) });
 
     expect(schemaFieldsOf(S.union([own, withField])).knows('b')).toBe('unknown');
+    expect(schemaFieldsOf(S.union([withField, own])).knows('b')).toBe('unknown');
   });
 
   test('a variant that doesn’t say makes the answer unknown wherever it sits among variants with no such field', () => {
@@ -302,7 +304,6 @@ describe('where a schema doesn’t say', () => {
     for (const said of silent) {
       expect(said.canAsk).toBe(false);
       expect(said.knows('name')).toBe('unknown');
-      expect(said.knows('')).toBe('unknown');
     }
   });
 
@@ -382,9 +383,9 @@ describe('what a schema says of a list of keys', () => {
     expect(fields.knowsKeys(['address', ''])).toBe('none');
   });
 
-  test('no keys name no field, as the empty path does', () => {
-    expect(fields.knowsKeys([])).toBe('none');
-    expect(schemaFieldsOf((value: unknown) => value).knowsKeys([])).toBe('unknown');
+  test('no keys end at the schema itself, as the empty path does: a field there, with every schema', () => {
+    expect(fields.knowsKeys([])).toBe('field');
+    expect(schemaFieldsOf((value: unknown) => value).knowsKeys([])).toBe('field');
   });
 });
 

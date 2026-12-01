@@ -1,6 +1,6 @@
 import { partsOf, type SchemaParts } from '@railway-ts/pipelines/schema';
 
-import { INDEX, normalizePath } from './utils';
+import { INDEX, pathSegments } from './utils';
 
 import type { ContainerKind, FieldPath } from './types';
 
@@ -11,9 +11,16 @@ export type Known = 'field' | 'none' | 'unknown';
 export type SchemaFields = {
   /** Whether the schema says anything: a railway schema does, another library's or a validator of your own doesn't. */
   canAsk: boolean;
-  /** What the schema says of a path, in dot or bracket notation. */
+  /**
+   * What the schema says of a path, in dot or bracket notation. A path with no segment, such as `''`, ends at the
+   * schema itself, a validator, so it is a field there with every schema. The form doesn't ask: it refuses a write
+   * with no path segment before it asks.
+   */
   knows: (path: FieldPath) => Known;
-  /** What the schema says of the keys that lead to a field, each taken as one key, whatever characters it holds. */
+  /**
+   * What the schema says of the keys that lead to a field, each taken as one key, whatever characters it holds. No
+   * keys end at the schema itself, as the empty path does.
+   */
   knowsKeys: (keys: readonly string[]) => Known;
   /** What the schema says the value at these keys is: a list, an object, or undefined when it doesn't say. */
   holds: (keys: readonly string[]) => ContainerKind | undefined;
@@ -159,26 +166,19 @@ const heldBy = (validator: unknown): Holds => {
  * Asks a schema about its fields.
  *
  * @param schema - What the form was given: a railway schema, a Standard Schema, or any validator
- * @returns What the schema says. When it says nothing, every path is `unknown`, and `holds` is undefined for every path.
+ * @returns What the schema says. When it says nothing, every path with a segment is `unknown`, and `holds` is
+ *   undefined for every path.
  */
 export const schemaFieldsOf = (schema: unknown): SchemaFields => {
-  const canAsk = shapeOf(schema) !== undefined;
   const knowsKeys = (keys: readonly string[]): Known => {
-    // A write names a field: the schema as a whole isn't one
-    if (keys.length === 0) return canAsk ? 'none' : 'unknown';
     // The first validator the walk finds is a field there, and the walk stops at it
     const first = validatorsAt(schema, keys).next();
     if (!first.done) return 'field';
     return first.value ? 'unknown' : 'none';
   };
   return {
-    canAsk,
-    knows: (path) =>
-      knowsKeys(
-        normalizePath(path)
-          .split('.')
-          .filter((segment) => segment !== ''),
-      ),
+    canAsk: shapeOf(schema) !== undefined,
+    knows: (path) => knowsKeys(pathSegments(path)),
     knowsKeys,
     holds: (keys) => {
       // What the validators at the path agree they hold, unless a part on the way doesn't say what is below it
