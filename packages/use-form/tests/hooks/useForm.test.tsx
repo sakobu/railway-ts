@@ -2198,6 +2198,99 @@ describe('useForm', () => {
         expect(result.current.touched).toEqual({ [`items.0.${key}`]: true });
         expect(result.current.errors[`items.0.${key}`]).toBe(`Check ${key}`);
       });
+
+      test('arrayHelpers: the six item members that read a value read the values the form holds now, after two changes and a setValues', () => {
+        const valid: Validator<unknown, { items: Row[] }> = (input) => ok(input as { items: Row[] });
+        const first: Row = { label: 'a', category: 'x', qty: 1, done: false, active: false, file: null, size: 'S' };
+        const { result } = renderHook(() => useForm(valid, { initialValues: { items: [first] } }));
+        // What each member reads, each on a field of its own kind
+        const reads = () => {
+          const items = result.current.arrayHelpers('items');
+          return {
+            label: items.getFieldProps(0, 'label').value,
+            category: items.getSelectFieldProps(0, 'category').value,
+            qty: items.getSliderProps(0, 'qty').value,
+            done: items.getCheckboxProps(0, 'done').checked,
+            active: items.getSwitchProps(0, 'active').checked,
+            sizeM: items.getRadioGroupOptionProps(0, 'size', 'M').checked,
+          };
+        };
+        const unchanged = { category: 'x', qty: 1, done: false, active: false, sizeM: false };
+        const label = () => result.current.arrayHelpers('items').getFieldProps(0, 'label');
+
+        act(() => label().onChange({ target: { value: 'b' } } as never));
+        expect(reads()).toEqual({ label: 'b', ...unchanged });
+
+        act(() => label().onChange({ target: { value: 'c' } } as never));
+        expect(reads()).toEqual({ label: 'c', ...unchanged });
+
+        act(() =>
+          result.current.setValues({
+            items: [{ label: 'd', category: 'y', qty: 7, done: true, active: true, file: null, size: 'M' }],
+          }),
+        );
+        expect(reads()).toEqual({ label: 'd', category: 'y', qty: 7, done: true, active: true, sizeM: true });
+      });
+
+      // The schema has an error at the first row's label only
+      const labelChecked: Validator<unknown, { items: Row[] }> = () =>
+        err([{ path: ['items', '0', 'label'], message: 'Check label' }]);
+
+      test.each<['live' | 'blur' | 'submit', boolean, boolean]>([
+        ['live', true, true],
+        ['blur', false, true],
+        ['submit', false, false],
+      ])(
+        'arrayHelpers getFieldProps in %s mode: a change through it writes the field and checks it: %p; a blur touches the field and checks it: %p',
+        (validationMode, changeChecks, blurChecks) => {
+          const mount = () =>
+            renderHook(() => useForm(labelChecked, { initialValues: { items: [row] }, validationMode })).result;
+          const label = (form: ReturnType<typeof mount>) =>
+            form.current.arrayHelpers('items').getFieldProps(0, 'label');
+          const found = (checks: boolean) => (checks ? { 'items.0.label': 'Check label' } : {});
+
+          const changed = mount();
+          expect(changed.current.errors).toEqual({});
+          act(() => label(changed).onChange({ target: { value: 'b' } } as never));
+          expect(changed.current.values.items[0]?.label).toBe('b');
+          expect(changed.current.errors).toEqual(found(changeChecks));
+
+          const blurred = mount();
+          expect(blurred.current.errors).toEqual({});
+          act(() => label(blurred).onBlur());
+          expect(blurred.current.touched).toEqual({ 'items.0.label': true });
+          expect(blurred.current.errors).toEqual(found(blurChecks));
+        },
+      );
+    });
+
+    describe('an array helper whose list path is nested and in bracket notation', () => {
+      type Groups = { groups: { items: { label: string }[] }[] };
+      const values: Groups = { groups: [{ items: [{ label: 'a' }] }, { items: [{ label: 'b' }] }] };
+      const labelChecked: Validator<unknown, Groups> = () =>
+        err([{ path: ['groups', '1', 'items', '0', 'label'], message: 'Check label' }]);
+
+      test('an item binding names the path as written, reads and writes the field, and getFieldId and getFieldError name the same field', () => {
+        const { result } = renderHook(() => useForm(labelChecked, { initialValues: values, validationMode: 'blur' }));
+        // The types take no path inside a list, so the list path is passed as untyped code passes it
+        const items = () => result.current.arrayHelpers<never, { label: string }>('groups[1].items' as never);
+
+        const props = items().getFieldProps(0, 'label');
+        expect(props.id).toBe('groups[1].items.0.label');
+        expect(props.name).toBe('groups[1].items.0.label');
+        expect(props.value).toBe('b');
+
+        act(() => props.onChange({ target: { value: 'c' } } as never));
+        expect(result.current.values.groups[1]?.items[0]?.label).toBe('c');
+
+        // So a <label htmlFor> points at its input
+        expect(items().getFieldId(0, 'label')).toBe(items().getFieldProps(0, 'label').id);
+        expect(items().getFieldId(0, 'label', 'o')).toBe(items().getRadioGroupOptionProps(0, 'label', 'o').id);
+
+        expect(items().getFieldError(0, 'label')).toBeUndefined();
+        act(() => items().getFieldProps(0, 'label').onBlur());
+        expect(items().getFieldError(0, 'label')).toBe('Check label');
+      });
     });
 
     test('arrayHelpers getFileFieldProps has no value, and its change stores the File the input holds', () => {

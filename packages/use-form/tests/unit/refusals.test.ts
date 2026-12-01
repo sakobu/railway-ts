@@ -356,6 +356,14 @@ describe('the field an array helper’s item binding names', () => {
     ['the sub-field 1n', 'matrix', 0, 1n, { path: 'matrix.0.1' }],
     ["the sub-field 'label'", 'rows', 1, 'label', { path: 'rows.1.label' }],
     ["the sub-field 'address.city'", 'rows', 1, 'address.city', { path: 'rows.1.address.city' }],
+    // The list path as the caller wrote it, nested and in bracket notation
+    [
+      "the list path 'order.lines[3].items'",
+      'order.lines[3].items',
+      2,
+      'label',
+      { path: 'order.lines[3].items.2.label' },
+    ],
     // An index that is no whole number from 0 up names no field, for its index
     ['the index undefined', 'matrix', undefined, 1, { noField: 'index' }],
     ['the index null', 'matrix', null, 1, { noField: 'index' }],
