@@ -148,14 +148,14 @@ Under the hood, validators return a `Result` -- either `Ok` with the validated v
 
 By default, validation runs on every change. That's great for short forms, but intrusive for long ones. The `validationMode` option controls when validation fires:
 
-| Mode             | Validates on    | Marks touched on    | Best for                            |
-| ---------------- | --------------- | ------------------- | ----------------------------------- |
-| `live` (default) | Change and blur | Change              | Short forms, immediate feedback     |
-| `blur`           | Blur only       | Blur                | Longer forms, less intrusive typing |
-| `mount`          | Mount           | Mount (all fields)  | Editing existing records            |
-| `submit`         | Submit only     | Submit (all fields) | Simple forms, minimal interruption  |
+| Mode             | Validates on    | Marks touched on                  | Best for                            |
+| ---------------- | --------------- | --------------------------------- | ----------------------------------- |
+| `live` (default) | Change and blur | Change                            | Short forms, immediate feedback     |
+| `blur`           | Blur only       | Blur                              | Longer forms, less intrusive typing |
+| `mount`          | Mount           | Mount (fields held)               | Editing existing records            |
+| `submit`         | Submit attempt  | Submit (fields held, error paths) | Simple forms, minimal interruption  |
 
-`mount` mode also validates and marks every field touched when the form [follows new `initialValues`](./API.md#initialvalues), on `resetForm()`, and when its [`resetKey`](./API.md#resetkey) changes.
+`mount` mode also validates and marks the fields the values hold touched when the form [follows new `initialValues`](./API.md#initialvalues), on `resetForm()`, and when its [`resetKey`](./API.md#resetkey) changes. Besides, with [`autoSave`](./API.md#autosave) on, the values are checked before each save, and in every mode a record that arrives is checked as [`initialValues`](./API.md#initialvalues) describes.
 
 ```typescript
 // Validate only when a field loses focus

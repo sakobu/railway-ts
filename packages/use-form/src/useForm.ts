@@ -1177,8 +1177,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
-   * What `mount` mode does on mount and on a reset: asks its event for a schema check, and marks every field touched at
-   * once, nested and array items included, so the errors show.
+   * What `mount` mode does on mount and on a reset: asks its event for a schema check, and marks every field the values
+   * hold touched at once, nested and array items included. Every error shows in this mode, touched or not.
    *
    * @param requestCheck - Asks the event for a check
    */
@@ -1212,11 +1212,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * the schema errors at the paths it changed. A follow drops every server error. A check whose inputs it left as they
    * were keeps running.
    *
-   * It asks for a schema check when the mode calls for it, when the form has validated before (a touched field in
-   * `blur` mode, a submit attempt in any mode), or when errors were shown or still being checked. A mode that wouldn't
-   * have validated yet still doesn't. An auto-save's save is no submit attempt, so it doesn't count here: in `submit`
-   * mode, and in `blur` mode with no field touched, a form that has only saved quietly doesn't check a record it
-   * follows, and its errors wait for the next edit's check. In `live` mode the check reaches each path the follow changed
+   * It asks for a schema check when the mode calls for it (`live`, `mount`), when the form has validated before (a
+   * touched field in `blur` mode, a submit attempt in any mode), or while the form has errors or a check is running.
+   * A mode that wouldn't have validated yet still doesn't. An auto-save's save is no submit attempt, so it doesn't
+   * count here: in `submit` mode, and in `blur` mode with no field touched, a form that is valid, has no check running
+   * and has only saved quietly doesn't check a record it follows, and its errors appear with the next check, such as
+   * auto-save's after the next edit. In `live` mode the check reaches each path the follow changed
    * ({@link changedPaths}), so it re-runs the validators whose inputs it changed, as an edit of them would.
    *
    * @param prev - The state before the follow
@@ -1436,9 +1437,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * A record to load goes in `initialValues` instead, which the form follows while it has no unsaved edits.
    *
-   * @param newValues - Partial object containing the fields to update. A plain nested object merges
-   *   into the object there, as `setFieldValue` on each of its keys would. Every other value, such as
-   *   an array, `File`, `Map` or class instance, replaces the value before it and is stored as given.
+   * @param newValues - Partial object containing the fields to update. A plain nested object merges into a plain object
+   *   or a class instance with fields there, as `setFieldValue` on each of its keys would, except that an all-digit key
+   *   is written into a class instance, where `setFieldValue` doesn't write it. Over any other value, such as a list, a
+   *   string, a `Date` or a missing one, it is stored as given. Every other value, such as an array, `File`, `Map` or
+   *   class instance, replaces the value before it and is stored as given.
    * @param shouldValidate - Whether to trigger validation after update (default: depends on validationMode)
    *
    * @example
@@ -1871,7 +1874,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * Submits the values the form holds now through the submit scheduler, which shares or follows a submission that is
    * running. The app's `handleSubmit` asks for its submission, so it counts as a submit attempt (`countAttempt`):
    * at its start, or, for one auto-save started, at the call that joins it. Auto-save doesn't ask, so its saves
-   * never count. Never throws: a throw from the count at a join is logged, and the call still shares the submission.
+   * never count. The count made at a join can't make `handleSubmit` throw: a throw from the count is logged, and the
+   * call still shares the submission.
    *
    * @param asks - Whether the app asked: `handleSubmit` does, auto-save doesn't
    * @returns Promise<Result<TResult, ValidationError[]>> - What the submission this call started or joined resolves to
@@ -1975,7 +1979,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   /**
    * Resets the form to its initial state.
    * Clears all values (back to initialValues), errors, and touched state.
-   * If validationMode is "mount", validates and marks every field touched, as on mount, so the errors show. Its check
+   * If validationMode is "mount", validates and marks every field the values hold touched, as on mount. Its check
    * runs once the outermost call returns, as for `setFieldValue`, and a sync throw from the schema reaches the caller.
    *
    * @example
@@ -2009,7 +2013,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           type: 'RESET_FORM',
         });
 
-        // As on mount: validate, and mark every field touched so the errors show
+        // As on mount: validate, and mark every field the values hold touched
         if (validateOnMount) recordMountCheck(requestCheck);
       }),
     [dispatch, runEvent, recordMountCheck, validateOnMount],
@@ -2093,10 +2097,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // The form shows every error it has once the app attempted a submit, until a reset, always in `mount` mode, and
   // always while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody sees stops it
   // saving. An auto-save's own save is no submit attempt (countAttempt), so once auto-save is switched off, an error
-  // waits for a touch again unless the app attempted a submit: one a failed save placed is on a field it marked, and
-  // stays shown. Otherwise an error waits for a touch. No list of
-  // touched fields decides it when every error shows, so one shows on a field the values didn't hold when the submit
-  // ran, or that only came to exist later, with any schema.
+  // waits for a touch again unless the app attempted a submit: a field error that onSubmit returned is on a field the
+  // save marked, and stays shown, while one auto-save's own check found, a field validator's included, waits. Otherwise
+  // an error waits for a touch. No list of touched fields decides it when every error shows, so one shows on a field
+  // the values didn't hold when the submit ran, or that only came to exist later, with any schema.
   const showsEveryError = validateOnMount || autoSaveOn || formState.submitCount > 0;
 
   /**

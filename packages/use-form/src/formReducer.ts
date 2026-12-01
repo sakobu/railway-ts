@@ -446,7 +446,7 @@ const reduce = <TValues extends Record<string, unknown>>(
  * });
  *
  * @example
- * // Marking all fields as touched on submit
+ * // Marking touched what a submit marks: the fields the values hold, and the paths of the schema and server errors
  * dispatch({
  *   type: "MARK_ALL_TOUCHED",
  *   fields: ["name", "email", "password"]

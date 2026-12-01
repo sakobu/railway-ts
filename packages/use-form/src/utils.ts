@@ -49,7 +49,7 @@ export const normalizePath = (path: FieldPath): FieldPath => path.replace(/\[(\d
  * path `[]` goes to {@link ROOT_ERROR_KEY}. The later of two errors at one path wins. Built with
  * `Object.fromEntries`, so a path named `__proto__` stays an own key.
  *
- * Every `ValidationError[]` the form stores is keyed by it: a schema check's, `setServerErrors`' and a failed save's.
+ * Every `ValidationError[]` the form stores is keyed by it: a schema check's, `setServerErrors`' and `onSubmit`'s.
  *
  * @param errors - The errors, each with its path as segments
  * @returns Each error's message, by normalized path
@@ -454,8 +454,8 @@ const walkPaths = (value: unknown, path: FieldPath, visit: (path: FieldPath, isL
  * Traverses the entire object tree and generates path strings for every field,
  * including intermediate parent paths, nested objects, and array elements.
  *
- * Useful for operations that need to touch all fields in a form, such as:
- * - Marking all fields as touched on form submission
+ * Useful for operations that need every field the values hold, such as:
+ * - Marking them touched, as a submit does, with the paths of the schema and server errors
  * - Collecting all error paths for validation
  * - Iterating over all form values
  *
@@ -497,11 +497,11 @@ const walkPaths = (value: unknown, path: FieldPath, visit: (path: FieldPath, isL
  * // Returns: ["user", "user.name", "tags", "tags.0", "tags.1"]
  *
  * @example
- * // Practical use: marking all fields as touched on submit
- * const handleSubmit = () => {
+ * // Practical use: marking touched every field the values hold, part of what a submit marks
+ * const markHeld = () => {
  *   const allPaths = collectFieldPaths(form.values);
  *   allPaths.forEach(path => form.setFieldTouched(path, true));
- *   // Now all validation errors will be visible
+ *   // An error on any of those fields now shows
  * };
  *
  * @example
@@ -531,7 +531,8 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  *
  * A plain object in `source` is a partial update. It merges into the object there, as
  * `setFieldValue` on each of its keys would, when that object is one the form looks inside
- * (see {@link isBranch}) and isn't an array. Every other value in `source` (an array, `Date`,
+ * (see {@link isBranch}) and isn't an array, except that an all-digit key is written into a class
+ * instance, where `setFieldValue` doesn't write it. Every other value in `source` (an array, `Date`,
  * `File`, `Map`, `Set` or class instance) replaces the value before it, stored as given. A
  * `__proto__` key is skipped: `JSON.parse` makes it an own key, and assigning it would replace the
  * values' prototype.
