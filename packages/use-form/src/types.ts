@@ -1301,7 +1301,7 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
    * @param index - The zero-based index of the array item
    * @param subField - Field path within the array item (type-safe)
    * @returns The error message string while it shows, or `undefined`: always for an item path that names no field,
-   *   which only untyped code can give
+   *   such as one with the index `-1`, or below a list path with no segment
    *
    * @example
    * {helpers.getFieldError(index, "email") && (
