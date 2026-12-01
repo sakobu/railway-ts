@@ -39,8 +39,13 @@ const define = (container: Container, key: string | number, value: unknown): voi
  * Path-keyed maps stored in form state (touched, clientErrors, serverErrors,
  * and the field checks and validators) are keyed by this canonical form, so
  * lookups using either "r1.0" or "r1[0]" resolve to the same entry once normalized.
+ *
+ * Every path the form is given goes through here first. A path that isn't a string, which only untyped code passes,
+ * names no field: it is the empty path, so a write with one is refused as a write with `''` is, and a read finds
+ * what `''` finds.
  */
-export const normalizePath = (path: FieldPath): FieldPath => path.replace(/\[(\d+)\]/g, '.$1');
+export const normalizePath = (path: FieldPath): FieldPath =>
+  typeof path === 'string' ? path.replace(/\[(\d+)\]/g, '.$1') : '';
 
 /**
  * Validation errors as the form keeps them: each message under its field's path. The key is the path's segments
@@ -136,8 +141,7 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
   path: FieldPath,
 ): TValue | undefined => {
   let current: unknown = obj;
-  // A path that isn't a string, which only untyped code passes, has no segment: the object itself is read
-  for (const part of typeof path === 'string' ? pathSegments(path) : []) {
+  for (const part of pathSegments(path)) {
     current = readOwn(current, part);
   }
 

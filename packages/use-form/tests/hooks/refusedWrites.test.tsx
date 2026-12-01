@@ -43,6 +43,9 @@ const initialValues: Values = {
 
 const refusal = (path: string): string => `useForm: the schema has no field "${path}", so the write was ignored.`;
 
+/** The line the form logs once for a write that names no field. */
+const empty = 'useForm: a write needs a field path, so the write was ignored.';
+
 let consoleError: ReturnType<typeof spyOn<Console, 'error'>>;
 beforeEach(() => {
   consoleError = spyOn(console, 'error').mockImplementation(() => {});
@@ -500,7 +503,6 @@ describe('setValues and a key named __proto__', () => {
 });
 
 describe('a write with an empty path', () => {
-  const empty = 'useForm: a write needs a field path, so the write was ignored.';
   test.each([
     ['a validator that says nothing', () => renderHook(() => useForm(silent, { initialValues: { name: '' } }))],
     ['a railway schema', () => renderHook(() => useForm(schema, { initialValues }))],
@@ -564,15 +566,143 @@ describe('a write with an empty path', () => {
 });
 
 describe('a path that isn’t a string, which only untyped code passes', () => {
-  test.each([undefined, null, 0])('getFieldProps and arrayHelpers read %p as no path, and the form renders', (path) => {
-    // The form's types reject such a path
-    const render = () =>
-      renderHook(() => {
-        const form = useForm(schema, { initialValues });
-        return { props: form.getFieldProps(path as never), helpers: form.arrayHelpers(path as never) };
-      });
+  // It names no field, so the form takes it as an empty path. The form's types reject such a path.
+  const notStrings: readonly unknown[] = [undefined, null, 0, {}];
+  const change = (target: Record<string, unknown>) => ({ target }) as never;
+  /** The same form as renderForm's, with a validator of your own around the schema, which says nothing. */
+  const renderSilentForm = () => renderHook(() => useForm((value: unknown) => schema(value), { initialValues }));
 
-    expect(render).not.toThrow();
+  test.each([undefined, null, 0, {}])(
+    'getFieldProps and arrayHelpers read %p as no path, and the form renders',
+    (path) => {
+      const render = () =>
+        renderHook(() => {
+          const form = useForm(schema, { initialValues });
+          return { props: form.getFieldProps(path as never), helpers: form.arrayHelpers(path as never) };
+        });
+
+      expect(render).not.toThrow();
+    },
+  );
+
+  test('setFieldValue and setFieldTouched change nothing, and log the empty-path line once per form', () => {
+    const { result, run, onFieldChange } = renderForm();
+    const before = result.current.values;
+
+    for (const path of notStrings) {
+      act(() => result.current.setFieldValue(path as never, 'x', true));
+      act(() => result.current.setFieldTouched(path as never, true, true));
+    }
+
+    expect(result.current.values).toBe(before);
+    expect(result.current.touched).toEqual({});
+    expect(onFieldChange).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls).toEqual([[empty]]);
+
+    // Another form logs its own line
+    const other = renderForm();
+    act(() => other.result.current.setFieldValue(undefined as never, 'x'));
+    expect(consoleError.mock.calls).toEqual([[empty], [empty]]);
+  });
+
+  test('getFieldError reads no error there, even while the form shows every error it has', async () => {
+    const { result } = renderHook(() => useForm(schema, { initialValues: { ...initialValues, count: 'x' } as never }));
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    act(() => result.current.setServerErrors([{ path: [], message: 'Service unavailable' }]));
+    expect(result.current.getFieldError('count')).toBeDefined();
+
+    for (const path of notStrings) expect(result.current.getFieldError(path as never)).toBeUndefined();
+  });
+
+  type Form = ReturnType<typeof renderForm>['result']['current'];
+  test.each<[string, (form: Form, path: never) => { onChange: (event: never) => void; onBlur: () => void }, never]>([
+    ['getFieldProps', (form, path) => form.getFieldProps(path), change({ value: 'x' })],
+    ['getSelectFieldProps', (form, path) => form.getSelectFieldProps(path), change({ value: 'x' })],
+    ['getCheckboxProps', (form, path) => form.getCheckboxProps(path), change({ checked: true })],
+    ['getSwitchProps', (form, path) => form.getSwitchProps(path), change({ checked: true })],
+    ['getSliderProps', (form, path) => form.getSliderProps(path), change({ value: '3' })],
+    [
+      'getCheckboxGroupOptionProps',
+      (form, path) => form.getCheckboxGroupOptionProps(path, 'a'),
+      change({ checked: true }),
+    ],
+    ['getFileFieldProps', (form, path) => form.getFileFieldProps(path), change({ files: [], multiple: false })],
+    ['getRadioGroupOptionProps', (form, path) => form.getRadioGroupOptionProps(path, 'a'), change({ checked: true })],
+  ])(
+    '%s renders, and its onChange and onBlur change nothing and log the empty-path line once',
+    (_name, bind, event) => {
+      const { result, onFieldChange } = renderForm();
+      const before = result.current.values;
+
+      for (const path of notStrings) {
+        act(() => bind(result.current, path as never).onChange(event));
+        act(() => bind(result.current, path as never).onBlur());
+      }
+
+      expect(result.current.values).toBe(before);
+      expect(result.current.touched).toEqual({});
+      expect(onFieldChange).not.toHaveBeenCalled();
+      expect(consoleError.mock.calls).toEqual([[empty]]);
+    },
+  );
+
+  test('an array helper reads as for an empty path, and its writes, and its bindings’ writes, change nothing', () => {
+    for (const render of [renderForm, renderSilentForm]) {
+      consoleError.mockClear();
+      const { result } = render();
+      const before = result.current.values;
+
+      for (const path of notStrings) {
+        const helpers = () => result.current.arrayHelpers(path as never);
+        expect<unknown>(helpers().values).toBe(result.current.arrayHelpers('' as never).values);
+        expect(helpers().getFieldError(0, 'label' as never)).toBeUndefined();
+        for (const [, write] of listWrites) act(() => write(helpers(), 'x'));
+        act(() =>
+          helpers()
+            .getFieldProps(0, 'label' as never)
+            .onChange(change({ value: 'x' })),
+        );
+        act(() =>
+          helpers()
+            .getCheckboxProps(0, 'label' as never)
+            .onBlur(),
+        );
+        // A sub-field that isn't a string names no field either
+        const items = () => result.current.arrayHelpers('items');
+        expect(items().getFieldError(0, path as never)).toBeUndefined();
+        act(() =>
+          items()
+            .getFieldProps(0, path as never)
+            .onChange(change({ value: 'x' })),
+        );
+        act(() =>
+          items()
+            .getFieldProps(0, path as never)
+            .onBlur(),
+        );
+      }
+
+      expect(result.current.values).toBe(before);
+      expect(result.current.touched).toEqual({});
+      expect(consoleError.mock.calls).toEqual([[empty]]);
+    }
+  });
+
+  test('mixed with writes to an empty path, the line is logged once in all', () => {
+    const { result } = renderForm();
+
+    act(() => result.current.setFieldValue('', 'x'));
+    for (const path of notStrings) {
+      act(() => result.current.setFieldValue(path as never, 'x'));
+      act(() => result.current.getFieldProps(path as never).onBlur());
+      act(() => result.current.arrayHelpers(path as never).push('x'));
+    }
+    act(() => result.current.setFieldTouched('.'));
+
+    expect(consoleError.mock.calls).toEqual([[empty]]);
   });
 });
 

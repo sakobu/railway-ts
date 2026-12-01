@@ -65,6 +65,11 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   getFieldError: (field: string) => string | undefined,
   getFieldId: (field: string, optionValue?: string | number) => string,
 ): ArrayHelpers<TItem, TFieldPaths> => {
+  // The path of a field in an item. A list field or a sub-field that isn't a string, which only untyped code passes,
+  // names no field, and nothing below it is one either: the path is then empty, which the form takes as no path.
+  const pathAt = (index: number, subField: TFieldPaths): FieldPath =>
+    typeof field === 'string' && typeof subField === 'string' ? `${field}.${index}.${subField}` : '';
+
   return {
     /**
      * The current array of values for this field.
@@ -220,7 +225,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * ))
      */
     getFieldProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
+      const path = pathAt(index, subField);
       return getFieldProps(path);
     },
 
@@ -241,7 +246,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * </select>
      */
     getSelectFieldProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
+      const path = pathAt(index, subField);
       return getSelectFieldProps(path);
     },
 
@@ -259,7 +264,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * <input type="range" min={0} max={10} {...helpers.getSliderProps(index, "priority")} />
      */
     getSliderProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
+      const path = pathAt(index, subField);
       return getSliderProps(path);
     },
 
@@ -277,7 +282,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * <input type="checkbox" {...helpers.getCheckboxProps(index, "isFavorite")} />
      */
     getCheckboxProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
+      const path = pathAt(index, subField);
       return getCheckboxProps(path);
     },
 
@@ -298,7 +303,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * </label>
      */
     getSwitchProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
+      const path = pathAt(index, subField);
       return getSwitchProps(path);
     },
 
@@ -316,7 +321,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * <input type="file" accept="image/*" {...helpers.getFileFieldProps(index, "avatar")} />
      */
     getFileFieldProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
+      const path = pathAt(index, subField);
       return getFileFieldProps(path);
     },
 
@@ -342,13 +347,13 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * </label>
      */
     getRadioGroupOptionProps: (index: number, subField: TFieldPaths, optionValue: string | number) => {
-      const path = `${field}.${index}.${subField}`;
+      const path = pathAt(index, subField);
       return getRadioGroupOptionProps(path, optionValue);
     },
 
-    getFieldError: (index: number, subField: TFieldPaths) => getFieldError(`${field}.${index}.${subField}`),
+    getFieldError: (index: number, subField: TFieldPaths) => getFieldError(pathAt(index, subField)),
 
     getFieldId: (index: number, subField: TFieldPaths, optionValue?: string | number) =>
-      getFieldId(`${field}.${index}.${subField}`, optionValue),
+      getFieldId(pathAt(index, subField), optionValue),
   };
 };
