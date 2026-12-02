@@ -1,7 +1,7 @@
 import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from 'bun:test';
 
 import { isOk, isErr, ok, err } from '@railway-ts/pipelines/result';
-import { number, object, optional, required, string } from '@railway-ts/pipelines/schema';
+import { array, number, object, optional, required, string } from '@railway-ts/pipelines/schema';
 import { render, renderHook, act, waitFor } from '@testing-library/react';
 import { StrictMode, useEffect, useLayoutEffect, type ComponentType } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -2297,6 +2297,53 @@ describe('useForm', () => {
           expect(result.current.errors).toEqual({ 'items.0.label': 'Check label' });
         },
       );
+
+      test('arrayHelpers getFieldProps follows a mode changed from mount to submit with auto-save on: undoing the last edit through it follows the new record as submit mode does, with no check and nothing touched', () => {
+        type Rows = { items: Row[] };
+        // An error at each row whose label is 'bad'
+        const badLabels: Validator<unknown, Rows> = (input) => {
+          const values = input as Rows;
+          const errors = values.items.flatMap((item, index) =>
+            item.label === 'bad' ? [{ path: ['items', String(index), 'label'], message: 'Bad label' }] : [],
+          );
+          return errors.length > 0 ? err(errors) : ok(values);
+        };
+        const first: Rows = { items: [{ ...row, label: 'a' }] };
+        const second: Rows = {
+          items: [
+            { ...row, label: 'a' },
+            { ...row, label: 'bad' },
+          ],
+        };
+        const { result, rerender } = renderHook(
+          ({ initialValues, mode }: { initialValues: Rows; mode: 'mount' | 'submit' }) =>
+            useForm(badLabels, {
+              initialValues,
+              validationMode: mode,
+              autoSave: { delay: 600_000 },
+              onSubmit: () => {},
+            }),
+          { initialProps: { initialValues: first, mode: 'mount' } },
+        );
+        // An unsaved edit, so the form keeps it when a new record arrives
+        act(() => result.current.setFieldValue('items.0.label', 'x'));
+        rerender({ initialValues: second, mode: 'mount' });
+        rerender({ initialValues: second, mode: 'submit' });
+        const touched = result.current.touched;
+
+        // Undone, the edit leaves nothing unsaved, so the form follows the new record
+        act(() =>
+          result.current
+            .arrayHelpers('items')
+            .getFieldProps(0, 'label')
+            .onChange({ target: { value: 'a' } } as never),
+        );
+
+        expect(result.current.values).toEqual(second);
+        expect(result.current.errors).toEqual({});
+        expect(result.current.arrayHelpers('items').getFieldError(1, 'label')).toBeUndefined();
+        expect(result.current.touched).toEqual(touched);
+      });
     });
 
     test('arrayHelpers getRadioGroupOptionProps: a number option stays a number, as its value and as what its change writes', () => {
@@ -2336,6 +2383,44 @@ describe('useForm', () => {
         expect(items().getFieldError(0, 'label')).toBeUndefined();
         act(() => items().getFieldProps(0, 'label').onBlur());
         expect(items().getFieldError(0, 'label')).toBe('Check label');
+      });
+
+      test('an item binding’s change and a push call onFieldChange with the path as written', () => {
+        const paths: string[] = [];
+        const valid: Validator<unknown, Groups> = (input) => ok(input as Groups);
+        const { result } = renderHook(() =>
+          useForm(valid, { initialValues: values, onFieldChange: (path) => paths.push(path) }),
+        );
+        const items = () => result.current.arrayHelpers<never, { label: string }>('groups[1].items' as never);
+
+        act(() =>
+          items()
+            .getFieldProps(0, 'label')
+            .onChange({ target: { value: 'c' } } as never),
+        );
+        act(() => items().push({ label: 'd' }));
+
+        expect(paths).toEqual(['groups[1].items.0.label', 'groups[1].items']);
+      });
+
+      test('with a railway schema, the line of a refused item change, and of a refused push, names the path as written', () => {
+        const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+        const schema = object({ groups: array(object({ items: array(object({ label: required(string()) })) })) });
+        const { result } = renderHook(() => useForm(schema, { initialValues: values }));
+
+        act(() =>
+          result.current
+            .arrayHelpers<never, { missing: string }>('groups[1].items' as never)
+            .getFieldProps(0, 'missing')
+            .onChange({ target: { value: 'c' } } as never),
+        );
+        act(() => result.current.arrayHelpers<never, string>('groups[1].tags' as never).push('x'));
+
+        expect(consoleError.mock.calls).toEqual([
+          ['useForm: the schema has no field "groups[1].items.0.missing", so the write was ignored.'],
+          ['useForm: the schema has no field "groups[1].tags", so the write was ignored.'],
+        ]);
+        consoleError.mockRestore();
       });
     });
 
@@ -2534,6 +2619,15 @@ describe('useForm', () => {
       });
 
       expect(result.current.values.tags).toEqual(['b', 'c']);
+    });
+
+    test('arrayHelpers keeps its identity through a render that changes nothing it depends on', () => {
+      const { result, rerender } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
+      const before = result.current.arrayHelpers;
+
+      rerender();
+
+      expect(result.current.arrayHelpers).toBe(before);
     });
 
     test('helpers kept from an earlier render push onto the current array', () => {
