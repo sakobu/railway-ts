@@ -516,6 +516,35 @@ describe('withParts', () => {
     expect(calls).toEqual([[1, ['a']]]);
   });
 
+  test('given parts whose kind is an object with a toString that throws, it says nothing and throws nothing, and partsOf of such parts set by hand says nothing', () => {
+    const boom = new Error('boom');
+    // Parts the types reject: the kind is no string
+    const parts: unknown = {
+      kind: {
+        toString(): string {
+          throw boom;
+        },
+      },
+    };
+    const mine = (value: unknown) => ok(value);
+
+    let said: unknown;
+    expect(() => {
+      said = S.withParts(mine, parts as S.SchemaParts);
+    }).not.toThrow();
+    expect(typeof said).toBe('function');
+    expect(S.partsOf(said)).toBeUndefined();
+    expect(typeof said === 'function' ? Object.getOwnPropertySymbols(said) : undefined).toEqual([]);
+
+    const key = Symbol.for('@railway-ts/pipelines/parts');
+    const carrying = Object.defineProperty((input: unknown) => input, key, { value: parts });
+    let read: unknown = 'not read';
+    expect(() => {
+      read = S.partsOf(carrying);
+    }).not.toThrow();
+    expect(read).toBeUndefined();
+  });
+
   test('given parts with fields or variants, the records it says have no prototype', () => {
     const text = S.string();
     const object = S.partsOf(S.withParts(text, { kind: 'object', fields: { a: text }, strict: true }));
