@@ -301,6 +301,7 @@ describe('partsOf checks the body of what it reads', () => {
     'array without item': { kind: 'array' },
     'array with item not a function': { kind: 'array', item: 'x' },
     'array with length a string': { kind: 'array', item, length: '2' },
+    'array with length null': { kind: 'array', item, length: null },
     'tuple without items': { kind: 'tuple' },
     'tuple with items an object': { kind: 'tuple', items: { 0: item } },
     'union without members': { kind: 'union' },
@@ -353,21 +354,39 @@ describe('parseString says nothing: it accepts a list or an object', () => {
 
 describe('withParts', () => {
   const part = S.string();
-  // Parts of each kind as the types accept them, with every member the kind has, so each is read. Each call makes new
-  // parts, so a row can put a getter on them.
+  // Parts of each kind as the types accept them, an array with a length and without one, so each member a body can
+  // have is read. Each call makes new parts, so a row can put a getter on them.
   const eachKind: ReadonlyArray<readonly [string, () => S.SchemaParts]> = [
-    ['object', () => ({ kind: 'object', fields: { a: part }, strict: true })],
-    ['array', () => ({ kind: 'array', item: part, length: 2 })],
-    ['tuple', () => ({ kind: 'tuple', items: [part] })],
-    ['union', () => ({ kind: 'union', members: [part] })],
-    ['discriminatedUnion', () => ({ kind: 'discriminatedUnion', field: 'k', variants: { a: part } })],
-    ['required', () => ({ kind: 'required', inner: part })],
-    ['optional', () => ({ kind: 'optional', inner: part })],
-    ['emptyAsOptional', () => ({ kind: 'emptyAsOptional', inner: part })],
-    ['wrapper', () => ({ kind: 'wrapper', inner: part })],
-    ['chain', () => ({ kind: 'chain', steps: [part] })],
-    ['value', () => ({ kind: 'value' })],
+    ['object parts', () => ({ kind: 'object', fields: { a: part }, strict: true })],
+    ['array parts with a length', () => ({ kind: 'array', item: part, length: 2 })],
+    ['array parts without a length', () => ({ kind: 'array', item: part })],
+    ['tuple parts', () => ({ kind: 'tuple', items: [part] })],
+    ['union parts', () => ({ kind: 'union', members: [part] })],
+    ['discriminatedUnion parts', () => ({ kind: 'discriminatedUnion', field: 'k', variants: { a: part } })],
+    ['required parts', () => ({ kind: 'required', inner: part })],
+    ['optional parts', () => ({ kind: 'optional', inner: part })],
+    ['emptyAsOptional parts', () => ({ kind: 'emptyAsOptional', inner: part })],
+    ['wrapper parts', () => ({ kind: 'wrapper', inner: part })],
+    ['chain parts', () => ({ kind: 'chain', steps: [part] })],
+    ['value parts', () => ({ kind: 'value' })],
   ];
+  // Every list or record the parts of each kind hold, by the key it is under: the copy that is recorded reads its
+  // entries
+  const eachContainer = eachKind.flatMap(([label, make]) =>
+    Object.entries<unknown>(make()).flatMap(([key, value]) =>
+      typeof value === 'object' && value !== null ? [[label, key, make] as const] : [],
+    ),
+  );
+  /** The parts, with the one entry of the list or record under `key` made a getter that runs `get` on its value. */
+  const withEntryGetter = (parts: S.SchemaParts, key: string, get: (value: unknown) => unknown): S.SchemaParts => {
+    const container: unknown = Reflect.get(parts, key);
+    if (typeof container === 'object' && container !== null) {
+      const entry = Array.isArray(container) ? 0 : 'a';
+      const value: unknown = Reflect.get(container, entry);
+      Object.defineProperty(container, entry, { get: () => get(value), enumerable: true });
+    }
+    return parts;
+  };
 
   test('returns a new validator that runs the one it was given and says the parts', () => {
     const user = S.object({ name: S.required(S.string()) });
@@ -418,32 +437,20 @@ describe('withParts', () => {
       });
 
     // Every member the body of each kind has, the kind included
-    const members = eachKind.flatMap(([kind, make]) =>
+    const members = eachKind.flatMap(([label, make]) =>
       Object.keys(make()).map((key): [string, () => S.SchemaParts] => [
-        `the ${key} of ${kind} parts`,
+        `the ${key} of ${label}`,
         () => throwingAt(make(), key),
       ]),
     );
-    // Every list or record the parts hold, which the recorded copy reads: a getter of an entry in it
-    const entries = eachKind.flatMap(([kind, make]) =>
-      Object.entries<unknown>(make()).flatMap(([key, value]): [string, () => S.SchemaParts][] =>
-        typeof value === 'object' && value !== null
-          ? [
-              [
-                `an entry in the ${key} of ${kind} parts`,
-                () => {
-                  const parts = make();
-                  const container: unknown = Reflect.get(parts, key);
-                  if (typeof container === 'object' && container !== null) {
-                    throwingAt(container, Array.isArray(container) ? 0 : 'a');
-                  }
-                  return parts;
-                },
-              ],
-            ]
-          : [],
-      ),
-    );
+    // An entry of every list or record the parts hold
+    const entries = eachContainer.map(([label, key, make]): [string, () => S.SchemaParts] => [
+      `an entry in the ${key} of ${label}`,
+      () =>
+        withEntryGetter(make(), key, () => {
+          throw boom;
+        }),
+    ]);
 
     test.each([...members, ...entries])('a getter of %s', (_name, parts) => {
       const given = parts();
@@ -593,7 +600,7 @@ describe('withParts', () => {
       expect(reads).toBe(1);
     });
 
-    test.each(eachKind)('%s parts: it reads the kind and each member once', (_kind, make) => {
+    test.each(eachKind)('%s: it reads the kind and each member once', (_label, make) => {
       const given = make();
       const keys = Object.keys(given);
       const reads: Record<string, number> = {};
@@ -614,6 +621,32 @@ describe('withParts', () => {
       expect(reads).toEqual(Object.fromEntries(keys.map((key) => [key, 1])));
     });
 
+    test.each(eachContainer)('%s: the copy it records reads each entry of the %s once', (_label, key, make) => {
+      let reads = 0;
+      // The entry becomes a getter that counts its reads and always answers the same
+      const given = withEntryGetter(make(), key, (value) => {
+        reads += 1;
+        return value;
+      });
+
+      S.withParts(part, given);
+
+      expect(reads).toBe(1);
+    });
+
+    test('a getter is run on the parts it was given, so one that reads them through this reads its own', () => {
+      class Sized {
+        readonly kind = 'array';
+        readonly item = item;
+        readonly #length = 3;
+        get length() {
+          return this.#length;
+        }
+      }
+
+      expect(S.partsOf(S.withParts(item, new Sized()))).toEqual({ kind: 'array', item, length: 3 });
+    });
+
     test.each<[string, S.SchemaParts, readonly string[]]>([
       ['object', { kind: 'object', fields: { a: item }, strict: true }, ['kind', 'fields', 'strict']],
       [
@@ -623,6 +656,7 @@ describe('withParts', () => {
       ],
       ['array', { kind: 'array', item }, ['kind', 'item']],
       ['array with a length', { kind: 'array', item, length: 2 }, ['kind', 'item', 'length']],
+      ['array with a length that is no whole number', { kind: 'array', item, length: 2.5 }, ['kind', 'item', 'length']],
       ['tuple', { kind: 'tuple', items: [item] }, ['kind', 'items']],
       ['union', { kind: 'union', members: [item] }, ['kind', 'members']],
       [
