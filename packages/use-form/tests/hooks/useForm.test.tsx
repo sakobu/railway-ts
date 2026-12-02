@@ -1112,6 +1112,24 @@ describe('useForm', () => {
       expect(typeof props.onBlur).toBe('function');
     });
 
+    test.each<[string, (form: UseFormReturn<{ items: { label: string }[] }>, path: never) => { name: string }]>([
+      ['getFieldProps', (form, path) => form.getFieldProps(path)],
+      ['getSelectFieldProps', (form, path) => form.getSelectFieldProps(path)],
+      ['getCheckboxProps', (form, path) => form.getCheckboxProps(path)],
+      ['getSwitchProps', (form, path) => form.getSwitchProps(path)],
+      ['getSliderProps', (form, path) => form.getSliderProps(path)],
+      ['getCheckboxGroupOptionProps', (form, path) => form.getCheckboxGroupOptionProps(path, 'a')],
+      ['getFileFieldProps', (form, path) => form.getFileFieldProps(path)],
+      ['getRadioGroupOptionProps', (form, path) => form.getRadioGroupOptionProps(path, 'a')],
+    ])('%s names a field given in bracket notation as written', (_name, bind) => {
+      type Items = { items: { label: string }[] };
+      const valid: Validator<unknown, Items> = (input) => ok(input as Items);
+      const { result } = renderHook(() => useForm(valid, { initialValues: { items: [{ label: 'a' }] } }));
+
+      // The types take no path in bracket notation, so it is passed as untyped code passes it
+      expect(bind(result.current, 'items[0].label' as never).name).toBe('items[0].label');
+    });
+
     test('getRadioGroupOptionProps returns correct props', () => {
       const { result } = renderHook(() =>
         useForm(alwaysValidValidator, {
@@ -2581,6 +2599,20 @@ describe('useForm', () => {
       expect(helpers.getFieldId(0, 'priority', 0)).toBe(helpers.getRadioGroupOptionProps(0, 'priority', 0).id);
     });
 
+    test('arrayHelpers getFieldId returns path with the optionValue null, as the radio option binding names it', () => {
+      type Priorities = { items: { priority: number }[] };
+      const priorities: Validator<unknown, Priorities> = (input) => ok(input as Priorities);
+      const { result } = renderHook(() => useForm(priorities, { initialValues: { items: [{ priority: 0 }] } }));
+      const helpers = result.current.arrayHelpers('items');
+      // The types take a string or a number as the option: untyped code passes null
+      const option = null as never;
+
+      expect(helpers.getFieldId(0, 'priority', option)).toBe('items.0.priority-null');
+      expect(helpers.getFieldId(0, 'priority', option)).toBe(
+        helpers.getRadioGroupOptionProps(0, 'priority', option).id,
+      );
+    });
+
     test.each<['live' | 'blur' | 'submit', boolean]>([
       ['live', true],
       ['blur', false],
@@ -2596,6 +2628,24 @@ describe('useForm', () => {
         expect(result.current.errors).toEqual(checks ? { 'items.0.label': 'Check label' } : {});
       },
     );
+
+    test.each<[string, 'live' | 'blur', (items: ArrayHelpers<Row>) => void]>([
+      [
+        'an item binding’s change',
+        'live',
+        (items) => items.getFieldProps(0, 'label').onChange({ target: { value: 'b' } } as never),
+      ],
+      ['an item binding’s blur', 'blur', (items) => items.getFieldProps(0, 'label').onBlur()],
+      ['a push', 'live', (items) => items.push(row)],
+    ])('arrayHelpers: a throw from the schema reaches the caller of %s, in %s mode', (_name, validationMode, call) => {
+      const boom = new Error('boom');
+      const throws: Validator<unknown, { items: Row[] }> = () => {
+        throw boom;
+      };
+      const { result } = renderHook(() => useForm(throws, { initialValues: { items: [row] }, validationMode }));
+
+      expect(() => act(() => call(result.current.arrayHelpers('items')))).toThrow(boom);
+    });
 
     test('two pushes in one handler keep both items', () => {
       const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
@@ -2654,6 +2704,58 @@ describe('useForm', () => {
       });
 
       expect(seen).toEqual(draft.tags);
+    });
+
+    test('helpers.values of a field that holds an empty list is that list', () => {
+      const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
+
+      expect(result.current.arrayHelpers('tags').values).toBe(result.current.values.tags);
+    });
+
+    describe('an array helper whose field the values hold through a getter', () => {
+      type Tags = { tags: string[] };
+      const valid: Validator<unknown, Tags> = (input) => ok(input as Tags);
+      /** Values whose `tags` is a getter that runs `read`. */
+      const gettingTags = (read: () => unknown): Tags =>
+        Object.defineProperty<Tags>({ tags: [] }, 'tags', { get: read, enumerable: true });
+
+      test('arrayHelpers passes on a throw from the getter as it reads the field for values', () => {
+        const boom = new Error('boom');
+        const initialValues = gettingTags(() => {
+          throw boom;
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues }));
+
+        expect(() => result.current.arrayHelpers('tags')).toThrow(boom);
+      });
+
+      test('a push passes on a throw from the getter as it reads the list', () => {
+        const boom = new Error('boom');
+        let broken = false;
+        const initialValues = gettingTags(() => {
+          if (broken) throw boom;
+          return [];
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues }));
+        const tags = result.current.arrayHelpers('tags');
+        broken = true;
+
+        expect(() => act(() => tags.push('a'))).toThrow(boom);
+      });
+
+      test('arrayHelpers reads the field once for values: values is the list it found, though the getter answers otherwise when read again', () => {
+        // A list the first time it is read after `next` is set, and a string after that
+        let next: unknown = 'a';
+        const initialValues = gettingTags(() => {
+          const answer = next;
+          next = 'a';
+          return answer;
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues }));
+        next = ['a'];
+
+        expect(result.current.arrayHelpers('tags').values).toEqual(['a']);
+      });
     });
   });
 
