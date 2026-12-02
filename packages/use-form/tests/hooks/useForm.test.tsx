@@ -2164,17 +2164,21 @@ describe('useForm', () => {
       expect(props.checked).toBe(true);
     });
 
+    type Row = {
+      label: string;
+      category: string;
+      qty: number;
+      done: boolean;
+      active: boolean;
+      file: File | null;
+      size: string;
+    };
+    const row: Row = { label: '', category: '', qty: 0, done: false, active: false, file: null, size: '' };
+    // The schema has an error at the first row's label only
+    const labelChecked: Validator<unknown, { items: Row[] }> = () =>
+      err([{ path: ['items', '0', 'label'], message: 'Check label' }]);
+
     describe('an item binding at a row that exists', () => {
-      type Row = {
-        label: string;
-        category: string;
-        qty: number;
-        done: boolean;
-        active: boolean;
-        file: File | null;
-        size: string;
-      };
-      const row: Row = { label: '', category: '', qty: 0, done: false, active: false, file: null, size: '' };
       // The schema has an error at each field of the first row
       const rowsChecked: Validator<unknown, { items: Row[] }> = () =>
         err(Object.keys(row).map((key) => ({ path: ['items', '0', key], message: `Check ${key}` })));
@@ -2248,10 +2252,6 @@ describe('useForm', () => {
         expect(seen).toEqual(['a', 'a']);
       });
 
-      // The schema has an error at the first row's label only
-      const labelChecked: Validator<unknown, { items: Row[] }> = () =>
-        err([{ path: ['items', '0', 'label'], message: 'Check label' }]);
-
       test.each<['live' | 'blur' | 'submit', boolean, boolean]>([
         ['live', true, true],
         ['blur', false, true],
@@ -2295,24 +2295,6 @@ describe('useForm', () => {
           act(() => use(result.current.arrayHelpers('items').getFieldProps(0, 'label')));
 
           expect(result.current.errors).toEqual({ 'items.0.label': 'Check label' });
-        },
-      );
-
-      test.each<['live' | 'blur' | 'submit', boolean]>([
-        ['live', true],
-        ['blur', false],
-        ['submit', false],
-      ])(
-        'arrayHelpers push writes the list as setFieldValue does: in %s mode it checks the form: %p',
-        (validationMode, checks) => {
-          const { result } = renderHook(() =>
-            useForm(labelChecked, { initialValues: { items: [row] }, validationMode }),
-          );
-
-          act(() => result.current.arrayHelpers('items').push(row));
-
-          expect(result.current.values.items).toEqual([row, row]);
-          expect(result.current.errors).toEqual(checks ? { 'items.0.label': 'Check label' } : {});
         },
       );
     });
@@ -2513,6 +2495,22 @@ describe('useForm', () => {
       expect(helpers.getFieldId(0, 'priority', 0)).toBe('items.0.priority-0');
       expect(helpers.getFieldId(0, 'priority', 0)).toBe(helpers.getRadioGroupOptionProps(0, 'priority', 0).id);
     });
+
+    test.each<['live' | 'blur' | 'submit', boolean]>([
+      ['live', true],
+      ['blur', false],
+      ['submit', false],
+    ])(
+      'arrayHelpers push writes the list as setFieldValue does: in %s mode it checks the form: %p',
+      (validationMode, checks) => {
+        const { result } = renderHook(() => useForm(labelChecked, { initialValues: { items: [row] }, validationMode }));
+
+        act(() => result.current.arrayHelpers('items').push(row));
+
+        expect(result.current.values.items).toEqual([row, row]);
+        expect(result.current.errors).toEqual(checks ? { 'items.0.label': 'Check label' } : {});
+      },
+    );
 
     test('two pushes in one handler keep both items', () => {
       const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
