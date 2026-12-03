@@ -58,15 +58,17 @@ const holds = (fields: SchemaFields, keys: readonly string[]): ContainerKind | u
 
 /**
  * What a schema says it is itself: what it says of the one field of a strict object around it. The object's parts are
- * set by hand, so a schema of any library can be its field.
+ * set by hand, so a schema of any library can be its field. Parts name validators only, so the object around a schema
+ * that is no function says nothing.
  */
 const holdsItself = (schema: unknown): ContainerKind | undefined => {
   const around = Object.defineProperty(() => undefined, PARTS, {
     value: { kind: 'object', fields: { itself: schema }, strict: true },
   });
   const fields = schemaFieldsOf(around);
-  // The one field is one the reader finds, so an answer that doesn't say comes from the schema, not from the object
-  expect(fields.forWrite(['itself']).known).toBe('field');
+  // Around a function, the one field is one the reader finds, so an answer that doesn't say comes from the schema, not
+  // from the object. Around a schema that is no function, the object says nothing, so the field is unknown.
+  expect(fields.forWrite(['itself']).known).toBe(typeof schema === 'function' ? 'field' : 'unknown');
   return holds(fields, ['itself']);
 };
 
