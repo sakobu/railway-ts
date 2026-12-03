@@ -2297,6 +2297,30 @@ describe('useForm', () => {
         },
       );
 
+      test.each<[string, (items: ArrayHelpers<Row>) => { onBlur: () => void }]>([
+        ['getFieldProps', (items) => items.getFieldProps(0, 'label')],
+        ['getSelectFieldProps', (items) => items.getSelectFieldProps(0, 'category')],
+        ['getSliderProps', (items) => items.getSliderProps(0, 'qty')],
+        ['getCheckboxProps', (items) => items.getCheckboxProps(0, 'done')],
+        ['getSwitchProps', (items) => items.getSwitchProps(0, 'active')],
+        ['getFileFieldProps', (items) => items.getFileFieldProps(0, 'file')],
+        ['getRadioGroupOptionProps', (items) => items.getRadioGroupOptionProps(0, 'size', 'M')],
+      ])('arrayHelpers %s in blur mode: one blur touches the field once, so the schema runs once', (_name, bind) => {
+        let runs = 0;
+        const counted: Validator<unknown, { items: Row[] }> = (input) => {
+          runs += 1;
+          return ok(input as { items: Row[] });
+        };
+        const { result } = renderHook(() =>
+          useForm(counted, { initialValues: { items: [row] }, validationMode: 'blur' }),
+        );
+        const before = runs;
+
+        act(() => bind(result.current.arrayHelpers('items')).onBlur());
+
+        expect(runs - before).toBe(1);
+      });
+
       test.each<[string, 'live' | 'blur', (binding: NativeFieldProps) => void]>([
         ['its change', 'live', (binding) => binding.onChange({ target: { value: 'b' } } as never)],
         ['its blur', 'blur', (binding) => binding.onBlur()],
@@ -2378,11 +2402,14 @@ describe('useForm', () => {
     describe('an array helper whose list path is nested and in bracket notation', () => {
       type Groups = { groups: { items: { label: string }[] }[] };
       const values: Groups = { groups: [{ items: [{ label: 'a' }] }, { items: [{ label: 'b' }] }] };
-      const labelChecked: Validator<unknown, Groups> = () =>
+      // The schema has an error at the label of the second group's first item only
+      const groupLabelChecked: Validator<unknown, Groups> = () =>
         err([{ path: ['groups', '1', 'items', '0', 'label'], message: 'Check label' }]);
 
       test('an item binding names the path as written, reads and writes the field, and getFieldId and getFieldError name the same field', () => {
-        const { result } = renderHook(() => useForm(labelChecked, { initialValues: values, validationMode: 'blur' }));
+        const { result } = renderHook(() =>
+          useForm(groupLabelChecked, { initialValues: values, validationMode: 'blur' }),
+        );
         // The types take no path inside a list, so the list path is passed as untyped code passes it
         const items = () => result.current.arrayHelpers<never, { label: string }>('groups[1].items' as never);
 
@@ -2755,6 +2782,55 @@ describe('useForm', () => {
         next = ['a'];
 
         expect(result.current.arrayHelpers('tags').values).toEqual(['a']);
+      });
+
+      test.each<[string, string[], (tags: ArrayHelpers<string>) => void, string[]]>([
+        ['push', ['a'], (tags) => tags.push('b'), ['a', 'b']],
+        ['remove', ['a', 'b'], (tags) => tags.remove(0), ['b']],
+        ['insert', ['a', 'b'], (tags) => tags.insert(1, 'c'), ['a', 'c', 'b']],
+        ['replace', ['a', 'b'], (tags) => tags.replace(0, 'c'), ['c', 'b']],
+        ['swap', ['a', 'b'], (tags) => tags.swap(0, 1), ['b', 'a']],
+      ])(
+        'arrayHelpers %s reads the list once: it builds on the list it found, though the getter answers a string when read again',
+        (_name, list, write, stored) => {
+          // The list the first time it is read after `next` is set, and a string after that
+          let next: unknown = 'xyz';
+          const initialValues = gettingTags(() => {
+            const answer = next;
+            next = 'xyz';
+            return answer;
+          });
+          const { result } = renderHook(() => useForm(valid, { initialValues }));
+          const tags = result.current.arrayHelpers('tags');
+          next = list;
+
+          act(() => write(tags));
+
+          expect(result.current.values.tags).toEqual(stored);
+        },
+      );
+
+      // Each member that reads a value, on a field of its own kind
+      test.each<[string, keyof Row, (items: ArrayHelpers<Row>) => unknown]>([
+        ['getFieldProps', 'label', (items) => items.getFieldProps(0, 'label')],
+        ['getSelectFieldProps', 'category', (items) => items.getSelectFieldProps(0, 'category')],
+        ['getSliderProps', 'qty', (items) => items.getSliderProps(0, 'qty')],
+        ['getCheckboxProps', 'done', (items) => items.getCheckboxProps(0, 'done')],
+        ['getSwitchProps', 'active', (items) => items.getSwitchProps(0, 'active')],
+        ['getRadioGroupOptionProps', 'size', (items) => items.getRadioGroupOptionProps(0, 'size', 'M')],
+      ])('arrayHelpers %s passes on a throw from a getter at its field of the row', (_name, key, bind) => {
+        const boom = new Error('boom');
+        const rowsValid: Validator<unknown, { items: Row[] }> = (input) => ok(input as { items: Row[] });
+        // The row's field, read through a getter that throws
+        const throwing = Object.defineProperty<Row>({ ...row }, key, {
+          get() {
+            throw boom;
+          },
+          enumerable: true,
+        });
+        const { result } = renderHook(() => useForm(rowsValid, { initialValues: { items: [throwing] } }));
+
+        expect(() => bind(result.current.arrayHelpers('items'))).toThrow(boom);
       });
     });
   });
