@@ -360,6 +360,15 @@ describe('the field an array helper’s item binding names', () => {
     ['the sub-field 0n', 'matrix', 0, 0n, { path: 'matrix.0.0' }],
     ["the sub-field 'label'", 'rows', 1, 'label', { path: 'rows.1.label' }],
     ["the sub-field 'address.city'", 'rows', 1, 'address.city', { path: 'rows.1.address.city' }],
+    // A number does up to the largest safe integer, the last that names one row
+    ['the index Number.MAX_SAFE_INTEGER', 'matrix', Number.MAX_SAFE_INTEGER, 1, { path: 'matrix.9007199254740991.1' }],
+    [
+      'the sub-field Number.MAX_SAFE_INTEGER',
+      'matrix',
+      0,
+      Number.MAX_SAFE_INTEGER,
+      { path: 'matrix.0.9007199254740991' },
+    ],
     // The list path as the caller wrote it, nested and in bracket notation
     [
       "the list path 'order.lines[3].items'",
@@ -385,6 +394,8 @@ describe('the field an array helper’s item binding names', () => {
     ['the index 1e21', 'matrix', 1e21, 1, { noField: 'index' }],
     ['the index 1.5', 'matrix', 1.5, 1, { noField: 'index' }],
     ['the index a symbol', 'matrix', sym, 1, { noField: 'index' }],
+    // Above the largest safe integer, a number no longer names one row: 2 ** 53 + 1 === 2 ** 53
+    ['the index 2 ** 53', 'matrix', 2 ** 53, 1, { noField: 'index' }],
     // So does a sub-field that is a number or a bigint and no whole number from 0 up
     ['the sub-field -1', 'matrix', 1, -1, { noField: 'index' }],
     ['the sub-field NaN', 'matrix', 1, Number.NaN, { noField: 'index' }],
@@ -392,6 +403,7 @@ describe('the field an array helper’s item binding names', () => {
     ['the sub-field -1n', 'matrix', 1, -1n, { noField: 'index' }],
     ['the sub-field 1e21', 'matrix', 1, 1e21, { noField: 'index' }],
     ['the sub-field 1.5', 'matrix', 1, 1.5, { noField: 'index' }],
+    ['the sub-field 2 ** 53', 'matrix', 1, 2 ** 53, { noField: 'index' }],
     // A sub-field of a kind that is no path names no field, for its path
     ['the sub-field undefined', 'matrix', 0, undefined, { noField: 'path' }],
     ['the sub-field null', 'matrix', 0, null, { noField: 'path' }],
