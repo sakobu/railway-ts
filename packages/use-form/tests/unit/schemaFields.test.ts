@@ -413,6 +413,79 @@ describe('where a schema doesn’t say', () => {
     expect(knows(fields, 'depth')).toBe('unknown');
   });
 
+  describe('a field or a variant that is a getter is one the schema has, and nothing is said below it', () => {
+    type Node = { value: string; children: Node[] };
+    type Tree = { kind: 'leaf'; value: string } | { kind: 'branch'; children: Tree[] };
+    const city = S.object({ city: S.required(S.string()) });
+
+    test('a schema that names itself through a getter', () => {
+      const node: S.Validator<unknown, Node> = S.object({
+        value: S.required(S.string()),
+        get children(): S.Validator<unknown, Node[]> {
+          return S.required(S.array(node));
+        },
+      });
+      const fields = schemaFieldsOf(node);
+
+      expect(knows(fields, 'value')).toBe('field');
+      expect(knows(fields, 'children')).toBe('field');
+      expect(knows(fields, 'children.0.value')).toBe('unknown');
+      expect(knows(fields, 'children.0.nmae')).toBe('unknown');
+      expect(knows(fields, 'nmae')).toBe('none');
+      expect(holds(fields, ['children'])).toBeUndefined();
+    });
+
+    test('a getter that gives a schema assigned after the object was built', () => {
+      const later: { address?: typeof city } = {};
+      const user = S.object({
+        name: S.required(S.string()),
+        get address(): typeof city {
+          // Typed as the validator it will be: as the object is built, it is still undefined
+          return later.address as never;
+        },
+      });
+      later.address = city;
+      const fields = schemaFieldsOf(user);
+
+      expect(knows(fields, 'address')).toBe('field');
+      expect(knows(fields, 'address.city')).toBe('unknown');
+      expect(knows(fields, 'nmae')).toBe('none');
+    });
+
+    test('a getter that gives a schema that was there before says no more', () => {
+      const user = S.object({
+        name: S.required(S.string()),
+        get address() {
+          return city;
+        },
+      });
+      const fields = schemaFieldsOf(user);
+
+      expect(knows(fields, 'address')).toBe('field');
+      expect(knows(fields, 'address.city')).toBe('unknown');
+      expect(knows(fields, 'address.nmae')).toBe('unknown');
+      expect(knows(fields, 'nmae')).toBe('none');
+    });
+
+    test('a discriminated union that names itself through a variant that is a getter', () => {
+      const leaf = S.object({ kind: S.required(S.literal('leaf' as const)), value: S.required(S.string()) });
+      const tree: S.Validator<unknown, Tree> = S.discriminatedUnion('kind', {
+        leaf,
+        get branch(): S.Validator<unknown, { kind: 'branch'; children: Tree[] }> {
+          return S.object({ kind: S.required(S.literal('branch' as const)), children: S.required(S.array(tree)) });
+        },
+      });
+      const fields = schemaFieldsOf(S.object({ tree }));
+
+      expect(knows(fields, 'tree')).toBe('field');
+      expect(knows(fields, 'tree.value')).toBe('field');
+      expect(knows(fields, 'tree.children')).toBe('unknown');
+      expect(knows(fields, 'tree.children.0.value')).toBe('unknown');
+      expect(knows(fields, 'tree.nmae')).toBe('unknown');
+      expect(knows(fields, 'nmae')).toBe('none');
+    });
+  });
+
   test('a railway schema turned into a Standard Schema object says nothing', () => {
     // toStandardSchema() returns an object around the schema, for other libraries: the form can't ask it
     const standard = S.toStandardSchema(userSchema);
