@@ -164,7 +164,8 @@ const takeBelow = (shape: Shape | undefined, key: string, depth: number, walk: W
   }
   switch (shape.kind) {
     case 'object': {
-      // A key the object doesn't list is one it rejects, unless it isn't strict: then it lets the key through
+      // A key the object doesn't list is no field of it. A strict object rejects the key, or drops it where the
+      // schema's record has it with an entry the schema skips. One that isn't strict lets the key through
       if (Object.hasOwn(shape.fields, key)) reach(shape.fields[key], depth + 1, walk);
       else if (!shape.strict) silentAt(depth, walk);
       return 'object';
