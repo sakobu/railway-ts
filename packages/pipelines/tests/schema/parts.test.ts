@@ -1192,6 +1192,30 @@ describe('withParts', () => {
       expect(reads).toBe(1);
     });
 
+    test.each(eachContainer)(
+      '%s: an entry of the %s whose getter throws is not read again, so its error reaches the caller',
+      (_label, key, make) => {
+        const boom = new Error('boom');
+        let reads = 0;
+        // The entry becomes a getter that throws the first time it is read, and answers from then on
+        const given = withEntryGetter(make(), key, (value) => {
+          reads += 1;
+          if (reads === 1) throw boom;
+          return value;
+        });
+
+        let thrown: unknown;
+        try {
+          S.withParts(part, given);
+        } catch (error) {
+          thrown = error;
+        }
+
+        expect(thrown).toBe(boom);
+        expect(reads).toBe(1);
+      },
+    );
+
     test('a getter is run on the parts it was given, so one that reads them through this reads its own', () => {
       class Sized {
         readonly kind = 'array';
