@@ -1,6 +1,6 @@
 import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
 
-import type { ContainerKind, FieldPath } from './types';
+import type { FieldPath, ParentKinds } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
 /** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
@@ -210,8 +210,7 @@ export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldP
  * @param obj - The source object to set value in (not mutated)
  * @param path - Path to the value using dot or bracket notation
  * @param value - The value to set at the path
- * @param parents - What the schema says each parent on the path is, one entry per segment but the last: the entry at
- *   `i` is the value the first `i + 1` segments lead to, and `undefined` where the schema doesn't say
+ * @param parents - What the schema says each parent on the path is ({@link ParentKinds})
  * @returns A new object with the updated value, or `obj` itself, unchanged, for a path with no segment (`''` or `'.'`),
  *   which names no field
  *
@@ -256,7 +255,7 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   obj: TObj,
   path: FieldPath,
   value: TValue,
-  parents?: readonly (ContainerKind | undefined)[],
+  parents?: ParentKinds,
 ): TObj => {
   // A write names a field: an empty path names none
   const parts = pathSegments(path);

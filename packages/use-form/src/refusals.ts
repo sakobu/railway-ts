@@ -1,10 +1,13 @@
 import { INDEX, getValueByPath, isPlainObject, pathSegments } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
-import type { ContainerKind, FieldPath } from './types';
+import type { FieldPath, ParentKinds } from './types';
+
+/** Why an item binding names no field: its path names none, or its index names none ({@link itemFieldsOf}). */
+type NoFieldReason = 'path' | 'index';
 
 /** The field an item binding names, or why it names none. */
-export type ItemField = { readonly path: FieldPath } | { readonly noField: 'path' | 'index' };
+export type ItemField = { readonly path: FieldPath } | { readonly noField: NoFieldReason };
 
 /**
  * What the form logs when it refuses a write: the schema says it has no field at the path. Once per field.
@@ -145,9 +148,8 @@ export const itemFieldsOf = (listPath: FieldPath): ((index: number, subField: st
  */
 export type Refusals = {
   /**
-   * The parents a write to the field `path` names goes through, as `setFieldValue` makes it: for each, what the schema
-   * says it is, a list or an object, or undefined where it doesn't say, so a parent the values don't hold is created as
-   * that. A write with no parent goes through none: an empty list.
+   * What the schema says of each parent a write to the field `path` names goes through, as `setFieldValue` makes it
+   * ({@link ParentKinds}). A write with no parent goes through none: an empty list.
    *
    * The write is refused when the path has no segment, before the schema is asked, or when the schema says it has no
    * field there. Then the answer is undefined, and no list: an item of the list is undefined only in a write that goes
@@ -157,7 +159,7 @@ export type Refusals = {
    * @param fields - What the schema says
    * @returns What the schema says of each parent on the way, or undefined when the write is refused
    */
-  parentsToWrite: (path: FieldPath, fields: SchemaFields) => readonly (ContainerKind | undefined)[] | undefined;
+  parentsToWrite: (path: FieldPath, fields: SchemaFields) => ParentKinds | undefined;
   /**
    * Whether the form takes a touch of the field `path` names, as `setFieldTouched` makes it. A touch changes no value,
    * so the schema doesn't refuse it: only a path with no segment is refused.
@@ -204,7 +206,7 @@ export type Refusals = {
    * why: the empty-path line for its path, logged once with every other write that names no field, and the item-index
    * line for its index, logged once on its own.
    */
-  refuseItemField: (why: 'path' | 'index') => void;
+  refuseItemField: (why: NoFieldReason) => void;
 };
 
 /**

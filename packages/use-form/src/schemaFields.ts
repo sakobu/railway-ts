@@ -2,7 +2,7 @@ import { partsOf, type SchemaParts } from '@railway-ts/pipelines/schema';
 
 import { INDEX } from './utils';
 
-import type { ContainerKind } from './types';
+import type { ContainerKind, ParentKinds } from './types';
 
 /** What a schema says of a path: it has a field there, it has none, or it doesn't say. */
 export type Known = 'field' | 'none' | 'unknown';
@@ -22,8 +22,8 @@ export type SchemaFields = {
   forWrite: (keys: readonly string[]) => {
     /** What the schema says of the path: it has a field there, it has none, or it doesn't say. */
     known: Known;
-    /** For each key but the last, what the schema says the value at the keys up to and including it is. */
-    parents: readonly (ContainerKind | undefined)[];
+    /** What the schema says each parent on the way is. */
+    parents: ParentKinds;
   };
 };
 
