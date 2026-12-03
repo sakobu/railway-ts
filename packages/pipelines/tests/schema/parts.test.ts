@@ -35,6 +35,20 @@ const eachContainer = eachKind.flatMap(([label, make]) =>
     typeof value === 'object' && value !== null ? [[label, key, make] as const] : [],
   ),
 );
+// Each place a combinator takes a validator, the combinator, and the combinator given `given` there
+const combinators: ReadonlyArray<readonly [string, string, (given: S.Validator<unknown, unknown>) => unknown]> = [
+  ['a field of object()', 'object()', (given) => S.object({ a: given })],
+  ['a variant of discriminatedUnion()', 'discriminatedUnion()', (given) => S.discriminatedUnion('k', { a: given })],
+  ['the item of array()', 'array()', (given) => S.array(given)],
+  ['the item of tupleOf()', 'tupleOf()', (given) => S.tupleOf(given, 2)],
+  ['an item of tuple()', 'tuple()', (given) => S.tuple([given])],
+  ['a member of union()', 'union()', (given) => S.union([given])],
+  ['a step of chain()', 'chain()', (given) => S.chain(given)],
+  ['a step of chainAsync()', 'chainAsync()', (given) => S.chainAsync(given)],
+  ['what required() wraps', 'required()', (given) => S.required(given)],
+  ['what optional() wraps', 'optional()', (given) => S.optional(given)],
+  ['what emptyAsOptional() wraps', 'emptyAsOptional()', (given) => S.emptyAsOptional(given)],
+];
 
 describe('partsOf', () => {
   test('an object says its fields and whether it is strict, and each field is the validator it was given', () => {
@@ -360,20 +374,6 @@ describe('saying what a validator is freezes nothing but the copy of its parts',
     return parts;
   };
 
-  // Each place a combinator takes a validator, the combinator, and the combinator given `given` there
-  const combinators: ReadonlyArray<readonly [string, string, (given: S.Validator<unknown, unknown>) => unknown]> = [
-    ['a field of object()', 'object()', (given) => S.object({ a: given })],
-    ['a variant of discriminatedUnion()', 'discriminatedUnion()', (given) => S.discriminatedUnion('k', { a: given })],
-    ['the item of array()', 'array()', (given) => S.array(given)],
-    ['the item of tupleOf()', 'tupleOf()', (given) => S.tupleOf(given, 2)],
-    ['an item of tuple()', 'tuple()', (given) => S.tuple([given])],
-    ['a member of union()', 'union()', (given) => S.union([given])],
-    ['a step of chain()', 'chain()', (given) => S.chain(given)],
-    ['a step of chainAsync()', 'chainAsync()', (given) => S.chainAsync(given)],
-    ['what required() wraps', 'required()', (given) => S.required(given)],
-    ['what optional() wraps', 'optional()', (given) => S.optional(given)],
-    ['what emptyAsOptional() wraps', 'emptyAsOptional()', (given) => S.emptyAsOptional(given)],
-  ];
   // Each place the parts of each kind hold a validator: a member that is one, and an entry of every list or record
   const placesInParts = [
     ...eachKind.flatMap(([label, make]) =>
@@ -399,6 +399,14 @@ describe('saying what a validator is freezes nothing but the copy of its parts',
       'a function of the caller’s given to withParts as the validator to run',
       givenTo((given) => S.withParts(given, { kind: 'wrapper', inner: part })),
     ],
+    [
+      'a function of the caller’s given to withParts, with parts of a kind it doesn’t know, as the validator to run',
+      givenTo((given) => {
+        // Parts the types reject, which it can't read back, so it records nothing
+        const parts: unknown = { kind: 'nope' };
+        return S.withParts(given, parts as S.SchemaParts);
+      }),
+    ],
     ...eachKind.map(([label, make]) => [`the object given to withParts as ${label}`, () => partsGiven(make)] as const),
     ...eachContainer.map(([label, key, make]) => {
       const container = Array.isArray(Reflect.get(make(), key)) ? 'list' : 'record';
@@ -412,6 +420,34 @@ describe('saying what a validator is freezes nothing but the copy of its parts',
   ];
 
   test.each(rows)('%s is still extensible and not frozen', (_name, afterwards) => {
+    const kept = afterwards();
+
+    expect([Object.isExtensible(kept), Object.isFrozen(kept)]).toEqual([true, false]);
+  });
+});
+
+describe('asking what a validator is freezes nothing', () => {
+  /** A function of the caller's: a new validator of your own each call. */
+  const mine = (): S.Validator<unknown, unknown> => (value) => ok(value);
+  /** A row's act: asks partsOf about what `make` makes, and returns that. */
+  const asked = (make: () => unknown) => () => {
+    const given = make();
+    S.partsOf(given);
+    return given;
+  };
+
+  /** Each row: what it shows, and that thing, once partsOf was asked about it. */
+  const rows: ReadonlyArray<readonly [string, () => unknown]> = [
+    ['a function of the caller’s that says nothing', asked(mine)],
+    // A schema from another library is one
+    ['an object that is no function', asked(() => ({ '~standard': {} }))],
+    ...combinators.map(
+      ([_place, name, build]) => [`the validator ${name} returns`, asked(() => build(mine()))] as const,
+    ),
+    ['the validator withParts returns', asked(() => S.withParts(mine(), { kind: 'wrapper', inner: part }))],
+  ];
+
+  test.each(rows)('%s is still extensible and not frozen once partsOf was asked about it', (_name, afterwards) => {
     const kept = afterwards();
 
     expect([Object.isExtensible(kept), Object.isFrozen(kept)]).toEqual([true, false]);
