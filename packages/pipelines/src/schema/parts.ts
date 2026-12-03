@@ -20,8 +20,9 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * the schema has a field named so.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
- * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a validator of your own;
- * and a schema from another library.
+ * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
+ * types reject in place of the list, the record or the one validator it takes, such as `union(5)`; a validator of your
+ * own; and a schema from another library.
  */
 export type SchemaParts =
   | { readonly kind: 'object'; readonly fields: Readonly<Record<string, FieldPart>>; readonly strict: boolean }
