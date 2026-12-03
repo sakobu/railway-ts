@@ -197,6 +197,23 @@ describe('what a schema says of a path', () => {
     expect(knows(schemaFieldsOf(S.object({ never: S.union([]) })), 'never.x')).toBe('none');
   });
 
+  test('a key whose entry is undefined, which the schema skips when it runs, is no field or shape of it', () => {
+    const circle = S.object({ kind: S.required(S.literal('circle')), radius: S.required(S.parseNumber()) });
+    const skipping = schemaFieldsOf(
+      S.object({
+        name: S.required(S.string()),
+        nickname: undefined as never,
+        shape: S.discriminatedUnion('kind', { circle, square: undefined as never }),
+      }),
+    );
+
+    expect(knows(skipping, 'name')).toBe('field');
+    expect(knows(skipping, 'nmae')).toBe('none');
+    expect(knows(skipping, 'nickname')).toBe('none');
+    expect(knows(skipping, 'shape.radius')).toBe('field');
+    expect(knows(skipping, 'shape.side')).toBe('none');
+  });
+
   test('an empty tuple has no field at any index, and a chain with no steps doesn’t say; asking never throws', () => {
     const empty = schemaFieldsOf(
       S.object({
