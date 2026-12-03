@@ -231,12 +231,13 @@ export const createRefusals = (): Refusals => {
   };
 
   /**
-   * What the schema says of a write to the field `segments` lead to. On `none` the write is refused, and the first
-   * refusal of a field is logged, naming its path as `shown`.
+   * Whether the schema says it has no field where `segments` lead, from what it says of a write there (`known`): then
+   * the write is refused, and the first refusal of a field is logged, naming its path as `shown`.
    */
-  const refuseIfNone = (known: Known, shown: FieldPath, segments: readonly string[]): Known => {
-    if (known === 'none') logOnce(logged, lineKey(segments), refusedWriteMessage(shown));
-    return known;
+  const saysNoField = (known: Known, shown: FieldPath, segments: readonly string[]): boolean => {
+    if (known !== 'none') return false;
+    logOnce(logged, lineKey(segments), refusedWriteMessage(shown));
+    return true;
   };
 
   /**
@@ -251,23 +252,25 @@ export const createRefusals = (): Refusals => {
     prefix: readonly string[],
   ): Record<string, unknown> | undefined => {
     const entries = Object.entries(given);
-    let changed = false;
     const kept: [string, unknown][] = [];
     for (const [key, value] of entries) {
       const keys = [...prefix, key];
-      const known = refuseIfNone(fields.knowsKeys(keys), keys.join('.'), keys);
-      const lookedInside = known === 'field' && isPlainObject(value);
-      const inner = lookedInside ? withoutRefused(value, fields, keys) : value;
-      // A key the schema has no field for, or an object that lost every key it was given, is dropped
-      if (known === 'none' || (lookedInside && inner === undefined)) {
-        changed = true;
+      const known = fields.knowsKeys(keys);
+      // A key the schema has no field for is dropped
+      if (saysNoField(known, keys.join('.'), keys)) continue;
+      // Only a plain object at a field can hold a key the schema refuses: any other value is kept as given
+      if (known !== 'field' || !isPlainObject(value)) {
+        kept.push([key, value]);
         continue;
       }
-      if (inner !== value) changed = true;
-      kept.push([key, inner]);
+      // An object that lost every key it was given is dropped
+      const inner = withoutRefused(value, fields, keys);
+      if (inner !== undefined) kept.push([key, inner]);
     }
     if (kept.length === 0 && entries.length > 0) return undefined;
-    return changed ? Object.fromEntries(kept) : given;
+    // Kept as it is, not copied, when it lost no key and each value is the one given
+    const unchanged = kept.length === entries.length && kept.every(([, held], i) => held === entries[i]?.[1]);
+    return unchanged ? given : Object.fromEntries(kept);
   };
 
   return {
@@ -275,7 +278,7 @@ export const createRefusals = (): Refusals => {
       const segments = pathSegments(path);
       if (namesNoField(segments)) return undefined;
       const { known, parents } = fields.forWrite(segments);
-      return refuseIfNone(known, path, segments) === 'none' ? undefined : parents;
+      return saysNoField(known, path, segments) ? undefined : parents;
     },
     takesTouch: (path) => !namesNoField(pathSegments(path)),
     takesValues: (given) => {
