@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { schemaFieldsOf, type Known, type SchemaFields } from '../../src/schemaFields';
 import { pathSegments } from '../../src/utils';
+import { own } from '../fixtures/validators';
 
 import type { ExtractFieldPaths } from '../../src';
 import type { ContainerKind } from '../../src/types';
@@ -72,8 +73,11 @@ const holdsItself = (schema: unknown): ContainerKind | undefined => {
 /** A union of two members that are one validator. */
 const unionTwice = (member: Check): Check => S.union([member, member]);
 
+/** A discriminated union of two variants that are one validator. */
+const tagTwice = (member: Check): Check => S.discriminatedUnion('kind', { first: member, second: member });
+
 /** The same, as a plain union and as a discriminated one. */
-const twice = [unionTwice, (member: Check): Check => S.discriminatedUnion('kind', { first: member, second: member })];
+const twice = [unionTwice, tagTwice];
 
 describe('what a schema says of a path', () => {
   const fields = schemaFieldsOf(userSchema);
@@ -206,7 +210,6 @@ describe('what a schema says of a path', () => {
   });
 
   test('a field of a union is found in the first member that has it, whatever the others say', () => {
-    const own = (value: unknown) => S.string()(value);
     const withField = S.object({ a: S.required(S.string()) });
     const circle = S.object({ kind: S.required(S.literal('circle')), a: S.required(S.string()) });
 
@@ -218,7 +221,6 @@ describe('what a schema says of a path', () => {
   });
 
   test('a member that doesn’t say makes the answer unknown wherever it sits among members with no such field', () => {
-    const own = (value: unknown) => S.string()(value);
     const withField = S.object({ a: S.required(S.string()) });
 
     expect(knows(schemaFieldsOf(S.union([own, withField])), 'b')).toBe('unknown');
@@ -226,7 +228,6 @@ describe('what a schema says of a path', () => {
   });
 
   test('a variant that doesn’t say makes the answer unknown wherever it sits among variants with no such field', () => {
-    const own = (value: unknown) => S.string()(value);
     const withField = S.object({ a: S.required(S.string()) });
     const silentFirst = S.discriminatedUnion('kind', { own, withField });
 
@@ -311,8 +312,6 @@ describe('what a schema says of a path', () => {
 });
 
 describe('where a schema doesn’t say', () => {
-  const own = (value: unknown) => S.string()(value);
-
   test('below a validator of your own, parsed JSON, or a union with such a member, a path is unknown', () => {
     const mixed = schemaFieldsOf(
       S.object({
@@ -370,11 +369,10 @@ describe('where a schema doesn’t say', () => {
   });
 
   test('parts set by hand with no body can’t be asked, and asking never throws', () => {
-    const key = Symbol.for('@railway-ts/pipelines/parts');
     const bodiless = [{ kind: 'object' }, { kind: 'tuple' }, { kind: 'union' }, { kind: 'chain' }];
 
     for (const parts of bodiless) {
-      const broken = Object.assign((value: unknown) => S.string()(value), { [key]: parts });
+      const broken = Object.assign((value: unknown) => S.string()(value), { [PARTS]: parts });
 
       const alone = schemaFieldsOf(broken);
       expect(holdsItself(broken)).toBeUndefined();
@@ -387,7 +385,6 @@ describe('where a schema doesn’t say', () => {
   });
 
   test('a discriminated union with a variant that doesn’t say is unknown below it', () => {
-    const own = (value: unknown) => S.string()(value);
     const circle = S.object({ kind: S.required(S.literal('circle')), radius: S.required(S.parseNumber()) });
     const fields = schemaFieldsOf(S.discriminatedUnion('kind', { circle, own }));
 
@@ -432,7 +429,6 @@ describe('what a schema says of a list of keys', () => {
 });
 
 describe('what a schema says a value is', () => {
-  const own = (value: unknown) => S.string()(value);
   const city = S.object({ city: S.required(S.string()) });
   const schema = S.object({
     name: S.required(S.string()),
@@ -618,7 +614,6 @@ describe('what a schema says a value is', () => {
 });
 
 describe('what a write asks: the field the keys lead to, and each parent on the way', () => {
-  const own = (value: unknown) => S.string()(value);
   const city = S.object({ city: S.required(S.string()) });
   const circle = S.object({ kind: S.required(S.literal('circle')), radius: S.required(S.parseNumber()) });
   const square = S.object({ kind: S.required(S.literal('square')), side: S.required(S.parseNumber()) });
@@ -632,7 +627,6 @@ describe('what a write asks: the field the keys lead to, and each parent on the 
   const zip = S.object({ zip: S.required(S.string()) });
   const broken = (parts: object) => Object.assign((value: unknown) => S.string()(value), { [PARTS]: parts });
   const around = (value: unknown, path?: string[]) => userSchema(value, path);
-  const tagTwice = (member: Check): Check => S.discriminatedUnion('kind', { first: member, second: member });
 
   const schemas: Readonly<Record<string, unknown>> = {
     user: userSchema,

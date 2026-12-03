@@ -83,6 +83,12 @@ export const userWithContactsValidator = object({
 export type UserWithContactsForm = InferSchemaType<typeof userWithContactsValidator>;
 
 /**
+ * A validator of your own: a plain function, so it says nothing of what it is made of, and the form can't ask it which
+ * fields it has
+ */
+export const own = (value: unknown) => string()(value);
+
+/**
  * Always valid validator for testing (pass-through)
  */
 export const alwaysValidValidator: Validator<unknown, Record<string, unknown>> = (input) => {

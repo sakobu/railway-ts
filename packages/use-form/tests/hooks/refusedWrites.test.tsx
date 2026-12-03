@@ -9,14 +9,14 @@ import { z } from 'zod';
 
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
+import { noIndex, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
+import { own } from '../fixtures/validators';
 
 import type { ArrayHelpers } from '../../src/types';
 
 // A write to a field the schema says it doesn't have is refused: nothing changes, and the form logs it once.
-// A path the schema doesn't say anything of is written as before.
-
-/** A validator of your own: it says nothing, so the form doesn't know what is below it. */
-const own = (value: unknown) => S.string()(value);
+// A path the schema doesn't say anything of is written as before. A validator of your own says nothing, so the form
+// doesn't know what is below it.
 
 /** A validator of your own for a form of `{ name }`. */
 const silent = (value: unknown) => S.object({ name: S.string() })(value);
@@ -42,23 +42,6 @@ const initialValues: Values = {
   items: [{ label: 'a', qty: 1 }],
   point: [0, 0],
 };
-
-const refusal = (path: string): string => `useForm: the schema has no field "${path}", so the write was ignored.`;
-
-/** The line the form logs once for a write that names no field. */
-const empty = 'useForm: a write needs a field path, so the write was ignored.';
-
-/** The line the form logs once when setValues is given no object of values. */
-const notValues = 'useForm: setValues needs an object of values, so the call was ignored.';
-
-/** The line the form logs once when a list operation is given an index that is no whole number. */
-const noWhole = "useForm: an array helper's index must be a whole number, so the call was ignored.";
-
-/** The line an item write logs once per form when its index, or a number sub-field, is no whole number from 0 up. */
-const noItemIndex = "useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.";
-
-/** The line an array helper that writes logs once per path when its field holds no list. */
-const noList = (path: string): string => `useForm: "${path}" holds no list, so the write was ignored.`;
 
 let consoleError: ReturnType<typeof spyOn<Console, 'error'>>;
 beforeEach(() => {
@@ -128,7 +111,7 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(result.current.touched).toEqual({});
     expect(onFieldChange).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
-    expect(consoleError.mock.calls).toEqual([[refusal(path)]]);
+    expect(consoleError.mock.calls).toEqual([[refused(path)]]);
 
     act(() => result.current.setFieldValue(path, 'y'));
     expect(result.current.values).toBe(before);
@@ -154,7 +137,7 @@ describe('a write to a field the schema doesn’t have', () => {
     );
 
     expect(result.current.values).toEqual({ ...initialValues, name: 'Grace', address: { city: 'Oslo' } });
-    expect(consoleError.mock.calls).toEqual([[refusal('nmae')], [refusal('address.cty')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('nmae')], [refused('address.cty')]]);
   });
 
   test('setValues with nothing but keys the schema doesn’t have is setValues({}): no value changes', () => {
@@ -166,7 +149,7 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(result.current.isDirty).toBe(false);
     // as setValues({}) does in live mode, it checks the schema once
     expect(run).toHaveBeenCalledTimes(1);
-    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('nmae')]]);
   });
 
   test('setValues keeps a value below a path the schema doesn’t speak for as it was given', () => {
@@ -211,7 +194,7 @@ describe('a write to a field the schema doesn’t have', () => {
     act(() => result.current.setValues({ 'address.city': 'X' } as never, false));
 
     expect(result.current.values).toEqual(initialValues);
-    expect(consoleError.mock.calls).toEqual([[refusal('address.city')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('address.city')]]);
   });
 
   test('setValues drops an empty key and logs it once', () => {
@@ -223,7 +206,7 @@ describe('a write to a field the schema doesn’t have', () => {
     // `address` lost the one key it was given, so it is dropped too: the values hold no `address`, as before
     expect(result.current.values).toEqual(initialValues);
     expect(Object.hasOwn(result.current.values, 'address')).toBe(false);
-    expect(consoleError.mock.calls).toEqual([[refusal('address.')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('address.')]]);
   });
 
   test('setValues followed by setFieldValue at the same path logs the path once in all', () => {
@@ -232,7 +215,7 @@ describe('a write to a field the schema doesn’t have', () => {
     act(() => result.current.setValues({ address: { cty: 1 } } as never, false));
     act(() => result.current.setFieldValue('address.cty', 1, false));
 
-    expect(consoleError.mock.calls).toEqual([[refusal('address.cty')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('address.cty')]]);
   });
 
   test('the same path in bracket notation, or with stray dots, is the same field: it is logged once', () => {
@@ -243,7 +226,7 @@ describe('a write to a field the schema doesn’t have', () => {
     }
     for (const path of ['nmae', 'nmae.', '.nmae', 'nmae..']) act(() => result.current.setFieldValue(path, 'x'));
 
-    expect(consoleError.mock.calls).toEqual([[refusal('items[0].nope')], [refusal('nmae')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('items[0].nope')], [refused('nmae')]]);
   });
 
   test('a key that holds a dot is a field of its own: its refusal is logged apart from the path it spells', () => {
@@ -252,7 +235,7 @@ describe('a write to a field the schema doesn’t have', () => {
     act(() => result.current.setFieldValue('address.cty', 'x'));
     act(() => result.current.setValues({ 'address.cty': 'x' } as never, false));
 
-    expect(consoleError.mock.calls).toEqual([[refusal('address.cty')], [refusal('address.cty')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('address.cty')], [refused('address.cty')]]);
   });
 
   test('each form logs a path once', () => {
@@ -276,7 +259,7 @@ describe('a write to a field the schema doesn’t have', () => {
     act(() => result.current.setFieldValue('name', 'Ada', false));
 
     expect(result.current.values).toEqual({ name: 'Ada' });
-    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('nmae')]]);
   });
 
   test('a line logged stays logged through resetForm()', () => {
@@ -286,7 +269,7 @@ describe('a write to a field the schema doesn’t have', () => {
     act(() => result.current.resetForm());
     act(() => result.current.setFieldValue('nmae', 'y'));
 
-    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('nmae')]]);
   });
 
   test('a line logged stays logged through a resetKey change', () => {
@@ -298,7 +281,7 @@ describe('a write to a field the schema doesn’t have', () => {
     rerender({ resetKey: 'second' });
     act(() => result.current.setFieldValue('nmae', 'y'));
 
-    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('nmae')]]);
   });
 
   test('a refused write made inside onFieldChange leaves the write that caused it, and the others, in place', () => {
@@ -320,7 +303,7 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(result.current.values).toEqual({ ...initialValues, name: 'Grace', count: 2 });
     // one pass for the whole call, as before
     expect(run).toHaveBeenCalledTimes(1);
-    expect(consoleError.mock.calls).toEqual([[refusal('nmae')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('nmae')]]);
   });
 
   test('setValues drops a __proto__ key from parsed JSON, and changes no prototype', () => {
@@ -332,7 +315,7 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(result.current.values).toEqual({ ...initialValues, name: 'Grace' });
     expect(Object.getPrototypeOf(result.current.values)).toBe(Object.prototype);
     expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
-    expect(consoleError.mock.calls).toEqual([[refusal('__proto__')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('__proto__')]]);
   });
 
   test('a server error on a path the schema doesn’t have is still placed: it is no write to the values', () => {
@@ -370,7 +353,7 @@ describe('every member that writes follows', () => {
       expect(result.current.values).toBe(before);
       expect(result.current.touched).toEqual({});
       expect(onFieldChange).not.toHaveBeenCalled();
-      expect(consoleError.mock.calls).toEqual([[refusal('nope')]]);
+      expect(consoleError.mock.calls).toEqual([[refused('nope')]]);
 
       // A touch changes no value, so the schema doesn't refuse it
       act(() => bind(result.current).onBlur());
@@ -389,7 +372,7 @@ describe('every member that writes follows', () => {
     act(() => result.current.arrayHelpers(nope).insert(0, 'x'));
 
     expect(result.current.values).toBe(before);
-    expect(consoleError.mock.calls).toEqual([[refusal('nope')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('nope')]]);
   });
 
   test('each list helper is refused for a list the values hold and the schema doesn’t have', () => {
@@ -408,7 +391,7 @@ describe('every member that writes follows', () => {
 
     expect(result.current.values).toBe(before);
     expect<unknown>(result.current.values).toEqual({ ...initialValues, extras: ['a', 'b'] });
-    expect(consoleError.mock.calls).toEqual([[refusal('extras')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('extras')]]);
   });
 
   test('a list helper’s binding on a field its item doesn’t have does nothing', () => {
@@ -423,7 +406,7 @@ describe('every member that writes follows', () => {
     );
 
     expect(result.current.values).toBe(before);
-    expect(consoleError.mock.calls).toEqual([[refusal('items.0.nope')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('items.0.nope')]]);
   });
 
   test('the list helpers of a list the schema has still write', () => {
@@ -456,7 +439,7 @@ describe('setValues and a plain object that loses every key it was given to refu
     act(() => result.current.setValues({ name: { first: 'A' } } as never, false));
 
     expect(result.current.values.name).toBe('Ada');
-    expect(consoleError.mock.calls).toEqual([[refusal('name.first')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('name.first')]]);
   });
 
   test('a field that holds a list keeps it', () => {
@@ -465,7 +448,7 @@ describe('setValues and a plain object that loses every key it was given to refu
     act(() => result.current.setValues({ tags: { first: 1 } } as never, false));
 
     expect(result.current.values.tags).toEqual(['a']);
-    expect(consoleError.mock.calls).toEqual([[refusal('tags.first')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('tags.first')]]);
   });
 
   test('an object field the values don’t hold stays out of them', () => {
@@ -495,7 +478,7 @@ describe('setValues and a plain object that loses every key it was given to refu
     act(() => result.current.setValues({ a: { b: { nope: 1 } } } as never, false));
 
     expect(result.current.values).toEqual({});
-    expect(consoleError.mock.calls).toEqual([[refusal('a.b.nope')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('a.b.nope')]]);
   });
 
   test('an object given empty is applied as before', () => {
@@ -514,7 +497,7 @@ describe('setValues and a plain object that loses every key it was given to refu
     act(() => result.current.setValues({ prefs: { theme: { x: 1 }, extra: 1 } } as never, false));
 
     expect<unknown>(result.current.values).toEqual({ prefs: { extra: 1 } });
-    expect(consoleError.mock.calls).toEqual([[refusal('prefs.theme.x')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('prefs.theme.x')]]);
   });
 });
 
@@ -619,7 +602,7 @@ describe('a touch is never refused by the schema: it changes no value', () => {
     act(() => result.current.setFieldTouched(undefined as never));
 
     expect(result.current.touched).toEqual({});
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(consoleError.mock.calls).toEqual([[noPath]]);
   });
 });
 
@@ -697,7 +680,7 @@ describe('a path the types offer below a field that holds one value', () => {
     act(() => result.current.getFieldProps('home.href').onChange({ target: { value: 'y' } } as never));
 
     expect<unknown>(result.current.values).toEqual({ home: 'https://a.test/' });
-    expect(consoleError.mock.calls).toEqual([[refusal('home.href')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('home.href')]]);
   });
 
   test('f.a, below a string that is transformed into an object, is refused and logged once, and the string is kept', () => {
@@ -712,7 +695,7 @@ describe('a path the types offer below a field that holds one value', () => {
     act(() => result.current.getFieldProps('f.a').onChange({ target: { value: 'y' } } as never));
 
     expect<unknown>(result.current.values).toEqual({ f: '{"a":"x"}' });
-    expect(consoleError.mock.calls).toEqual([[refusal('f.a')]]);
+    expect(consoleError.mock.calls).toEqual([[refused('f.a')]]);
   });
 });
 
@@ -758,7 +741,7 @@ describe('a write with an empty path', () => {
 
     expect(result.current.values).toBe(before);
     expect(result.current.touched).toEqual({});
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(consoleError.mock.calls).toEqual([[noPath]]);
   });
 
   test('onFieldChange isn’t called and no check starts', () => {
@@ -776,18 +759,18 @@ describe('a write with an empty path', () => {
     // A path that spells the line, and an empty key, which setValues refuses as a key like any other
     const emptyFirst = renderHook(() => useForm(schema, { initialValues }));
     act(() => emptyFirst.result.current.setFieldValue('', 'x'));
-    act(() => emptyFirst.result.current.setFieldValue(empty, 'x'));
+    act(() => emptyFirst.result.current.setFieldValue(noPath, 'x'));
     act(() => emptyFirst.result.current.setValues({ '': 1 } as never, false));
 
-    expect(consoleError.mock.calls).toEqual([[empty], [refusal(empty)], [refusal('')]]);
+    expect(consoleError.mock.calls).toEqual([[noPath], [refused(noPath)], [refused('')]]);
 
     consoleError.mockClear();
     const pathFirst = renderHook(() => useForm(schema, { initialValues }));
-    act(() => pathFirst.result.current.setFieldValue(empty, 'x'));
+    act(() => pathFirst.result.current.setFieldValue(noPath, 'x'));
     act(() => pathFirst.result.current.setValues({ '': 1 } as never, false));
     act(() => pathFirst.result.current.setFieldValue('', 'x'));
 
-    expect(consoleError.mock.calls).toEqual([[refusal(empty)], [refusal('')], [empty]]);
+    expect(consoleError.mock.calls).toEqual([[refused(noPath)], [refused('')], [noPath]]);
   });
 
   test.each(listWrites)('arrayHelpers("").%s changes nothing and logs the same line, once per form', (_name, write) => {
@@ -801,11 +784,11 @@ describe('a write with an empty path', () => {
 
       // The helper refuses the write itself: remove, swap and replace would write nothing on an empty list anyway
       expect(result.current.values).toBe(before);
-      expect(consoleError.mock.calls).toEqual([[empty]]);
+      expect(consoleError.mock.calls).toEqual([[noPath]]);
 
       // A write with an empty path shares the line, logged once per form
       act(() => result.current.setFieldValue('', 'x'));
-      expect(consoleError.mock.calls).toEqual([[empty]]);
+      expect(consoleError.mock.calls).toEqual([[noPath]]);
     }
   });
 });
@@ -840,12 +823,12 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
     expect(result.current.touched).toEqual({});
     expect(onFieldChange).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(consoleError.mock.calls).toEqual([[noPath]]);
 
     // Another form logs its own line
     const other = renderForm();
     act(() => other.result.current.setFieldValue(undefined as never, 'x'));
-    expect(consoleError.mock.calls).toEqual([[empty], [empty]]);
+    expect(consoleError.mock.calls).toEqual([[noPath], [noPath]]);
   });
 
   test('a symbol throws nowhere, and an id made of a path and an option takes nothing from a path that isn’t a string', () => {
@@ -888,7 +871,7 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
       expect(result.current.values).toBe(before);
       expect(result.current.touched).toEqual({});
       expect(onFieldChange).not.toHaveBeenCalled();
-      expect(consoleError.mock.calls).toEqual([[empty]]);
+      expect(consoleError.mock.calls).toEqual([[noPath]]);
     },
   );
 
@@ -933,7 +916,7 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
 
       expect(result.current.values).toBe(before);
       expect(result.current.touched).toEqual({});
-      expect(consoleError.mock.calls).toEqual([[empty]]);
+      expect(consoleError.mock.calls).toEqual([[noPath]]);
     }
   });
 
@@ -948,7 +931,7 @@ describe('a path that isn’t a string, which only untyped code passes', () => {
     }
     act(() => result.current.setFieldTouched('.'));
 
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(consoleError.mock.calls).toEqual([[noPath]]);
   });
 });
 
@@ -1083,7 +1066,7 @@ describe('a read with a path that names no field reads as a field that isn’t t
       expect(result.current.values).toBe(before);
       expect(Object.hasOwn(result.current.values, '0')).toBe(false);
       expect(result.current.touched).toEqual({});
-      expect(consoleError.mock.calls).toEqual([[empty]]);
+      expect(consoleError.mock.calls).toEqual([[noPath]]);
     }
   });
 });
@@ -1241,7 +1224,7 @@ describe('an array helper’s sub-field', () => {
     }
 
     expect(result.current.values).toBe(before);
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(consoleError.mock.calls).toEqual([[noPath]]);
   });
 });
 
@@ -1263,7 +1246,7 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
   ] as const;
 
   /** Indexes that are no whole number from 0 up. */
-  const noIndex: readonly unknown[] = [undefined, null, true, {}, 'x', -1, Number.NaN, Infinity, -1n, 1e21, 1.5];
+  const nonIndexes: readonly unknown[] = [undefined, null, true, {}, 'x', -1, Number.NaN, Infinity, -1n, 1e21, 1.5];
   /** The same, as a sub-field that is a number or a bigint. */
   const noNumber: readonly unknown[] = [-1, Number.NaN, Infinity, -1n, 1e21, 1.5];
 
@@ -1274,7 +1257,7 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
       const before = result.current.values;
       const helpers = () => result.current.arrayHelpers('matrix');
 
-      for (const index of [...noIndex, Symbol('index')]) {
+      for (const index of [...nonIndexes, Symbol('index')]) {
         const props = helpers().getFieldProps(index as never, 1 as never);
         expect([index, props.name, props.id, props.value]).toEqual([index, '', '', '']);
         expect(helpers().getFieldError(index as never, 1 as never)).toBeUndefined();
@@ -1365,7 +1348,7 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
         .onChange(change({ value: 'Z' })),
     );
 
-    expect(consoleError.mock.calls).toEqual([[empty], [noItemIndex]]);
+    expect(consoleError.mock.calls).toEqual([[noPath], [noItemIndex]]);
 
     consoleError.mockClear();
     const indexFirst = renderHook(() => useForm(sheet, { initialValues: sheetValues }));
@@ -1377,7 +1360,7 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
     );
     act(() => indexFirst.result.current.setFieldValue('', 'x'));
 
-    expect(consoleError.mock.calls).toEqual([[noItemIndex], [empty]]);
+    expect(consoleError.mock.calls).toEqual([[noItemIndex], [noPath]]);
   });
 
   test('the list path is judged first, then the index, then the sub-field', () => {
@@ -1395,11 +1378,11 @@ describe('an array helper’s item index, and a number sub-field, is a whole num
     };
 
     // A list path that names no field: the empty-path line, whatever the index
-    expect(linesOf('', -1, 1)).toEqual([[empty]]);
+    expect(linesOf('', -1, 1)).toEqual([[noPath]]);
     // An index that is none, whatever the sub-field: the item index line
     expect(linesOf('matrix', -1, undefined)).toEqual([[noItemIndex]]);
     // A whole index and a sub-field of a kind that is no path: the empty-path line
-    expect(linesOf('matrix', 0, true)).toEqual([[empty]]);
+    expect(linesOf('matrix', 0, true)).toEqual([[noPath]]);
   });
 
   test.each(schemas)('with %s, a whole number from 0 up binds the row or the cell, as before', (_name, validator) => {
@@ -1576,7 +1559,7 @@ describe('a list operation’s index is a whole number', () => {
         expect([label, result.current.values]).toEqual([label, before]);
         expect(result.current.values).toBe(before);
         expect(Object.keys(result.current.values.tags)).toEqual(['0', '1', '2']);
-        expect([label, consoleError.mock.calls]).toEqual([label, [[noWhole]]]);
+        expect([label, consoleError.mock.calls]).toEqual([label, [[noIndex]]]);
       }
     },
   );
@@ -1589,7 +1572,7 @@ describe('a list operation’s index is a whole number', () => {
     act(() => result.current.arrayHelpers('tags').remove(Number.NaN));
     act(() => result.current.arrayHelpers('' as never).swap(Number.NaN, 0));
 
-    expect(consoleError.mock.calls).toEqual([['useForm: "tags" holds no list, so the write was ignored.'], [empty]]);
+    expect(consoleError.mock.calls).toEqual([['useForm: "tags" holds no list, so the write was ignored.'], [noPath]]);
   });
 
   test.each<[string, (helpers: ArrayHelpers<unknown>) => void]>([
@@ -1610,7 +1593,7 @@ describe('a list operation’s index is a whole number', () => {
     const namesNone = renderHook(() => useForm(aged, { initialValues: { age: 30 } }));
     act(() => call(namesNone.result.current.arrayHelpers('' as never)));
 
-    expect(consoleError.mock.calls).toEqual([[empty]]);
+    expect(consoleError.mock.calls).toEqual([[noPath]]);
   });
 });
 
@@ -1664,7 +1647,7 @@ describe('an array helper on a field that holds no list', () => {
     act(() => result.current.arrayHelpers('extras' as never).push('x'));
     act(() => result.current.setFieldValue('extras', 'x'));
 
-    expect(consoleError.mock.calls).toEqual([[noList('extras')], [refusal('extras')]]);
+    expect(consoleError.mock.calls).toEqual([[noList('extras')], [refused('extras')]]);
   });
 
   test.each(listWrites)(
@@ -1741,7 +1724,7 @@ describe('the lines logged once per form', () => {
     };
 
     refuseEach();
-    expect(consoleError.mock.calls).toEqual([[empty], [notValues], [noWhole], [noItemIndex]]);
+    expect(consoleError.mock.calls).toEqual([[noPath], [notValues], [noIndex], [noItemIndex]]);
 
     refuseEach();
     expect(consoleError).toHaveBeenCalledTimes(4);

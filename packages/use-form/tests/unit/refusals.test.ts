@@ -4,11 +4,11 @@ import * as S from '@railway-ts/pipelines/schema';
 
 import { createRefusals, itemFieldsOf, type ItemField, type Refusals } from '../../src/refusals';
 import { schemaFieldsOf, type SchemaFields } from '../../src/schemaFields';
+import { noIndex, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
+import { own } from '../fixtures/validators';
 
-// What a form refuses, and the six lines it logs for it, without rendering a hook
-
-/** A validator of your own: it says nothing, so nothing below it is refused. */
-const own = (value: unknown) => S.string()(value);
+// What a form refuses, and the six lines it logs for it, without rendering a hook. A validator of your own says
+// nothing, so nothing below it is refused.
 
 const fields = schemaFieldsOf(
   S.object({
@@ -35,13 +35,6 @@ const counting = () => {
   };
   return { reader, asked };
 };
-
-const refused = (path: string): string => `useForm: the schema has no field "${path}", so the write was ignored.`;
-const noPath = 'useForm: a write needs a field path, so the write was ignored.';
-const noList = (path: string): string => `useForm: "${path}" holds no list, so the write was ignored.`;
-const notValues = 'useForm: setValues needs an object of values, so the call was ignored.';
-const noIndex = "useForm: an array helper's index must be a whole number, so the call was ignored.";
-const noItemIndex = "useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.";
 
 let consoleError: ReturnType<typeof spyOn<Console, 'error'>>;
 beforeEach(() => {
