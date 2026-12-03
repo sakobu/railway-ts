@@ -387,6 +387,8 @@ describe('the field an array helper’s item binding names', () => {
     ["the index ' 1'", 'matrix', ' 1', 1, { noField: 'index' }],
     ["the index ''", 'matrix', '', 1, { noField: 'index' }],
     ["the index '-1'", 'matrix', '-1', 1, { noField: 'index' }],
+    ["the index '+1'", 'matrix', '+1', 1, { noField: 'index' }],
+    ["the index '1.5'", 'matrix', '1.5', 1, { noField: 'index' }],
     ['the index -1', 'matrix', -1, 1, { noField: 'index' }],
     ['the index NaN', 'matrix', Number.NaN, 1, { noField: 'index' }],
     ['the index Infinity', 'matrix', Infinity, 1, { noField: 'index' }],
@@ -454,6 +456,11 @@ describe('a list operation’s index', () => {
     ['{}', {}, undefined],
     ["'x'", 'x', undefined],
     ["'-1'", '-1', undefined],
+    ["''", '', undefined],
+    ["' 1'", ' 1', undefined],
+    ["'+1'", '+1', undefined],
+    ["'1.5'", '1.5', undefined],
+    ["'1x'", '1x', undefined],
     ['a symbol', Symbol('index'), undefined],
   ];
 
