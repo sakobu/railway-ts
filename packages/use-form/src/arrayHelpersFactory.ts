@@ -73,10 +73,16 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   getFieldError: (field: string) => string | undefined,
   getFieldId: (field: string, optionValue?: string | number) => string,
 ): ArrayHelpers<TItem, TFieldPaths> => {
-  // Each list operation reads the list before its index, so a field that names none or holds no list is judged first.
   // Each item member is given the field its item names, or why it names none, the list path being judged once for all
   // of them (itemFieldsOf).
   const itemField = itemFieldsOf(field);
+
+  /** A list operation's index, judged by `listIndex`, when it is a whole number inside `list`, or else undefined. */
+  const indexIn = (list: readonly unknown[], index: number): number | undefined => {
+    const at = listIndex(index);
+    return at !== undefined && at >= 0 && at < list.length ? at : undefined;
+  };
+
   return {
     /**
      * The current array of values for this field.
@@ -104,9 +110,9 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.push({ name: "", email: "", phone: "" });
      */
     push: (value: TItem) => {
-      const arrayValue = listForWrite();
-      if (!arrayValue) return;
-      const newArray = [...arrayValue, value];
+      const list = listForWrite();
+      if (!list) return;
+      const newArray = [...list, value];
       setFieldValue(field, newArray);
     },
 
@@ -124,10 +130,11 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.remove(1);
      */
     remove: (index: number) => {
-      const arrayValue = listForWrite();
-      const at = arrayValue && listIndex(index);
-      if (!arrayValue || at === undefined || at < 0 || at >= arrayValue.length) return;
-      const newArray = [...arrayValue];
+      const list = listForWrite();
+      if (!list) return;
+      const at = indexIn(list, index);
+      if (at === undefined) return;
+      const newArray = [...list];
       newArray.splice(at, 1);
       setFieldValue(field, newArray);
     },
@@ -146,11 +153,12 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.insert(0, { name: "New Contact", email: "", phone: "" });
      */
     insert: (index: number, value: TItem) => {
-      const arrayValue = listForWrite();
-      const at = arrayValue && listIndex(index);
-      if (!arrayValue || at === undefined) return;
-      const clamped = Math.max(0, Math.min(at, arrayValue.length));
-      const newArray = [...arrayValue];
+      const list = listForWrite();
+      if (!list) return;
+      const at = listIndex(index);
+      if (at === undefined) return;
+      const clamped = Math.max(0, Math.min(at, list.length));
+      const newArray = [...list];
       newArray.splice(clamped, 0, value);
       setFieldValue(field, newArray);
     },
@@ -176,29 +184,16 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * };
      */
     swap: (indexA: number, indexB: number) => {
-      const arrayValue = listForWrite();
-      const atA = arrayValue && listIndex(indexA);
-      const atB = arrayValue && listIndex(indexB);
-      if (
-        !arrayValue ||
-        atA === undefined ||
-        atB === undefined ||
-        atA === atB ||
-        atA < 0 ||
-        atB < 0 ||
-        atA >= arrayValue.length ||
-        atB >= arrayValue.length
-      ) {
-        return;
-      }
-      const newArray = [...arrayValue];
-
+      const list = listForWrite();
+      if (!list) return;
+      // Both indexes are judged before either decides
+      const atA = indexIn(list, indexA);
+      const atB = indexIn(list, indexB);
+      if (atA === undefined || atB === undefined || atA === atB) return;
+      const newArray = [...list];
       const a = newArray[atA];
       const b = newArray[atB];
-      if (a === undefined || b === undefined) {
-        return;
-      }
-
+      if (a === undefined || b === undefined) return;
       newArray[atA] = b;
       newArray[atB] = a;
       setFieldValue(field, newArray);
@@ -218,10 +213,11 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.replace(0, { name: "John Doe", email: "john@example.com", phone: "555-0100" });
      */
     replace: (index: number, value: TItem) => {
-      const arrayValue = listForWrite();
-      const at = arrayValue && listIndex(index);
-      if (!arrayValue || at === undefined || at < 0 || at >= arrayValue.length) return;
-      const newArray = [...arrayValue];
+      const list = listForWrite();
+      if (!list) return;
+      const at = indexIn(list, index);
+      if (at === undefined) return;
+      const newArray = [...list];
       newArray[at] = value;
       setFieldValue(field, newArray);
     },
