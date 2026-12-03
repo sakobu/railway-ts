@@ -145,6 +145,9 @@ export function union<I, O>(
  * Create a discriminated union validator that selects the validator based on
  * a discriminant field's value.
  *
+ * The map is read as `object` reads its record: once as the union is built, and again each time it runs. So a getter in
+ * the map runs as the union is built, and a variant that names the union is written as a function.
+ *
  * @example
  * const validate = discriminatedUnion('type', {
  *   text: object({ type: required(literal('text')), content: required(string()) }),

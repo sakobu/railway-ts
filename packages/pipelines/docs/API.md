@@ -656,6 +656,17 @@ const userSchema = object({
 });
 ```
 
+The record is read once as the schema is built, to record what it holds (see [What a Schema Says](#what-a-schema-says)), and again each time the schema runs. So a getter in the record runs as the schema is built, and one that names the schema it is in throws a `ReferenceError`. For a schema that names itself, write the field as a function, which runs only when the schema does:
+
+```typescript
+type Category = { name: string; children: Category[] };
+
+const category: Validator<unknown, Category> = object({
+  name: required(string()),
+  children: (value: unknown, path?: string[]) => required(array(category))(value, path),
+});
+```
+
 #### `array`
 
 ```typescript
@@ -1229,6 +1240,8 @@ const validate = discriminatedUnion('type', {
 });
 ```
 
+The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. So a getter in the map runs as the union is built, and a variant that names the union is written as a function.
+
 ### Combinators
 
 #### `chain`
@@ -1583,6 +1596,8 @@ partsOf(minLength(3)); // undefined
 `tupleOf` says a length of 0 when `n` is no whole number from 0 to the largest array length (`2 ** 32 - 1`), because its validator accepts no array then.
 
 The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen copies with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other.
+
+What a validator says is fixed when it is built: a combinator reads the list or the record it is given once then, so a getter in it runs then. The validator still reads that list or record each time it runs. So a field added to the record afterwards is checked when the schema runs, and isn't among what the schema says. A field that is a function of your own, as a schema that names itself needs (see [`object`](#object)), says nothing, so nothing is said below it.
 
 The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate` and `parseURL`. They all say the same frozen object. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
 

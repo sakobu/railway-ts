@@ -120,12 +120,24 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives
  * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing.
  *
+ * The record is read once as the schema is built, to record what it holds (`partsOf`), and again each time the schema
+ * runs. So a getter in the record runs as the schema is built, and one that names the schema it is in throws a
+ * `ReferenceError`. For a schema that names itself, write the field as a function, which runs only when the schema
+ * does.
+ *
  * @example
  * const userSchema = object({
  *   name: required(string()),
  *   age: required(chain(parseNumber(), min(18))),
  * });
  * userSchema({ name: 'John', age: 25 }); // ok({ name: "John", age: 25 })
+ *
+ * @example
+ * // A schema that names itself: the field is a function, which runs only when the schema does
+ * const category: Validator<unknown, Category> = object({
+ *   name: required(string()),
+ *   children: (value: unknown, path?: string[]) => required(array(category))(value, path),
+ * });
  *
  * @param schema - An object where each key contains a validator for that property
  * @param options - Options object. `strict` (default true) rejects extra properties
