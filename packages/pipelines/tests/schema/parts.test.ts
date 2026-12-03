@@ -163,17 +163,18 @@ describe('partsOf', () => {
     expect(variants?.['circle']).toBe(circle);
   });
 
+  /** The fields of object parts, or the variants of discriminated union parts. */
+  const recordOf = (parts: S.SchemaParts | undefined) => {
+    if (parts?.kind === 'object') return parts.fields;
+    if (parts?.kind === 'discriminatedUnion') return parts.variants;
+    return undefined;
+  };
+
   test('the fields and the variants hold only the keys the record given holds as its own, from the combinator and from withParts', () => {
     const text = S.string();
     // A record that only inherits `a`, which object() and discriminatedUnion() skip as they run. Object.create is
     // typed to return anything.
     const inheriting: Record<string, S.Validator<unknown, string>> = Object.create({ a: text });
-    /** The fields of object parts, or the variants of discriminated union parts. */
-    const recordOf = (parts: S.SchemaParts | undefined) => {
-      if (parts?.kind === 'object') return parts.fields;
-      if (parts?.kind === 'discriminatedUnion') return parts.variants;
-      return undefined;
-    };
     const said = [
       ['object()', S.partsOf(S.object(inheriting))],
       ['discriminatedUnion()', S.partsOf(S.discriminatedUnion('k', inheriting))],
@@ -209,28 +210,12 @@ describe('partsOf', () => {
     }
   });
 
-  test('a field given under the computed key __proto__ is an own key of the fields', () => {
-    const inner = S.string();
-    const parts = S.partsOf(S.object({ ['__proto__']: inner }));
-    const fields = parts?.kind === 'object' ? parts.fields : {};
-
-    expect(Object.hasOwn(fields, '__proto__')).toBe(true);
-    expect(Object.keys(fields)).toEqual(['__proto__']);
-    expect(fields['__proto__']).toBe(inner);
-  });
-
   test.each(['__proto__', 'constructor', 'toString'])(
     'the fields or the variants given one key named %s hold exactly that key, as an own key, and the validator given, from the combinator and from withParts',
     (key) => {
       const text = S.string();
       // A computed key, so the record given holds `__proto__` as a key of its own, not as its prototype
       const record: Record<string, S.Validator<unknown, string>> = { [key]: text };
-      /** The fields of object parts, or the variants of discriminated union parts. */
-      const recordOf = (parts: S.SchemaParts | undefined) => {
-        if (parts?.kind === 'object') return parts.fields;
-        if (parts?.kind === 'discriminatedUnion') return parts.variants;
-        return undefined;
-      };
       const said = [
         ['object()', S.partsOf(S.object(record))],
         ['discriminatedUnion()', S.partsOf(S.discriminatedUnion('k', record))],
