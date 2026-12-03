@@ -3,6 +3,39 @@ import { describe, expect, test } from 'bun:test';
 import { err, ok } from '@/result';
 import * as S from '@/schema';
 
+const part = S.string();
+// Parts of each kind as the types accept them, an array with a length and without one, so each member a body can
+// have is read. Each call makes new parts, so a row can put a getter on them. Keyed by kind, so a kind added to or
+// taken from SchemaParts fails to compile here until its parts are listed.
+const byKind: { readonly [K in S.SchemaParts['kind']]: Readonly<Record<string, () => S.SchemaParts & { kind: K }>> } = {
+  object: { 'object parts': () => ({ kind: 'object', fields: { a: part }, strict: true }) },
+  array: {
+    'array parts with a length': () => ({ kind: 'array', item: part, length: 2 }),
+    'array parts without a length': () => ({ kind: 'array', item: part }),
+  },
+  tuple: { 'tuple parts': () => ({ kind: 'tuple', items: [part] }) },
+  union: { 'union parts': () => ({ kind: 'union', members: [part] }) },
+  discriminatedUnion: {
+    'discriminatedUnion parts': () => ({ kind: 'discriminatedUnion', field: 'k', variants: { a: part } }),
+  },
+  required: { 'required parts': () => ({ kind: 'required', inner: part }) },
+  optional: { 'optional parts': () => ({ kind: 'optional', inner: part }) },
+  emptyAsOptional: { 'emptyAsOptional parts': () => ({ kind: 'emptyAsOptional', inner: part }) },
+  wrapper: { 'wrapper parts': () => ({ kind: 'wrapper', inner: part }) },
+  chain: { 'chain parts': () => ({ kind: 'chain', steps: [part] }) },
+  value: { 'value parts': () => ({ kind: 'value' }) },
+};
+const eachKind: ReadonlyArray<readonly [string, () => S.SchemaParts]> = Object.values(byKind).flatMap((rows) =>
+  Object.entries<() => S.SchemaParts>(rows),
+);
+// Every list or record the parts of each kind hold, by the key it is under: the copy that is recorded reads its
+// entries
+const eachContainer = eachKind.flatMap(([label, make]) =>
+  Object.entries<unknown>(make()).flatMap(([key, value]) =>
+    typeof value === 'object' && value !== null ? [[label, key, make] as const] : [],
+  ),
+);
+
 describe('partsOf', () => {
   test('an object says its fields and whether it is strict, and each field is the validator it was given', () => {
     const name = S.required(S.string());
@@ -304,6 +337,87 @@ describe('what a validator says is frozen, for every kind', () => {
   });
 });
 
+describe('saying what a validator is freezes nothing but the copy of its parts', () => {
+  /** A function of the caller's: a new validator of your own each call. */
+  const mine = (): S.Validator<unknown, unknown> => (value) => ok(value);
+  /** A row's act: gives a new function of the caller's to `build`, and returns that function. */
+  const givenTo = (build: (given: S.Validator<unknown, unknown>) => unknown) => () => {
+    const given = mine();
+    build(given);
+    return given;
+  };
+  /** The parts, with `given` under `key`: as the member itself, or as the one entry of the list or record there. */
+  const withGiven = (parts: S.SchemaParts, key: string, given: S.Validator<unknown, unknown>): S.SchemaParts => {
+    const held: unknown = Reflect.get(parts, key);
+    if (typeof held === 'function') Reflect.set(parts, key, given);
+    else if (typeof held === 'object' && held !== null) Reflect.set(held, Array.isArray(held) ? 0 : 'a', given);
+    return parts;
+  };
+  /** Gives the parts `make` makes to withParts, and returns them. */
+  const partsGiven = (make: () => S.SchemaParts): S.SchemaParts => {
+    const parts = make();
+    S.withParts(part, parts);
+    return parts;
+  };
+
+  // Each place a combinator takes a validator, the combinator, and the combinator given `given` there
+  const combinators: ReadonlyArray<readonly [string, string, (given: S.Validator<unknown, unknown>) => unknown]> = [
+    ['a field of object()', 'object()', (given) => S.object({ a: given })],
+    ['a variant of discriminatedUnion()', 'discriminatedUnion()', (given) => S.discriminatedUnion('k', { a: given })],
+    ['the item of array()', 'array()', (given) => S.array(given)],
+    ['the item of tupleOf()', 'tupleOf()', (given) => S.tupleOf(given, 2)],
+    ['an item of tuple()', 'tuple()', (given) => S.tuple([given])],
+    ['a member of union()', 'union()', (given) => S.union([given])],
+    ['a step of chain()', 'chain()', (given) => S.chain(given)],
+    ['a step of chainAsync()', 'chainAsync()', (given) => S.chainAsync(given)],
+    ['what required() wraps', 'required()', (given) => S.required(given)],
+    ['what optional() wraps', 'optional()', (given) => S.optional(given)],
+    ['what emptyAsOptional() wraps', 'emptyAsOptional()', (given) => S.emptyAsOptional(given)],
+  ];
+  // Each place the parts of each kind hold a validator: a member that is one, and an entry of every list or record
+  const placesInParts = [
+    ...eachKind.flatMap(([label, make]) =>
+      Object.entries<unknown>(make()).flatMap(([key, value]) =>
+        typeof value === 'function' ? [[`the ${key} of ${label}`, key, make] as const] : [],
+      ),
+    ),
+    ...eachContainer.map(([label, key, make]) => [`an entry in the ${key} of ${label}`, key, make] as const),
+  ];
+  /** Each row: what it shows, and that thing, once a combinator or withParts was given it or built it. */
+  const rows: ReadonlyArray<readonly [string, () => unknown]> = [
+    ...combinators.map(
+      ([place, _name, build]) => [`a function of the caller’s given as ${place}`, givenTo(build)] as const,
+    ),
+    ...placesInParts.map(
+      ([place, key, make]) =>
+        [
+          `a function of the caller’s given to withParts as ${place}`,
+          givenTo((given) => S.withParts(part, withGiven(make(), key, given))),
+        ] as const,
+    ),
+    [
+      'a function of the caller’s given to withParts as the validator to run',
+      givenTo((given) => S.withParts(given, { kind: 'wrapper', inner: part })),
+    ],
+    ...eachKind.map(([label, make]) => [`the object given to withParts as ${label}`, () => partsGiven(make)] as const),
+    ...eachContainer.map(([label, key, make]) => {
+      const container = Array.isArray(Reflect.get(make(), key)) ? 'list' : 'record';
+      return [
+        `the ${container} given to withParts as the ${key} of ${label}`,
+        () => Reflect.get(partsGiven(make), key),
+      ] as const;
+    }),
+    ...combinators.map(([_place, name, build]) => [`the validator ${name} returns`, () => build(mine())] as const),
+    ['the validator withParts returns', () => S.withParts(mine(), { kind: 'wrapper', inner: part })],
+  ];
+
+  test.each(rows)('%s is still extensible and not frozen', (_name, afterwards) => {
+    const kept = afterwards();
+
+    expect([Object.isExtensible(kept), Object.isFrozen(kept)]).toEqual([true, false]);
+  });
+});
+
 describe('partsOf reads the parts only when the key is the function’s own', () => {
   const key = Symbol.for('@railway-ts/pipelines/parts');
 
@@ -415,39 +529,6 @@ describe('parseString says nothing: it accepts a list or an object', () => {
 });
 
 describe('withParts', () => {
-  const part = S.string();
-  // Parts of each kind as the types accept them, an array with a length and without one, so each member a body can
-  // have is read. Each call makes new parts, so a row can put a getter on them. Keyed by kind, so a kind added to or
-  // taken from SchemaParts fails to compile here until its parts are listed.
-  const byKind: { readonly [K in S.SchemaParts['kind']]: Readonly<Record<string, () => S.SchemaParts & { kind: K }>> } =
-    {
-      object: { 'object parts': () => ({ kind: 'object', fields: { a: part }, strict: true }) },
-      array: {
-        'array parts with a length': () => ({ kind: 'array', item: part, length: 2 }),
-        'array parts without a length': () => ({ kind: 'array', item: part }),
-      },
-      tuple: { 'tuple parts': () => ({ kind: 'tuple', items: [part] }) },
-      union: { 'union parts': () => ({ kind: 'union', members: [part] }) },
-      discriminatedUnion: {
-        'discriminatedUnion parts': () => ({ kind: 'discriminatedUnion', field: 'k', variants: { a: part } }),
-      },
-      required: { 'required parts': () => ({ kind: 'required', inner: part }) },
-      optional: { 'optional parts': () => ({ kind: 'optional', inner: part }) },
-      emptyAsOptional: { 'emptyAsOptional parts': () => ({ kind: 'emptyAsOptional', inner: part }) },
-      wrapper: { 'wrapper parts': () => ({ kind: 'wrapper', inner: part }) },
-      chain: { 'chain parts': () => ({ kind: 'chain', steps: [part] }) },
-      value: { 'value parts': () => ({ kind: 'value' }) },
-    };
-  const eachKind: ReadonlyArray<readonly [string, () => S.SchemaParts]> = Object.values(byKind).flatMap((rows) =>
-    Object.entries<() => S.SchemaParts>(rows),
-  );
-  // Every list or record the parts of each kind hold, by the key it is under: the copy that is recorded reads its
-  // entries
-  const eachContainer = eachKind.flatMap(([label, make]) =>
-    Object.entries<unknown>(make()).flatMap(([key, value]) =>
-      typeof value === 'object' && value !== null ? [[label, key, make] as const] : [],
-    ),
-  );
   /** The parts, with the one entry of the list or record under `key` made a getter that runs `get` on its value. */
   const withEntryGetter = (parts: S.SchemaParts, key: string, get: (value: unknown) => unknown): S.SchemaParts => {
     const container: unknown = Reflect.get(parts, key);
