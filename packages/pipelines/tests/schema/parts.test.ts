@@ -4,6 +4,9 @@ import { err, ok } from '@/result';
 import * as S from '@/schema';
 
 const part = S.string();
+// The key a validator's parts are under. It is in the global registry, so a second copy of the package reads what this
+// one set.
+const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 // Parts of each kind as the types accept them, an array with a length and without one, so each member a body can
 // have is read. Each call makes new parts, so a row can put a getter on them. Keyed by kind, so a kind added to or
 // taken from SchemaParts fails to compile here until its parts are listed.
@@ -166,9 +169,7 @@ describe('partsOf', () => {
   });
 
   test('something that isn’t a function says nothing, even when it carries parts under the key', () => {
-    const key = Symbol.for('@railway-ts/pipelines/parts');
-
-    expect(S.partsOf(Object.defineProperty({}, key, { value: { kind: 'value' } }))).toBeUndefined();
+    expect(S.partsOf(Object.defineProperty({}, PARTS, { value: { kind: 'value' } }))).toBeUndefined();
   });
 
   test('saying what it is changes nothing about how a validator runs', () => {
@@ -183,12 +184,10 @@ describe('partsOf', () => {
 
   test('what a validator says never changes: its parts can’t be set again', () => {
     const user = S.object({ name: S.required(S.string()) });
-    // The key is in the global registry, so a second copy of the package reads what this one set
-    const key = Symbol.for('@railway-ts/pipelines/parts');
 
-    expect(Reflect.get(user, key)).toBe(S.partsOf(user));
-    expect(Reflect.defineProperty(user, key, { value: { kind: 'value' } })).toBe(false);
-    expect(Reflect.set(user, key, { kind: 'value' })).toBe(false);
+    expect(Reflect.get(user, PARTS)).toBe(S.partsOf(user));
+    expect(Reflect.defineProperty(user, PARTS, { value: { kind: 'value' } })).toBe(false);
+    expect(Reflect.set(user, PARTS, { kind: 'value' })).toBe(false);
     expect(S.partsOf(user)?.kind).toBe('object');
   });
 
@@ -294,8 +293,7 @@ describe('partsOf', () => {
   });
 
   test('what is under the key but isn’t parts this copy knows says nothing', () => {
-    const key = Symbol.for('@railway-ts/pipelines/parts');
-    const carrying = (value: unknown) => Object.defineProperty((input: unknown) => input, key, { value });
+    const carrying = (value: unknown) => Object.defineProperty((input: unknown) => input, PARTS, { value });
 
     expect(S.partsOf(carrying({ kind: 'from-a-later-version', inner: S.string() }))).toBeUndefined();
     expect(S.partsOf(carrying({}))).toBeUndefined();
@@ -427,7 +425,6 @@ describe('saying what a validator is freezes nothing but the copy of its parts',
 });
 
 describe('asking what a validator is freezes nothing', () => {
-  const key = Symbol.for('@railway-ts/pipelines/parts');
   /** A function of the caller's: a new validator of your own each call. */
   const mine = (): S.Validator<unknown, unknown> => (value) => ok(value);
   /** A row's act: asks partsOf about what `make` makes, and returns that. */
@@ -454,7 +451,7 @@ describe('asking what a validator is freezes nothing', () => {
     // As a newer version of the package may set: partsOf says nothing for it
     [
       'a function that carries, under the key, parts of a kind this copy doesn’t know',
-      asked(() => Object.defineProperty(mine(), key, { value: { kind: 'from-a-later-version', inner: part } })),
+      asked(() => Object.defineProperty(mine(), PARTS, { value: { kind: 'from-a-later-version', inner: part } })),
     ],
     ...combinators.map(
       ([_place, name, build]) => [`the validator ${name} returns`, asked(() => build(mine()))] as const,
@@ -493,8 +490,6 @@ describe('asking what a validator is freezes nothing', () => {
 });
 
 describe('partsOf reads the parts only when the key is the function’s own', () => {
-  const key = Symbol.for('@railway-ts/pipelines/parts');
-
   test('a function whose prototype is a marked validator says nothing', () => {
     const mine = (value: unknown) => ok(value);
     Object.setPrototypeOf(mine, S.object({ a: S.string() }));
@@ -505,7 +500,7 @@ describe('partsOf reads the parts only when the key is the function’s own', ()
   test('with the key on Function.prototype, a function of your own and parseString() say nothing', () => {
     const text = S.string();
     const user = S.object({ name: text });
-    Object.defineProperty(Function.prototype, key, {
+    Object.defineProperty(Function.prototype, PARTS, {
       value: { kind: 'object', fields: {}, strict: true },
       configurable: true,
     });
@@ -517,14 +512,13 @@ describe('partsOf reads the parts only when the key is the function’s own', ()
       expect(S.partsOf(text)).toEqual({ kind: 'value' });
       expect(S.partsOf(S.array(text))).toEqual({ kind: 'array', item: text });
     } finally {
-      Reflect.deleteProperty(Function.prototype, key);
+      Reflect.deleteProperty(Function.prototype, PARTS);
     }
   });
 });
 
 describe('partsOf checks the body of what it reads', () => {
-  const key = Symbol.for('@railway-ts/pipelines/parts');
-  const carrying = (value: unknown) => Object.defineProperty((input: unknown) => input, key, { value });
+  const carrying = (value: unknown) => Object.defineProperty((input: unknown) => input, PARTS, { value });
   const item = S.string();
 
   const wellFormed: Record<string, unknown> = {
@@ -858,8 +852,7 @@ describe('withParts', () => {
     expect(S.partsOf(said)).toBeUndefined();
     expect(typeof said === 'function' ? Object.getOwnPropertySymbols(said) : undefined).toEqual([]);
 
-    const key = Symbol.for('@railway-ts/pipelines/parts');
-    const carrying = Object.defineProperty((input: unknown) => input, key, { value: parts });
+    const carrying = Object.defineProperty((input: unknown) => input, PARTS, { value: parts });
     let read: unknown = 'not read';
     expect(() => {
       read = S.partsOf(carrying);
