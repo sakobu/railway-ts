@@ -228,10 +228,11 @@ const reduce = <TValues extends Record<string, unknown>>(
 
     case 'SET_SERVER_ERRORS': {
       const { submitError: _submitError, ...rest } = state;
-      const { errors } = action;
       // Errors of values the form may no longer hold land only where the values still match, as a schema check's do
       const landed =
-        action.describes === undefined ? errors : withoutOutdated(errors, outdatedBy(action.describes, state.values));
+        action.describes === undefined
+          ? action.errors
+          : withoutOutdated(action.errors, outdatedBy(action.describes, state.values));
       return {
         ...rest,
         serverErrors: landed,

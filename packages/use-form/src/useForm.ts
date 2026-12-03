@@ -164,6 +164,17 @@ const logValidationError = (error: unknown): undefined => {
 };
 
 /**
+ * Logs a throw or rejection in a submission that no caller gets, since `handleSubmit` never rejects: one that fails the
+ * submission, one from `savedValues`, after which the save still succeeds, and one from the count made when a call
+ * joins a running submission.
+ *
+ * @param error - What was thrown or rejected with
+ */
+const logSubmissionError = (error: unknown): void => {
+  console.error('Form submission error:', error);
+};
+
+/**
  * The error a field validator's answer shows. An empty message is no error, as no message is.
  *
  * @param answer - What the validator returned, or resolved to
@@ -537,10 +548,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   // What the schema says of its fields. A railway schema says what it is made of, so a write to a field it doesn't have
-  // is refused. Any other schema says nothing, so no write is refused for what the schema says. What doesn't come from
-  // the schema holds with every schema: a write with a path that names no field is ignored, and so are an array
-  // helper's call on a field that holds no list or with an index that is no index, and setValues given no object of
-  // values; and a path is read and written as the object's own keys.
+  // is refused.
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
   // The writes the form refuses, and the lines it has logged for them, each once. Created once, so a line logged
@@ -1111,13 +1119,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * the schema errors at the paths it changed. A follow drops every server error. A check whose inputs it left as they
    * were keeps running.
    *
-   * It asks for a schema check when the mode calls for it (`live`, `mount`), when the form has validated before (a
-   * touched field in `blur` mode, a submit attempt in any mode), or while the form has errors or a check is running.
-   * A mode that wouldn't have validated yet still doesn't. An auto-save's save is no submit attempt, so it doesn't
-   * count here: in `submit` mode, and in `blur` mode with no field touched, a form that is valid, has no check running
-   * and has only saved quietly doesn't check a record it follows, and its errors appear with the next check, such as
-   * auto-save's after the next edit. In `live` mode the check reaches each path the follow changed
-   * ({@link changedPaths}), so it re-runs the validators whose inputs it changed, as an edit of them would.
+   * It asks for a check when the form checks a record it follows, as `FormOptions.initialValues` says, judged on the
+   * state before the follow. In `live` mode the check reaches each path the follow changed ({@link changedPaths}), so
+   * it re-runs the validators whose inputs it changed, as an edit of them would.
    *
    * @param prev - The state before the follow
    * @param after - The state right after the follow
@@ -1685,7 +1689,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
             } catch (error) {
               // The save succeeded all the same: without what it stored, the form finds its answer as it does without
               // savedValues
-              console.error('Form submission error:', error);
+              logSubmissionError(error);
             }
             const before = store.getState();
             send({
@@ -1757,7 +1761,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         // A throw went out too, with no verdict on the values, so auto-save doesn't resubmit them in a loop. When
         // onSubmit threw, this reports the values a second time, which changes nothing.
         send({ type: 'SUBMISSION_WENT_OUT', values });
-        console.error('Form submission error:', error);
+        logSubmissionError(error);
 
         // Sets only the submit error: field errors placed during the submission stay
         send({ type: 'SET_SUBMIT_ERROR', submitError: submitFailedMessage });
@@ -1806,7 +1810,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         try {
           countAttempt(dispatchIn(generation), values);
         } catch (error) {
-          console.error('Form submission error:', error);
+          logSubmissionError(error);
         }
       };
       return submitSchedulerRef.current.submit(

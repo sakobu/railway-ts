@@ -73,7 +73,7 @@ type Holds = ContainerKind | 'none' | 'unknown';
 const agree = (a: Holds, b: Holds): Holds => (a === 'none' || a === b ? b : b === 'none' ? a : 'unknown');
 
 /** What a parent is, from what the validators at it agree they hold: a list, an object, or undefined. */
-const said = (held: Holds | undefined): ContainerKind | undefined =>
+const containerKindOf = (held: Holds | undefined): ContainerKind | undefined =>
   held === 'list' || held === 'object' ? held : undefined;
 
 /**
@@ -235,7 +235,7 @@ export const schemaFieldsOf = (schema: unknown): SchemaFields => ({
     return {
       known: knownBy(walk),
       // The parent at key `i` is at depth `i + 1`, and nothing is said of it below a silent part
-      parents: keys.slice(0, -1).map((_, i) => (i < walk.silentFrom ? said(walk.held[i + 1]) : undefined)),
+      parents: keys.slice(0, -1).map((_, i) => (i < walk.silentFrom ? containerKindOf(walk.held[i + 1]) : undefined)),
     };
   },
 });
