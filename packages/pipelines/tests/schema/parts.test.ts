@@ -632,6 +632,18 @@ describe('partsOf checks the body of what it reads', () => {
 
     expect(S.partsOf(carrying(parts))).toBe(parts);
   });
+
+  test('partsOf checks parts set by hand each time it is asked: a list that gains an entry that is no validator says nothing, until the entry is gone', () => {
+    const text = S.string();
+    const members: unknown[] = [text];
+    const held = Object.assign((value: unknown) => text(value), { [PARTS]: { kind: 'union', members } });
+
+    expect(S.partsOf(held)?.kind).toBe('union');
+    members.push(5);
+    expect(S.partsOf(held)).toBeUndefined();
+    members.pop();
+    expect(S.partsOf(held)?.kind).toBe('union');
+  });
 });
 
 describe('literal says value only for a primitive', () => {
@@ -793,22 +805,6 @@ describe('an entry that object() and discriminatedUnion() skip when they run is 
     ).toBeUndefined();
   });
 
-  test('a getter in the record that returns a skipped entry is read once as the schema is built', () => {
-    let reads = 0;
-    const user = S.object({
-      name,
-      get nickname(): never {
-        reads += 1;
-        return undefined as never;
-      },
-    });
-
-    expect(reads).toBe(1);
-    const parts = S.partsOf(user);
-    expect(parts?.kind === 'object' ? Object.keys(parts.fields) : []).toEqual(['name']);
-    expect(reads).toBe(1);
-  });
-
   test('the record given is left as it was: the skipped entry is still its own', () => {
     const record = { name, nickname: undefined as never };
     S.object(record);
@@ -823,6 +819,80 @@ describe('an entry that object() and discriminatedUnion() skip when they run is 
     expect(
       S.partsOf(S.withParts(run, { kind: 'object', fields: { name, nickname: undefined as never }, strict: true })),
     ).toBeUndefined();
+  });
+});
+
+describe('a list is said by its indexes, and no method of it is called', () => {
+  const text = S.string();
+  const count = S.number();
+  /** A list of the two validators, typed as `union` takes it. */
+  const both = (): S.Validator<unknown, string | number>[] => [text, count];
+  /** The members a union says it has. */
+  const membersOf = (schema: unknown) => {
+    const parts = S.partsOf(schema);
+    return parts?.kind === 'union' ? parts.members : undefined;
+  };
+
+  test('a list whose own iterator gives fewer entries says every member', () => {
+    const members = both();
+    Object.defineProperty(members, Symbol.iterator, { value: () => [text][Symbol.iterator]() });
+    expect([...members]).toEqual([text]);
+
+    const either = S.union(members);
+
+    expect(either(5)).toEqual(ok(5));
+    expect(membersOf(either)).toEqual([text, count]);
+  });
+
+  test('a list whose own entries() gives fewer entries says every member', () => {
+    const members = both();
+    Object.defineProperty(members, 'entries', { value: () => [text].entries() });
+    expect([...members.entries()]).toEqual([[0, text]]);
+
+    const either = S.union(members);
+
+    expect(either(5)).toEqual(ok(5));
+    expect(membersOf(either)).toEqual([text, count]);
+  });
+
+  test('a list with a key named entries that is no function builds, and says every member', () => {
+    const members = Object.assign(both(), { entries: 1 });
+    const steps = Object.assign([text], { entries: 'note' });
+
+    const either = S.union(members);
+    expect(either(5)).toEqual(ok(5));
+    expect(membersOf(either)).toEqual([text, count]);
+
+    const pair = S.partsOf(S.tuple(members as never));
+    expect(pair?.kind === 'tuple' ? pair.items : undefined).toEqual([text, count]);
+
+    const chained = S.partsOf(S.withParts(text, { kind: 'chain', steps: steps as never }));
+    expect(chained?.kind === 'chain' ? chained.steps : undefined).toEqual([text]);
+  });
+
+  test('a list with no prototype, which has no method at all, builds, runs and says every member', () => {
+    const members = both();
+    Object.setPrototypeOf(members, null);
+
+    const either = S.union(members);
+
+    expect(either(5)).toEqual(ok(5));
+    expect(membersOf(either)).toEqual([text, count]);
+  });
+
+  test('each index is read once, from 0 up to the length', () => {
+    const read: string[] = [];
+    const members = new Proxy(both(), {
+      get(list, key, receiver) {
+        if (typeof key === 'string') read.push(key);
+        return Reflect.get(list, key, receiver);
+      },
+    });
+
+    const either = S.union(members);
+
+    expect(read).toEqual(['length', '0', '1']);
+    expect(membersOf(either)).toEqual([text, count]);
   });
 });
 
@@ -980,32 +1050,6 @@ describe('withParts', () => {
     expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(1);
     expect(parts?.kind === 'chain' && Object.isFrozen(parts.steps)).toBe(true);
     expect(Object.isFrozen(parts)).toBe(true);
-  });
-
-  test('a list is said as it is run, by its indexes: one whose own iterator gives fewer entries says every member', () => {
-    const text = S.string();
-    const count = S.number();
-    const members: S.Validator<unknown, string | number>[] = [text, count];
-    Object.defineProperty(members, Symbol.iterator, { value: () => [text][Symbol.iterator]() });
-    expect([...members]).toEqual([text]);
-
-    const either = S.union(members);
-
-    expect(either(5)).toEqual(ok(5));
-    const parts = S.partsOf(either);
-    expect(parts?.kind === 'union' ? parts.members : []).toEqual([text, count]);
-  });
-
-  test('partsOf checks parts set by hand each time it is asked: a list that gains an entry that is no validator says nothing, until the entry is gone', () => {
-    const text = S.string();
-    const members: unknown[] = [text];
-    const held = Object.assign((value: unknown) => text(value), { [PARTS]: { kind: 'union', members } });
-
-    expect(S.partsOf(held)?.kind).toBe('union');
-    members.push(5);
-    expect(S.partsOf(held)).toBeUndefined();
-    members.pop();
-    expect(S.partsOf(held)?.kind).toBe('union');
   });
 
   test('the items, members and steps it records are the list’s entries: a key the list has that is no index isn’t copied', () => {

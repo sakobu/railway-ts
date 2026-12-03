@@ -145,10 +145,10 @@ export function union<I, O>(
  * Create a discriminated union validator that selects the validator based on
  * a discriminant field's value.
  *
- * The map is read as `object` reads its record: once as the union is built, and again each time it runs. So a getter in
- * the map runs as the union is built, and a variant that names the union is written as a function. A key of the map
- * whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it
- * is not among the variants the union says it has (`partsOf`).
+ * The map is read as `object` reads its record: once as the union is built, and again each time it runs. A getter in
+ * the map is run only when the union runs, so a variant can name the union through one. A key of the map whose entry is
+ * `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the
+ * variants the union says it has (`partsOf`).
  *
  * @example
  * const validate = discriminatedUnion('type', {

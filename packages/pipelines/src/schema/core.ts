@@ -125,11 +125,8 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
  *
  * The record is read once as the schema is built, to record what it holds (`partsOf`), and again each time the schema
- * runs. So a getter in the record runs as the schema is built, before the schema it is in exists. One that names that
- * schema throws a `ReferenceError` when the schema is a `const` being initialised. When the schema is assigned to a
- * variable or a property declared earlier, the getter reads `undefined` there: the schema builds and runs, and what it
- * says of that field is what the getter built then, without the schema in it. For a schema that names itself, write
- * the field as a function, which runs only when the schema does.
+ * runs. A getter in the record is run only when the schema runs, so a schema can name itself through one, or through a
+ * field that is a function of your own. Either way the schema says it has that field, and nothing below it.
  *
  * @example
  * const userSchema = object({
@@ -139,10 +136,12 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * userSchema({ name: 'John', age: 25 }); // ok({ name: "John", age: 25 })
  *
  * @example
- * // A schema that names itself: the field is a function, which runs only when the schema does
+ * // A schema that names itself: the field is a getter, which runs only when the schema does
  * const category: Validator<unknown, Category> = object({
  *   name: required(string()),
- *   children: (value: unknown, path?: string[]) => required(array(category))(value, path),
+ *   get children(): Validator<unknown, Category[]> {
+ *     return required(array(category));
+ *   },
  * });
  *
  * @param schema - An object where each key contains a validator for that property
