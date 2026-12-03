@@ -1,7 +1,7 @@
 /* eslint-disable security/detect-object-injection -- keys from Object.entries() on schema-defined fields, always safe */
 import { err, isOk, ok, type Result } from '../result';
 
-import { VALUE, mark, withoutSkipped } from './parts';
+import { VALUE, mark, markSkipping } from './parts';
 
 /**
  * Represents a validation error with path information and a message.
@@ -120,13 +120,16 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives
  * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing.
  *
- * A key of the record whose entry is `undefined`, `null` or otherwise falsy, which the types reject, is skipped: the
- * input may have it, the output doesn't, and it is not among the fields the schema says it has (`partsOf`).
+ * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
+ * output doesn't, and it is not among the fields the schema says it has (`partsOf`). The types reject such an entry,
+ * but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
  *
  * The record is read once as the schema is built, to record what it holds (`partsOf`), and again each time the schema
- * runs. So a getter in the record runs as the schema is built, and one that names the schema it is in throws a
- * `ReferenceError`. For a schema that names itself, write the field as a function, which runs only when the schema
- * does.
+ * runs. So a getter in the record runs as the schema is built, before the schema it is in exists. One that names that
+ * schema throws a `ReferenceError` when the schema is a `const` being initialised. When the schema is assigned to a
+ * variable or a property declared earlier, the getter reads `undefined` there: the schema builds and runs, and what it
+ * says of that field is what the getter built then, without the schema in it. For a schema that names itself, write
+ * the field as a function, which runs only when the schema does.
  *
  * @example
  * const userSchema = object({
@@ -232,7 +235,7 @@ export function object<T extends Record<string, unknown>>(
     if (allErrors.length > 0) return err(allErrors);
     return ok(validatedObj as T);
   };
-  return mark(run, { kind: 'object', fields: withoutSkipped(schema), strict });
+  return markSkipping(run, { kind: 'object', fields: schema, strict });
 }
 
 /**

@@ -715,6 +715,20 @@ describe('a combinator given what the types reject builds and says nothing', () 
     );
   });
 
+  test('object() and discriminatedUnion() that say nothing, for what else they were given, read no entry of their record', () => {
+    let reads = 0;
+    const record = () => ({
+      get a(): never {
+        reads += 1;
+        throw new Error('read');
+      },
+    });
+
+    expect(S.partsOf(S.object(record(), { strict: 'yes' as never }))).toBeUndefined();
+    expect(S.partsOf(S.discriminatedUnion(5 as never, record()))).toBeUndefined();
+    expect(reads).toBe(0);
+  });
+
   test("run, union([5]) given 'x' and object({ a: 5 }) given { a: 'x' } each throw a TypeError", () => {
     expect(() => S.union([5 as never])('x')).toThrow(TypeError);
     expect(() => S.object({ a: 5 as never })({ a: 'x' })).toThrow(TypeError);
@@ -966,6 +980,32 @@ describe('withParts', () => {
     expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(1);
     expect(parts?.kind === 'chain' && Object.isFrozen(parts.steps)).toBe(true);
     expect(Object.isFrozen(parts)).toBe(true);
+  });
+
+  test('a list is said as it is run, by its indexes: one whose own iterator gives fewer entries says every member', () => {
+    const text = S.string();
+    const count = S.number();
+    const members: S.Validator<unknown, string | number>[] = [text, count];
+    Object.defineProperty(members, Symbol.iterator, { value: () => [text][Symbol.iterator]() });
+    expect([...members]).toEqual([text]);
+
+    const either = S.union(members);
+
+    expect(either(5)).toEqual(ok(5));
+    const parts = S.partsOf(either);
+    expect(parts?.kind === 'union' ? parts.members : []).toEqual([text, count]);
+  });
+
+  test('partsOf checks parts set by hand each time it is asked: a list that gains an entry that is no validator says nothing, until the entry is gone', () => {
+    const text = S.string();
+    const members: unknown[] = [text];
+    const held = Object.assign((value: unknown) => text(value), { [PARTS]: { kind: 'union', members } });
+
+    expect(S.partsOf(held)?.kind).toBe('union');
+    members.push(5);
+    expect(S.partsOf(held)).toBeUndefined();
+    members.pop();
+    expect(S.partsOf(held)?.kind).toBe('union');
   });
 
   test('the items, members and steps it records are the list’s entries: a key the list has that is no index isn’t copied', () => {
