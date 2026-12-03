@@ -221,6 +221,37 @@ describe('partsOf', () => {
     expect(fields['__proto__']).toBe(inner);
   });
 
+  test.each(['__proto__', 'constructor', 'toString'])(
+    'the fields or the variants given one key named %s hold exactly that key, as an own key, and the validator given, from the combinator and from withParts',
+    (key) => {
+      const text = S.string();
+      // A computed key, so the record given holds `__proto__` as a key of its own, not as its prototype
+      const record: Record<string, S.Validator<unknown, string>> = { [key]: text };
+      /** The fields of object parts, or the variants of discriminated union parts. */
+      const recordOf = (parts: S.SchemaParts | undefined) => {
+        if (parts?.kind === 'object') return parts.fields;
+        if (parts?.kind === 'discriminatedUnion') return parts.variants;
+        return undefined;
+      };
+      const said = [
+        ['object()', S.partsOf(S.object(record))],
+        ['discriminatedUnion()', S.partsOf(S.discriminatedUnion('k', record))],
+        ['withParts, of kind object', S.partsOf(S.withParts(text, { kind: 'object', fields: record, strict: true }))],
+        [
+          'withParts, of kind discriminatedUnion',
+          S.partsOf(S.withParts(text, { kind: 'discriminatedUnion', field: 'k', variants: record })),
+        ],
+      ] as const;
+
+      for (const [name, parts] of said) {
+        const held = recordOf(parts) ?? {};
+        expect([name, Object.keys(held)]).toEqual([name, [key]]);
+        expect([name, Object.hasOwn(held, key)]).toEqual([name, true]);
+        expect([name, held[key]]).toEqual([name, text]);
+      }
+    },
+  );
+
   test('every validator that says value says one shared frozen object', () => {
     const value = S.partsOf(S.string());
 
