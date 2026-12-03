@@ -370,8 +370,8 @@ describe('the field an array helper’s item binding names', () => {
       { path: 'matrix.0.9007199254740991' },
     ],
     // A bigint has no such limit
-    ['the index 2n ** 53n', 'matrix', 2n ** 53n, 1, { path: 'matrix.9007199254740992.1' }],
-    ['the sub-field 2n ** 53n', 'matrix', 0, 2n ** 53n, { path: 'matrix.0.9007199254740992' }],
+    ['the index 2n ** 53n + 1n', 'matrix', 2n ** 53n + 1n, 1, { path: 'matrix.9007199254740993.1' }],
+    ['the sub-field 2n ** 53n + 1n', 'matrix', 0, 2n ** 53n + 1n, { path: 'matrix.0.9007199254740993' }],
     // The list path as the caller wrote it, nested and in bracket notation
     [
       "the list path 'order.lines[3].items'",
