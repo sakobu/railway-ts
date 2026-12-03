@@ -1405,6 +1405,30 @@ describe('useForm', () => {
       expect(result.current.getFieldId('interests', 42)).toBe('interests-42');
     });
 
+    test('names the option 0 and the empty option, as the radio option binding names them', () => {
+      type Answers = { priority: number; answer: string };
+      const answers: Validator<unknown, Answers> = (input) => ok(input as Answers);
+      const { result } = renderHook(() => useForm(answers, { initialValues: { priority: 0, answer: '' } }));
+
+      expect(result.current.getFieldId('priority', 0)).toBe('priority-0');
+      expect(result.current.getFieldId('priority', 0)).toBe(result.current.getRadioGroupOptionProps('priority', 0).id);
+      expect(result.current.getFieldId('answer', '')).toBe('answer-');
+      expect(result.current.getFieldId('answer', '')).toBe(result.current.getRadioGroupOptionProps('answer', '').id);
+    });
+
+    test('names the option null, as the radio option binding names it', () => {
+      type Answers = { priority: number };
+      const answers: Validator<unknown, Answers> = (input) => ok(input as Answers);
+      const { result } = renderHook(() => useForm(answers, { initialValues: { priority: 0 } }));
+      // The types take a string or a number as the option: untyped code passes null
+      const option = null as never;
+
+      expect(result.current.getFieldId('priority', option)).toBe('priority-null');
+      expect(result.current.getFieldId('priority', option)).toBe(
+        result.current.getRadioGroupOptionProps('priority', option).id,
+      );
+    });
+
     test('returns nested field path as ID', () => {
       const { result } = renderHook(() =>
         useForm(userWithAddressValidator, {
