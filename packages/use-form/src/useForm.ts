@@ -51,6 +51,7 @@ import {
   deepEqual,
   describesAny,
   errorsByPath,
+  fieldId,
   getValueByPath,
   collectFieldPaths,
   isPathAffected,
@@ -61,7 +62,6 @@ import {
   own,
   inputAt,
   inputsAt,
-  optionId,
 } from './utils';
 import { listedFieldsOf } from './withDeps';
 
@@ -2100,9 +2100,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * <input type="checkbox" {...form.getCheckboxGroupOptionProps('contacts', 'email')} />
    */
   const getFieldId = useCallback(
-    <TField extends ExtractFieldPaths<TValues>>(field: TField, optionValue?: string | number): string => {
-      return optionValue !== undefined ? optionId(field, optionValue) : field;
-    },
+    <TField extends ExtractFieldPaths<TValues>>(field: TField, optionValue?: string | number): string =>
+      fieldId(field, optionValue),
     [],
   );
 
@@ -2400,9 +2399,6 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
 
       const getFieldErrorAtPath = (path: string) => shownError(normalizePath(path));
 
-      const getFieldIdAtPath = (path: string, optionValue?: string | number) =>
-        optionValue !== undefined ? optionId(path, optionValue) : path;
-
       // The field's latest list, for a helper that changes it, or none when the write is refused
       const listForWrite = (): readonly unknown[] | undefined => refusals.listToWrite(field, store.getState().values);
 
@@ -2425,7 +2421,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         getFileFieldPropsAt,
         getRadioGroupOptionPropsAt,
         getFieldErrorAtPath,
-        getFieldIdAtPath,
+        fieldId,
       );
     },
     [store, formState.values, shownError, setFieldValue, setFieldTouched, refusals],

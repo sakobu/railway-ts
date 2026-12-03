@@ -49,15 +49,16 @@ export const normalizePath = (path: FieldPath): FieldPath =>
   typeof path === 'string' ? path.replace(/\[(\d+)\]/g, '.$1') : '';
 
 /**
- * The HTML id of one option of a field: its path, a dash and the option. A path that isn't a string, which only untyped
- * code passes, adds nothing, so a symbol can't make it throw: `-a`.
+ * The HTML id of a field's element: its path as given, or for one option of the field, its path, a dash and the option.
+ * With an option, a path that isn't a string, which only untyped code passes, adds nothing, so a symbol can't make it
+ * throw: `-a`.
  *
  * @param path - The field's path, as given
- * @param optionValue - The option
+ * @param optionValue - The option, for one option of a checkbox group or a radio group: `undefined` is no option
  * @returns The id
  */
-export const optionId = (path: FieldPath, optionValue: string | number): string =>
-  `${typeof path === 'string' ? path : ''}-${String(optionValue)}`;
+export const fieldId = (path: FieldPath, optionValue?: string | number): string =>
+  optionValue === undefined ? path : `${typeof path === 'string' ? path : ''}-${String(optionValue)}`;
 
 /**
  * Validation errors as the form keeps them: each message under its field's path. The key is the path's segments

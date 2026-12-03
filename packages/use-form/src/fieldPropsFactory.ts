@@ -1,4 +1,4 @@
-import { getValueByPath, optionId } from './utils';
+import { fieldId, getValueByPath } from './utils';
 
 import type {
   FieldPath,
@@ -368,7 +368,8 @@ export const createCheckboxGroupOptionProps = (
   const isChecked = current.some((v) => String(v) === String(optionValue));
 
   return {
-    id: optionId(field, optionValue),
+    // The option as a string, so an option of undefined, which only untyped code passes, is written in the id too
+    id: fieldId(field, String(optionValue)),
     name: field,
     value: optionValue,
     checked: isChecked,
@@ -519,7 +520,8 @@ export const createRadioGroupOptionProps = (
   const checked = String(current) === String(optionValue);
 
   return {
-    id: optionId(field, optionValue),
+    // The option as a string, so an option of undefined, which only untyped code passes, is written in the id too
+    id: fieldId(field, String(optionValue)),
     name: field,
     value: optionValue,
     checked,
