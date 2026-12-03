@@ -636,6 +636,17 @@ describe('withParts', () => {
     ]);
   });
 
+  test('the function it was given keeps its own members: one with a cancel of its own still has exactly that key, and the same cancel', () => {
+    const cancel = (): void => undefined;
+    // A debounced schema has one, as in the docs
+    const debounced = Object.assign((value: unknown) => ok(value), { cancel });
+
+    S.withParts(debounced, { kind: 'wrapper', inner: part });
+
+    expect(Object.keys(debounced)).toEqual(['cancel']);
+    expect(debounced.cancel).toBe(cancel);
+  });
+
   test('the validator it returns passes on a throw from the one it was given', () => {
     const boom = new Error('boom');
     const throws = (): never => {
