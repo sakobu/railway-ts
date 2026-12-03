@@ -163,6 +163,34 @@ describe('partsOf', () => {
     expect(variants?.['circle']).toBe(circle);
   });
 
+  test('the fields and the variants hold only the keys the record given holds as its own, from the combinator and from withParts', () => {
+    const text = S.string();
+    // A record that only inherits `a`, which object() and discriminatedUnion() skip as they run. Object.create is
+    // typed to return anything.
+    const inheriting: Record<string, S.Validator<unknown, string>> = Object.create({ a: text });
+    /** The fields of object parts, or the variants of discriminated union parts. */
+    const recordOf = (parts: S.SchemaParts | undefined) => {
+      if (parts?.kind === 'object') return parts.fields;
+      if (parts?.kind === 'discriminatedUnion') return parts.variants;
+      return undefined;
+    };
+    const said = [
+      ['object()', S.partsOf(S.object(inheriting))],
+      ['discriminatedUnion()', S.partsOf(S.discriminatedUnion('k', inheriting))],
+      ['withParts, of kind object', S.partsOf(S.withParts(text, { kind: 'object', fields: inheriting, strict: true }))],
+      [
+        'withParts, of kind discriminatedUnion',
+        S.partsOf(S.withParts(text, { kind: 'discriminatedUnion', field: 'k', variants: inheriting })),
+      ],
+    ] as const;
+
+    for (const [name, parts] of said) {
+      const record = recordOf(parts);
+      expect([name, record === undefined ? undefined : Object.keys(record)]).toEqual([name, []]);
+      expect([name, record?.['a']]).toEqual([name, undefined]);
+    }
+  });
+
   test('a field given under the computed key __proto__ is an own key of the fields', () => {
     const inner = S.string();
     const parts = S.partsOf(S.object({ ['__proto__']: inner }));
@@ -355,21 +383,30 @@ describe('parseString says nothing: it accepts a list or an object', () => {
 describe('withParts', () => {
   const part = S.string();
   // Parts of each kind as the types accept them, an array with a length and without one, so each member a body can
-  // have is read. Each call makes new parts, so a row can put a getter on them.
-  const eachKind: ReadonlyArray<readonly [string, () => S.SchemaParts]> = [
-    ['object parts', () => ({ kind: 'object', fields: { a: part }, strict: true })],
-    ['array parts with a length', () => ({ kind: 'array', item: part, length: 2 })],
-    ['array parts without a length', () => ({ kind: 'array', item: part })],
-    ['tuple parts', () => ({ kind: 'tuple', items: [part] })],
-    ['union parts', () => ({ kind: 'union', members: [part] })],
-    ['discriminatedUnion parts', () => ({ kind: 'discriminatedUnion', field: 'k', variants: { a: part } })],
-    ['required parts', () => ({ kind: 'required', inner: part })],
-    ['optional parts', () => ({ kind: 'optional', inner: part })],
-    ['emptyAsOptional parts', () => ({ kind: 'emptyAsOptional', inner: part })],
-    ['wrapper parts', () => ({ kind: 'wrapper', inner: part })],
-    ['chain parts', () => ({ kind: 'chain', steps: [part] })],
-    ['value parts', () => ({ kind: 'value' })],
-  ];
+  // have is read. Each call makes new parts, so a row can put a getter on them. Keyed by kind, so a kind added to or
+  // taken from SchemaParts fails to compile here until its parts are listed.
+  const byKind: { readonly [K in S.SchemaParts['kind']]: Readonly<Record<string, () => S.SchemaParts & { kind: K }>> } =
+    {
+      object: { 'object parts': () => ({ kind: 'object', fields: { a: part }, strict: true }) },
+      array: {
+        'array parts with a length': () => ({ kind: 'array', item: part, length: 2 }),
+        'array parts without a length': () => ({ kind: 'array', item: part }),
+      },
+      tuple: { 'tuple parts': () => ({ kind: 'tuple', items: [part] }) },
+      union: { 'union parts': () => ({ kind: 'union', members: [part] }) },
+      discriminatedUnion: {
+        'discriminatedUnion parts': () => ({ kind: 'discriminatedUnion', field: 'k', variants: { a: part } }),
+      },
+      required: { 'required parts': () => ({ kind: 'required', inner: part }) },
+      optional: { 'optional parts': () => ({ kind: 'optional', inner: part }) },
+      emptyAsOptional: { 'emptyAsOptional parts': () => ({ kind: 'emptyAsOptional', inner: part }) },
+      wrapper: { 'wrapper parts': () => ({ kind: 'wrapper', inner: part }) },
+      chain: { 'chain parts': () => ({ kind: 'chain', steps: [part] }) },
+      value: { 'value parts': () => ({ kind: 'value' }) },
+    };
+  const eachKind: ReadonlyArray<readonly [string, () => S.SchemaParts]> = Object.values(byKind).flatMap((rows) =>
+    Object.entries<() => S.SchemaParts>(rows),
+  );
   // Every list or record the parts of each kind hold, by the key it is under: the copy that is recorded reads its
   // entries
   const eachContainer = eachKind.flatMap(([label, make]) =>
@@ -451,8 +488,27 @@ describe('withParts', () => {
           throw boom;
         }),
     ]);
+    // The same, with parts that inherit every member from the object that has the getter, or the list or record whose
+    // entry is one
+    const inherited = [...members, ...entries].map(([name, parts]): [string, () => S.SchemaParts] => [
+      `${name}, which the parts inherit from their prototype`,
+      // Object.create is typed to return anything
+      () => Object.create(parts()),
+    ]);
+    // And a class instance, which has its getter on its prototype
+    class Broken {
+      readonly kind = 'array';
+      readonly item = part;
+      get length(): number {
+        throw boom;
+      }
+    }
+    const classInstance: [string, () => S.SchemaParts] = [
+      'the length of array parts that are a class instance',
+      () => new Broken(),
+    ];
 
-    test.each([...members, ...entries])('a getter of %s', (_name, parts) => {
+    test.each([...members, ...entries, ...inherited, classInstance])('a getter of %s', (_name, parts) => {
       const given = parts();
 
       let thrown: unknown;
@@ -600,11 +656,14 @@ describe('withParts', () => {
       expect(reads).toBe(1);
     });
 
-    test.each(eachKind)('%s: it reads the kind and each member once', (_label, make) => {
+    /**
+     * Parts of a row's kind whose every member is a getter that counts its reads and always answers the same, the reads
+     * so far, and the reads that are each member's once.
+     */
+    const counted = (make: () => S.SchemaParts) => {
       const given = make();
       const keys = Object.keys(given);
       const reads: Record<string, number> = {};
-      // Each member becomes a getter that counts its reads and always answers the same
       for (const key of keys) {
         const value: unknown = Reflect.get(given, key);
         Object.defineProperty(given, key, {
@@ -615,10 +674,50 @@ describe('withParts', () => {
           enumerable: true,
         });
       }
+      return { given, reads, once: Object.fromEntries(keys.map((key) => [key, 1])) };
+    };
+
+    test.each(eachKind)('%s: it reads the kind and each member once', (_label, make) => {
+      const { given, reads, once } = counted(make);
 
       S.withParts(part, given);
 
-      expect(reads).toEqual(Object.fromEntries(keys.map((key) => [key, 1])));
+      expect(reads).toEqual(once);
+    });
+
+    test.each(eachKind)(
+      '%s that inherit every member from their prototype: it reads the kind and each member once',
+      (_label, make) => {
+        const { given, reads, once } = counted(make);
+        // Object.create is typed to return anything
+        const inherited: S.SchemaParts = Object.create(given);
+
+        S.withParts(part, inherited);
+
+        expect(reads).toEqual(once);
+      },
+    );
+
+    test('array parts that are a class instance, with each member a getter on its prototype: it reads the kind and each member once', () => {
+      const reads = { kind: 0, item: 0, length: 0 };
+      class Counted {
+        get kind(): 'array' {
+          reads.kind += 1;
+          return 'array';
+        }
+        get item() {
+          reads.item += 1;
+          return part;
+        }
+        get length() {
+          reads.length += 1;
+          return 2;
+        }
+      }
+
+      S.withParts(part, new Counted());
+
+      expect(reads).toEqual({ kind: 1, item: 1, length: 1 });
     });
 
     test.each(eachContainer)('%s: the copy it records reads each entry of the %s once', (_label, key, make) => {
