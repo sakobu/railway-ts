@@ -2386,6 +2386,28 @@ describe('useForm', () => {
         expect(result.current.arrayHelpers('items').getFieldError(1, 'label')).toBeUndefined();
         expect(result.current.touched).toEqual(touched);
       });
+
+      // Each member that reads a value, on a field of its own kind
+      test.each<[string, keyof Row, (items: ArrayHelpers<Row>) => unknown]>([
+        ['getFieldProps', 'label', (items) => items.getFieldProps(0, 'label')],
+        ['getSelectFieldProps', 'category', (items) => items.getSelectFieldProps(0, 'category')],
+        ['getSliderProps', 'qty', (items) => items.getSliderProps(0, 'qty')],
+        ['getCheckboxProps', 'done', (items) => items.getCheckboxProps(0, 'done')],
+        ['getSwitchProps', 'active', (items) => items.getSwitchProps(0, 'active')],
+        ['getRadioGroupOptionProps', 'size', (items) => items.getRadioGroupOptionProps(0, 'size', 'M')],
+      ])('arrayHelpers %s passes on a throw from a getter at its field of the row', (_name, key, bind) => {
+        const boom = new Error('boom');
+        // The row's field, read through a getter that throws
+        const throwing = Object.defineProperty<Row>({ ...row }, key, {
+          get() {
+            throw boom;
+          },
+          enumerable: true,
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues: { items: [throwing] } }));
+
+        expect(() => bind(result.current.arrayHelpers('items'))).toThrow(boom);
+      });
     });
 
     test('arrayHelpers getRadioGroupOptionProps: a number option stays a number, as its value and as what its change writes', () => {
@@ -2809,29 +2831,6 @@ describe('useForm', () => {
           expect(result.current.values.tags).toEqual(stored);
         },
       );
-
-      // Each member that reads a value, on a field of its own kind
-      test.each<[string, keyof Row, (items: ArrayHelpers<Row>) => unknown]>([
-        ['getFieldProps', 'label', (items) => items.getFieldProps(0, 'label')],
-        ['getSelectFieldProps', 'category', (items) => items.getSelectFieldProps(0, 'category')],
-        ['getSliderProps', 'qty', (items) => items.getSliderProps(0, 'qty')],
-        ['getCheckboxProps', 'done', (items) => items.getCheckboxProps(0, 'done')],
-        ['getSwitchProps', 'active', (items) => items.getSwitchProps(0, 'active')],
-        ['getRadioGroupOptionProps', 'size', (items) => items.getRadioGroupOptionProps(0, 'size', 'M')],
-      ])('arrayHelpers %s passes on a throw from a getter at its field of the row', (_name, key, bind) => {
-        const boom = new Error('boom');
-        const rowsValid: Validator<unknown, { items: Row[] }> = (input) => ok(input as { items: Row[] });
-        // The row's field, read through a getter that throws
-        const throwing = Object.defineProperty<Row>({ ...row }, key, {
-          get() {
-            throw boom;
-          },
-          enumerable: true,
-        });
-        const { result } = renderHook(() => useForm(rowsValid, { initialValues: { items: [throwing] } }));
-
-        expect(() => bind(result.current.arrayHelpers('items'))).toThrow(boom);
-      });
     });
   });
 
