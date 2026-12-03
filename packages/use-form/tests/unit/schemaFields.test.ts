@@ -57,18 +57,17 @@ const holds = (fields: SchemaFields, keys: readonly string[]): ContainerKind | u
   fields.forWrite([...keys, 'x']).parents[keys.length - 1];
 
 /**
- * What a schema says it is itself: what it says of the one field of a strict object around it. The object's parts are
- * set by hand, so a schema of any library can be its field. Parts name validators only, so the object around a schema
- * that is no function says nothing.
+ * What a schema that is a function says it is itself: what it says of the one field of a strict object around it. The
+ * object's parts are set by hand, so a function of any library can be its field. Parts name validators only, so a
+ * schema that is no function can't be asked this way.
  */
-const holdsItself = (schema: unknown): ContainerKind | undefined => {
+const holdsItself = (schema: (...args: never[]) => unknown): ContainerKind | undefined => {
   const around = Object.defineProperty(() => undefined, PARTS, {
     value: { kind: 'object', fields: { itself: schema }, strict: true },
   });
   const fields = schemaFieldsOf(around);
-  // Around a function, the one field is one the reader finds, so an answer that doesn't say comes from the schema, not
-  // from the object. Around a schema that is no function, the object says nothing, so the field is unknown.
-  expect(fields.forWrite(['itself']).known).toBe(typeof schema === 'function' ? 'field' : 'unknown');
+  // The one field is one the reader finds, so an answer that doesn't say comes from the schema, not from the object
+  expect(fields.forWrite(['itself']).known).toBe('field');
   return holds(fields, ['itself']);
 };
 
@@ -361,9 +360,12 @@ describe('where a schema doesn’t say', () => {
     const silent = [z.object({ name: z.string() }), v.object({ name: v.string() }), type({ name: 'string' }), own];
 
     for (const schema of silent) {
-      expect(holdsItself(schema)).toBeUndefined();
       expect(knows(schemaFieldsOf(schema), 'name')).toBe('unknown');
+      expect(holds(schemaFieldsOf(schema), ['name'])).toBeUndefined();
     }
+    // One that is a function can be a field of a railway object, and doesn't say what it is there either
+    expect(holdsItself(type({ name: 'string' }))).toBeUndefined();
+    expect(holdsItself(own)).toBeUndefined();
   });
 
   test('a schema that holds one value can be asked, and has no field', () => {
@@ -416,8 +418,8 @@ describe('where a schema doesn’t say', () => {
     const standard = S.toStandardSchema(userSchema);
     const converted = schemaFieldsOf(standard);
 
-    expect(holdsItself(standard)).toBeUndefined();
     expect(knows(converted, 'nmae')).toBe('unknown');
+    expect(holds(converted, ['name'])).toBeUndefined();
   });
 });
 
