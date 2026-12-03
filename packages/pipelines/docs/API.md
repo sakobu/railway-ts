@@ -656,16 +656,20 @@ const userSchema = object({
 });
 ```
 
-The record is read once as the schema is built, to record what it holds (see [What a Schema Says](#what-a-schema-says)), and again each time the schema runs. So a getter in the record runs as the schema is built, before the schema it is in exists. One that names that schema throws a `ReferenceError` when the schema is a `const` being initialised. When the schema is assigned to a variable or a property declared earlier, the getter reads `undefined` there: the schema builds and runs, and what it says of that field is what the getter built then, without the schema in it. For a schema that names itself, write the field as a function, which runs only when the schema does:
+The record is read once as the schema is built, to record what it holds (see [What a Schema Says](#what-a-schema-says)), and again each time the schema runs. A getter in the record is run only when the schema runs, so a schema can name itself through one:
 
 ```typescript
 type Category = { name: string; children: Category[] };
 
 const category: Validator<unknown, Category> = object({
   name: required(string()),
-  children: (value: unknown, path?: string[]) => required(array(category))(value, path),
+  get children(): Validator<unknown, Category[]> {
+    return required(array(category));
+  },
 });
 ```
+
+A field that is a function of your own does the same: `children: (value: unknown, path?: string[]) => required(array(category))(value, path)`. Either way the schema says it has the field `children`, and nothing below it.
 
 #### `array`
 
@@ -1240,7 +1244,7 @@ const validate = discriminatedUnion('type', {
 });
 ```
 
-The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. So a getter in the map runs as the union is built, and a variant that names the union is written as a function. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has.
+The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. A getter in the map is run only when the union runs, so a variant can name the union through one. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has.
 
 ### Combinators
 
@@ -1597,7 +1601,9 @@ partsOf(minLength(3)); // undefined
 
 The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen copies with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other. The two records hold the validators the schema runs: an entry that is `undefined`, `null` or otherwise falsy, which `object()` and `discriminatedUnion()` skip when they run, is left out, so `object({ name, nickname: undefined })` says the one field `name`.
 
-What a validator says is fixed when it is built: a combinator reads the list or the record it is given once then, so a getter in it runs then. The validator still reads that list or record each time it runs. So a field added to the record afterwards is checked when the schema runs, and isn't among what the schema says. A field that is a function of your own, as a schema that names itself needs (see [`object`](#object)), says nothing, so nothing is said below it.
+What a validator says is fixed when it is built: a combinator reads the list or the record it is given once then. The validator still reads that list or record each time it runs. So a field added to the record afterwards is checked when the schema runs, and isn't among what the schema says.
+
+`object()` and `discriminatedUnion()` don't run a getter of their record as they are built, since it may name a schema that isn't there yet (see [`object`](#object)). The schema says the getter's key, with a validator that runs what the getter gives when it is called, and that validator says nothing. So nothing is said below a field that is a getter, as below one that is a function of your own. The key is said whatever the getter gives, and called while the getter gives no validator, the validator said for it throws a `TypeError`. A getter set on a list, or in the parts given to `withParts`, is read as the validator is built.
 
 The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate` and `parseURL`. They all say the same frozen object. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
 
