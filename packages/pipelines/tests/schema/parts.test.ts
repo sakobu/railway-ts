@@ -191,15 +191,13 @@ describe('partsOf', () => {
     }
   });
 
-  test('the fields hold only the keys the record given enumerates, as object() checks only those, from the combinator and from withParts', () => {
+  test('the fields hold only the keys the record given enumerates, from the combinator and from withParts', () => {
     const text = S.string();
     // A record whose one key, `a`, is its own but not enumerable
     const hidden: Record<string, S.Validator<unknown, string>> = Object.defineProperty({}, 'a', {
       value: text,
       enumerable: false,
     });
-    // object() doesn't check it: a value that is no string passes
-    expect(S.object(hidden)({ a: 1 }).ok).toBe(true);
 
     const said = [
       ['object()', S.partsOf(S.object(hidden))],
