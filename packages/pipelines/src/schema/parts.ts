@@ -116,7 +116,7 @@ const KINDS: Readonly<Record<SchemaParts['kind'], true>> = {
 
 const isKind = (kind: string): kind is SchemaParts['kind'] => Object.hasOwn(KINDS, kind);
 
-/** What is under a key of a body. The key is a global one, so other code can set it to anything. */
+/** What is under a key of a body. The parts sit under a global key, so a body can hold anything. */
 const read = (body: object, key: string): unknown => Reflect.get(body, key);
 
 /** Whether a member is a validator. What it returns is checked where it is called. */
