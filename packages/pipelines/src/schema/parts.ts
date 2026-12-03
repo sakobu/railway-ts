@@ -63,7 +63,10 @@ const frozenRecord = <T>(record: Readonly<Record<string, T>>): Readonly<Record<s
   return isObject(bare) ? Object.freeze(Object.assign(bare, record)) : record;
 };
 
-/** The parts, frozen, with each list or record in them a frozen shallow copy. `value` is always {@link VALUE}. */
+/**
+ * The parts {@link bodyOf} read, frozen, with each list or record in them a frozen shallow copy. `value` is always
+ * {@link VALUE}.
+ */
 const frozen = (parts: SchemaParts): SchemaParts => {
   switch (parts.kind) {
     case 'object': {
@@ -192,9 +195,10 @@ const isParts = (value: unknown): value is SchemaParts => readParts(value) !== u
 /**
  * Records what a validator says about itself, on the validator. For the function a combinator of this package has just
  * built, and for nothing else: a validator is marked once, as it is built, so what it says never changes, and it can
- * only name validators that were there before it. The parts are kept as a frozen copy, so a list or a record changed
- * afterwards changes nothing. They are copied as given, so they must hold the kind's members and nothing else, as the
- * combinators' parts do and as {@link readParts} reads them.
+ * only name validators that were there before it. It reads the parts with {@link readParts}, so what is recorded is
+ * what {@link partsOf} reads back, and keeps a frozen copy of what was read, so a list or a record changed afterwards
+ * changes nothing. Given parts that can't be read, which the types reject, it records nothing, so the validator says
+ * nothing.
  *
  * Not part of the package's API: {@link withParts} is.
  *
@@ -202,10 +206,10 @@ const isParts = (value: unknown): value is SchemaParts => readParts(value) !== u
  * @param parts - What it says
  * @returns The same function
  */
-export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
-  Object.defineProperty(validator, PARTS, {
-    value: frozen(parts),
-  });
+export const mark = <V extends object>(validator: V, parts: SchemaParts): V => {
+  const said = readParts(parts);
+  return said === undefined ? validator : Object.defineProperty(validator, PARTS, { value: frozen(said) });
+};
 
 /**
  * A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and
@@ -241,9 +245,7 @@ export function withParts<I, O>(validator: AsyncValidator<I, O>, parts: SchemaPa
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O> {
   const run = (value: I, path?: string[]) => validator(value, path);
-  // The parts as partsOf reads them, so what is recorded is what was checked, and parts it couldn't read back say nothing
-  const said = readParts(parts);
-  return said === undefined ? run : mark(run, said);
+  return mark(run, parts);
 }
 
 /**

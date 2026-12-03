@@ -602,6 +602,42 @@ describe('parseString says nothing: it accepts a list or an object', () => {
   });
 });
 
+describe('a combinator given what the types reject builds and says nothing', () => {
+  const text = S.string();
+
+  // Each combinator is given what the types reject
+  test.each<[string, () => unknown]>([
+    ['union(5)', () => S.union(5 as never)],
+    ['union(undefined)', () => S.union(undefined as never)],
+    ['tuple(5)', () => S.tuple(5 as never)],
+    ['tuple(undefined)', () => S.tuple(undefined as never)],
+    ['object(5)', () => S.object(5 as never)],
+    ['object(null)', () => S.object(null as never)],
+    ["discriminatedUnion('k', 5)", () => S.discriminatedUnion('k', 5 as never)],
+    ['array(5)', () => S.array(5 as never)],
+    ['tupleOf(5, 2)', () => S.tupleOf(5 as never, 2)],
+    ['required(5)', () => S.required(5 as never)],
+    ['optional(5)', () => S.optional(5 as never)],
+    ['emptyAsOptional(5)', () => S.emptyAsOptional(5 as never)],
+    ["object({ a: text }, { strict: 'yes' })", () => S.object({ a: text }, { strict: 'yes' as never })],
+  ])('%s builds, says nothing and has no key of its own that is a symbol', (_name, build) => {
+    let built: unknown;
+    expect(() => {
+      built = build();
+    }).not.toThrow();
+
+    expect(S.partsOf(built)).toBeUndefined();
+    expect(typeof built === 'function' ? Object.getOwnPropertySymbols(built) : undefined).toEqual([]);
+  });
+
+  test('run, union(5) fails with no errors, and tuple(5) fails expecting a tuple of length undefined', () => {
+    expect(S.union(5 as never)('x')).toEqual(err([]));
+    expect(S.tuple(5 as never)(['a'])).toEqual(
+      err([{ path: [], message: 'Expected tuple of length undefined, got 1' }]),
+    );
+  });
+});
+
 describe('withParts', () => {
   /** The parts, with the one entry of the list or record under `key` made a getter that runs `get` on its value. */
   const withEntryGetter = (parts: S.SchemaParts, key: string, get: (value: unknown) => unknown): S.SchemaParts => {
