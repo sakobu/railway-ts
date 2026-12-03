@@ -191,6 +191,26 @@ describe('partsOf', () => {
     }
   });
 
+  test('the fields hold only the keys the record given enumerates, as object() checks only those, from the combinator and from withParts', () => {
+    const text = S.string();
+    // A record whose one key, `a`, is its own but not enumerable
+    const hidden: Record<string, S.Validator<unknown, string>> = Object.defineProperty({}, 'a', {
+      value: text,
+      enumerable: false,
+    });
+    // object() doesn't check it: a value that is no string passes
+    expect(S.object(hidden)({ a: 1 }).ok).toBe(true);
+
+    const said = [
+      ['object()', S.partsOf(S.object(hidden))],
+      ['withParts, of kind object', S.partsOf(S.withParts(text, { kind: 'object', fields: hidden, strict: true }))],
+    ] as const;
+    for (const [name, parts] of said) {
+      const fields = parts?.kind === 'object' ? parts.fields : undefined;
+      expect([name, fields === undefined ? undefined : Reflect.ownKeys(fields)]).toEqual([name, []]);
+    }
+  });
+
   test('a field given under the computed key __proto__ is an own key of the fields', () => {
     const inner = S.string();
     const parts = S.partsOf(S.object({ ['__proto__']: inner }));
@@ -447,6 +467,15 @@ describe('withParts', () => {
     ]);
   });
 
+  test('the validator it returns passes on a throw from the one it was given', () => {
+    const boom = new Error('boom');
+    const throws = (): never => {
+      throw boom;
+    };
+
+    expect(() => S.withParts(throws, { kind: 'value' })('a')).toThrow(boom);
+  });
+
   test('throws nothing of its own: any validator can be given, any number of times, and each result says its own parts', () => {
     const user = S.object({ name: S.required(S.string()) });
 
@@ -547,6 +576,24 @@ describe('withParts', () => {
     expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(1);
     expect(parts?.kind === 'chain' && Object.isFrozen(parts.steps)).toBe(true);
     expect(Object.isFrozen(parts)).toBe(true);
+  });
+
+  test('the items, members and steps it records are the list’s entries: a key the list has that is no index isn’t copied', () => {
+    const text = S.string();
+    /** A list of the one validator, with a key of its own that is no index. */
+    const noted = () => Object.assign([text], { note: 1 });
+    const tuple = S.partsOf(S.withParts(text, { kind: 'tuple', items: noted() }));
+    const union = S.partsOf(S.withParts(text, { kind: 'union', members: noted() }));
+    const chain = S.partsOf(S.withParts(text, { kind: 'chain', steps: noted() }));
+    const lists = [
+      ['items', tuple?.kind === 'tuple' ? tuple.items : undefined],
+      ['members', union?.kind === 'union' ? union.members : undefined],
+      ['steps', chain?.kind === 'chain' ? chain.steps : undefined],
+    ] as const;
+
+    for (const [name, list] of lists) {
+      expect([name, list === undefined ? undefined : Object.keys(list)]).toEqual([name, ['0']]);
+    }
   });
 
   test.each([
