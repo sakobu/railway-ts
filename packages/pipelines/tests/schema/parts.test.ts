@@ -38,6 +38,44 @@ const eachContainer = eachKind.flatMap(([label, make]) =>
     typeof value === 'object' && value !== null ? [[label, key, make] as const] : [],
   ),
 );
+/** Makes the parts `make` makes, with `change` run on the list or record under `key`. */
+const changedAt = (make: () => S.SchemaParts, key: string, change: (container: object) => void) => () => {
+  const parts = make();
+  const container: unknown = Reflect.get(parts, key);
+  if (typeof container === 'object' && container !== null) change(container);
+  return parts;
+};
+/** The place after the one validator a list or a record of those parts holds: index 1 of a list, `b` of a record. */
+const after = (container: object) => (Array.isArray(container) ? 1 : 'b');
+// Each entry that is no validator
+const notValidators: ReadonlyArray<readonly [string, unknown]> = [
+  ['5', 5],
+  ['null', null],
+  ['undefined', undefined],
+  ['an object', {}],
+];
+// Parts of each kind whose list or record holds, after its one validator, an entry that is no validator, or, in a
+// list, a hole
+const withNoValidator = eachContainer.flatMap(([label, key, make]) => [
+  ...notValidators.map(
+    ([name, entry]) =>
+      [
+        `${name} in the ${key} of ${label}`,
+        changedAt(make, key, (container) => Reflect.set(container, after(container), entry)),
+      ] as const,
+  ),
+  ...(Array.isArray(Reflect.get(make(), key))
+    ? [[`a hole in the ${key} of ${label}`, changedAt(make, key, (list) => Reflect.set(list, 'length', 2))] as const]
+    : []),
+]);
+// Parts of each kind whose list or record holds a second validator after its first
+const withTwoValidators = eachContainer.map(
+  ([label, key, make]) =>
+    [
+      `the ${key} of ${label} with two validators`,
+      changedAt(make, key, (container) => Reflect.set(container, after(container), part)),
+    ] as const,
+);
 // Each place a combinator takes a validator, the combinator, and the combinator given `given` there
 const combinators: ReadonlyArray<readonly [string, string, (given: S.Validator<unknown, unknown>) => unknown]> = [
   ['a field of object()', 'object()', (given) => S.object({ a: given })],
@@ -301,6 +339,20 @@ describe('partsOf', () => {
     expect(S.partsOf(carrying(null))).toBeUndefined();
     expect(S.partsOf(carrying(undefined))).toBeUndefined();
     expect(S.partsOf(carrying({ kind: 'value' }))).toEqual({ kind: 'value' });
+  });
+
+  test.each<[string, () => unknown, S.SchemaParts]>([
+    ['union([])', () => S.union([]), { kind: 'union', members: [] }],
+    ['tuple([])', () => S.tuple([]), { kind: 'tuple', items: [] }],
+    // chain() takes at least one step in the types
+    ['chain()', () => Reflect.apply(S.chain, undefined, []), { kind: 'chain', steps: [] }],
+    [
+      'a discriminatedUnion with no variants',
+      () => S.discriminatedUnion('k', {}),
+      { kind: 'discriminatedUnion', field: 'k', variants: {} },
+    ],
+  ])('%s, whose list or record is empty, says its parts', (_name, build, expected) => {
+    expect(S.partsOf(build())).toEqual(expected);
   });
 });
 
@@ -570,6 +622,16 @@ describe('partsOf checks the body of what it reads', () => {
   test.each(Object.entries(malformed))('%s says nothing', (_name, parts) => {
     expect(S.partsOf(carrying(parts))).toBeUndefined();
   });
+
+  test.each(withNoValidator)('parts set by hand with %s say nothing', (_name, make) => {
+    expect(S.partsOf(carrying(make()))).toBeUndefined();
+  });
+
+  test.each(withTwoValidators)('%s, set by hand, are returned as the object stored', (_name, make) => {
+    const parts = make();
+
+    expect(S.partsOf(carrying(parts))).toBe(parts);
+  });
 });
 
 describe('literal says value only for a primitive', () => {
@@ -614,6 +676,27 @@ describe('a combinator given what the types reject builds and says nothing', () 
     ['optional(5)', () => S.optional(5 as never)],
     ['emptyAsOptional(5)', () => S.emptyAsOptional(5 as never)],
     ["object({ a: text }, { strict: 'yes' })", () => S.object({ a: text }, { strict: 'yes' as never })],
+    ['chain(5)', () => S.chain(5 as never)],
+    ['chain(text, 5)', () => S.chain(text, 5 as never)],
+    ['chainAsync(text, 5)', () => S.chainAsync(text, 5 as never)],
+    ['union([5])', () => S.union([5 as never])],
+    ['union([text, 5])', () => S.union([text, 5 as never])],
+    ['tuple([5])', () => S.tuple([5 as never])],
+    ['tuple([text, 5])', () => S.tuple([text, 5 as never])],
+    [
+      'tuple of a list with a hole',
+      () => {
+        const items = [text];
+        items.length = 2;
+        return S.tuple(items);
+      },
+    ],
+    ['object({ a: 5 })', () => S.object({ a: 5 as never })],
+    ['object({ a: text, b: 5 })', () => S.object({ a: text, b: 5 as never })],
+    ['object({ a: undefined })', () => S.object({ a: undefined as never })],
+    ['object({ a: null })', () => S.object({ a: null as never })],
+    ["discriminatedUnion('k', { a: 5 })", () => S.discriminatedUnion('k', { a: 5 as never })],
+    ["discriminatedUnion('k', { a: text, b: 5 })", () => S.discriminatedUnion('k', { a: text, b: 5 as never })],
   ])('%s builds, says nothing and has no key of its own that is a symbol', (_name, build) => {
     let built: unknown;
     expect(() => {
@@ -629,6 +712,11 @@ describe('a combinator given what the types reject builds and says nothing', () 
     expect(S.tuple(5 as never)(['a'])).toEqual(
       err([{ path: [], message: 'Expected tuple of length undefined, got 1' }]),
     );
+  });
+
+  test("run, union([5]) given 'x' and object({ a: 5 }) given { a: 'x' } each throw a TypeError", () => {
+    expect(() => S.union([5 as never])('x')).toThrow(TypeError);
+    expect(() => S.object({ a: 5 as never })({ a: 'x' })).toThrow(TypeError);
   });
 });
 
@@ -831,6 +919,20 @@ describe('withParts', () => {
     expect(said(1, ['a'])).toEqual(ok(1));
     expect(calls).toEqual([[1, ['a']]]);
   });
+
+  test.each(withNoValidator)(
+    'given parts with %s, it returns a validator that runs the one it was given and says nothing',
+    (_name, make) => {
+      const text = S.string();
+
+      const said = S.withParts(text, make());
+
+      expect(S.partsOf(said)).toBeUndefined();
+      expect(Object.getOwnPropertySymbols(said)).toEqual([]);
+      expect(said('a')).toEqual(ok('a'));
+      expect(said(1, ['a'])).toEqual(text(1, ['a']));
+    },
+  );
 
   test('given parts whose kind is an object with a toString that throws, it says nothing and throws nothing, and partsOf of such parts set by hand says nothing', () => {
     const boom = new Error('boom');
