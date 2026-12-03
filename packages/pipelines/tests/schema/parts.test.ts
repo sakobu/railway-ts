@@ -427,6 +427,7 @@ describe('saying what a validator is freezes nothing but the copy of its parts',
 });
 
 describe('asking what a validator is freezes nothing', () => {
+  const key = Symbol.for('@railway-ts/pipelines/parts');
   /** A function of the caller's: a new validator of your own each call. */
   const mine = (): S.Validator<unknown, unknown> => (value) => ok(value);
   /** A row's act: asks partsOf about what `make` makes, and returns that. */
@@ -435,12 +436,26 @@ describe('asking what a validator is freezes nothing', () => {
     S.partsOf(given);
     return given;
   };
+  /**
+   * A row's act: gives a new function of the caller's to `build`, asks partsOf about the validator that builds, whose
+   * parts name the function, and returns the function.
+   */
+  const namedBy = (build: (given: S.Validator<unknown, unknown>) => unknown) => () => {
+    const given = mine();
+    S.partsOf(build(given));
+    return given;
+  };
 
   /** Each row: what it shows, and that thing, once partsOf was asked about it. */
   const rows: ReadonlyArray<readonly [string, () => unknown]> = [
     ['a function of the caller’s that says nothing', asked(mine)],
     // A schema from another library is one
     ['an object that is no function', asked(() => ({ '~standard': {} }))],
+    // As a newer version of the package may set: partsOf says nothing for it
+    [
+      'a function that carries, under the key, parts of a kind this copy doesn’t know',
+      asked(() => Object.defineProperty(mine(), key, { value: { kind: 'from-a-later-version', inner: part } })),
+    ],
     ...combinators.map(
       ([_place, name, build]) => [`the validator ${name} returns`, asked(() => build(mine()))] as const,
     ),
@@ -452,6 +467,29 @@ describe('asking what a validator is freezes nothing', () => {
 
     expect([Object.isExtensible(kept), Object.isFrozen(kept)]).toEqual([true, false]);
   });
+
+  /**
+   * Each row: where a function of the caller's was given, and that function, once partsOf was asked about the validator
+   * built.
+   */
+  const named: ReadonlyArray<readonly [string, () => unknown]> = [
+    ...combinators.map(
+      ([place, _name, build]) => [`a function of the caller’s given as ${place}`, namedBy(build)] as const,
+    ),
+    [
+      'a function of the caller’s given to withParts as the inner of wrapper parts',
+      namedBy((given) => S.withParts(part, { kind: 'wrapper', inner: given })),
+    ],
+  ];
+
+  test.each(named)(
+    '%s is still extensible and not frozen once partsOf was asked about the validator built',
+    (_name, afterwards) => {
+      const kept = afterwards();
+
+      expect([Object.isExtensible(kept), Object.isFrozen(kept)]).toEqual([true, false]);
+    },
+  );
 });
 
 describe('partsOf reads the parts only when the key is the function’s own', () => {
