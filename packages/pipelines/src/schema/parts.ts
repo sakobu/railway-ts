@@ -17,7 +17,8 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  *
  * The `fields` of an `object` and the `variants` of a `discriminatedUnion` are records with no prototype, so
  * `fields[key]` and `key in fields` answer for the schema's own fields only: `fields['constructor']` is undefined unless
- * the schema has a field named so.
+ * the schema has a field named so. They hold the validators the schema runs: an entry of the record it was given that
+ * is `undefined`, `null` or otherwise falsy, which the types reject and the schema skips when it runs, is left out.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
  * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
@@ -274,6 +275,25 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts): V => {
   if (said === undefined) return validator;
   const copy = frozen(said);
   return namesValidators(copy) ? Object.defineProperty(validator, PARTS, { value: copy }) : validator;
+};
+
+/**
+ * A record as `object()` and `discriminatedUnion()` run it: without the entries they skip, which are those that are
+ * `undefined`, `null` or otherwise falsy. So what they say names the validators they run. It is a copy, made with one
+ * read of each entry, and the record given is left as it was. Something that is no record is returned as it is, for
+ * {@link mark} to read.
+ *
+ * @param record - The record the combinator was given
+ * @returns The record's entries that the combinator runs
+ */
+export const withoutSkipped = <R extends object>(record: R): R => {
+  if (!isObject(record)) return record;
+  const run = { ...record };
+  const entries: [string, unknown][] = Object.entries(run);
+  for (const [key, entry] of entries) {
+    if (!entry) Reflect.deleteProperty(run, key);
+  }
+  return run;
 };
 
 /**

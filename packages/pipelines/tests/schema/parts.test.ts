@@ -693,8 +693,9 @@ describe('a combinator given what the types reject builds and says nothing', () 
     ],
     ['object({ a: 5 })', () => S.object({ a: 5 as never })],
     ['object({ a: text, b: 5 })', () => S.object({ a: text, b: 5 as never })],
-    ['object({ a: undefined })', () => S.object({ a: undefined as never })],
-    ['object({ a: null })', () => S.object({ a: null as never })],
+    ['union([text, undefined])', () => S.union([text, undefined as never])],
+    ['tuple([text, undefined])', () => S.tuple([text, undefined as never])],
+    ['chain(text, undefined)', () => S.chain(text, undefined as never)],
     ["discriminatedUnion('k', { a: 5 })", () => S.discriminatedUnion('k', { a: 5 as never })],
     ["discriminatedUnion('k', { a: text, b: 5 })", () => S.discriminatedUnion('k', { a: text, b: 5 as never })],
   ])('%s builds, says nothing and has no key of its own that is a symbol', (_name, build) => {
@@ -717,6 +718,97 @@ describe('a combinator given what the types reject builds and says nothing', () 
   test("run, union([5]) given 'x' and object({ a: 5 }) given { a: 'x' } each throw a TypeError", () => {
     expect(() => S.union([5 as never])('x')).toThrow(TypeError);
     expect(() => S.object({ a: 5 as never })({ a: 'x' })).toThrow(TypeError);
+  });
+});
+
+describe('an entry that object() and discriminatedUnion() skip when they run is left out of what they say', () => {
+  const name = S.required(S.string());
+  const circle = S.object({ kind: S.required(S.literal('circle')) });
+  // What a record's entry can be that the types reject and `if (!validator)` skips
+  const skipped: [string, unknown][] = [
+    ['undefined', undefined],
+    ['null', null],
+    ['false', false],
+    ['0', 0],
+    ['an empty string', ''],
+    ['NaN', Number.NaN],
+  ];
+
+  test.each(skipped)('object() with a field that is %s says its other fields, and runs as before', (_name, entry) => {
+    const user = S.object({ name, nickname: entry as never });
+
+    const parts = S.partsOf(user);
+    const fields = parts?.kind === 'object' ? parts.fields : undefined;
+    expect(Object.keys(fields ?? { none: name })).toEqual(['name']);
+    expect(fields?.['name']).toBe(name);
+    expect(fields === undefined || 'nickname' in fields).toBe(false);
+
+    expect(user({ name: 'Ada' })).toEqual(ok({ name: 'Ada' }));
+    // The key is the record's own, so strict mode takes it, and the entry is skipped
+    expect(user({ name: 'Ada', nickname: 'A' })).toEqual(ok({ name: 'Ada' }));
+  });
+
+  test.each(skipped)(
+    'discriminatedUnion() with a variant that is %s says its other variants, and runs as before',
+    (_name, entry) => {
+      const shape = S.discriminatedUnion('kind', { circle, square: entry as never });
+
+      const parts = S.partsOf(shape);
+      const variants = parts?.kind === 'discriminatedUnion' ? parts.variants : undefined;
+      expect(Object.keys(variants ?? { none: circle })).toEqual(['circle']);
+      expect(variants?.['circle']).toBe(circle);
+      expect(variants === undefined || 'square' in variants).toBe(false);
+
+      expect(shape({ kind: 'circle' })).toEqual(ok({ kind: 'circle' }));
+      expect(shape({ kind: 'square' })).toEqual(
+        err([{ path: ['kind'], message: "Invalid discriminant value for 'kind': 'square'" }]),
+      );
+    },
+  );
+
+  test('an object whose every field is skipped says it has no fields', () => {
+    const parts = S.partsOf(S.object({ nickname: undefined as never }));
+
+    expect(parts).toEqual({ kind: 'object', fields: {}, strict: true });
+  });
+
+  test('an entry that is neither a validator nor skipped still makes the schema say nothing', () => {
+    expect(S.partsOf(S.object({ name, nickname: undefined as never, age: 5 as never }))).toBeUndefined();
+    expect(
+      S.partsOf(S.discriminatedUnion('kind', { circle, square: undefined as never, oval: {} as never })),
+    ).toBeUndefined();
+  });
+
+  test('a getter in the record that returns a skipped entry is read once as the schema is built', () => {
+    let reads = 0;
+    const user = S.object({
+      name,
+      get nickname(): never {
+        reads += 1;
+        return undefined as never;
+      },
+    });
+
+    expect(reads).toBe(1);
+    const parts = S.partsOf(user);
+    expect(parts?.kind === 'object' ? Object.keys(parts.fields) : []).toEqual(['name']);
+    expect(reads).toBe(1);
+  });
+
+  test('the record given is left as it was: the skipped entry is still its own', () => {
+    const record = { name, nickname: undefined as never };
+    S.object(record);
+
+    expect(Object.keys(record)).toEqual(['name', 'nickname']);
+    expect(Object.isFrozen(record)).toBe(false);
+  });
+
+  test('withParts given a record with such an entry says nothing, as it names what you gave it', () => {
+    const run = (value: unknown) => name(value);
+
+    expect(
+      S.partsOf(S.withParts(run, { kind: 'object', fields: { name, nickname: undefined as never }, strict: true })),
+    ).toBeUndefined();
   });
 });
 
@@ -1039,6 +1131,15 @@ describe('withParts', () => {
       const { given, reads, once } = counted(make);
 
       S.withParts(part, given);
+
+      expect(reads).toEqual(once);
+    });
+
+    test.each(eachKind)('%s set by hand under the key: partsOf reads the kind and each member once', (_label, make) => {
+      const { given, reads, once } = counted(make);
+      const held = Object.assign((value: unknown) => part(value), { [PARTS]: given });
+
+      expect(S.partsOf(held)).toBe(given);
 
       expect(reads).toEqual(once);
     });

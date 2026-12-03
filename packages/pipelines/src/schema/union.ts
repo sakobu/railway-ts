@@ -1,6 +1,6 @@
 import { err, isOk, type Result } from '../result';
 
-import { mark } from './parts';
+import { mark, withoutSkipped } from './parts';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -146,7 +146,9 @@ export function union<I, O>(
  * a discriminant field's value.
  *
  * The map is read as `object` reads its record: once as the union is built, and again each time it runs. So a getter in
- * the map runs as the union is built, and a variant that names the union is written as a function.
+ * the map runs as the union is built, and a variant that names the union is written as a function. A key of the map
+ * whose entry is `undefined`, `null` or otherwise falsy, which the types reject, is no variant: its value fails with
+ * `fallbackMessage`, and it is not among the variants the union says it has (`partsOf`).
  *
  * @example
  * const validate = discriminatedUnion('type', {
@@ -220,5 +222,5 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
     }
     return result as Result<ValidatorMapOutput<M>, ValidationError[]>;
   };
-  return mark(run, { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap });
+  return mark(run, { kind: 'discriminatedUnion', field: discriminantField, variants: withoutSkipped(validatorMap) });
 }

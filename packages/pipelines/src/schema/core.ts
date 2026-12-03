@@ -1,7 +1,7 @@
 /* eslint-disable security/detect-object-injection -- keys from Object.entries() on schema-defined fields, always safe */
 import { err, isOk, ok, type Result } from '../result';
 
-import { VALUE, mark } from './parts';
+import { VALUE, mark, withoutSkipped } from './parts';
 
 /**
  * Represents a validation error with path information and a message.
@@ -120,6 +120,9 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives
  * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing.
  *
+ * A key of the record whose entry is `undefined`, `null` or otherwise falsy, which the types reject, is skipped: the
+ * input may have it, the output doesn't, and it is not among the fields the schema says it has (`partsOf`).
+ *
  * The record is read once as the schema is built, to record what it holds (`partsOf`), and again each time the schema
  * runs. So a getter in the record runs as the schema is built, and one that names the schema it is in throws a
  * `ReferenceError`. For a schema that names itself, write the field as a function, which runs only when the schema
@@ -229,7 +232,7 @@ export function object<T extends Record<string, unknown>>(
     if (allErrors.length > 0) return err(allErrors);
     return ok(validatedObj as T);
   };
-  return mark(run, { kind: 'object', fields: schema, strict });
+  return mark(run, { kind: 'object', fields: withoutSkipped(schema), strict });
 }
 
 /**

@@ -647,7 +647,7 @@ function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, ObjectOutput<T>>;
 ```
 
-Validate objects against a schema. Each key maps to a validator. Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing.
+Validate objects against a schema. Each key maps to a validator. Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A key of the schema whose entry is `undefined`, `null` or otherwise falsy, which the types reject, is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)).
 
 ```typescript
 const userSchema = object({
@@ -1240,7 +1240,7 @@ const validate = discriminatedUnion('type', {
 });
 ```
 
-The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. So a getter in the map runs as the union is built, and a variant that names the union is written as a function.
+The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. So a getter in the map runs as the union is built, and a variant that names the union is written as a function. A key of the map whose entry is `undefined`, `null` or otherwise falsy, which the types reject, is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has.
 
 ### Combinators
 
@@ -1595,7 +1595,7 @@ partsOf(minLength(3)); // undefined
 
 `tupleOf` says a length of 0 when `n` is no whole number from 0 to the largest array length (`2 ** 32 - 1`), because its validator accepts no array then.
 
-The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen copies with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other.
+The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen copies with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other. The two records hold the validators the schema runs: an entry that is `undefined`, `null` or otherwise falsy, which `object()` and `discriminatedUnion()` skip when they run, is left out, so `object({ name, nickname: undefined })` says the one field `name`.
 
 What a validator says is fixed when it is built: a combinator reads the list or the record it is given once then, so a getter in it runs then. The validator still reads that list or record each time it runs. So a field added to the record afterwards is checked when the schema runs, and isn't among what the schema says. A field that is a function of your own, as a schema that names itself needs (see [`object`](#object)), says nothing, so nothing is said below it.
 
