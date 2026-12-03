@@ -27,17 +27,45 @@ describe('a schema that names itself', () => {
 
   test('written with a variant that is a function, a discriminated union builds, checks a nested value and says its variants', () => {
     const leaf = S.object({ kind: S.required(S.literal('leaf' as const)), value: S.required(S.string()) });
-    const branch = S.object({
-      kind: S.required(S.literal('branch' as const)),
-      children: (value: unknown, path?: string[]) => S.required(S.array(tree))(value, path),
+    const tree: S.Validator<unknown, Tree> = S.discriminatedUnion('kind', {
+      leaf,
+      branch: (value: unknown, path?: string[]) =>
+        S.object({ kind: S.required(S.literal('branch' as const)), children: S.required(S.array(tree)) })(value, path),
     });
-    const tree: S.Validator<unknown, Tree> = S.discriminatedUnion('kind', { leaf, branch });
     const value: Tree = { kind: 'branch', children: [{ kind: 'leaf', value: 'x' }] };
 
     expect(tree(value)).toEqual(ok(value));
+    expect(isErr(tree({ kind: 'branch', children: [{ kind: 'leaf', value: 5 }] }))).toBe(true);
 
     const parts = S.partsOf(tree);
-    expect(parts?.kind === 'discriminatedUnion' ? Object.keys(parts.variants) : []).toEqual(['leaf', 'branch']);
+    const variants = parts?.kind === 'discriminatedUnion' ? parts.variants : undefined;
+    expect(Object.keys(variants ?? {})).toEqual(['leaf', 'branch']);
+    // The variant is a function of your own, so nothing is said below it
+    expect(S.partsOf(variants?.['branch'])).toBeUndefined();
+  });
+
+  test('a getter that names a schema assigned afterwards reads undefined there: the schema builds and runs, and says that field as it was built', () => {
+    const schemas: { node?: S.Validator<unknown, Node> } = {};
+    let reads = 0;
+    schemas.node = S.object({
+      value: S.required(S.string()),
+      get children(): S.Validator<unknown, Node[]> {
+        reads += 1;
+        // Typed as the validator it will be: as the schema is built, it is still undefined
+        return S.required(S.array(schemas.node as never));
+      },
+    });
+
+    expect(reads).toBe(1);
+    expect(schemas.node(nested)).toEqual(ok(nested));
+
+    const parts = S.partsOf(schemas.node);
+    const said = S.partsOf(parts?.kind === 'object' ? parts.fields['children'] : undefined);
+    // What it says of `children` is what the getter built then: a required list of nothing that can be asked
+    expect(said?.kind === 'required' ? S.partsOf(said.inner) : 'unread').toBeUndefined();
+    // The getter builds a list of the schema's own items now, and that is what the schema runs
+    const now = S.partsOf(S.required(S.array(schemas.node)));
+    expect(now?.kind === 'required' ? S.partsOf(now.inner)?.kind : 'unread').toBe('array');
   });
 
   test('a getter in the record given to object() runs as the schema is built, so one that names the schema throws', () => {
