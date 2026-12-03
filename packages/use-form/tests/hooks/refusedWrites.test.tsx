@@ -1747,3 +1747,37 @@ describe('the lines logged once per form', () => {
     expect(consoleError).toHaveBeenCalledTimes(4);
   });
 });
+
+describe('an item binding that names no field logs its line when it is written, not when it is made or read', () => {
+  test('making the seven bindings at index -1, and one under an empty list path, and reading each, its error and its id, logs nothing; a change through one then logs its line', () => {
+    const { result } = renderForm();
+    const items = () => result.current.arrayHelpers('items');
+    // A list path that names no field, which the types reject
+    const unnamed = () => result.current.arrayHelpers('' as never);
+    /** Makes each binding and reads what it reads: a file input reads nothing, so its name. */
+    const makeAndRead = (): unknown[] => [
+      items().getFieldProps(-1, 'label').value,
+      items().getSelectFieldProps(-1, 'label').value,
+      items().getSliderProps(-1, 'qty').value,
+      items().getCheckboxProps(-1, 'label').checked,
+      items().getSwitchProps(-1, 'label').checked,
+      items().getFileFieldProps(-1, 'label').name,
+      items().getRadioGroupOptionProps(-1, 'label', 'a').checked,
+      items().getFieldError(-1, 'label'),
+      items().getFieldId(-1, 'label'),
+      unnamed().getFieldProps(0, 'label' as never).value,
+      unnamed().getFieldError(0, 'label' as never),
+      unnamed().getFieldId(0, 'label' as never),
+    ];
+
+    makeAndRead();
+    expect(consoleError.mock.calls).toEqual([]);
+
+    act(() =>
+      items()
+        .getFieldProps(-1, 'label')
+        .onChange(change({ value: 'x' })),
+    );
+    expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
+  });
+});
