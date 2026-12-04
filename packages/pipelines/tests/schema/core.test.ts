@@ -616,6 +616,14 @@ describe('core - emptyAsOptional validator', () => {
 });
 
 describe('core - literal validator', () => {
+  // Under Bun this sees a function written with a name, or bound to a const and used twice as 0.7.0 had literal(), and
+  // can miss one bound and used once: tests/package/runtime.mjs says why, and its table, which runs under Node, sees
+  // that one too.
+  test('has no name, for a primitive and for an object', () => {
+    expect(literal('active').name).toBe('');
+    expect(literal({ id: 1 }).name).toBe('');
+  });
+
   test('should validate exact string matches', () => {
     const validator = literal('active');
 

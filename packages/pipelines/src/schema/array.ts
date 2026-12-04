@@ -21,55 +21,57 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 export function array<I, O>(itemValidator: Validator<I, O>): Validator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]> {
-  const run: MaybeAsyncValidator<unknown, O[]> = (value, parentPath = []) => {
-    if (!Array.isArray(value)) {
-      return err([{ path: parentPath, message: 'Expected an array' }]);
-    }
-
-    const abortEarly = _getAbortEarly();
-    const allErrors: ValidationError[] = [];
-    const validatedItems: O[] = Array.from({ length: value.length }) as O[];
-    const pendingResults: Promise<void>[] = [];
-
-    for (const [i, item] of value.entries()) {
-      if (abortEarly && allErrors.length > 0) break;
-
-      const itemPath = [...parentPath, i.toString()];
-      const result = itemValidator(item as I, itemPath);
-
-      if (result instanceof Promise) {
-        if (abortEarly && allErrors.length > 0) continue;
-        const index = i;
-        pendingResults.push(
-          result.then((r) => {
-            if (isOk(r)) {
-              // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
-              validatedItems[index] = r.value;
-            } else {
-              allErrors.push(...r.error);
-            }
-          }),
-        );
-      } else if (isOk(result)) {
-        // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
-        validatedItems[i] = result.value;
-      } else {
-        allErrors.push(...result.error);
-        if (abortEarly) break;
+  return mark(
+    (value, parentPath = []) => {
+      if (!Array.isArray(value)) {
+        return err([{ path: parentPath, message: 'Expected an array' }]);
       }
-    }
 
-    if (pendingResults.length > 0) {
-      return Promise.all(pendingResults).then(() => {
-        if (allErrors.length > 0) return err(allErrors);
-        return ok(validatedItems);
-      });
-    }
+      const abortEarly = _getAbortEarly();
+      const allErrors: ValidationError[] = [];
+      const validatedItems: O[] = Array.from({ length: value.length }) as O[];
+      const pendingResults: Promise<void>[] = [];
 
-    if (allErrors.length > 0) return err(allErrors);
-    return ok(validatedItems);
-  };
-  return mark(run, { kind: 'array', item: itemValidator });
+      for (const [i, item] of value.entries()) {
+        if (abortEarly && allErrors.length > 0) break;
+
+        const itemPath = [...parentPath, i.toString()];
+        const result = itemValidator(item as I, itemPath);
+
+        if (result instanceof Promise) {
+          if (abortEarly && allErrors.length > 0) continue;
+          const index = i;
+          pendingResults.push(
+            result.then((r) => {
+              if (isOk(r)) {
+                // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+                validatedItems[index] = r.value;
+              } else {
+                allErrors.push(...r.error);
+              }
+            }),
+          );
+        } else if (isOk(result)) {
+          // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+          validatedItems[i] = result.value;
+        } else {
+          allErrors.push(...result.error);
+          if (abortEarly) break;
+        }
+      }
+
+      if (pendingResults.length > 0) {
+        return Promise.all(pendingResults).then(() => {
+          if (allErrors.length > 0) return err(allErrors);
+          return ok(validatedItems);
+        });
+      }
+
+      if (allErrors.length > 0) return err(allErrors);
+      return ok(validatedItems);
+    },
+    { kind: 'array', item: itemValidator },
+  );
 }
 
 /**

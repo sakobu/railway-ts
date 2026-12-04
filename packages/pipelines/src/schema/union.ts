@@ -101,44 +101,46 @@ export function union<I, O>(
     );
   };
 
-  const run: MaybeAsyncValidator<I, O> = (value, parentPath = []) => {
-    if (validators.length === 0) {
-      return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
-    }
-
-    const allErrors: ValidationError[][] = [];
-
-    // Try each validator in order
-    for (let i = 0; i < validators.length; i++) {
-      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-      const result = validators[i]!(value, parentPath);
-
-      if (result instanceof Promise) {
-        // Switch to async path: await this result, then continue sequentially
-        return (async () => {
-          for (let j = i; j < validators.length; j++) {
-            // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-            const r = await (j === i ? result : validators[j]!(value, parentPath));
-            if (isOk(r)) return r;
-            allErrors.push(r.error);
-          }
-          return buildError(allErrors);
-        })();
+  return mark(
+    (value, parentPath = []) => {
+      if (validators.length === 0) {
+        return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
       }
 
-      if (isOk(result)) {
-        // Return the first successful result
-        return result;
+      const allErrors: ValidationError[][] = [];
+
+      // Try each validator in order
+      for (let i = 0; i < validators.length; i++) {
+        // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+        const result = validators[i]!(value, parentPath);
+
+        if (result instanceof Promise) {
+          // Switch to async path: await this result, then continue sequentially
+          return (async () => {
+            for (let j = i; j < validators.length; j++) {
+              // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+              const r = await (j === i ? result : validators[j]!(value, parentPath));
+              if (isOk(r)) return r;
+              allErrors.push(r.error);
+            }
+            return buildError(allErrors);
+          })();
+        }
+
+        if (isOk(result)) {
+          // Return the first successful result
+          return result;
+        }
+
+        // Collect errors for error reporting
+        allErrors.push(result.error);
       }
 
-      // Collect errors for error reporting
-      allErrors.push(result.error);
-    }
-
-    // Every validator failed
-    return buildError(allErrors);
-  };
-  return mark(run, { kind: 'union', members: validators });
+      // Every validator failed
+      return buildError(allErrors);
+    },
+    { kind: 'union', members: validators },
+  );
 }
 
 /**
@@ -179,49 +181,51 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   validatorMap: M,
   fallbackMessage: string = `Invalid discriminant value for '${discriminantField}'`,
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
-  const run: MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> = (value, parentPath = []) => {
-    // Ensure value is an object
-    if (value === null || typeof value !== 'object') {
-      return err([{ path: parentPath, message: 'Expected an object' }]);
-    }
+  return markSkipping(
+    (value, parentPath = []) => {
+      // Ensure value is an object
+      if (value === null || typeof value !== 'object') {
+        return err([{ path: parentPath, message: 'Expected an object' }]);
+      }
 
-    // Extract the discriminant value from the input's own properties, as object() reads its fields
-    const input = value as Record<string, unknown>;
-    // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
-    const discriminantValue = Object.hasOwn(input, discriminantField) ? input[discriminantField] : undefined;
+      // Extract the discriminant value from the input's own properties, as object() reads its fields
+      const input = value as Record<string, unknown>;
+      // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
+      const discriminantValue = Object.hasOwn(input, discriminantField) ? input[discriminantField] : undefined;
 
-    // Ensure discriminant value exists and is a string
-    if (typeof discriminantValue !== 'string') {
-      return err([
-        {
-          path: [...parentPath, discriminantField],
-          message: `Missing or invalid discriminant field '${discriminantField}'`,
-        },
-      ]);
-    }
+      // Ensure discriminant value exists and is a string
+      if (typeof discriminantValue !== 'string') {
+        return err([
+          {
+            path: [...parentPath, discriminantField],
+            message: `Missing or invalid discriminant field '${discriminantField}'`,
+          },
+        ]);
+      }
 
-    // Get the validator for this discriminant value from the map's own keys, so a value like
-    // 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator
-    // eslint-disable-next-line security/detect-object-injection -- discriminantValue is one of validatorMap's own keys
-    const validator = Object.hasOwn(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined;
+      // Get the validator for this discriminant value from the map's own keys, so a value like
+      // 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator
+      // eslint-disable-next-line security/detect-object-injection -- discriminantValue is one of validatorMap's own keys
+      const validator = Object.hasOwn(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined;
 
-    // If no validator is found for this discriminant value, return an error
-    if (!validator) {
-      return err([
-        {
-          path: [...parentPath, discriminantField],
-          message: `${fallbackMessage}: '${discriminantValue}'`,
-        },
-      ]);
-    }
+      // If no validator is found for this discriminant value, return an error
+      if (!validator) {
+        return err([
+          {
+            path: [...parentPath, discriminantField],
+            message: `${fallbackMessage}: '${discriminantValue}'`,
+          },
+        ]);
+      }
 
-    // SAFETY: ValidatorMapOutput<M> is derived from the validators in M, so the
-    // cast is sound — the runtime result is always one of the branch output types.
-    const result = validator(value, parentPath);
-    if (result instanceof Promise) {
-      return result.then((r) => r as Result<ValidatorMapOutput<M>, ValidationError[]>);
-    }
-    return result as Result<ValidatorMapOutput<M>, ValidationError[]>;
-  };
-  return markSkipping(run, { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap });
+      // SAFETY: ValidatorMapOutput<M> is derived from the validators in M, so the
+      // cast is sound — the runtime result is always one of the branch output types.
+      const result = validator(value, parentPath);
+      if (result instanceof Promise) {
+        return result.then((r) => r as Result<ValidatorMapOutput<M>, ValidationError[]>);
+      }
+      return result as Result<ValidatorMapOutput<M>, ValidationError[]>;
+    },
+    { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap },
+  );
 }

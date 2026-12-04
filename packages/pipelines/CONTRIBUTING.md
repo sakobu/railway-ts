@@ -103,6 +103,7 @@ When adding schema validators:
 4. Add tests in `tests/schema/`
 5. Add example in `examples/schema/`
 6. Decide what it says it is made of, and add it to the table in `tests/schema/exports.test.ts`, which fails for an export it doesn't list
+7. Add a call that builds it to the table in `tests/package/runtime.mjs`, which fails for an export it doesn't list, and for a validator that has a name or a length other than 1
 
 ```typescript
 export function myValidator(config: Config): Validator<Input, Output> {
@@ -118,11 +119,13 @@ export function myValidator(config: Config): Validator<Input, Output> {
 What a validator says is read with `partsOf`, by `@railway-ts/use-form` among others, to learn which fields a schema has:
 
 - A rule that is a step of a chain, like the one above, says nothing: `'nothing'` in the table.
-- A validator that checks one value on its own and accepts only a value that has nothing below it, as `string()` does, returns through `mark(run, VALUE)`: `'value'`. One that also accepts a list or an object, as `parseString()` does, returns unmarked, because the form refuses a write below a validator that says `value`.
-- A combinator returns through `mark(run, { kind, … })` with the validators it was given, as `array()` does. One that skips a falsy entry of its record when it runs, as `object()` and `discriminatedUnion()` do, returns through `markSkipping`, which leaves such an entry out of what is said. A new kind is a new member of `SchemaParts` in `src/schema/parts.ts`. The same file fails to compile until the kind is in four more places: `KINDS`, the kinds the package knows; `bodyOf`, which reads that kind's members from the parts given and returns `false` when one isn't what the kind must hold; `frozen`, which makes the frozen copy a validator keeps; and `namesValidators`, which checks that a list or a record of that kind holds validators only. The form's reader, `packages/use-form/src/schemaFields.ts`, must handle it too.
+- A validator that checks one value on its own and accepts only a value that has nothing below it, as `string()` does, returns `mark((value, path = []) => { … }, VALUE)`: `'value'`. One that also accepts a list or an object, as `parseString()` does, returns unmarked, because the form refuses a write below a validator that says `value`.
+- A combinator returns `mark((value, path = []) => { … }, { kind, … })` with the validators it was given, as `array()` does. One that skips a falsy entry of its record when it runs, as `object()` and `discriminatedUnion()` do, returns through `markSkipping`, which leaves such an entry out of what is said. A new kind is a new member of `SchemaParts` in `src/schema/parts.ts`. The same file fails to compile until the kind is in four more places: `KINDS`, the kinds the package knows; `bodyOf`, which reads that kind's members from the parts given and returns `false` when one isn't what the kind must hold; `frozen`, which makes the frozen copy a validator keeps; and `namesValidators`, which checks that a list or a record of that kind holds validators only. The form's reader, `packages/use-form/src/schemaFields.ts`, must handle it too.
 - A combinator built from `chain`, `union` or the like returns `withParts(built, parts)`, a new validator around what those built. `stringEnum()` is the example.
 
 `mark` and `markSkipping` write on the function they are given, so they are only for the function a combinator has just built, and aren't exported from the package. `withParts` is the public one: it returns a new validator.
+
+Write the function where it is passed to `mark` or `markSkipping`, as the validator above is written where it is returned. A function assigned to a `const` first takes that name, and a log or a snapshot of a schema then shows it under Node. `bun test` can miss it. The table in `tests/package/runtime.mjs`, which runs under Node, doesn't, and the comment above it says why.
 
 ## Build System
 
@@ -135,7 +138,7 @@ Uses [tsdown](https://tsdown.dev) (`tsdown.config.ts`) with four entry points:
 
 The package is ESM-only: each entry is an `.mjs` file with types in `.d.mts`, and CommonJS consumers load it through Node's `require(esm)`. Code shared between entries (Option and Result) goes into one shared chunk. Declarations come from Oxc's isolated-declarations emitter, so exported functions need explicit return types; the build fails if one is missing.
 
-The build also runs publint and arethetypeswrong (`esm-only` profile) and fails on any problem. `bun run test:package` builds, then checks the result the way consumers see it: `tests/package` type-checks ESM and CommonJS consumer files against `dist/` with `skipLibCheck` off (`module: nodenext`), and runs runtime checks in Node, including that `require()` returns the same module as `import`.
+The build also runs publint and arethetypeswrong (`esm-only` profile) and fails on any problem. `bun run test:package` builds, then checks the result the way consumers see it: `tests/package` type-checks ESM and CommonJS consumer files against `dist/` with `skipLibCheck` off (`module: nodenext`), and runs runtime checks in Node, including that `require()` returns the same module as `import`, and that no validator has a name or a length other than 1.
 
 ## Good Contributions
 

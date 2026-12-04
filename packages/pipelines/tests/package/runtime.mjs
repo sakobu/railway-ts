@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import * as option from '@railway-ts/pipelines/option';
 import * as result from '@railway-ts/pipelines/result';
+import * as schema from '@railway-ts/pipelines/schema';
 
 const require = createRequire(import.meta.url);
 
@@ -33,5 +34,135 @@ for (const file of jsFiles) {
   const comments = readFileSync(path.join(dist, file), 'utf8').match(/\/\/# sourceMappingURL=/g) ?? [];
   assert.ok(comments.length <= 1, `${file} has ${comments.length} sourceMappingURL comments`);
 }
+
+// No validator has a `name` from the implementation, and each has a length of 1, so curry() runs it on one argument.
+// This is checked here and not in `bun test`: a validator comes to have a name by being assigned to a `const`, and
+// Bun's transpiler inlines a `const` that is used once where it can, so the name goes with it.
+// It is `name` that is read, which is what a log or a snapshot of a schema shows. What a stack trace calls a
+// validator's frame is the engine's own guess from where the function is written, `mark.kind` or `markSkipping.kind`
+// under V8 for a combinator, and is not checked.
+const text = () => schema.string();
+const holdsLater = () => Promise.resolve(true);
+// A call for every export of the schema entry that returns a validator
+const builds = {
+  array: () => schema.array(text()),
+  between: () => schema.between(1, 2),
+  bigint: () => schema.bigint(),
+  boolean: () => schema.boolean(),
+  chain: () => schema.chain(text(), schema.minLength(1)),
+  chainAsync: () => schema.chainAsync(text()),
+  date: () => schema.date(),
+  dateRange: () => schema.dateRange(new Date(0), new Date(1)),
+  discriminatedUnion: () => schema.discriminatedUnion('kind', { a: schema.object({ kind: schema.literal('a') }) }),
+  divisibleBy: () => schema.divisibleBy(2),
+  email: () => schema.email(),
+  emptyAsOptional: () => schema.emptyAsOptional(text()),
+  enumValue: () => schema.enumValue({ A: 'a' }),
+  finite: () => schema.finite(),
+  futureDate: () => schema.futureDate(),
+  integer: () => schema.integer(),
+  isoDate: () => schema.isoDate(),
+  isoDateTime: () => schema.isoDateTime(),
+  isoDuration: () => schema.isoDuration(),
+  isoTime: () => schema.isoTime(),
+  literal: () => schema.literal('a'),
+  matches: () => schema.matches(true),
+  max: () => schema.max(1),
+  maxItems: () => schema.maxItems(1),
+  maxLength: () => schema.maxLength(1),
+  min: () => schema.min(1),
+  minItems: () => schema.minItems(1),
+  minLength: () => schema.minLength(1),
+  negative: () => schema.negative(),
+  nonEmpty: () => schema.nonEmpty(),
+  nonZero: () => schema.nonZero(),
+  notEmpty: () => schema.notEmpty(),
+  nullable: () => schema.nullable(),
+  number: () => schema.number(),
+  object: () => schema.object({ a: text() }),
+  oneOf: () => schema.oneOf(['a']),
+  optional: () => schema.optional(text()),
+  parseBigInt: () => schema.parseBigInt(),
+  parseBool: () => schema.parseBool(),
+  parseDate: () => schema.parseDate(),
+  parseEnum: () => schema.parseEnum({ A: 'a' }),
+  parseISODate: () => schema.parseISODate(),
+  parseJSON: () => schema.parseJSON(),
+  parseNumber: () => schema.parseNumber(),
+  parseString: () => schema.parseString(),
+  parseURL: () => schema.parseURL(),
+  pastDate: () => schema.pastDate(),
+  pattern: () => schema.pattern(/a/),
+  phoneNumber: () => schema.phoneNumber(),
+  positive: () => schema.positive(),
+  precision: () => schema.precision(2),
+  refine: () => schema.refine(() => true, 'no'),
+  refineAsync: () => schema.refineAsync(holdsLater, 'no'),
+  refineAt: () => schema.refineAt('a', () => true, 'no'),
+  refineAtAsync: () => schema.refineAtAsync('a', holdsLater, 'no'),
+  required: () => schema.required(text()),
+  string: () => schema.string(),
+  stringEnum: () => schema.stringEnum(['a', 'b']),
+  todayOrFuture: () => schema.todayOrFuture(),
+  transform: () => schema.transform((value) => value),
+  tuple: () => schema.tuple([text()]),
+  tupleOf: () => schema.tupleOf(text(), 2),
+  union: () => schema.union([text(), schema.number()]),
+  unique: () => schema.unique(),
+  url: () => schema.url(),
+  uuid: () => schema.uuid(),
+  when: () => schema.when(() => true, schema.minLength(1)),
+  whenAsync: () => schema.whenAsync(() => true, schema.minLength(1)),
+  withParts: () => schema.withParts(text(), { kind: 'value' }),
+};
+// The exports of the schema entry that return no validator
+const others = [
+  'ROOT_ERROR_KEY',
+  '_getAbortEarly',
+  '_withAbortEarly',
+  'decodeResult',
+  'formatErrors',
+  'is',
+  'partsOf',
+  'toStandardSchema',
+  'validate',
+  'validateAndFormatResult',
+];
+// A new export fails here until it is placed in one of the two
+assert.deepStrictEqual([...Object.keys(builds), ...others].toSorted(), Object.keys(schema).toSorted());
+
+// Validators that no export returns on its own, or that are built another way
+const more = {
+  'literal() of an object': () => schema.literal({}),
+  'withParts() around a named function of two parameters': () =>
+    schema.withParts(
+      function debounced(value, path) {
+        return text()(value, path);
+      },
+      { kind: 'wrapper', inner: text() },
+    ),
+  'withParts() around an async validator': () => schema.withParts(schema.chainAsync(text()), { kind: 'value' }),
+  'the validator said for a field that is a getter': () =>
+    schema.partsOf(
+      schema.object({
+        get a() {
+          return text();
+        },
+      }),
+    ).fields.a,
+  'the validator said for a variant that is a getter': () =>
+    schema.partsOf(
+      schema.discriminatedUnion('kind', {
+        get a() {
+          return schema.object({ kind: schema.literal('a') });
+        },
+      }),
+    ).variants.a,
+};
+const wrong = Object.entries({ ...builds, ...more }).flatMap(([built, build]) => {
+  const { name, length } = build();
+  return name === '' && length === 1 ? [] : [`${built}: name ${JSON.stringify(name)}, length ${length}`];
+});
+assert.deepStrictEqual(wrong, [], 'a validator has a name, or a length other than 1');
 
 console.log('package runtime checks passed');

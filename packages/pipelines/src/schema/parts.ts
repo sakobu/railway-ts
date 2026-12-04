@@ -138,14 +138,17 @@ const tried = (record: object, key: PropertyKey): unknown => {
  *
  * So what is said below such a key is not fixed when the schema is built, and it can lead back to the schema.
  */
-const standIn = (record: object, key: PropertyKey): FieldPart => {
-  const run: FieldPart = (value, path) => {
-    const entry: unknown = Reflect.get(record, key);
-    if (!isFieldPart(entry)) throw new TypeError(`The getter of ${String(key)} gives no validator`);
-    return entry(value, path);
-  };
-  return Object.defineProperty(run, PARTS, { get: () => partsOf(tried(record, key)) });
-};
+const standIn = (record: object, key: PropertyKey): FieldPart =>
+  Object.defineProperty(
+    // The path is read from the rest, as in withParts: a length of 1, and the value and the path handed on
+    (value, ...[path]) => {
+      const entry: unknown = Reflect.get(record, key);
+      if (!isFieldPart(entry)) throw new TypeError(`The getter of ${String(key)} gives no validator`);
+      return entry(value, path);
+    },
+    PARTS,
+    { get: () => partsOf(tried(record, key)) },
+  );
 
 /**
  * Whether `object()` and `discriminatedUnion()` say a record as it is given: no key of its own is a getter or holds an
@@ -369,12 +372,12 @@ const isParts = (value: unknown): value is SchemaParts => {
  * Records on a validator a frozen copy of the parts it is given, its records copied by `copyRecord`. It reads the parts
  * with {@link readParts}, so what is recorded is what {@link partsOf} reads back, and nothing of a list or a record is
  * read unless the parts can be: the copy then reads each entry once, a list up to its first entry that is no validator,
- * and it is the copy's entries that {@link namesValidators} checks. Given parts that can't be read, or whose list or
- * record has an entry that is no validator, it records nothing and returns the validator as it is, so the validator
- * says nothing. An error thrown by the list or the record as it is read, or by a getter of the parts, reaches the
- * caller.
+ * and it is the copy's entries that {@link namesValidators} checks. Given parts that can't be read, `undefined` among
+ * them, or whose list or record has an entry that is no validator, it records nothing and returns the validator as it
+ * is, so the validator says nothing. An error thrown by the list or the record as it is read, or by a getter of the
+ * parts, reaches the caller.
  */
-const marked = <V extends object>(validator: V, parts: SchemaParts, copyRecord: RecordCopy): V => {
+const marked = <V extends object>(validator: V, parts: SchemaParts | undefined, copyRecord: RecordCopy): V => {
   const said = readParts(parts);
   if (said === undefined) return validator;
   const copy = frozen(said, copyRecord);
@@ -388,7 +391,11 @@ const marked = <V extends object>(validator: V, parts: SchemaParts, copyRecord: 
  * that names a schema that isn't there yet, a Proxy whose trap throws), the validator says nothing, and the error comes
  * when the validator runs and reads them again.
  */
-const markedByCombinator = <V extends object>(validator: V, parts: SchemaParts, copyRecord: RecordCopy): V => {
+const markedByCombinator = <V extends object>(
+  validator: V,
+  parts: SchemaParts | undefined,
+  copyRecord: RecordCopy,
+): V => {
   try {
     return marked(validator, parts, copyRecord);
   } catch {
@@ -402,15 +409,20 @@ const markedByCombinator = <V extends object>(validator: V, parts: SchemaParts, 
  * only name validators that were there before it. What it keeps is a frozen copy of the parts ({@link marked}), so a
  * list or a record changed afterwards changes nothing. Given parts that can't be read, or whose list or record has an
  * entry that is no validator, which the types reject, or can't be read without an error, the validator says nothing
- * ({@link markedByCombinator}).
+ * ({@link markedByCombinator}). Given `undefined`, it records nothing: that is for a combinator that says something
+ * for some of its arguments and nothing for others, as `literal()` says nothing for an object. One that never says
+ * anything returns its function unmarked.
+ *
+ * The function is written where it is passed, never assigned to a name first: a function assigned to a `const` takes
+ * that name, and a validator has none.
  *
  * Not part of the package's API: {@link withParts} is.
  *
  * @param validator - The function the combinator just built
- * @param parts - What it says
+ * @param parts - What it says, or `undefined` when it says nothing
  * @returns The same function
  */
-export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
+export const mark = <V extends object>(validator: V, parts: SchemaParts | undefined): V =>
   markedByCombinator(validator, parts, frozenRecord);
 
 /**
@@ -461,8 +473,9 @@ export function withParts<I, O>(validator: Validator<I, O>, parts: SchemaParts):
 export function withParts<I, O>(validator: AsyncValidator<I, O>, parts: SchemaParts): AsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O> {
-  const run = (value: I, path?: string[]) => validator(value, path);
-  return marked(run, parts, frozenRecord);
+  // The path is read from the rest and not declared, so the function has a length of 1, as every validator has. It
+  // hands on the value and the path, and nothing that comes after them.
+  return marked((value, ...[path]) => validator(value, path), parts, frozenRecord);
 }
 
 /**

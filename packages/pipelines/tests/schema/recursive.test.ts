@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { curry } from '@/composition';
 import { err, isErr, ok } from '@/result';
 import * as S from '@/schema';
 
@@ -267,6 +268,46 @@ describe('a getter in the record given to object() or discriminatedUnion() is no
       // What the getter gives is read each time: another validator is run the next time
       later.nickname = S.number();
       expect(said?.(5)).toEqual(ok(5));
+    });
+
+    test('it has a length of 1, as every validator has, so curry() runs it on one argument', () => {
+      const { said } = withLater(city);
+      const variant = variantsOf(
+        S.discriminatedUnion('kind', {
+          get leaf() {
+            return S.object({ kind: S.required(S.literal('leaf')) });
+          },
+        }),
+      )?.['leaf'];
+
+      expect(said).toHaveLength(1);
+      expect(variant).toHaveLength(1);
+      // curry() reads the length: at 1 it runs the validator on its first argument, whatever its types say
+      const curried: unknown = said && curry(said)('Paris');
+      expect(curried).toEqual(ok('Paris'));
+    });
+
+    test('called, the validator the getter gives is called with the value and the path, and with nothing else', () => {
+      const calls: unknown[][] = [];
+      const { said } = withLater((...given: unknown[]) => {
+        calls.push(given);
+        return ok(given[0]);
+      });
+
+      said?.('x');
+      said?.('x', ['a']);
+      // What comes after the path is not handed on
+      if (said) Reflect.apply(said, undefined, ['x', ['a'], 'more']);
+      // As ['p', 'q'].map(said) calls it, with the index and the list: the index is handed on as it came, and the
+      // list is not
+      if (said) Reflect.apply(said, undefined, ['p', 0, ['p', 'q']]);
+
+      expect(calls).toStrictEqual([
+        ['x', undefined],
+        ['x', ['a']],
+        ['x', ['a']],
+        ['p', 0],
+      ]);
     });
 
     test('called, it gives what an async validator gives: a promise', async () => {

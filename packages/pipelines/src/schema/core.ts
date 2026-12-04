@@ -163,81 +163,83 @@ export function object<T extends Record<string, unknown>>(
   schema: Schema<T>,
   { strict = true }: { strict?: boolean | undefined } = {},
 ): MaybeAsyncValidator<unknown, T> {
-  const run: MaybeAsyncValidator<unknown, T> = (obj, parentPath = []) => {
-    if (obj === null || typeof obj !== 'object') {
-      return err([{ path: parentPath, message: 'Expected an object' }]);
-    }
+  return markSkipping(
+    (obj, parentPath = []) => {
+      if (obj === null || typeof obj !== 'object') {
+        return err([{ path: parentPath, message: 'Expected an object' }]);
+      }
 
-    const abortEarly = _getAbortEarly();
-    const allErrors: ValidationError[] = [];
-    const validatedObj: Record<string, unknown> = {};
+      const abortEarly = _getAbortEarly();
+      const allErrors: ValidationError[] = [];
+      const validatedObj: Record<string, unknown> = {};
 
-    if (strict !== false) {
-      const extraKeys = Object.keys(obj as object).filter((key) => !Object.hasOwn(schema, key));
+      if (strict !== false) {
+        const extraKeys = Object.keys(obj as object).filter((key) => !Object.hasOwn(schema, key));
 
-      if (extraKeys.length > 0) {
-        if (abortEarly) {
-          return err([{ path: [...parentPath, extraKeys[0]!], message: `Unexpected field: '${extraKeys[0]}'` }]);
-        }
-        for (const key of extraKeys) {
-          allErrors.push({
-            path: [...parentPath, key],
-            message: `Unexpected field: '${key}'`,
-          });
+        if (extraKeys.length > 0) {
+          if (abortEarly) {
+            return err([{ path: [...parentPath, extraKeys[0]!], message: `Unexpected field: '${extraKeys[0]}'` }]);
+          }
+          for (const key of extraKeys) {
+            allErrors.push({
+              path: [...parentPath, key],
+              message: `Unexpected field: '${key}'`,
+            });
+          }
         }
       }
-    }
 
-    if (abortEarly && allErrors.length > 0) return err(allErrors);
+      if (abortEarly && allErrors.length > 0) return err(allErrors);
 
-    const pendingResults: Promise<void>[] = [];
+      const pendingResults: Promise<void>[] = [];
 
-    for (const key in schema) {
-      if (!Object.hasOwn(schema, key)) continue;
+      for (const key in schema) {
+        if (!Object.hasOwn(schema, key)) continue;
 
-      const validator = schema[key];
-      if (!validator) continue;
+        const validator = schema[key];
+        if (!validator) continue;
 
-      if (abortEarly && allErrors.length > 0) break;
+        if (abortEarly && allErrors.length > 0) break;
 
-      // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
-      // The output has the key when the input has it, or when the validator returns a value.
-      const present = Object.hasOwn(obj, key);
-      const value = present ? (obj as Record<string, unknown>)[key] : undefined;
-      const fieldPath = [...parentPath, key];
+        // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
+        // The output has the key when the input has it, or when the validator returns a value.
+        const present = Object.hasOwn(obj, key);
+        const value = present ? (obj as Record<string, unknown>)[key] : undefined;
+        const fieldPath = [...parentPath, key];
 
-      const result = validator(value, fieldPath);
+        const result = validator(value, fieldPath);
 
-      if (result instanceof Promise) {
-        if (abortEarly && allErrors.length > 0) continue;
-        pendingResults.push(
-          result.then((r) => {
-            if (isOk(r)) {
-              if (present || r.value !== undefined) validatedObj[key] = r.value;
-            } else {
-              allErrors.push(...r.error);
-            }
-          }),
-        );
-      } else if (isOk(result)) {
-        if (present || result.value !== undefined) validatedObj[key] = result.value;
-      } else {
-        allErrors.push(...result.error);
-        if (abortEarly) break;
+        if (result instanceof Promise) {
+          if (abortEarly && allErrors.length > 0) continue;
+          pendingResults.push(
+            result.then((r) => {
+              if (isOk(r)) {
+                if (present || r.value !== undefined) validatedObj[key] = r.value;
+              } else {
+                allErrors.push(...r.error);
+              }
+            }),
+          );
+        } else if (isOk(result)) {
+          if (present || result.value !== undefined) validatedObj[key] = result.value;
+        } else {
+          allErrors.push(...result.error);
+          if (abortEarly) break;
+        }
       }
-    }
 
-    if (pendingResults.length > 0) {
-      return Promise.all(pendingResults).then(() => {
-        if (allErrors.length > 0) return err(allErrors);
-        return ok(validatedObj as T);
-      });
-    }
+      if (pendingResults.length > 0) {
+        return Promise.all(pendingResults).then(() => {
+          if (allErrors.length > 0) return err(allErrors);
+          return ok(validatedObj as T);
+        });
+      }
 
-    if (allErrors.length > 0) return err(allErrors);
-    return ok(validatedObj as T);
-  };
-  return markSkipping(run, { kind: 'object', fields: schema, strict });
+      if (allErrors.length > 0) return err(allErrors);
+      return ok(validatedObj as T);
+    },
+    { kind: 'object', fields: schema, strict },
+  );
 }
 
 /**
@@ -261,13 +263,15 @@ export function required<I, O>(
   validator: MaybeAsyncValidator<I, O>,
   message: string = 'Field is required',
 ): MaybeAsyncValidator<I | undefined | null, O> {
-  const run: MaybeAsyncValidator<I | undefined | null, O> = (value, path = []) => {
-    if (value === undefined || value === null) {
-      return err([{ path, message }]);
-    }
-    return validator(value as I, path);
-  };
-  return mark(run, { kind: 'required', inner: validator });
+  return mark(
+    (value, path = []) => {
+      if (value === undefined || value === null) {
+        return err([{ path, message }]);
+      }
+      return validator(value as I, path);
+    },
+    { kind: 'required', inner: validator },
+  );
 }
 
 /**
@@ -289,13 +293,15 @@ export function optional<I, O>(
 export function optional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
-  const run: MaybeAsyncValidator<I | undefined | null, O | undefined> = (value, path = []) => {
-    if (value === undefined || value === null) {
-      return ok(undefined);
-    }
-    return validator(value, path);
-  };
-  return mark(run, { kind: 'optional', inner: validator });
+  return mark(
+    (value, path = []) => {
+      if (value === undefined || value === null) {
+        return ok(undefined);
+      }
+      return validator(value, path);
+    },
+    { kind: 'optional', inner: validator },
+  );
 }
 
 /**
@@ -340,20 +346,22 @@ export function emptyAsOptional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
   const delegate = optional(validator);
-  const run: MaybeAsyncValidator<I | undefined | null, O | undefined> = (value, path = []) => {
-    // Handle empty strings, empty arrays, etc.
-    if (
-      value === '' ||
-      (Array.isArray(value) && value.length === 0) ||
-      (typeof value === 'object' && value !== null && Object.keys(value).length === 0)
-    ) {
-      return ok(undefined);
-    }
+  return mark(
+    (value, path = []) => {
+      // Handle empty strings, empty arrays, etc.
+      if (
+        value === '' ||
+        (Array.isArray(value) && value.length === 0) ||
+        (typeof value === 'object' && value !== null && Object.keys(value).length === 0)
+      ) {
+        return ok(undefined);
+      }
 
-    // Delegate to the built-in optional for other cases
-    return delegate(value, path);
-  };
-  return mark(run, { kind: 'emptyAsOptional', inner: validator });
+      // Delegate to the built-in optional for other cases
+      return delegate(value, path);
+    },
+    { kind: 'emptyAsOptional', inner: validator },
+  );
 }
 
 /**
@@ -372,14 +380,16 @@ export function literal<T>(
   expectedValue: T,
   message: string = `Value must be '${String(expectedValue)}'`,
 ): Validator<unknown, T> {
-  const run: Validator<unknown, T> = (value, path = []) => {
-    if (value !== expectedValue) {
-      return err([{ path, message }]);
-    }
-    return ok(expectedValue);
-  };
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
   const isReference =
     (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
-  return isReference ? run : mark(run, VALUE);
+  return mark(
+    (value, path = []) => {
+      if (value !== expectedValue) {
+        return err([{ path, message }]);
+      }
+      return ok(expectedValue);
+    },
+    isReference ? undefined : VALUE,
+  );
 }
