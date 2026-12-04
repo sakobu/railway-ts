@@ -299,11 +299,22 @@ describe('a getter in the record given to object() or discriminatedUnion() is no
       expect(S.partsOf(said)).toBeUndefined();
     });
 
-    test('what it says is under no key that shows: it has no key of its own to list', () => {
+    test('asked, it asks as partsOf does: a function that only inherits what it says, and an object that is no function, say nothing', () => {
+      const { later, said } = withLater();
+
+      later.nickname = Object.setPrototypeOf((value: unknown) => ok(value), city);
+      expect(S.partsOf(said)).toBeUndefined();
+
+      later.nickname = { [Symbol.for('@railway-ts/pipelines/parts')]: S.partsOf(city) };
+      expect(S.partsOf(said)).toBeUndefined();
+    });
+
+    test('what it says is under no key that shows: it has no key of its own to list, and a spread copies none', () => {
       const { said } = withLater(city);
 
       expect(Object.keys(said ?? {})).toEqual([]);
       expect(JSON.stringify({ ...said })).toBe('{}');
+      expect(Object.getOwnPropertySymbols({ ...said })).toEqual([]);
     });
 
     test.each([
