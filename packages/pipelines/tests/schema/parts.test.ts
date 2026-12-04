@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { curry } from '@/composition';
 import { err, ok } from '@/result';
 import * as S from '@/schema';
 
@@ -1089,6 +1090,39 @@ describe('withParts', () => {
     expect(calls).toEqual([
       [{ name: 'Ada' }, undefined],
       [{ name: 1 }, ['user']],
+    ]);
+  });
+
+  test('the validator it returns has a length of 1, as every validator has, so curry() runs it on one argument', () => {
+    const around = (value: unknown, path?: string[]) => part(value, path);
+
+    const said = S.withParts(around, { kind: 'wrapper', inner: part });
+
+    // whatever the length of the function it was given
+    expect(around).toHaveLength(2);
+    expect(said).toHaveLength(1);
+    // curry() reads the length: at 1 it runs the validator on its first argument, whatever its types say
+    const curried: unknown = curry(said)('a');
+    expect(curried).toEqual(ok('a'));
+  });
+
+  test('the function it was given is called with the value and the path, and with nothing else', () => {
+    const calls: unknown[][] = [];
+    const around = (...given: unknown[]) => {
+      calls.push(given);
+      return ok(given[0]);
+    };
+    const said = S.withParts(around, { kind: 'value' });
+
+    said('x');
+    said('x', ['a']);
+    // What comes after the path is not handed on: map() calls its callback with the index and the list as well
+    Reflect.apply(said, undefined, ['x', ['a'], 'more']);
+
+    expect(calls).toStrictEqual([
+      ['x', undefined],
+      ['x', ['a']],
+      ['x', ['a']],
     ]);
   });
 

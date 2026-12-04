@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 
+import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
 import { array, oneOf, stringEnum, minItems, maxItems, notEmpty, unique } from '@/schema/array';
 
@@ -159,6 +160,15 @@ describe('array - oneOf validator', () => {
 });
 
 describe('array - stringEnum validator', () => {
+  test('has a length of 1, as every validator has, so curry() runs it on one argument', () => {
+    const validator = stringEnum(['admin', 'user', 'guest']);
+
+    expect(validator).toHaveLength(1);
+    // curry() reads the length: at 1 it runs the validator on its first argument, whatever its types say
+    const curried: unknown = curry(validator)('admin');
+    expect(curried).toEqual(ok('admin'));
+  });
+
   test('should pass string values in enum', () => {
     const validator = stringEnum(['admin', 'user', 'guest']);
     const result = validator('admin');
