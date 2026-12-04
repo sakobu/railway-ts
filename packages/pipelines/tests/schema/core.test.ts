@@ -616,9 +616,9 @@ describe('core - emptyAsOptional validator', () => {
 });
 
 describe('core - literal validator', () => {
-  // Bun's transpiler inlines a const that is used once where it can, and the name the function took from it goes
-  // with it. So this sees a function written with a name, or bound and used twice as 0.7.0 had literal(), and can miss
-  // one bound and used once. The table in tests/package/runtime.mjs, which runs under Node, sees that one too.
+  // Under Bun this sees a function written with a name, or bound to a const and used twice as 0.7.0 had literal(), and
+  // can miss one bound and used once: tests/package/runtime.mjs says why, and its table, which runs under Node, sees
+  // that one too.
   test('has no name, for a primitive and for an object', () => {
     expect(literal('active').name).toBe('');
     expect(literal({ id: 1 }).name).toBe('');
