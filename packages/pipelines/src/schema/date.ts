@@ -1,5 +1,7 @@
 import { err, ok } from '../result';
 
+import { VALUE, mark } from './parts';
+
 import type { Validator } from './core';
 
 /**
@@ -14,7 +16,7 @@ import type { Validator } from './core';
  * @returns A validator that checks if value is a valid Date
  */
 export function date(message: string = 'Must be a Date object'): Validator<unknown, Date> {
-  return (value, path = []) => {
+  return mark((value, path = []) => {
     if (!(value instanceof Date)) {
       return err([{ path, message }]);
     }
@@ -30,7 +32,7 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
     }
 
     return ok(value);
-  };
+  }, VALUE);
 }
 
 /**

@@ -1,5 +1,7 @@
 import { err, ok } from '../result';
 
+import { VALUE, mark } from './parts';
+
 import type { Validator } from './core';
 
 /**
@@ -27,7 +29,7 @@ export function enumValue<T extends Record<string, string | number>>(
   message?: string,
   excludedValues?: T[keyof T][],
 ): Validator<unknown, T[keyof T]> {
-  return (value, path = []) => {
+  return mark((value, path = []) => {
     const enumValues = Object.values(enumObject);
 
     if (!enumValues.includes(value as T[keyof T])) {
@@ -41,5 +43,5 @@ export function enumValue<T extends Record<string, string | number>>(
     }
 
     return ok(value as T[keyof T]);
-  };
+  }, VALUE);
 }

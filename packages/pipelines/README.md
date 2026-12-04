@@ -32,9 +32,9 @@ Fully tree-shakable:
 - `result` -- 855 B
 - `option` -- 540 B
 - `composition` -- 269 B
-- `schema` -- 4.13 kB
+- `schema` -- 5.24 kB
 
-**~5.8 kB total** (minified + brotli)
+**~6.9 kB total** (minified + brotli)
 
 See how it compares at [schemabenchmarks.dev](https://schemabenchmarks.dev) — smallest bundle size of all benchmarked libraries.
 

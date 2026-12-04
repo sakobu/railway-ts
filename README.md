@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sakobu/railway-ts/actions/workflows/ci.yml/badge.svg)](https://github.com/sakobu/railway-ts/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Typed errors, schemas, pipelines and React forms for TypeScript. One error model from the request to the form, in under 16 kB minified and brotli-compressed, with no runtime.
+Typed errors, schemas, pipelines and React forms for TypeScript. One error model from the request to the form, in under 18 kB minified and brotli-compressed, with no runtime.
 
 ## Why
 
@@ -112,14 +112,14 @@ Two packages, five pieces. Each piece is its own import, so you only ship what y
 bun add @railway-ts/pipelines @railway-ts/use-form  # or npm, pnpm, yarn
 ```
 
-`@railway-ts/pipelines` also works on its own, on the server or anywhere else. Both packages are ESM-only and need TypeScript 6.0+ and Node.js 22.12+. use-form also needs React 19 and `@railway-ts/pipelines` 0.5.
+`@railway-ts/pipelines` also works on its own, on the server or anywhere else. Both packages are ESM-only and need TypeScript 6.0+ and Node.js 22.12+. use-form also needs React 19 and `@railway-ts/pipelines` 0.7.
 
 ## Works with what you have
 
 Both packages support [Standard Schema](https://standardschema.dev), so choosing railway-ts doesn't lock you in either direction:
 
 - **Out:** wrap a pipelines schema with `toStandardSchema(signupSchema)` and hand it to tRPC, TanStack Form, React Hook Form or any other Standard Schema consumer.
-- **In:** pass a Zod, Valibot or ArkType schema straight to `useForm`. Its errors come back through the same `Result` from `handleSubmit`.
+- **In:** pass a Zod, Valibot or ArkType schema straight to `useForm`. Its errors come back through the same `Result` from `handleSubmit`. The form can ask only a pipelines schema which fields it has: [what that adds](packages/use-form/docs/API.md#validator).
 
 ## How it compares
 

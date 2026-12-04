@@ -144,6 +144,20 @@ describe('formReducer', () => {
       // Unrelated error should remain
       expect(result.serverErrors['user.name']).toBe('Name error');
     });
+
+    test('creates a parent the values don’t hold as the action says it is', () => {
+      const priced: { name: string; prices?: Record<string, number> } = { name: 'John' };
+      const state = createInitialFormState(priced, undefined);
+
+      const result = formReducer(
+        state,
+        { type: 'SET_FIELD_VALUE', field: 'prices.101', value: 5, parents: ['object'] },
+        priced,
+      );
+
+      expect(result.values).toEqual({ name: 'John', prices: { '101': 5 } });
+      expect(Array.isArray(result.values.prices)).toBe(false);
+    });
   });
 
   describe('SET_VALUES', () => {
@@ -319,10 +333,11 @@ describe('formReducer', () => {
     test('marks the path of each error touched, so it shows', () => {
       const result = formReducer(
         initialState,
-        { type: 'SET_SERVER_ERRORS', errors: { 'tags[0]': 'Bad', name: 'Taken' } },
+        { type: 'SET_SERVER_ERRORS', errors: { 'tags.0': 'Bad', name: 'Taken' } },
         initialValues,
       );
 
+      expect(result.serverErrors).toEqual({ 'tags.0': 'Bad', name: 'Taken' });
       expect(result.touched).toEqual({ 'tags.0': true, name: true });
     });
 
@@ -1151,16 +1166,6 @@ describe('checks', () => {
 
       expect(ended.clientErrors).toEqual({});
     });
-  });
-
-  test('END_SCHEMA_CHECK normalizes bracket keys', () => {
-    const ended = apply(
-      start,
-      { type: 'START_SCHEMA_CHECK', id: 1 },
-      { type: 'END_SCHEMA_CHECK', id: 1, answer: { values: v1, passed: false, errors: { 'r1[0]': 'Bad' } } },
-    );
-
-    expect(ended.clientErrors).toEqual({ 'r1.0': 'Bad' });
   });
 
   test('END_SCHEMA_CHECK without an answer ends the check and keeps clientErrors', () => {

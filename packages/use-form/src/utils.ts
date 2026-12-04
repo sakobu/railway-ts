@@ -1,6 +1,36 @@
 import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
 
-import type { FieldPath } from './types';
+import type { FieldPath, ParentKinds } from './types';
+import type { ValidationError } from '@railway-ts/pipelines/schema';
+
+/** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
+export const INDEX = /^\d+$/;
+
+/** What a write builds: a list, or an object keyed by strings. */
+type Container = Record<string, unknown> | unknown[];
+
+/**
+ * The value a container holds as its own `key`, of any kind of property, an accessor included: none for a key it only
+ * inherits, such as `constructor`. The form reads and writes a key only as the object's own. A string holds its
+ * characters and its length.
+ */
+const readOwn = (container: unknown, key: string | number): unknown => {
+  const held = typeof container === 'string' ? new String(container) : container;
+  return (typeof held === 'object' || typeof held === 'function') && held !== null && Object.hasOwn(held, key)
+    ? Reflect.get(held, key)
+    : undefined;
+};
+
+/** The segments of a path, in canonical form: none for an empty path, such as `''` or `'.'`. */
+export const pathSegments = (path: FieldPath): string[] => normalizePath(path).split('.').filter(Boolean);
+
+/**
+ * Sets `key` of the container as its own property, by defining it, so a key named `__proto__` is a key and never the
+ * prototype's setter.
+ */
+const define = (container: Container, key: string | number, value: unknown): void => {
+  Object.defineProperty(container, key, { value, writable: true, enumerable: true, configurable: true });
+};
 
 /**
  * Canonical (dot) form for a field path. Numeric bracket segments are
@@ -9,21 +39,54 @@ import type { FieldPath } from './types';
  * Path-keyed maps stored in form state (touched, clientErrors, serverErrors,
  * and the field checks and validators) are keyed by this canonical form, so
  * lookups using either "r1.0" or "r1[0]" resolve to the same entry once normalized.
+ *
+ * Every path the form reads or writes at goes through here first, a field validator's inputs included; a binding's
+ * `id` and `name`, and `getFieldId`, echo the path as given instead. A path that isn't a string, which only untyped
+ * code passes, names no field: it is the empty path, so a write with one is refused as a write with `''` is, and a read
+ * reads as one with `''` does.
  */
-export const normalizePath = (path: FieldPath): FieldPath => path.replace(/\[(\d+)\]/g, '.$1');
+export const normalizePath = (path: FieldPath): FieldPath =>
+  typeof path === 'string' ? path.replace(/\[(\d+)\]/g, '.$1') : '';
 
 /**
- * Returns a new map whose keys have been rewritten to canonical dot form.
- * Used at boundaries where bracket-keyed errors enter form state (e.g. the
- * output of `formatErrors` from `@railway-ts/pipelines/schema`).
+ * The HTML id of one option of a field: its path, a dash and the option. A path that isn't a string, which only untyped
+ * code passes, adds nothing, so a symbol can't make it throw: `-a`.
+ *
+ * @param path - The field's path, as given
+ * @param optionValue - The option
+ * @returns The id
  */
-export const normalizePathKeys = <T>(map: Record<FieldPath, T>): Record<FieldPath, T> => {
-  const out: Record<FieldPath, T> = {};
-  for (const k of Object.keys(map)) {
-    out[normalizePath(k)] = map[k] as T;
-  }
-  return out;
-};
+export const optionId = (path: FieldPath, optionValue: string | number): string =>
+  `${typeof path === 'string' ? path : ''}-${String(optionValue)}`;
+
+/**
+ * The HTML id of a field's element: its path as given, or the id of one of its options ({@link optionId}).
+ *
+ * @param path - The field's path, as given
+ * @param optionValue - The option, for one option of a checkbox group or a radio group: `undefined` is no option
+ * @returns The id
+ */
+export const fieldId = (path: FieldPath, optionValue?: string | number): string =>
+  optionValue === undefined ? path : optionId(path, optionValue);
+
+/**
+ * Validation errors as the form keeps them: each message under its field's path. The key is the path's segments
+ * joined with dots, then normalized as every path is ({@link normalizePath}), so bracket notation inside a segment
+ * (`['addresses[0]', 'city']`, or the one segment of `refineAt('items[0].name', …)`) gives the dot path. An error at
+ * path `[]` goes to {@link ROOT_ERROR_KEY}. The later of two errors at one path wins. Built with
+ * `Object.fromEntries`, so a path named `__proto__` stays an own key.
+ *
+ * Every `ValidationError[]` the form stores is keyed by it: a schema check's, `setServerErrors`' and `onSubmit`'s.
+ *
+ * @param errors - The errors, each with its path as segments
+ * @returns Each error's message, by normalized path
+ *
+ * @example
+ * errorsByPath([{ path: ['items', '0', 'label'], message: 'Required' }]); // { 'items.0.label': 'Required' }
+ * errorsByPath([{ path: [], message: 'Service unavailable' }]); // { _root: 'Service unavailable' }
+ */
+export const errorsByPath = (errors: readonly ValidationError[]): Record<FieldPath, string> =>
+  Object.fromEntries(errors.map((error) => [normalizePath(error.path.join('.')) || ROOT_ERROR_KEY, error.message]));
 
 /**
  * The record's own entry at `key`, for a record keyed by field path. A field may be named after an `Object.prototype`
@@ -58,7 +121,9 @@ export const mapAnswer = <T, U>(
 /**
  * Retrieves a value from a nested object using a path string.
  * Supports both dot notation for object properties and bracket notation for array indices.
- * Returns undefined if any part of the path doesn't exist.
+ * Returns undefined if any part of the path doesn't exist. A path that names no field, one with no segment such as
+ * `''` or `'.'`, or one that isn't a string, reads as a field that isn't there: undefined. Every binding and array
+ * helper reads the form's values through here, so each reads such a path as a missing field.
  *
  * Internally normalizes bracket notation to dot notation (e.g., "arr[0]" → "arr.0")
  * and traverses the object tree to find the value.
@@ -94,42 +159,59 @@ export const mapAnswer = <T, U>(
  * // Missing path returns undefined
  * const user = { name: "John" };
  * getValueByPath(user, "address.city"); // undefined
+ *
+ * @example
+ * // A path that names no field returns undefined, not the object
+ * getValueByPath({ name: "John" }, ""); // undefined
  */
 export const getValueByPath = <TObj extends Record<string, unknown>, TValue = unknown>(
   obj: TObj,
   path: FieldPath,
 ): TValue | undefined => {
-  if (!path) return obj as unknown as TValue;
-
-  const parts = normalizePath(path).split('.').filter(Boolean);
-
+  // A path that names no field reads as a field that isn't there
+  const segments = pathSegments(path);
+  if (segments.length === 0) return undefined;
   let current: unknown = obj;
-  for (const part of parts) {
-    if (current == null) return undefined;
-    current = (current as Record<string, unknown>)[part];
+  for (const part of segments) {
+    current = readOwn(current, part);
   }
 
   return current as TValue | undefined;
 };
 
 /**
- * The value at each path, read by {@link getValueByPath} and keyed by the path as given. Built with
+ * A field validator's input at `path`: the value there, as {@link getValueByPath} reads it, except that a path with
+ * no segment is the whole of `values`. A validator keyed `''`, or one that lists `''` with `withDeps`, reads the values
+ * so. The types reject both unless the values type has an index signature, such as `Record<string, string>`.
+ * Only the field checks read through here: every other reader takes such a path as a field that isn't there.
+ *
+ * @param values - The values the check reads
+ * @param path - The path of one of its inputs
+ * @returns The input
+ */
+export const inputAt = (values: Record<string, unknown>, path: FieldPath): unknown =>
+  pathSegments(path).length === 0 ? values : getValueByPath(values, path);
+
+/**
+ * A field validator's input at each path, read by {@link inputAt} and keyed by the path as given. Built with
  * `Object.fromEntries`, so a path named `__proto__` stays an own key.
  *
- * @param values - The values to read
- * @param paths - The paths to read them at
- * @returns Each path's value, by path
+ * @param values - The values the check reads
+ * @param paths - The paths of its inputs
+ * @returns Each input, by path
  */
-export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldPath[]): Record<FieldPath, unknown> =>
-  Object.fromEntries(paths.map((path) => [path, getValueByPath(values, path)]));
+export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldPath[]): Record<FieldPath, unknown> =>
+  Object.fromEntries(paths.map((path) => [path, inputAt(values, path)]));
 
 /**
  * Sets a value in a nested object using a path string, returning a new object.
  * Creates intermediate objects and arrays as needed without mutating the original.
  * All updates are performed immutably using spreading.
  *
- * Internally normalizes bracket notation to dot notation and determines whether
- * to create objects or arrays based on whether the next path segment is numeric.
+ * Internally normalizes bracket notation to dot notation. A parent the object doesn't hold, or holds as `null`, is
+ * created as `parents` says it is: a list or an object. Where `parents` doesn't say, it is created from the next
+ * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a parent the
+ * object holds.
  *
  * @template TObj - The object type to update
  * @template TValue - The value type to set
@@ -137,7 +219,9 @@ export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldP
  * @param obj - The source object to set value in (not mutated)
  * @param path - Path to the value using dot or bracket notation
  * @param value - The value to set at the path
- * @returns A new object with the updated value
+ * @param parents - What the schema says each parent on the path is ({@link ParentKinds})
+ * @returns A new object with the updated value, or `obj` itself, unchanged, for a path with no segment (`''` or `'.'`),
+ *   which names no field
  *
  * @example
  * // Update existing nested property
@@ -165,6 +249,12 @@ export const valuesAt = (values: Record<string, unknown>, paths: readonly FieldP
  * // updated = { teams: [{ name: "Engineering" }] }
  *
  * @example
+ * // Create a missing parent as the schema says it is: an all-digit segment is then the object's key
+ * const form = {};
+ * const updated = setValueByPath(form, "prices.101", 5, ["object"]);
+ * // updated = { prices: { 101: 5 } }
+ *
+ * @example
  * // Deep nested update
  * const form = { users: [{ address: { city: "NYC" } }] };
  * const updated = setValueByPath(form, "users[0].address.zip", "10001");
@@ -174,63 +264,50 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   obj: TObj,
   path: FieldPath,
   value: TValue,
+  parents?: ParentKinds,
 ): TObj => {
-  if (!path) return value as unknown as TObj;
+  // A write names a field: an empty path names none
+  const parts = pathSegments(path);
+  if (parts.length === 0) return obj;
 
-  const parts = normalizePath(path).split('.').filter(Boolean);
-
-  // Clone the root (array/object)
-  const result: unknown = Array.isArray(obj) ? [...(obj as unknown[])] : { ...obj };
-  let currNew: Record<string, unknown> | unknown[] = Array.isArray(result)
-    ? (result as unknown[])
-    : (result as Record<string, unknown>);
+  // Clone the root: the form's values are an object
+  const result: TObj = { ...obj };
+  let currNew: Container = result;
   let currOld: unknown = obj;
 
-  for (let i = 0; i < parts.length; i++) {
-    const keyStr = parts[i]!;
-    const isIndex = /^\d+$/.test(keyStr);
-    const key: number | string = isIndex ? Number(keyStr) : keyStr;
+  for (const [i, segment] of parts.entries()) {
+    // Where the old container is a list, a segment is its index: all digits, or the write is dropped. Where it is a
+    // plain object, a segment is its key. Below any other value, only a segment that isn't all digits writes.
+    const inList = Array.isArray(currOld);
+    if (INDEX.test(segment) ? !inList && !isPlainObject(currOld) : inList) break;
+    const key = inList ? Number(segment) : segment;
 
     if (i === parts.length - 1) {
       // Final set
-      if (Array.isArray(currNew) && typeof key === 'number') {
-        currNew[key] = value;
-      } else if (!Array.isArray(currNew) && typeof key === 'string') {
-        currNew[key] = value;
-      }
+      define(currNew, key, value);
       break;
     }
 
-    // Prepare next container
-    let nextOld: unknown = undefined;
-    if (currOld != null && typeof currOld === 'object') {
-      if (Array.isArray(currOld) && typeof key === 'number') {
-        nextOld = (currOld as unknown[])[key];
-      } else if (!Array.isArray(currOld) && typeof key === 'string') {
-        nextOld = (currOld as Record<string, unknown>)[key];
-      }
-    }
-    let nextNew: Record<string, unknown> | unknown[];
+    // Prepare next container: what is held as the key's own value, copied
+    const nextOld: unknown = typeof currOld === 'object' && currOld !== null ? readOwn(currOld, key) : undefined;
+    let nextNew: Container;
 
     if (nextOld == null) {
-      // Create missing container based on the next segment
-      const nextIsIndex = /^\d+$/.test(parts[i + 1] ?? '');
-      nextNew = nextIsIndex ? [] : {};
+      // Create the missing container as the schema says it is, or else from the next segment
+      const kind = parents?.[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
+      nextNew = kind === 'list' ? [] : {};
+    } else if (Array.isArray(nextOld)) {
+      nextNew = Array.from<unknown>(nextOld);
     } else {
-      nextNew = Array.isArray(nextOld) ? [...(nextOld as unknown[])] : { ...(nextOld as Record<string, unknown>) };
+      nextNew = typeof nextOld === 'object' ? { ...nextOld } : Object.fromEntries(Object.entries(nextOld));
     }
 
-    if (Array.isArray(currNew) && typeof key === 'number') {
-      currNew[key] = nextNew;
-    } else if (!Array.isArray(currNew) && typeof key === 'string') {
-      currNew[key] = nextNew;
-    }
-
+    define(currNew, key, nextNew);
     currNew = nextNew;
-    currOld = nextOld ?? (Array.isArray(nextNew) ? [] : {});
+    currOld = nextOld ?? nextNew;
   }
 
-  return result as TObj;
+  return result;
 };
 
 /**
@@ -350,7 +427,7 @@ export const withoutPaths = <T>(
  * Its prototype is a root object, so objects from another realm count too: an iframe,
  * `node:vm`, or a test runner reading JSON from Node's own `fetch`.
  */
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object') return false;
   const proto: unknown = Object.getPrototypeOf(value);
   return proto === null || Object.getPrototypeOf(proto) === null;
@@ -424,8 +501,8 @@ const walkPaths = (value: unknown, path: FieldPath, visit: (path: FieldPath, isL
  * Traverses the entire object tree and generates path strings for every field,
  * including intermediate parent paths, nested objects, and array elements.
  *
- * Useful for operations that need to touch all fields in a form, such as:
- * - Marking all fields as touched on form submission
+ * Useful for operations that need every field the values hold, such as:
+ * - Marking them touched, as a submit does, with the paths of the schema and server errors
  * - Collecting all error paths for validation
  * - Iterating over all form values
  *
@@ -467,11 +544,11 @@ const walkPaths = (value: unknown, path: FieldPath, visit: (path: FieldPath, isL
  * // Returns: ["user", "user.name", "tags", "tags.0", "tags.1"]
  *
  * @example
- * // Practical use: marking all fields as touched on submit
- * const handleSubmit = () => {
+ * // Practical use: marking touched every field the values hold, part of what a submit marks
+ * const markHeld = () => {
  *   const allPaths = collectFieldPaths(form.values);
  *   allPaths.forEach(path => form.setFieldTouched(path, true));
- *   // Now all validation errors will be visible
+ *   // An error on any of those fields now shows
  * };
  *
  * @example
@@ -501,7 +578,8 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  *
  * A plain object in `source` is a partial update. It merges into the object there, as
  * `setFieldValue` on each of its keys would, when that object is one the form looks inside
- * (see {@link isBranch}) and isn't an array. Every other value in `source` (an array, `Date`,
+ * (see {@link isBranch}) and isn't an array, except that an all-digit key is written into a class
+ * instance, where `setFieldValue` doesn't write it. Every other value in `source` (an array, `Date`,
  * `File`, `Map`, `Set` or class instance) replaces the value before it, stored as given. A
  * `__proto__` key is skipped: `JSON.parse` makes it an own key, and assigning it would replace the
  * values' prototype.
@@ -523,7 +601,7 @@ export const deepMerge = <T extends Record<string, unknown>>(target: T, source: 
   for (const key of Object.keys(source)) {
     if (key === '__proto__') continue;
     const value = source[key];
-    const before = target[key];
+    const before = readOwn(target, key);
     result[key] = isPlainObject(value) && isMergeTarget(before) ? deepMerge(before, value) : value;
   }
 

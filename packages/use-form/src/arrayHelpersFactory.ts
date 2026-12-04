@@ -1,3 +1,5 @@
+import { itemFieldsOf, type ItemField } from './refusals';
+
 import type {
   ArrayHelpers,
   ExtractFieldPaths,
@@ -23,11 +25,17 @@ import type {
  * @template TFieldPaths - Union of valid field paths for the item type
  *
  * @param field - The path to the array field in the form
- * @param arrayValue - The field's array from the current render, exposed as `values`
- * @param getArrayValue - Reads the field's latest array. Each method that changes the array reads it when called,
- *   so it builds on changes made since the render
+ * @param arrayValue - The field's array from the current render, exposed as `values`: one frozen empty list, the same
+ *   on every render, when the field holds no list
+ * @param listForWrite - Reads the field's latest array. Each method that changes the array reads it when called,
+ *   so it builds on changes made since the render, and changes nothing when there is none: undefined, for a path with
+ *   no segment or a field that holds no list
+ * @param listIndex - A list operation's index as a number, or undefined when it is no whole number: the call is then
+ *   ignored, and logged once per form
  * @param setFieldValue - Function to update a field value in the form
- * @param getFieldProps - Function to get props for native text inputs
+ * @param getFieldProps - Function to get props for native text inputs. Each binding getter is given the field an item
+ *   names, or why it names none ({@link itemFieldsOf}): one that names none reads as a missing field, and its change
+ *   and blur are ignored and logged with the line for why.
  * @param getSelectFieldProps - Function to get props for native select elements
  * @param getSliderProps - Function to get props for native range inputs
  * @param getCheckboxProps - Function to get props for native checkboxes
@@ -51,19 +59,30 @@ import type {
  */
 export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string = ExtractFieldPaths<TItem>>(
   field: FieldPath,
-  arrayValue: TItem[],
-  getArrayValue: () => TItem[],
+  arrayValue: readonly TItem[],
+  listForWrite: () => readonly unknown[] | undefined,
+  listIndex: (index: number) => number | undefined,
   setFieldValue: (field: FieldPath, value: unknown) => void,
-  getFieldProps: (field: string) => NativeFieldProps,
-  getSelectFieldProps: (field: string) => NativeSelectProps,
-  getSliderProps: (field: string) => NativeSliderProps,
-  getCheckboxProps: (field: string) => NativeCheckboxProps,
-  getSwitchProps: (field: string) => NativeSwitchProps,
-  getFileFieldProps: (field: string) => NativeFileFieldProps,
-  getRadioGroupOptionProps: (field: string, optionValue: string | number) => NativeRadioGroupOptionProps,
+  getFieldProps: (item: ItemField) => NativeFieldProps,
+  getSelectFieldProps: (item: ItemField) => NativeSelectProps,
+  getSliderProps: (item: ItemField) => NativeSliderProps,
+  getCheckboxProps: (item: ItemField) => NativeCheckboxProps,
+  getSwitchProps: (item: ItemField) => NativeSwitchProps,
+  getFileFieldProps: (item: ItemField) => NativeFileFieldProps,
+  getRadioGroupOptionProps: (item: ItemField, optionValue: string | number) => NativeRadioGroupOptionProps,
   getFieldError: (field: string) => string | undefined,
   getFieldId: (field: string, optionValue?: string | number) => string,
 ): ArrayHelpers<TItem, TFieldPaths> => {
+  // Each item member is given the field its item names, or why it names none, the list path being judged once for all
+  // of them (itemFieldsOf).
+  const itemField = itemFieldsOf(field);
+
+  /** A list operation's index, judged by `listIndex`, when it is a whole number inside `list`, or else undefined. */
+  const indexIn = (list: readonly unknown[], index: number): number | undefined => {
+    const at = listIndex(index);
+    return at !== undefined && at >= 0 && at < list.length ? at : undefined;
+  };
+
   return {
     /**
      * The current array of values for this field.
@@ -91,8 +110,9 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.push({ name: "", email: "", phone: "" });
      */
     push: (value: TItem) => {
-      const arrayValue = getArrayValue();
-      const newArray = [...arrayValue, value];
+      const list = listForWrite();
+      if (!list) return;
+      const newArray = [...list, value];
       setFieldValue(field, newArray);
     },
 
@@ -101,7 +121,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * If the index is out of bounds, no action is taken.
      * The form state is updated immutably.
      *
-     * @param index - The zero-based index of the item to remove
+     * @param index - The zero-based index of the item to remove: a whole number, or the call is ignored and logged
+     *   once per form
      *
      * @example
      * // Remove the second contact
@@ -109,10 +130,12 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.remove(1);
      */
     remove: (index: number) => {
-      const arrayValue = getArrayValue();
-      if (index < 0 || index >= arrayValue.length) return;
-      const newArray = [...arrayValue];
-      newArray.splice(index, 1);
+      const list = listForWrite();
+      if (!list) return;
+      const at = indexIn(list, index);
+      if (at === undefined) return;
+      const newArray = [...list];
+      newArray.splice(at, 1);
       setFieldValue(field, newArray);
     },
 
@@ -121,7 +144,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * Items at and after the index are shifted to the right.
      * If the index is out of bounds, it's clamped to valid range [0, length].
      *
-     * @param index - The zero-based insertion position
+     * @param index - The zero-based insertion position: a whole number, or the call is ignored and logged once per form
      * @param value - The item to insert
      *
      * @example
@@ -130,9 +153,12 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.insert(0, { name: "New Contact", email: "", phone: "" });
      */
     insert: (index: number, value: TItem) => {
-      const arrayValue = getArrayValue();
-      const clamped = Math.max(0, Math.min(index, arrayValue.length));
-      const newArray = [...arrayValue];
+      const list = listForWrite();
+      if (!list) return;
+      const at = listIndex(index);
+      if (at === undefined) return;
+      const clamped = Math.max(0, Math.min(at, list.length));
+      const newArray = [...list];
       newArray.splice(clamped, 0, value);
       setFieldValue(field, newArray);
     },
@@ -142,8 +168,9 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * If either index is out of bounds or they are equal, no action is taken.
      * Useful for drag-and-drop reordering interfaces.
      *
-     * @param indexA - The zero-based index of the first item
-     * @param indexB - The zero-based index of the second item
+     * @param indexA - The zero-based index of the first item: a whole number, or the call is ignored and logged once
+     *   per form
+     * @param indexB - The zero-based index of the second item, the same
      *
      * @example
      * // Swap first and second contacts
@@ -157,20 +184,18 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * };
      */
     swap: (indexA: number, indexB: number) => {
-      const arrayValue = getArrayValue();
-      if (indexA === indexB || indexA < 0 || indexB < 0 || indexA >= arrayValue.length || indexB >= arrayValue.length) {
-        return;
-      }
-      const newArray = [...arrayValue];
-
-      const a = newArray[indexA];
-      const b = newArray[indexB];
-      if (a === undefined || b === undefined) {
-        return;
-      }
-
-      newArray[indexA] = b;
-      newArray[indexB] = a;
+      const list = listForWrite();
+      if (!list) return;
+      // Both indexes are judged before either decides
+      const atA = indexIn(list, indexA);
+      const atB = indexIn(list, indexB);
+      if (atA === undefined || atB === undefined || atA === atB) return;
+      const newArray = [...list];
+      const a = newArray[atA];
+      const b = newArray[atB];
+      if (a === undefined || b === undefined) return;
+      newArray[atA] = b;
+      newArray[atB] = a;
       setFieldValue(field, newArray);
     },
 
@@ -178,7 +203,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * Replaces an entire item at the specified index with a new value.
      * If the index is out of bounds, no action is taken.
      *
-     * @param index - The zero-based index of the item to replace
+     * @param index - The zero-based index of the item to replace: a whole number, or the call is ignored and logged
+     *   once per form
      * @param value - The new item value
      *
      * @example
@@ -187,10 +213,12 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * helpers.replace(0, { name: "John Doe", email: "john@example.com", phone: "555-0100" });
      */
     replace: (index: number, value: TItem) => {
-      const arrayValue = getArrayValue();
-      if (index < 0 || index >= arrayValue.length) return;
-      const newArray = [...arrayValue];
-      newArray[index] = value;
+      const list = listForWrite();
+      if (!list) return;
+      const at = indexIn(list, index);
+      if (at === undefined) return;
+      const newArray = [...list];
+      newArray[at] = value;
       setFieldValue(field, newArray);
     },
 
@@ -209,10 +237,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      *   <input type="text" {...helpers.getFieldProps(index, "name")} />
      * ))
      */
-    getFieldProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
-      return getFieldProps(path);
-    },
+    getFieldProps: (index: number, subField: TFieldPaths) => getFieldProps(itemField(index, subField)),
 
     /**
      * Gets props for a native select element bound to a field within an array item.
@@ -230,10 +255,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      *   <option value="personal">Personal</option>
      * </select>
      */
-    getSelectFieldProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
-      return getSelectFieldProps(path);
-    },
+    getSelectFieldProps: (index: number, subField: TFieldPaths) => getSelectFieldProps(itemField(index, subField)),
 
     /**
      * Gets props for a native range input bound to a field within an array item.
@@ -248,10 +270,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * // Range slider for priority
      * <input type="range" min={0} max={10} {...helpers.getSliderProps(index, "priority")} />
      */
-    getSliderProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
-      return getSliderProps(path);
-    },
+    getSliderProps: (index: number, subField: TFieldPaths) => getSliderProps(itemField(index, subField)),
 
     /**
      * Gets props for a native checkbox bound to a field within an array item.
@@ -266,10 +285,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * // Checkbox for marking contact as favorite
      * <input type="checkbox" {...helpers.getCheckboxProps(index, "isFavorite")} />
      */
-    getCheckboxProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
-      return getCheckboxProps(path);
-    },
+    getCheckboxProps: (index: number, subField: TFieldPaths) => getCheckboxProps(itemField(index, subField)),
 
     /**
      * Gets props for a native switch (checkbox styled as switch) bound to a field within an array item.
@@ -287,10 +303,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      *   <span className="slider"></span>
      * </label>
      */
-    getSwitchProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
-      return getSwitchProps(path);
-    },
+    getSwitchProps: (index: number, subField: TFieldPaths) => getSwitchProps(itemField(index, subField)),
 
     /**
      * Gets props for a native file input bound to a field within an array item.
@@ -305,10 +318,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      * // File input for contact avatar
      * <input type="file" accept="image/*" {...helpers.getFileFieldProps(index, "avatar")} />
      */
-    getFileFieldProps: (index: number, subField: TFieldPaths) => {
-      const path = `${field}.${index}.${subField}`;
-      return getFileFieldProps(path);
-    },
+    getFileFieldProps: (index: number, subField: TFieldPaths) => getFileFieldProps(itemField(index, subField)),
 
     /**
      * Gets props for a radio group option bound to a field within an array item.
@@ -331,14 +341,20 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      *   Phone
      * </label>
      */
-    getRadioGroupOptionProps: (index: number, subField: TFieldPaths, optionValue: string | number) => {
-      const path = `${field}.${index}.${subField}`;
-      return getRadioGroupOptionProps(path, optionValue);
+    getRadioGroupOptionProps: (index: number, subField: TFieldPaths, optionValue: string | number) =>
+      getRadioGroupOptionProps(itemField(index, subField), optionValue),
+
+    // An item that names no field has no error, even one the form keeps under the empty path, from a field validator
+    // keyed `''`
+    getFieldError: (index: number, subField: TFieldPaths) => {
+      const item = itemField(index, subField);
+      return 'path' in item ? getFieldError(item.path) : undefined;
     },
 
-    getFieldError: (index: number, subField: TFieldPaths) => getFieldError(`${field}.${index}.${subField}`),
-
-    getFieldId: (index: number, subField: TFieldPaths, optionValue?: string | number) =>
-      getFieldId(`${field}.${index}.${subField}`, optionValue),
+    // An item that names no field takes the empty path as its own
+    getFieldId: (index: number, subField: TFieldPaths, optionValue?: string | number) => {
+      const item = itemField(index, subField);
+      return getFieldId('path' in item ? item.path : '', optionValue);
+    },
   };
 };

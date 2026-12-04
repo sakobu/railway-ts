@@ -1,7 +1,7 @@
 import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from 'bun:test';
 
 import { isOk, isErr, ok, err } from '@railway-ts/pipelines/result';
-import { number, object, optional, required, string } from '@railway-ts/pipelines/schema';
+import { array, number, object, optional, required, string } from '@railway-ts/pipelines/schema';
 import { render, renderHook, act, waitFor } from '@testing-library/react';
 import { StrictMode, useEffect, useLayoutEffect, type ComponentType } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -25,7 +25,7 @@ import {
   type UserWithAddressForm,
 } from '../fixtures/validators';
 
-import type { UseFormReturn } from '../../src/types';
+import type { ArrayHelpers, NativeFieldProps, UseFormReturn } from '../../src/types';
 import type { InferSchemaType, MaybeAsyncValidator, Validator } from '@railway-ts/pipelines/schema';
 
 const draft: PublishForm = { title: 'Hello', status: 'draft', tags: [] };
@@ -136,6 +136,33 @@ describe('useForm', () => {
 
       // Errors should not be cleared automatically
       expect(result.current.errors.name).toBeUndefined();
+    });
+
+    test('with a schema that names itself through a getter, a write is refused or stored as the schema says, at every depth', () => {
+      type Node = { value: string; children: Node[] };
+      const node: Validator<unknown, Node> = object({
+        value: required(string()),
+        get children(): Validator<unknown, Node[]> {
+          return required(array(node));
+        },
+      });
+      const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useForm(node, { initialValues: { value: 'a', children: [] } }));
+
+      // The schema has no such field two levels down, so the write is ignored
+      act(() => result.current.setFieldValue('children.0.nmae', 'x' as never));
+      expect(result.current.values).toEqual({ value: 'a', children: [] });
+
+      // Each missing parent is created as the schema says it is: an object in a list, and a list under `children`
+      act(() => result.current.setFieldValue('children.0.children.1.value', 'b' as never));
+      const first: unknown = result.current.values.children[0];
+      expect(Array.isArray(first)).toBe(false);
+      expect(first).toEqual({ children: [undefined, { value: 'b' }] });
+
+      expect(consoleError.mock.calls).toEqual([
+        ['useForm: the schema has no field "children.0.nmae", so the write was ignored.'],
+      ]);
+      consoleError.mockRestore();
     });
   });
 
@@ -1112,6 +1139,24 @@ describe('useForm', () => {
       expect(typeof props.onBlur).toBe('function');
     });
 
+    test.each<[string, (form: UseFormReturn<{ items: { label: string }[] }>, path: never) => { name: string }]>([
+      ['getFieldProps', (form, path) => form.getFieldProps(path)],
+      ['getSelectFieldProps', (form, path) => form.getSelectFieldProps(path)],
+      ['getCheckboxProps', (form, path) => form.getCheckboxProps(path)],
+      ['getSwitchProps', (form, path) => form.getSwitchProps(path)],
+      ['getSliderProps', (form, path) => form.getSliderProps(path)],
+      ['getCheckboxGroupOptionProps', (form, path) => form.getCheckboxGroupOptionProps(path, 'a')],
+      ['getFileFieldProps', (form, path) => form.getFileFieldProps(path)],
+      ['getRadioGroupOptionProps', (form, path) => form.getRadioGroupOptionProps(path, 'a')],
+    ])('%s names a field given in bracket notation as written', (_name, bind) => {
+      type Items = { items: { label: string }[] };
+      const valid: Validator<unknown, Items> = (input) => ok(input as Items);
+      const { result } = renderHook(() => useForm(valid, { initialValues: { items: [{ label: 'a' }] } }));
+
+      // The types take no path in bracket notation, so it is passed as untyped code passes it
+      expect(bind(result.current, 'items[0].label' as never).name).toBe('items[0].label');
+    });
+
     test('getRadioGroupOptionProps returns correct props', () => {
       const { result } = renderHook(() =>
         useForm(alwaysValidValidator, {
@@ -1385,6 +1430,30 @@ describe('useForm', () => {
 
       expect(result.current.getFieldId('interests', 'sports')).toBe('interests-sports');
       expect(result.current.getFieldId('interests', 42)).toBe('interests-42');
+    });
+
+    test('names the option 0 and the empty option, as the radio option binding names them', () => {
+      type Answers = { priority: number; answer: string };
+      const answers: Validator<unknown, Answers> = (input) => ok(input as Answers);
+      const { result } = renderHook(() => useForm(answers, { initialValues: { priority: 0, answer: '' } }));
+
+      expect(result.current.getFieldId('priority', 0)).toBe('priority-0');
+      expect(result.current.getFieldId('priority', 0)).toBe(result.current.getRadioGroupOptionProps('priority', 0).id);
+      expect(result.current.getFieldId('answer', '')).toBe('answer-');
+      expect(result.current.getFieldId('answer', '')).toBe(result.current.getRadioGroupOptionProps('answer', '').id);
+    });
+
+    test('names the option null, as the radio option binding names it', () => {
+      type Answers = { priority: number };
+      const answers: Validator<unknown, Answers> = (input) => ok(input as Answers);
+      const { result } = renderHook(() => useForm(answers, { initialValues: { priority: 0 } }));
+      // The types take a string or a number as the option: untyped code passes null
+      const option = null as never;
+
+      expect(result.current.getFieldId('priority', option)).toBe('priority-null');
+      expect(result.current.getFieldId('priority', option)).toBe(
+        result.current.getRadioGroupOptionProps('priority', option).id,
+      );
     });
 
     test('returns nested field path as ID', () => {
@@ -2164,6 +2233,341 @@ describe('useForm', () => {
       expect(props.checked).toBe(true);
     });
 
+    type Row = {
+      label: string;
+      category: string;
+      qty: number;
+      done: boolean;
+      active: boolean;
+      file: File | null;
+      size: string;
+    };
+    const row: Row = { label: '', category: '', qty: 0, done: false, active: false, file: null, size: '' };
+    // The schema has an error at the first row's label only
+    const labelChecked: Validator<unknown, { items: Row[] }> = () =>
+      err([{ path: ['items', '0', 'label'], message: 'Check label' }]);
+
+    describe('an item binding at a row that exists', () => {
+      // The schema has an error at each field of the first row
+      const rowsChecked: Validator<unknown, { items: Row[] }> = () =>
+        err(Object.keys(row).map((key) => ({ path: ['items', '0', key], message: `Check ${key}` })));
+
+      test.each<[string, (items: ArrayHelpers<Row>) => { onBlur: () => void }, keyof Row]>([
+        ['getFieldProps', (items) => items.getFieldProps(0, 'label'), 'label'],
+        ['getSelectFieldProps', (items) => items.getSelectFieldProps(0, 'category'), 'category'],
+        ['getSliderProps', (items) => items.getSliderProps(0, 'qty'), 'qty'],
+        ['getCheckboxProps', (items) => items.getCheckboxProps(0, 'done'), 'done'],
+        ['getSwitchProps', (items) => items.getSwitchProps(0, 'active'), 'active'],
+        ['getFileFieldProps', (items) => items.getFileFieldProps(0, 'file'), 'file'],
+        ['getRadioGroupOptionProps', (items) => items.getRadioGroupOptionProps(0, 'size', 'M'), 'size'],
+      ])('arrayHelpers %s: its blur touches the field, and in blur mode checks it', (_name, bind, key) => {
+        const { result } = renderHook(() =>
+          useForm(rowsChecked, { initialValues: { items: [row] }, validationMode: 'blur' }),
+        );
+        expect(result.current.errors).toEqual({});
+
+        act(() => bind(result.current.arrayHelpers('items')).onBlur());
+
+        expect(result.current.touched).toEqual({ [`items.0.${key}`]: true });
+        expect(result.current.errors[`items.0.${key}`]).toBe(`Check ${key}`);
+      });
+
+      const valid: Validator<unknown, { items: Row[] }> = (input) => ok(input as { items: Row[] });
+
+      test('arrayHelpers: the six item members that read a value read the values the form holds now, after two changes and a setValues', () => {
+        const first: Row = { label: 'a', category: 'x', qty: 1, done: false, active: false, file: null, size: 'S' };
+        const { result } = renderHook(() => useForm(valid, { initialValues: { items: [first] } }));
+        // What each member reads, each on a field of its own kind
+        const reads = () => {
+          const items = result.current.arrayHelpers('items');
+          return {
+            label: items.getFieldProps(0, 'label').value,
+            category: items.getSelectFieldProps(0, 'category').value,
+            qty: items.getSliderProps(0, 'qty').value,
+            done: items.getCheckboxProps(0, 'done').checked,
+            active: items.getSwitchProps(0, 'active').checked,
+            sizeM: items.getRadioGroupOptionProps(0, 'size', 'M').checked,
+          };
+        };
+        const unchanged = { category: 'x', qty: 1, done: false, active: false, sizeM: false };
+        const label = () => result.current.arrayHelpers('items').getFieldProps(0, 'label');
+
+        act(() => label().onChange({ target: { value: 'b' } } as never));
+        expect(reads()).toEqual({ label: 'b', ...unchanged });
+
+        act(() => label().onChange({ target: { value: 'c' } } as never));
+        expect(reads()).toEqual({ label: 'c', ...unchanged });
+
+        act(() =>
+          result.current.setValues({
+            items: [{ label: 'd', category: 'y', qty: 7, done: true, active: true, file: null, size: 'M' }],
+          }),
+        );
+        expect(reads()).toEqual({ label: 'd', category: 'y', qty: 7, done: true, active: true, sizeM: true });
+      });
+
+      test('arrayHelpers: an item binding reads the values of the same render as form.values', () => {
+        const { result } = renderHook(() => useForm(valid, { initialValues: { items: [{ ...row, label: 'a' }] } }));
+        let seen: unknown[] = [];
+
+        act(() => {
+          result.current.setFieldValue('items.0.label', 'b');
+          seen = [
+            result.current.values.items[0]?.label,
+            result.current.arrayHelpers('items').getFieldProps(0, 'label').value,
+          ];
+        });
+
+        expect(seen).toEqual(['a', 'a']);
+      });
+
+      test.each<['live' | 'blur' | 'submit', boolean, boolean]>([
+        ['live', true, true],
+        ['blur', false, true],
+        ['submit', false, false],
+      ])(
+        'arrayHelpers getFieldProps in %s mode: a change through it writes the field and checks it: %p; a blur touches the field and checks it: %p',
+        (validationMode, changeChecks, blurChecks) => {
+          const mount = () =>
+            renderHook(() => useForm(labelChecked, { initialValues: { items: [row] }, validationMode })).result;
+          const label = (form: ReturnType<typeof mount>) =>
+            form.current.arrayHelpers('items').getFieldProps(0, 'label');
+          const found = (checks: boolean) => (checks ? { 'items.0.label': 'Check label' } : {});
+
+          const changed = mount();
+          expect(changed.current.errors).toEqual({});
+          act(() => label(changed).onChange({ target: { value: 'b' } } as never));
+          expect(changed.current.values.items[0]?.label).toBe('b');
+          expect(changed.current.errors).toEqual(found(changeChecks));
+
+          const blurred = mount();
+          expect(blurred.current.errors).toEqual({});
+          act(() => label(blurred).onBlur());
+          expect(blurred.current.touched).toEqual({ 'items.0.label': true });
+          expect(blurred.current.errors).toEqual(found(blurChecks));
+        },
+      );
+
+      test.each<[string, (items: ArrayHelpers<Row>) => { onBlur: () => void }]>([
+        ['getFieldProps', (items) => items.getFieldProps(0, 'label')],
+        ['getSelectFieldProps', (items) => items.getSelectFieldProps(0, 'category')],
+        ['getSliderProps', (items) => items.getSliderProps(0, 'qty')],
+        ['getCheckboxProps', (items) => items.getCheckboxProps(0, 'done')],
+        ['getSwitchProps', (items) => items.getSwitchProps(0, 'active')],
+        ['getFileFieldProps', (items) => items.getFileFieldProps(0, 'file')],
+        ['getRadioGroupOptionProps', (items) => items.getRadioGroupOptionProps(0, 'size', 'M')],
+      ])('arrayHelpers %s in blur mode: one blur touches the field once, so the schema runs once', (_name, bind) => {
+        let runs = 0;
+        const counted: Validator<unknown, { items: Row[] }> = (input) => {
+          runs += 1;
+          return ok(input as { items: Row[] });
+        };
+        const { result } = renderHook(() =>
+          useForm(counted, { initialValues: { items: [row] }, validationMode: 'blur' }),
+        );
+        const before = runs;
+
+        act(() => bind(result.current.arrayHelpers('items')).onBlur());
+
+        expect(runs - before).toBe(1);
+      });
+
+      test.each<[string, 'live' | 'blur', (binding: NativeFieldProps) => void]>([
+        ['its change', 'live', (binding) => binding.onChange({ target: { value: 'b' } } as never)],
+        ['its blur', 'blur', (binding) => binding.onBlur()],
+      ])(
+        'arrayHelpers getFieldProps follows a validation mode changed after mount: %s checks the field once the mode is %s',
+        (_name, validationMode, use) => {
+          const { result, rerender } = renderHook(
+            ({ mode }: { mode: 'live' | 'blur' | 'submit' }) =>
+              useForm(labelChecked, { initialValues: { items: [row] }, validationMode: mode }),
+            { initialProps: { mode: 'submit' } },
+          );
+          rerender({ mode: validationMode });
+
+          act(() => use(result.current.arrayHelpers('items').getFieldProps(0, 'label')));
+
+          expect(result.current.errors).toEqual({ 'items.0.label': 'Check label' });
+        },
+      );
+
+      test('arrayHelpers getFieldProps follows a mode changed from mount to submit with auto-save on: undoing the last edit through it follows the new record as submit mode does, with no check and nothing touched', () => {
+        type Rows = { items: Row[] };
+        // An error at each row whose label is 'bad'
+        const badLabels: Validator<unknown, Rows> = (input) => {
+          const values = input as Rows;
+          const errors = values.items.flatMap((item, index) =>
+            item.label === 'bad' ? [{ path: ['items', String(index), 'label'], message: 'Bad label' }] : [],
+          );
+          return errors.length > 0 ? err(errors) : ok(values);
+        };
+        const first: Rows = { items: [{ ...row, label: 'a' }] };
+        const second: Rows = {
+          items: [
+            { ...row, label: 'a' },
+            { ...row, label: 'bad' },
+          ],
+        };
+        const { result, rerender } = renderHook(
+          ({ initialValues, mode }: { initialValues: Rows; mode: 'mount' | 'submit' }) =>
+            useForm(badLabels, {
+              initialValues,
+              validationMode: mode,
+              autoSave: { delay: 600_000 },
+              onSubmit: () => {},
+            }),
+          { initialProps: { initialValues: first, mode: 'mount' } },
+        );
+        // An unsaved edit, so the form keeps it when a new record arrives
+        act(() => result.current.setFieldValue('items.0.label', 'x'));
+        rerender({ initialValues: second, mode: 'mount' });
+        rerender({ initialValues: second, mode: 'submit' });
+        const touched = result.current.touched;
+
+        // Undone, the edit leaves nothing unsaved, so the form follows the new record
+        act(() =>
+          result.current
+            .arrayHelpers('items')
+            .getFieldProps(0, 'label')
+            .onChange({ target: { value: 'a' } } as never),
+        );
+
+        expect(result.current.values).toEqual(second);
+        expect(result.current.errors).toEqual({});
+        expect(result.current.arrayHelpers('items').getFieldError(1, 'label')).toBeUndefined();
+        expect(result.current.touched).toEqual(touched);
+      });
+
+      // Each member that reads a value, on a field of its own kind
+      test.each<[string, keyof Row, (items: ArrayHelpers<Row>) => unknown]>([
+        ['getFieldProps', 'label', (items) => items.getFieldProps(0, 'label')],
+        ['getSelectFieldProps', 'category', (items) => items.getSelectFieldProps(0, 'category')],
+        ['getSliderProps', 'qty', (items) => items.getSliderProps(0, 'qty')],
+        ['getCheckboxProps', 'done', (items) => items.getCheckboxProps(0, 'done')],
+        ['getSwitchProps', 'active', (items) => items.getSwitchProps(0, 'active')],
+        ['getRadioGroupOptionProps', 'size', (items) => items.getRadioGroupOptionProps(0, 'size', 'M')],
+      ])('arrayHelpers %s passes on a throw from a getter at its field of the row', (_name, key, bind) => {
+        const boom = new Error('boom');
+        // The row's field, read through a getter that throws
+        const throwing = Object.defineProperty<Row>({ ...row }, key, {
+          get() {
+            throw boom;
+          },
+          enumerable: true,
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues: { items: [throwing] } }));
+
+        expect(() => bind(result.current.arrayHelpers('items'))).toThrow(boom);
+      });
+    });
+
+    test('arrayHelpers getRadioGroupOptionProps: a number option stays a number, as its value and as what its change writes', () => {
+      type Priorities = { items: { priority: number }[] };
+      const priorities: Validator<unknown, Priorities> = (input) => ok(input as Priorities);
+      const { result } = renderHook(() => useForm(priorities, { initialValues: { items: [{ priority: 1 }] } }));
+      const five = () => result.current.arrayHelpers('items').getRadioGroupOptionProps(0, 'priority', 5);
+
+      expect(five().value).toBe(5);
+      act(() => five().onChange({ target: { checked: true } } as never));
+      expect(result.current.values.items[0]?.priority).toBe(5);
+    });
+
+    describe('an array helper whose list path is nested and in bracket notation', () => {
+      type Groups = { groups: { items: { label: string }[] }[] };
+      const values: Groups = { groups: [{ items: [{ label: 'a' }] }, { items: [{ label: 'b' }] }] };
+      // The schema has an error at the label of the second group's first item only
+      const groupLabelChecked: Validator<unknown, Groups> = () =>
+        err([{ path: ['groups', '1', 'items', '0', 'label'], message: 'Check label' }]);
+
+      test('an item binding names the path as written, reads and writes the field, and getFieldId and getFieldError name the same field', () => {
+        const { result } = renderHook(() =>
+          useForm(groupLabelChecked, { initialValues: values, validationMode: 'blur' }),
+        );
+        // The types take no path inside a list, so the list path is passed as untyped code passes it
+        const items = () => result.current.arrayHelpers<never, { label: string }>('groups[1].items' as never);
+
+        const props = items().getFieldProps(0, 'label');
+        expect(props.id).toBe('groups[1].items.0.label');
+        expect(props.name).toBe('groups[1].items.0.label');
+        expect(props.value).toBe('b');
+
+        act(() => props.onChange({ target: { value: 'c' } } as never));
+        expect(result.current.values.groups[1]?.items[0]?.label).toBe('c');
+
+        // So a <label htmlFor> points at its input
+        expect(items().getFieldId(0, 'label')).toBe(items().getFieldProps(0, 'label').id);
+        expect(items().getFieldId(0, 'label', 'o')).toBe(items().getRadioGroupOptionProps(0, 'label', 'o').id);
+
+        expect(items().getFieldError(0, 'label')).toBeUndefined();
+        act(() => items().getFieldProps(0, 'label').onBlur());
+        expect(items().getFieldError(0, 'label')).toBe('Check label');
+      });
+
+      test('an item binding’s change and a push call onFieldChange with the path as written', () => {
+        const paths: string[] = [];
+        const valid: Validator<unknown, Groups> = (input) => ok(input as Groups);
+        const { result } = renderHook(() =>
+          useForm(valid, { initialValues: values, onFieldChange: (path) => paths.push(path) }),
+        );
+        const items = () => result.current.arrayHelpers<never, { label: string }>('groups[1].items' as never);
+
+        act(() =>
+          items()
+            .getFieldProps(0, 'label')
+            .onChange({ target: { value: 'c' } } as never),
+        );
+        act(() => items().push({ label: 'd' }));
+
+        expect(paths).toEqual(['groups[1].items.0.label', 'groups[1].items']);
+      });
+
+      test('with a railway schema, the line of a refused item change, and of a refused push, names the path as written', () => {
+        const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+        const schema = object({ groups: array(object({ items: array(object({ label: required(string()) })) })) });
+        const { result } = renderHook(() => useForm(schema, { initialValues: values }));
+
+        act(() =>
+          result.current
+            .arrayHelpers<never, { missing: string }>('groups[1].items' as never)
+            .getFieldProps(0, 'missing')
+            .onChange({ target: { value: 'c' } } as never),
+        );
+        act(() => result.current.arrayHelpers<never, string>('groups[1].tags' as never).push('x'));
+
+        expect(consoleError.mock.calls).toEqual([
+          ['useForm: the schema has no field "groups[1].items.0.missing", so the write was ignored.'],
+          ['useForm: the schema has no field "groups[1].tags", so the write was ignored.'],
+        ]);
+        consoleError.mockRestore();
+      });
+    });
+
+    test('arrayHelpers getFileFieldProps has no value, and its change stores the File the input holds', () => {
+      type Uploads = { uploads: { file: File | null }[] };
+      const uploadsValidator: Validator<unknown, Uploads> = (input) => ok(input as Uploads);
+      const file = new File(['a'], 'a.txt');
+      const { result } = renderHook(() => useForm(uploadsValidator, { initialValues: { uploads: [{ file: null }] } }));
+
+      const props = result.current.arrayHelpers('uploads').getFileFieldProps(0, 'file');
+      expect('value' in props).toBe(false);
+
+      // A file input's value is a made-up path: the binding stores the File from its files
+      act(() => props.onChange({ target: { files: [file], multiple: false, value: 'C:\\fakepath\\a.txt' } } as never));
+
+      expect(result.current.values.uploads[0]?.file).toBe(file);
+    });
+
+    test('arrayHelpers getFieldProps reads a Date as a date input does, and getSelectFieldProps reads it as JSON', () => {
+      type Meetings = { meetings: { on: Date }[] };
+      const meetingsValidator: Validator<unknown, Meetings> = (input) => ok(input as Meetings);
+      const on = new Date('2024-01-15T00:00:00.000Z');
+      const { result } = renderHook(() => useForm(meetingsValidator, { initialValues: { meetings: [{ on }] } }));
+      const meetings = result.current.arrayHelpers('meetings');
+
+      expect(meetings.getFieldProps(0, 'on').value).toBe('2024-01-15');
+      expect(meetings.getSelectFieldProps(0, 'on').value).toBe('"2024-01-15T00:00:00.000Z"');
+    });
+
     test('arrayHelpers getFieldError returns undefined for untouched field', () => {
       const { result } = renderHook(() =>
         useForm(userWithContactsValidator, {
@@ -2284,6 +2688,65 @@ describe('useForm', () => {
 
       expect(id).toBe('items.1.priority-5');
     });
+
+    test('arrayHelpers getFieldId returns path with the optionValue 0, as the radio option binding names it', () => {
+      type Priorities = { items: { priority: number }[] };
+      const priorities: Validator<unknown, Priorities> = (input) => ok(input as Priorities);
+      const { result } = renderHook(() => useForm(priorities, { initialValues: { items: [{ priority: 0 }] } }));
+      const helpers = result.current.arrayHelpers('items');
+
+      expect(helpers.getFieldId(0, 'priority', 0)).toBe('items.0.priority-0');
+      expect(helpers.getFieldId(0, 'priority', 0)).toBe(helpers.getRadioGroupOptionProps(0, 'priority', 0).id);
+    });
+
+    test('arrayHelpers getFieldId returns path with the optionValue null, as the radio option binding names it', () => {
+      type Priorities = { items: { priority: number }[] };
+      const priorities: Validator<unknown, Priorities> = (input) => ok(input as Priorities);
+      const { result } = renderHook(() => useForm(priorities, { initialValues: { items: [{ priority: 0 }] } }));
+      const helpers = result.current.arrayHelpers('items');
+      // The types take a string or a number as the option: untyped code passes null
+      const option = null as never;
+
+      expect(helpers.getFieldId(0, 'priority', option)).toBe('items.0.priority-null');
+      expect(helpers.getFieldId(0, 'priority', option)).toBe(
+        helpers.getRadioGroupOptionProps(0, 'priority', option).id,
+      );
+    });
+
+    test.each<['live' | 'blur' | 'submit', boolean]>([
+      ['live', true],
+      ['blur', false],
+      ['submit', false],
+    ])(
+      'arrayHelpers push writes the list as setFieldValue does: in %s mode it checks the form: %p',
+      (validationMode, checks) => {
+        const { result } = renderHook(() => useForm(labelChecked, { initialValues: { items: [row] }, validationMode }));
+
+        act(() => result.current.arrayHelpers('items').push(row));
+
+        expect(result.current.values.items).toEqual([row, row]);
+        expect(result.current.errors).toEqual(checks ? { 'items.0.label': 'Check label' } : {});
+      },
+    );
+
+    test.each<[string, 'live' | 'blur', (items: ArrayHelpers<Row>) => void]>([
+      [
+        'an item binding’s change',
+        'live',
+        (items) => items.getFieldProps(0, 'label').onChange({ target: { value: 'b' } } as never),
+      ],
+      ['an item binding’s blur', 'blur', (items) => items.getFieldProps(0, 'label').onBlur()],
+      ['a push', 'live', (items) => items.push(row)],
+    ])('arrayHelpers: a throw from the schema reaches the caller of %s, in %s mode', (_name, validationMode, call) => {
+      const boom = new Error('boom');
+      const throws: Validator<unknown, { items: Row[] }> = () => {
+        throw boom;
+      };
+      const { result } = renderHook(() => useForm(throws, { initialValues: { items: [row] }, validationMode }));
+
+      expect(() => act(() => call(result.current.arrayHelpers('items')))).toThrow(boom);
+    });
+
     test('two pushes in one handler keep both items', () => {
       const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
 
@@ -2308,6 +2771,15 @@ describe('useForm', () => {
       expect(result.current.values.tags).toEqual(['b', 'c']);
     });
 
+    test('arrayHelpers keeps its identity through a render that changes nothing it depends on', () => {
+      const { result, rerender } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
+      const before = result.current.arrayHelpers;
+
+      rerender();
+
+      expect(result.current.arrayHelpers).toBe(before);
+    });
+
     test('helpers kept from an earlier render push onto the current array', () => {
       const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
       const helpers = result.current.arrayHelpers('tags');
@@ -2324,7 +2796,7 @@ describe('useForm', () => {
 
     test('helpers.values is the array from the same render as form.values', () => {
       const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
-      let seen: string[] | undefined;
+      let seen: readonly string[] | undefined;
 
       act(() => {
         result.current.setFieldValue('tags', ['x']);
@@ -2332,6 +2804,84 @@ describe('useForm', () => {
       });
 
       expect(seen).toEqual(draft.tags);
+    });
+
+    test('helpers.values of a field that holds an empty list is that list', () => {
+      const { result } = renderHook(() => useForm(publishValidator, { initialValues: draft }));
+
+      expect(result.current.arrayHelpers('tags').values).toBe(result.current.values.tags);
+    });
+
+    describe('an array helper whose field the values hold through a getter', () => {
+      type Tags = { tags: string[] };
+      const valid: Validator<unknown, Tags> = (input) => ok(input as Tags);
+      /** Values whose `tags` is a getter that runs `read`. */
+      const gettingTags = (read: () => unknown): Tags =>
+        Object.defineProperty<Tags>({ tags: [] }, 'tags', { get: read, enumerable: true });
+
+      test('arrayHelpers passes on a throw from the getter as it reads the field for values', () => {
+        const boom = new Error('boom');
+        const initialValues = gettingTags(() => {
+          throw boom;
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues }));
+
+        expect(() => result.current.arrayHelpers('tags')).toThrow(boom);
+      });
+
+      test('a push passes on a throw from the getter as it reads the list', () => {
+        const boom = new Error('boom');
+        let broken = false;
+        const initialValues = gettingTags(() => {
+          if (broken) throw boom;
+          return [];
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues }));
+        const tags = result.current.arrayHelpers('tags');
+        broken = true;
+
+        expect(() => act(() => tags.push('a'))).toThrow(boom);
+      });
+
+      test('arrayHelpers reads the field once for values: values is the list it found, though the getter answers otherwise when read again', () => {
+        // A list the first time it is read after `next` is set, and a string after that
+        let next: unknown = 'a';
+        const initialValues = gettingTags(() => {
+          const answer = next;
+          next = 'a';
+          return answer;
+        });
+        const { result } = renderHook(() => useForm(valid, { initialValues }));
+        next = ['a'];
+
+        expect(result.current.arrayHelpers('tags').values).toEqual(['a']);
+      });
+
+      test.each<[string, string[], (tags: ArrayHelpers<string>) => void, string[]]>([
+        ['push', ['a'], (tags) => tags.push('b'), ['a', 'b']],
+        ['remove', ['a', 'b'], (tags) => tags.remove(0), ['b']],
+        ['insert', ['a', 'b'], (tags) => tags.insert(1, 'c'), ['a', 'c', 'b']],
+        ['replace', ['a', 'b'], (tags) => tags.replace(0, 'c'), ['c', 'b']],
+        ['swap', ['a', 'b'], (tags) => tags.swap(0, 1), ['b', 'a']],
+      ])(
+        'arrayHelpers %s reads the list once: it builds on the list it found, though the getter answers a string when read again',
+        (_name, list, write, stored) => {
+          // The list the first time it is read after `next` is set, and a string after that
+          let next: unknown = 'xyz';
+          const initialValues = gettingTags(() => {
+            const answer = next;
+            next = 'xyz';
+            return answer;
+          });
+          const { result } = renderHook(() => useForm(valid, { initialValues }));
+          const tags = result.current.arrayHelpers('tags');
+          next = list;
+
+          act(() => write(tags));
+
+          expect(result.current.values.tags).toEqual(stored);
+        },
+      );
     });
   });
 

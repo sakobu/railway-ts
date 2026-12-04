@@ -9,13 +9,16 @@ import {
   object,
   optional,
   parseURL,
+  partsOf,
   required,
   string,
   tuple,
   validate,
+  withParts,
   type AsyncValidator,
   type InferSchemaType,
   type MaybeAsyncValidator,
+  type SchemaParts,
   type ValidationError,
   type Validator,
 } from '@railway-ts/pipelines/schema';
@@ -83,3 +86,21 @@ const userAsync = object({ name: slow, age: optional(number()) });
 type AsyncOutputOf<V> = V extends MaybeAsyncValidator<unknown, infer O> ? O : never;
 export const asyncOut: Equal<AsyncOutputOf<typeof userAsync>, { name: string; age?: number | undefined }> = true;
 export const asyncInferIsOutput: Equal<InferSchemaType<typeof userAsync>, AsyncOutputOf<typeof userAsync>> = true;
+
+// What a schema says is in the published declarations: partsOf narrows by kind, and withParts returns a validator
+// of what the one it was given takes and returns, sync when that one is and async when that one is.
+const said: SchemaParts | undefined = partsOf(user);
+export const userFields: string[] = said?.kind === 'object' ? Object.keys(said.fields) : [];
+export const arrayLength: Equal<Extract<SchemaParts, { kind: 'array' }>['length'], number | undefined> = true;
+const wrapped = withParts((value: unknown, path?: string[]) => user(value, path), { kind: 'wrapper', inner: user });
+export const wrappedIsSync: Equal<typeof wrapped, Validator<unknown, OutputOf<typeof user>>> = true;
+const wrappedAgain = withParts(user, { kind: 'value' });
+export const anyValidatorIsTaken: Equal<typeof wrappedAgain, Validator<unknown, OutputOf<typeof user>>> = true;
+const wrappedAsync = withParts(fetchName, { kind: 'value' });
+export const wrappedStaysAsync: Equal<typeof wrappedAsync, AsyncValidator<unknown, string>> = true;
+const wrappedMaybe = withParts(slow, { kind: 'value' });
+export const wrappedStaysMaybeAsync: Equal<typeof wrappedMaybe, MaybeAsyncValidator<unknown, string>> = true;
+// @ts-expect-error an async validator doesn't come back as a sync one
+export const notSync: Validator<unknown, string> = withParts(fetchName, { kind: 'value' });
+// @ts-expect-error no combinator has this kind
+export const badParts: SchemaParts = { kind: 'form' };

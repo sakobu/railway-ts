@@ -95,7 +95,7 @@ function LoginForm() {
 }
 ```
 
-`getFieldError(field)` returns the error message only after the user has interacted with the field (it checks `touched` internally). This prevents a wall of errors before they've typed anything.
+`getFieldError(field)` returns a field's error while it should show, which depends on the mode. In `live`, `blur` and `submit` modes with `autoSave` off, that's once the user has interacted with the field (it checks `touched` internally), which prevents a wall of errors before they've typed anything, and once they submit, every error as soon as it exists. In `mount` mode, and while `autoSave` is on, every error shows from the start.
 
 There are specialized binding helpers for other input types:
 
@@ -148,14 +148,14 @@ Under the hood, validators return a `Result` -- either `Ok` with the validated v
 
 By default, validation runs on every change. That's great for short forms, but intrusive for long ones. The `validationMode` option controls when validation fires:
 
-| Mode             | Validates on    | Marks touched on    | Best for                            |
-| ---------------- | --------------- | ------------------- | ----------------------------------- |
-| `live` (default) | Change and blur | Change              | Short forms, immediate feedback     |
-| `blur`           | Blur only       | Blur                | Longer forms, less intrusive typing |
-| `mount`          | Mount           | Mount (all fields)  | Editing existing records            |
-| `submit`         | Submit only     | Submit (all fields) | Simple forms, minimal interruption  |
+| Mode             | Validates on    | Marks touched on                  | Best for                            |
+| ---------------- | --------------- | --------------------------------- | ----------------------------------- |
+| `live` (default) | Change and blur | Change                            | Short forms, immediate feedback     |
+| `blur`           | Blur only       | Blur                              | Longer forms, less intrusive typing |
+| `mount`          | Mount           | Mount (fields held)               | Editing existing records            |
+| `submit`         | Submit attempt  | Submit (fields held, error paths) | Simple forms, minimal interruption  |
 
-`mount` mode also validates and marks every field touched when the form [follows new `initialValues`](./API.md#initialvalues), on `resetForm()`, and when its [`resetKey`](./API.md#resetkey) changes.
+`mount` mode also validates and marks the fields the values hold touched when the form [follows new `initialValues`](./API.md#initialvalues), on `resetForm()`, and when its [`resetKey`](./API.md#resetkey) changes. Besides, with [`autoSave`](./API.md#autosave) on, the values are checked before each save, and in every mode a record that arrives is checked as [`initialValues`](./API.md#initialvalues) describes.
 
 ```typescript
 // Validate only when a field loses focus
@@ -185,7 +185,7 @@ const form = useForm(validator, {
 
 ## Step 5: Submission and Server Errors
 
-When the user submits, `handleSubmit` validates the form, marks all fields as touched, and calls your `onSubmit` callback if validation passes. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
+When the user submits, `handleSubmit` marks touched the fields the values hold and the paths of the schema and server errors the form already has, validates the form, and calls your `onSubmit` callback if validation passes. From then on `getFieldError` shows every error as soon as it exists, also on a field added since. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
 
 ```tsx
 import { err, ok } from '@railway-ts/pipelines/result';

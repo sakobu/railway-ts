@@ -50,6 +50,25 @@ const validator = v.object({
 });
 ```
 
+**What a railway schema adds.** A schema built with @railway-ts/pipelines says what it is made of, and the form asks it which fields exist and what they are: a write to a field the schema doesn't have is refused ([`setFieldValue`](#setfieldvalue), [`setValues`](#setvalues)), and a parent a write needs that isn't in the values is created as the list or object the schema says it is ([`setFieldValue`](#setfieldvalue)). A schema from another library (Zod, Valibot, ArkType), a validator of your own, or a railway schema turned into a Standard Schema object with `toStandardSchema()`, says nothing, so the form refuses no write for a field it doesn't have.
+
+A field or a variant written as a getter is asked when the form writes below it, and not before: the form asks nothing as it mounts, or in `getFieldProps` and `getFieldError`. For its question, a write reads the getter each time its path goes below the getter's key, so twice for `children.0.children.1.value`. `setValues` asks once for each key it is given below such a key, and a write below a discriminated union can read the getter of each of its variants. The schema itself reads its getters each time it validates, as before. So a schema that names itself through a getter (`get children() { return required(array(node)); }`) is asked at every depth, like any other: `setFieldValue('children.0.nmae', 1)` is refused, and `setFieldValue('children.0.children.1.value', 'b')` creates each missing list and object on the way.
+
+The form doesn't refuse where part of a railway schema says nothing either: below a validator of your own, below a field or a variant written as a getter while the getter gives no validator, below a `parseString()` or `parseJSON()` field, below a `literal()` of an object, and for the other keys of an object built with `{ strict: false }`. "Not refused" means the write is stored as it would be with a schema that doesn't say its fields, whatever the field holds, except that a missing parent the schema says is an object or a list is still created as one: with `meta: optional(object({ … }, { strict: false }))` and no `meta`, `setFieldValue('meta.5', 'x')` stores `{ meta: { 5: 'x' } }`, where a schema that says nothing makes `meta` a list. Below a string, the string is replaced by an object of its characters, which takes the new key unless it is all digits: `setFieldValue('name.first', 'A')` turns `'abc'` into `{ 0: 'a', 1: 'b', 2: 'c', first: 'A' }`.
+
+The form does refuse a path below a field that holds one value, even when the types offer it. `values` is typed as the schema's output, so `getFieldProps('home.href')` compiles for a `parseURL()` field, and `getFieldProps('f.a')` for a chain that takes a string and transforms it into an object, though the form holds the string. A write there is ignored and logged, and the string is kept.
+
+A function of your own around a railway schema, such as a debounced one, says nothing. `withParts` builds a validator that runs it and says it wraps the schema, so the form can ask:
+
+```typescript
+import { withParts } from '@railway-ts/pipelines/schema';
+
+// Built once, at module scope or in useMemo: withParts returns a new function on every call
+const schema = withParts(debounce(userSchema, 300), { kind: 'wrapper', inner: userSchema });
+```
+
+The form doesn't warn about a schema that says nothing: a validator of your own is a supported choice, and the form can't tell it from a wrapped schema.
+
 **A validator that throws.** Where a sync throw from the schema, or from a field validator after a sync schema check, goes depends on what asked for the check:
 
 - **Called:** `setFieldValue`, `setValues`, `setFieldTouched`, `resetForm` and the array helpers (through `setFieldValue`), plus the calls made inside `onFieldChange`, which join the event, and a follow that an edit causes, which belongs to that edit's call. The first sync throw reaches the event's outermost call, including one from a held-back or waiting check that the call's own sync schema check releases or moves on. A throw from `onFieldChange` itself skips all of that call's validation, a follow's re-check included. When one pass reaches several field validators and more than one throws, each later throw is logged. A field validator's throw after an async schema check is logged.
@@ -123,7 +142,7 @@ initialValues: {
 
 The form follows new `initialValues`, such as a refetched record:
 
-- With no unsaved edits, the form shows the new values in the same render. Its errors then describe them: it re-validates in `live` and `mount` modes, in `blur` mode once a field was blurred, after a submit attempt, and whenever errors already show. A mode that wouldn't have validated yet still doesn't. Field validators follow the edit rules, since the follow changes the values as an edit does ([`fieldValidators`](#fieldvalidators)): an error whose values it changed drops, in `live` mode each validator whose field or listed field it changed runs again, and a check of values it left as they were keeps running and lands.
+- With no unsaved edits, the form shows the new values in the same render. Its errors then describe them, as the mode says, here and wherever else the form follows a version (below): it re-validates in `live` and `mount` modes, in `blur` mode once a field was touched, after a submit attempt, and while the form has errors or a check is running. A mode that wouldn't have validated yet still doesn't. An auto-save's save is no submit attempt, so it doesn't change that: in `submit` mode, and in `blur` mode with no field touched, a form that is valid, has no check running and has only saved quietly doesn't check a record that arrives, and its errors appear with the next check, such as auto-save's after the next edit, as for the record it started with. `mount` mode shows a record's errors as it arrives. Field validators follow the edit rules, since the follow changes the values as an edit does ([`fieldValidators`](#fieldvalidators)): an error whose values it changed drops, in `live` mode each validator whose field or listed field it changed runs again, and a check of values it left as they were keeps running and lands.
 - With edits, they stay, and [`isStale`](#isstale) reports that a newer version arrived. An edit that undoes every unsaved edit leaves none, so the form then shows the latest version, as a form with no edits does.
 - Values that equal the latest `initialValues` count as having no edits, so the next version is followed. That covers a save made outside `onSubmit` whose record is passed back in, a wrapper that feeds the values back as `initialValues`, and typing that matches the latest version. The form doesn't see a save made outside `onSubmit`, though: when the server changes the record, for example by trimming a value, the form keeps the typed values and shows `isStale`. In an edit form, save in `onSubmit`. While `isSubmitting`, matching values still count as edits: the version may be an optimistic write that a failed save rolls back.
 - New values are compared by content, so an inline object is fine. After a successful save, the saved record passed back in is followed. Pass [`savedValues`](#savedvalues) so the form knows which version is the save's answer. Without it, the form takes a version that arrived during the save, or else the next one, for the answer, so:
@@ -213,8 +232,8 @@ Controls when validation occurs.
 
 - `live` - Validate on change and blur, mark touched on change
 - `blur` - Validate on blur only
-- `mount` - Validate on mount and mark all fields touched, and again on a follow of new `initialValues`, `resetForm()` or a `resetKey` change
-- `submit` - Validate only on submit
+- `mount` - Validate on mount and mark the fields the values hold touched, and again on a follow of new `initialValues`, `resetForm()` or a `resetKey` change. Every error shows from the start (see [`getFieldError`](#getfielderror))
+- `submit` - Validate when a submit is attempted; besides, auto-save checks before it saves (see [`autoSave`](#autosave)), and a record that arrives is checked as [`initialValues`](#initialvalues) describes
 
 #### fieldValidators
 
@@ -354,7 +373,9 @@ const form = useForm(contactSchema, {
 Type: `boolean | AutoSaveOptions`
 Optional, Default: off
 
-Saves the form on its own as the user edits, through [`handleSubmit`](#handlesubmit), as a Save click does. `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
+Saves the form on its own as the user edits, with the submission a Save click runs ([`handleSubmit`](#handlesubmit)), except that its saves aren't submit attempts: they don't raise [`submitCount`](#submitcount), and they mark no field touched apart from the paths where field errors `onSubmit` returns land, which it marks as [`setServerErrors`](#setservererrors) does. `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
+
+While it is on, [`getFieldError`](#getfielderror) shows every error as soon as it exists, as in `mount` mode. A form that saves on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit. A field error that `onSubmit` returned (the server's answer) stays marked and shown. An error auto-save's own check found, a field validator's included, waits for a touch again once auto-save is off.
 
 It saves the current values once all of these hold: they have unsaved edits, they haven't gone out already, `delay` ms have passed since they last changed, the form's latest schema check passed them and the form shows them valid, the form isn't stale, and no submission is running. Whichever comes true last, it saves then. Switching off a field validator, or `clearServerErrors()`, is enough to send values their errors held. Values the schema rejected aren't sent, even with no error shown, until a later check passes them.
 
@@ -362,9 +383,11 @@ Values that reached `onSubmit`, or made the submission throw, aren't sent again 
 
 It pauses while `isStale` is true, and sends the edits made meanwhile once that clears.
 
-A Save click that is running holds it. Once that Save settles, auto-save decides again, and skips the values the Save just sent.
+A Save click that is running holds it. Once that Save settles, auto-save decides again, and skips the values the Save just sent. A Save click while auto-save is saving the same values shares that save, and counts as a submit attempt at the click.
 
 In `blur`, `submit` and `mount` modes it checks the schema once the delay ends. Field validators run in the save itself.
+
+A record that arrives, as new `initialValues` or as a save's answer, is checked when the mode calls for it (`live`, `mount`), in `blur` mode once a field was touched, after a submit attempt, or while the form has errors or a check is running (see [`initialValues`](#initialvalues)). Its saves aren't submit attempts, so in `submit` mode, and in `blur` mode with no field touched, a form that is valid, has no check running and has only saved quietly doesn't check it, and its errors appear with the next check, such as auto-save's after the next edit. In `live` and `mount` modes they show as it arrives.
 
 It saves only values that differ from `initialValues` (`isDirty`). So pass what was saved back in as `initialValues`, as an edit form does with the saved record: `isDirty` then compares against what the server holds. With `initialValues` that never change, an edit back to them after an earlier save counts as clean and isn't saved, though the server still holds the earlier save.
 
@@ -402,7 +425,7 @@ Properties returned by useForm. The maps (`touched`, `errors` and the rest) are 
 
 Type: `TValues`
 
-Current form field values.
+Current form field values. The form reads and writes a key only as the object's own: a key the values only inherit, such as `constructor` or `toString`, reads as missing, and a write to it makes an own key. So a value an object inherits reads as missing by path: a getter written in a class (`profile.fullName`), or a property a `File` exposes through its prototype (`avatar.name`). The value itself (`profile`, `avatar`) reads as it is held: the instance, or the `File`. Hold a value the form should read as an own property.
 
 ```typescript
 form.values.email; // "user@example.com"
@@ -419,6 +442,8 @@ Record of which fields have been interacted with.
 form.touched.email; // true
 form.touched.password; // false
 ```
+
+A submit marks the fields the values hold then and the paths of the schema and server errors the form already has. `mount` mode marks the fields the values hold. An auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns land: every save marks those, as [`setServerErrors`](#setservererrors) does. It isn't what decides whether an error shows once a submit was attempted, in `mount` mode, or with `autoSave` on: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list.
 
 ### errors
 
@@ -560,7 +585,7 @@ const errors = {
 
 - `clientErrors` -- replaced when a schema check lands, except at paths edited since it started. An edit drops those at, inside or above the paths it changed, in every mode, and a root error on any change
 - `fieldErrors` -- replaced when the field's validator answers. Cleared at once when an edit changes the field or a field its validator lists (in every mode). It also goes when its validator is switched off, and on `resetForm()` and a `resetKey` change. A re-check also clears it when the schema has an error at, inside or above any of the validator's inputs: the gate holds the check back, with no error, until the schema accepts them. So a schema error that appears through an edit of an unlisted field doesn't clear it until that re-check. A check of an unchanged value keeps the error until it answers, and a validator that throws or rejects leaves it as it was
-- `serverErrors` -- dropped when an edit changes the value at, inside or above its path (setting an equal value keeps it); bulk-cleared on `clearServerErrors()`, a new `handleSubmit`, a follow of new `initialValues`, `resetForm()` and a `resetKey` change. A failed save's field errors don't land when a follow or `resetForm()` replaced the submitted values while it ran; its submit error still does
+- `serverErrors` -- dropped when an edit changes the value at, inside or above its path (setting an equal value keeps it); bulk-cleared on `clearServerErrors()`, a new `handleSubmit`, a follow of new `initialValues`, `resetForm()` and a `resetKey` change. The field errors a save's `onSubmit` returns don't land when a follow or `resetForm()` replaced the submitted values while it ran; its submit error still does
 - the submit error (`_root`) -- cleared by any value change, `clearServerErrors()`, a follow of new `initialValues`, `resetForm()`, a `resetKey` change, and at the start of each submit. It does not count toward `isValid`
 
 A server error stays visible until the user changes the field, even if client validation passes. That's intentional -- the server said it's wrong, and only editing should dismiss it.
@@ -569,8 +594,8 @@ A server error stays visible until the user changes the field, even if client va
 
 Type: `number`
 
-Number of times the form has been submitted (via handleSubmit).
-Useful in `submit` mode for patterns like `submitCount === 0 || form.isValid`.
+The number of submit attempts: submissions the app asked for with [`handleSubmit()`](#handlesubmit), whether they passed or not, each counted as it starts. Calls that share a submission, as a double click does, count once. An auto-save's save doesn't count, unless a `handleSubmit()` shares it while it runs: it then counts at that call. It marks no field touched either, apart from the paths where field errors `onSubmit` returns land (see [`touched`](#touched)). `resetForm()` and a `resetKey` change set it back to 0.
+Useful in `submit` mode for patterns like `submitCount === 0 || form.isValid`. Once it is above 0, [`getFieldError`](#getfielderror) shows every error.
 
 ```typescript
 <button
@@ -608,8 +633,8 @@ setFieldValue<TValue>(
 
 **Parameters:**
 
-- `field` - Field path with autocomplete
-- `value` - New value for the field (type-safe based on field type)
+- `field` - Field path, in dot or bracket notation: any string
+- `value` - New value for the field, of any type
 - `shouldValidate` - Whether to validate after update (default: based on validation mode)
 
 **Example:**
@@ -619,13 +644,19 @@ form.setFieldValue('email', 'user@example.com');
 form.setFieldValue('addresses.0.city', 'New York', false);
 ```
 
+An all-digit segment is an index where the values hold a list, and the key itself where they hold a plain object: `setFieldValue('42', 'y')` writes the field `42` of an object. With a railway schema, a parent that isn't in the values, or is `null` there, is created as what the schema says it is, a list or an object: with `prices: optional(object({ 101: required(number()) }))` and no `prices` in the values, `setFieldValue('prices.101', 5)` gives `{ prices: { 101: 5 } }`. With a schema that doesn't say its fields, or where a railway schema doesn't say what the parent is, it is created from the next segment, a list when that segment is all digits, so give such an object an initial value. A field named `__proto__` is written as an own key, and no write changes a prototype.
+
+**A field the schema doesn't have.** With a railway schema, a write to a path the schema says it has no field at is refused: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: the schema has no field "<path>", so the write was ignored.` once per path. That covers a key no object lists (`'emial'`), anything below a field that holds one value (`'email.first'`), a segment under a list that isn't an index (`'addresses.first'`), a tuple index past its end, and an index at or past the length of a `tupleOf` list. A field under an object that isn't there yet, and an item of an `array()` list at any index, are fields the schema has. The bindings and the array helpers write through `setFieldValue`, so they follow. See [what a railway schema adds](#validator) for the schemas this doesn't apply to.
+
+**An empty path.** A write with an empty path (`''`, or `'.'`, which has no segment) names no field, so `setFieldValue`, `setFieldTouched` and the array helpers that change a list ignore it with every schema: nothing changes, `onFieldChange` isn't called, no check starts, and the form logs `useForm: a write needs a field path, so the write was ignored.` once. A path that isn't a string, which the types reject but untyped code can pass, is taken as an empty path everywhere: a write with one is ignored and logged the same way, under the same "once". A read with a path that names no field, either kind, reads as a field that isn't there: a binding's value is empty, a checkbox or switch unchecked, a select or radio has nothing selected, and an array helper's `values` is `[]`. `getFieldError` with such a path gives the error kept under that path if there is one, and otherwise `undefined`; the usual way one gets there is a field validator keyed `''`. `setFieldValue` and `setFieldTouched` take any string, so `form.setFieldValue('', x)` compiles with any values type. The other members that take a path reject an empty one unless the values type has an index signature: the bindings, `getFieldError`, `getFieldId`, `arrayHelpers`, a `fieldValidators` key and a `withDeps` dependency. With `Record<string, string>` values, `fieldValidators: { '': … }`, `getFieldProps('')` and `arrayHelpers('')` type-check. A server error whose path is `[]` or `['']` is the form's root error, at `errors._root`. Any other path is kept under its segments joined with dots, as every error is, so `['.']` and `['', '']` are both kept under `'.'`. A field validator keyed `''` reads the whole of the values, and so does a `withDeps` that lists the empty path, or a path that isn't a string, which it gets under that value as its key (`'undefined'`, say). The item bindings of an array helper whose list path names no field name no field either, so they read blank, have no error, and their writes are ignored and logged as above, never written to a field named `0`. So do the item bindings whose sub-field is of a kind that is no path at all: `undefined`, `null`, a boolean, an object or a symbol. An item whose index, or number sub-field, is no whole number from 0 up names no field too, and reads the same way, but its write or touch logs a line of its own: see [the item members](#arrayhelpers-field-props). A binding's `id` and `name`, and `getFieldId`, give back the path as given, with two exceptions. The item members that name no field take the empty path as theirs: their `name` is empty, and so is their `id`, but for an id made with an option, which is a dash and the option: `arrayHelpers('').getRadioGroupOptionProps(0, 'status', 'a')` gives `{ id: '-a', name: '' }`, and the helper's `getFieldId(0, 'status', 'a')` gives `'-a'`. And an id made with an option takes nothing from a path that isn't a string (`-a`).
+
 ### setFieldTouched
 
 Mark a field as touched or untouched.
 
 ```typescript
-setFieldTouched<TField extends ExtractFieldPaths<TValues>>(
-  field: TField,
+setFieldTouched(
+  field: FieldPath,
   isTouched?: boolean,
   shouldValidate?: boolean
 ): void
@@ -633,7 +664,7 @@ setFieldTouched<TField extends ExtractFieldPaths<TValues>>(
 
 **Parameters:**
 
-- `field` - Field path with autocomplete
+- `field` - Field path, in dot or bracket notation: any string
 - `isTouched` - Whether field is touched (default: true)
 - `shouldValidate` - Whether to check the schema and the field validators the field reaches. `true` checks in any mode, and `false` never does. Left out, the mode decides: `blur` mode checks, `submit` and `mount` modes don't, and `live` mode checks only a field's first touch, and only the schema, since typing has checked the field already.
 
@@ -643,6 +674,8 @@ setFieldTouched<TField extends ExtractFieldPaths<TValues>>(
 form.setFieldTouched('email');
 form.setFieldTouched('password', false);
 ```
+
+A touch changes no value, so the schema never refuses it: `setFieldTouched` marks a path the schema has no field at too. That is where `refineAt` or the server can place an error, such as a cross-field rule's at `'range'`, and a touch there shows it. A binding's blur on such a path marks it touched the same way, while its change is refused, as [`setFieldValue`](#setfieldvalue) refuses it. Only a path that names no field is ignored, with every schema: see [an empty path](#setfieldvalue).
 
 ### setValues
 
@@ -655,8 +688,12 @@ setValues(values: DeepPartial<TValues>, shouldValidate?: boolean): void
 
 **Parameters:**
 
-- `values` - Deep-partial object with new values. A plain nested object merges into the object there, as `setFieldValue` on each of its keys would. Every other value, such as an array, `Date`, `File`, `Map`, `Set` or class instance, replaces the value before it and is stored as given. To merge a class instance that holds only some fields, such as a model from a PATCH response, spread it into a plain object: `setValues({ address: { ...patch } })`.
+- `values` - Deep-partial object with new values. A plain nested object merges into the value there when the form looks inside that value and it isn't an array, that is, into a plain object or a class instance with fields: as `setFieldValue` on each of its keys would, except that an all-digit key is written into a class instance, where `setFieldValue` doesn't write it. Over any other value, such as a list, a string, a `Date` or a missing one, it is stored as given. Every other value, such as an array, `Date`, `File`, `Map`, `Set` or class instance, replaces the value before it and is stored as given. To merge a class instance that holds only some fields, such as a model from a PATCH response, spread it into a plain object: `setValues({ address: { ...patch } })`.
 - `shouldValidate` - Whether to validate after update (default: based on validation mode)
+
+`setValues` needs an object of values. Given `null`, `undefined`, a primitive (a string, a number, a boolean, a bigint, a symbol), a list or a function, such as an updater, it changes nothing, starts no check, calls no callback, and logs `useForm: setValues needs an object of values, so the call was ignored.` once per form, with every schema. Any other object is read by its own keys: a class instance's own fields are applied, and a `Date` changes nothing.
+
+With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain objects you pass, and the rest applies: `setValues({ email: 'a@b.c', emial: 'x' })` sets `email` only. A plain object you gave with keys that loses every one of them this way is dropped with them, at any depth, so the field keeps what it held: with `name` holding the string `'Ada'`, `setValues({ name: { first: 'A' } })` leaves `'Ada'` and logs `name.first`, and with no `address` in the values, `setValues({ address: { cty: 'x' } })` adds no `address`. An object you gave empty, such as `{ address: {} }`, is applied. A key the schema doesn't speak for is kept, so an object that holds one doesn't lose every key. What an array or a `File` contains isn't looked at: it is one value. Nor is anything below a path the schema doesn't speak for, such as a `parseJSON()` field: it is stored as given. Each key is one key, whatever characters it holds: `{ 'a.b': 1 }` writes the key `a.b`, not `b` inside `a`. An object with nothing to drop is stored as you gave it. `setValues` ignores a key named `__proto__` in what it is given, so it can't touch a prototype; a field of that name is written with `setFieldValue`.
 
 When it validates, it runs the schema once and the field validators of the values it changed: each leaf path whose value differs, so a whole-record `setValues` doesn't re-run validators of unchanged fields. A validator runs if its field or a field it lists overlaps a changed path. An edit drops the schema and server errors at, inside or above each path whose value it changed in every mode, a cleared or removed object counting as a change at its own path, and each field-validator error whose field or listed field it changed. Validation runs once, after the outermost call returns.
 
@@ -732,7 +769,7 @@ handleSubmit(e?: SyntheticEvent): Promise<Result<TResult, ValidationError[]>>
 
 **Overlapping submits:**
 
-- Same values as the running submission: the call shares its promise, so `onSubmit` does not run twice on a double-click during a slow request.
+- Same values as the running submission: the call shares its promise, so `onSubmit` does not run twice on a double-click during a slow request. The submission counts as one submit attempt, and when auto-save started it, it counts at the first call that shares it (step 2).
 - Different values: the call waits for the running submission, then submits the latest values. At most one follow-up waits, and it submits the values as they are when it starts, so edits made while it waits are included.
 
 **A save that would overwrite a newer version isn't sent.** Just before `onSubmit`, the submission checks whether a newer `initialValues` arrived that it would overwrite:
@@ -749,7 +786,7 @@ Then `onSubmit` isn't called, and `handleSubmit` resolves to `err([{ path: [], m
 **What it does:**
 
 1. Calls `preventDefault` on the event (if provided)
-2. Marks all fields as touched
+2. Counts the attempt in [`submitCount`](#submitcount), and marks touched the fields the values hold and the paths of the schema and server errors the form already has: from then on every error shows as soon as it exists (see [`getFieldError`](#getfielderror)). A submission counts once, however many calls share it
 3. Clears existing server errors
 4. Runs schema validation (awaits if async). Its errors show, or a pass clears those of an earlier attempt, unless a check of newer values started meanwhile, as typing starts one
 5. If schema passes, runs the field validators that are on when it gets there, in parallel. Their checks show in `validatingFields` and `isValidating` until an edit, a follow or a reset changes the values they check: such a check ends in the form at once, and the submit still waits for it. Each result shows unless a check of that field started after the submit did. A check whose validator is switched off before it ends is still waited for, then counts as never run.
@@ -790,7 +827,7 @@ Reset form to initial values and clear errors.
 resetForm(): void
 ```
 
-It resets to the `initialValues` passed in the latest render. In `mount` mode it then validates and marks every field touched, as on mount, so the errors show.
+It resets to the `initialValues` passed in the latest render, and sets `submitCount` back to 0. In `submit`, `blur` and `live` modes with `autoSave` off, an error then waits for a touch again until the next submit. In `mount` mode it then validates and marks the fields the values hold touched, as on mount, and every error shows. While `autoSave` is on, every error shows as soon as it exists, as before the reset.
 
 **Example:**
 
@@ -803,7 +840,11 @@ It resets to the `initialValues` passed in the latest render. In `mount` mode it
 
 ### getFieldError
 
-Returns the error message for a field path, gated on user interaction.
+Returns the error message for a field path, while it shows.
+
+**Once a submit was attempted, every error shows as soon as it exists**, until `resetForm()` or a [`resetKey`](#resetkey) change: also one on a field the values didn't hold when the submit ran, such as a required `address.city` once only the zip was typed, and one on a row added since. A submit attempt is a submission the app asked for with [`handleSubmit()`](#handlesubmit), and one that passed counts. An auto-save's save is not one (see [`submitCount`](#submitcount)). Every error also shows from the start in `mount` mode, which shows a record's errors upfront, and while [`autoSave`](#autosave) is on, since an auto-save form has no Save press to reveal one. This holds with every schema.
+
+Otherwise an error is gated on user interaction:
 
 - **Leaf paths**: returns the error once the field itself has been touched.
 - **Group / parent paths**: returns the error iff _any_ descendant field has been
@@ -818,7 +859,7 @@ Returns the error message for a field path, gated on user interaction.
   the array helpers' `getFieldError` apply this: reading
   `touched.slug && errors.slug` yourself doesn't.
 
-Eliminates the common `touched[field] ? errors[field] : undefined` boilerplate.
+Eliminates the common `touched[field] ? errors[field] : undefined` boilerplate. A gate of your own needs the submit count too. A submit marks the fields the values hold and the paths of the schema and server errors the form already has, so [`touched`](#touched) misses an error the submit's own check finds on a field the values don't hold, and one on a field that comes to exist later: `(form.touched.email || form.submitCount > 0) && form.errors.email`. In `mount` mode or with `autoSave` on, show it always.
 
 ```typescript
 getFieldError<TField extends ExtractFieldPaths<TValues>>(
@@ -853,16 +894,20 @@ const schema = S.chain(
   S.refineAt('confirm', (v) => v.password === v.confirm, 'Passwords must match'),
 );
 
-// In a fieldset that owns both inputs — error becomes visible once any
-// descendant of `confirm` is touched (or `confirm` itself, for a leaf).
+// In a fieldset that owns both inputs: before a submit, in `submit`, `blur` or
+// `live` mode without auto-save, the error shows once `confirm`, or any field
+// below it, is touched. Once a submit was attempted, in `mount` mode, or with
+// `autoSave` on, it shows as soon as the form has it.
 {form.getFieldError('confirm') && <p className="err">{form.getFieldError('confirm')}</p>}
 ```
 
 The descendant scan uses a path-prefix check that guards against sibling
 collisions — `r2` does not match a touch on `r20`. `getFieldError` never
 aggregates _across_ paths: it only returns an error attached at the queried
-path, gated on touch of the path or any of its descendants, or, for a
-field-validator error, of a field its check read.
+path. Once a submit was attempted, in `mount` mode, or with `autoSave` on, it
+returns that error as soon as the form has it. Otherwise the error waits for a
+touch of the path or any of its descendants, or, for a field-validator error,
+of a field its check read.
 
 ### getFieldId
 
@@ -1208,6 +1253,8 @@ arrayHelpers<TField extends keyof TValues & string>(
 
 **Returns:** `ArrayHelpers` object with methods and field binding helpers.
 
+The helpers that change the list (`push`, `insert`, `remove`, `swap` and `replace`) take a field with nothing in it, one that is missing, `null` or `''`, as an empty list. On a field that holds anything else, such as a number (`0` included), a boolean (`false` included), an object or a string with text, they change nothing and log once per path, with every schema: `useForm: "<path>" holds no list, so the write was ignored.` Their `values` is always a list: when the field holds no list, one frozen empty list, the same object on every render, so an effect keyed on it doesn't run again until the field holds a list. Read `values`; to change the list, use the helpers.
+
 **Example:**
 
 ```typescript
@@ -1218,9 +1265,9 @@ const helpers = form.arrayHelpers('contacts');
 
 #### values
 
-Type: `TItem[]`
+Type: `readonly TItem[]`
 
-Current array values.
+Current array values. Always a list: when the field holds no list (missing, `null`, or any other value), or when its path names no field, one frozen empty list, the same object on every render. It is read-only, in its type too: it is the form's own state, or that frozen empty list, and neither is to be changed. A write to the frozen list throws, and a write to a stored one would change the form's values without the form knowing. So `helpers.values.push(x)` or `.sort()` doesn't compile, nor does passing `values` where a mutable list is asked for: change the list with the helpers, or copy it (`[...helpers.values]`).
 
 ```typescript
 helpers.values; // [{ name: "John", email: "john@example.com" }, ...]
@@ -1242,11 +1289,13 @@ helpers.push({ name: '', email: '' });
 
 #### remove
 
-Remove item by index.
+Remove item by index. An index out of range, such as the `-1` that `findIndex` gives when nothing matches, changes nothing.
 
 ```typescript
 remove(index: number): void
 ```
+
+The index of `remove`, `insert`, `swap` and `replace` must be a whole number. One that isn't (`NaN`, a number with a fraction, `undefined`, `null`, a boolean, an object, a symbol, or a string that isn't digits) makes the call do nothing and log `useForm: an array helper's index must be a whole number, so the call was ignored.` once per form, with every schema. So `remove(Number(el.dataset.index))` with the attribute missing removes nothing. A bigint or a string of digits is taken as its number. The field is judged first: on a field that names none or holds no list, the call is ignored for that reason, with that line. No list operation throws.
 
 **Example:**
 
@@ -1256,7 +1305,7 @@ helpers.remove(2); // Remove third item
 
 #### insert
 
-Insert item at specific position.
+Insert item at specific position. An index out of range adds the item at the nearer end: `-1` at the start, `Infinity` at the end. The index must be a whole number, as for [`remove`](#remove).
 
 ```typescript
 insert(index: number, item: TItem): void
@@ -1270,7 +1319,7 @@ helpers.insert(1, { name: 'Jane', email: 'jane@example.com' });
 
 #### swap
 
-Swap two items by index.
+Swap two items by index. An index out of range changes nothing. Each index must be a whole number, as for [`remove`](#remove).
 
 ```typescript
 swap(indexA: number, indexB: number): void
@@ -1284,7 +1333,7 @@ helpers.swap(0, 2); // Swap first and third items
 
 #### replace
 
-Replace item at index.
+Replace item at index. An index out of range changes nothing. The index must be a whole number, as for [`remove`](#remove).
 
 ```typescript
 replace(index: number, item: TItem): void
@@ -1298,7 +1347,12 @@ helpers.replace(1, { name: 'Updated', email: 'updated@example.com' });
 
 ### ArrayHelpers Field Props
 
-Array helpers also provide field prop factories for array items.
+Array helpers also provide field prop factories for array items. Each item member, `getFieldError` and `getFieldId` included, takes an item's index and a sub-field. The index is a whole number from 0 up: a number that is a safe integer and not negative, a bigint that isn't negative, or a string of digits. The sub-field is a field path below the item, or a number or bigint that is a whole number from 0 up, which names that index in an item that is a list (`getFieldProps(0, 1)` on a list of lists binds `matrix.0.1`). Anything else names no field: the binding reads as a missing field and has no error, and its change and its blur are ignored, with every schema. Nothing throws. Which line the form logs is decided by the first part that names no field, the list path first, then the index, then the sub-field:
+
+- A list path that names no field, or a sub-field of a kind that is no path at all (`undefined`, `null`, a boolean, an object, a symbol): `useForm: a write needs a field path, so the write was ignored.`, as for a write with [an empty path](#setfieldvalue).
+- An index that is no whole number from 0 up (`-1`, which `findIndex` gives when nothing matches, `NaN`, `1.5`, `Infinity`, `undefined`, a string that isn't digits), or a number or bigint sub-field that is none: `useForm: an array helper's item index must be a whole number from 0 up, so the write was ignored.`
+
+Each is logged once per form, and each apart from the other, so the second shows even when the first already has.
 
 #### getFieldProps
 
@@ -1906,9 +1960,10 @@ type ValidationError = {
 };
 ```
 
-Validation error with field path (as array) and message. The `formatErrors`
-helper from `@railway-ts/pipelines/schema` joins these path arrays into
-string keys, using bracket notation for numeric segments
-(`["users", "0", "name"] → "users[0].name"`). `useForm` normalizes those
-keys to canonical dot form before storing them in `form.errors`, so what
-you read off the form is always `"users.0.name"`.
+Validation error with field path (as array) and message. `useForm` keys each
+error by its path's segments joined with dots, then normalized to canonical
+dot form: `["users", "0", "name"]` is read off the form as `"users.0.name"`,
+and so is `["users[0]", "name"]`. An error at path `[]` is at `"_root"`.
+(The `formatErrors` helper from `@railway-ts/pipelines/schema` writes
+bracket notation for numeric segments, `"users[0].name"`. The form doesn't
+use it.)

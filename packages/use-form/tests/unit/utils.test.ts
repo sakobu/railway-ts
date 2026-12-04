@@ -15,9 +15,11 @@ import {
   describesAny,
   deepMerge,
   deepEqual,
+  errorsByPath,
   isPromiseLike,
   own,
-  valuesAt,
+  inputAt,
+  inputsAt,
 } from '../../src/utils';
 
 // Shaped like a dayjs value: a date picker creates a new one on every pick
@@ -77,30 +79,172 @@ describe('getValueByPath', () => {
     expect(getValueByPath(obj, 'user.name')).toBeUndefined();
   });
 
-  test('handles empty path', () => {
+  test('a path that names no field reads as a field that isn’t there: no segment, or not a string', () => {
     const obj = { name: 'John' };
-    expect(getValueByPath<typeof obj, typeof obj>(obj, '')).toEqual(obj);
+
+    // A path that isn't a string only comes from untyped code
+    for (const path of ['', '.', undefined, null, 0, {}]) expect(getValueByPath(obj, path as never)).toBeUndefined();
+  });
+
+  test.each(['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'name.constructor', 'list.constructor'])(
+    'a key the values only inherit (%s) is not read',
+    (path) => {
+      expect(getValueByPath({ name: 'x', list: [1] }, path)).toBeUndefined();
+    },
+  );
+
+  test('an own key is read whatever kind of property it is, an own __proto__ included', () => {
+    const accessor = Object.defineProperty({}, 'a', { get: () => 'got', enumerable: true });
+    const parsed: Record<string, unknown> = JSON.parse('{"__proto__":{"x":1}}');
+
+    expect(getValueByPath(accessor, 'a')).toBe('got');
+    expect(getValueByPath(parsed, '__proto__.x')).toBe(1);
+  });
+
+  test('a value an object inherits reads as missing, and the value itself reads as before', () => {
+    class Profile {
+      first = 'Ada';
+
+      get fullName() {
+        return `${this.first} Lovelace`;
+      }
+    }
+    const values = { p: new Profile(), when: new Date(0) };
+
+    expect(getValueByPath(values, 'p.fullName')).toBeUndefined();
+    expect(getValueByPath(values, 'when.getTime')).toBeUndefined();
+    expect(getValueByPath(values, 'p.first')).toBe('Ada');
+    expect(getValueByPath(values, 'p')).toBe(values.p);
+    expect(getValueByPath(values, 'when')).toBe(values.when);
+  });
+
+  test('an own key of a function the values hold is read as it was, and a key it only inherits reads as missing', () => {
+    const values = { fn: Object.assign(() => 'called', { extra: 'x' }) };
+
+    expect(getValueByPath(values, 'fn.extra')).toBe('x');
+    expect(getValueByPath(values, 'fn.call')).toBeUndefined();
+  });
+
+  test('a list index, the length of a list and a character of a string are read as they were', () => {
+    const values = { list: ['a', 'b'], text: 'abc' };
+
+    expect(getValueByPath(values, 'list.1')).toBe('b');
+    expect(getValueByPath(values, 'list.length')).toBe(2);
+    expect(getValueByPath(values, 'text.0')).toBe('a');
+    expect(getValueByPath(values, 'text.length')).toBe(3);
   });
 });
 
-test('valuesAt reads each path, keyed by the path as given, and keeps a __proto__ path an own key', () => {
-  expect(valuesAt({ address: { city: 'Oslo' }, name: 'x' }, ['address.city', 'name', 'age'])).toEqual({
+test('inputsAt reads each path, keyed by the path as given, and keeps a __proto__ path an own key', () => {
+  expect(inputsAt({ address: { city: 'Oslo' }, name: 'x' }, ['address.city', 'name', 'age'])).toEqual({
     'address.city': 'Oslo',
     name: 'x',
     age: undefined,
   });
-  const read = valuesAt(Object.fromEntries([['__proto__', 'x']]), ['__proto__']);
+  const read = inputsAt(Object.fromEntries([['__proto__', 'x']]), ['__proto__']);
   expect(Object.entries(read)).toEqual([['__proto__', 'x']]);
   expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
 });
 
+test('a field validator’s input at a path with no segment is the whole of the values, where the reader finds none', () => {
+  const values = { name: 'x' };
+
+  for (const path of ['', '.']) {
+    expect(inputAt(values, path)).toBe(values);
+    expect(inputsAt(values, [path])).toEqual({ [path]: values });
+    expect(getValueByPath(values, path)).toBeUndefined();
+  }
+});
+
 describe('setValueByPath', () => {
-  test('clones an array root without mutating it', () => {
-    const root = [{ name: 'Ann' }, { name: 'Bob' }];
-    const result: unknown = setValueByPath(root as unknown as Record<string, unknown>, '1.name', 'Cy');
-    expect(result).toEqual([{ name: 'Ann' }, { name: 'Cy' }]);
-    expect(result).not.toBe(root);
-    expect(root[1]!.name).toBe('Bob');
+  /** The values hold something other than the path's type says: a value of the wrong kind is the case. */
+  const setLoose = (obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> =>
+    setValueByPath(obj, path, value);
+
+  test('an all-digit segment is the key of a plain object, and an index of a list', () => {
+    expect(setValueByPath({ '42': '' }, '42', 'y')).toEqual({ '42': 'y' });
+    expect(setValueByPath({ a: { '42': '' } }, 'a.42', 'y')).toEqual({ a: { '42': 'y' } });
+    expect(setValueByPath({ '42': { qty: 1 } }, '42.qty', 2)).toEqual({ '42': { qty: 2 } });
+    expect(setValueByPath({ '42': [{ q: 1 }, { q: 2 }] }, '42.1.q', 9)).toEqual({ '42': [{ q: 1 }, { q: 9 }] });
+    expect(setValueByPath({ '42': { '7': ['a', 'b'] } }, '42.7[1]', 'z')).toEqual({ '42': { '7': ['a', 'z'] } });
+    expect(setValueByPath({ list: ['a', 'b'] }, 'list.1', 'z')).toEqual({ list: ['a', 'z'] });
+  });
+
+  test('a write through an all-digit key leaves the original untouched', () => {
+    const before = { '42': { qty: 1 } };
+    const after = setValueByPath(before, '42.qty', 2);
+    expect(before).toEqual({ '42': { qty: 1 } });
+    expect(after['42']).not.toBe(before['42']);
+  });
+
+  test('a container that is not there yet is made from the next segment, as before', () => {
+    expect(setValueByPath({}, 'a.0.name', 'x')).toEqual({ a: [{ name: 'x' }] });
+    expect(setValueByPath({}, 'a.name', 'x')).toEqual({ a: { name: 'x' } });
+  });
+
+  test('a non-digit segment under a list is still dropped', () => {
+    const result = setValueByPath({ list: ['a'] }, 'list.first', 'z');
+    expect(result).toEqual({ list: ['a'] });
+    expect(Object.keys(result.list)).toEqual(['0']);
+  });
+
+  test('below a value that is neither a list nor a plain object, an all-digit segment writes nothing', () => {
+    expect(setLoose({ when: new Date(0) }, 'when.0', 'V')).toEqual({ when: {} });
+    expect(setLoose({ tags: '' }, 'tags.0', 'V')).toEqual({ tags: {} });
+    expect(setLoose({ tags: 'ab' }, 'tags.0', 'V')).toEqual({ tags: { '0': 'a', '1': 'b' } });
+    expect(setLoose({ n: 5 }, 'n.0.x', 'V')).toEqual({ n: {} });
+  });
+
+  test('below such a value, a segment that is not all digits is written as before', () => {
+    expect(setLoose({ tags: 'ab' }, 'tags.x', 'V')).toEqual({ tags: { '0': 'a', '1': 'b', x: 'V' } });
+    expect(setLoose({ when: new Date(0) }, 'when.x', 'V')).toEqual({ when: { x: 'V' } });
+  });
+
+  test.each(['__proto__', '__proto__.city', 'a.__proto__.b'])(
+    '%s is written as an own key, and no prototype changes',
+    (path) => {
+      const given = { a: { keep: 1 } };
+      const result = setValueByPath(given, path, 'Oslo');
+
+      expect(Object.hasOwn(result, '__proto__') || Object.hasOwn(result.a, '__proto__')).toBe(true);
+      expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(result.a)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(given)).toBe(Object.prototype);
+      expect(Object.hasOwn(Object.prototype, 'city')).toBe(false);
+      expect(Object.hasOwn(Object.prototype, 'b')).toBe(false);
+      expect(given).toEqual({ a: { keep: 1 } });
+    },
+  );
+
+  test('a __proto__ key the values hold is read as an own key, so a write below it keeps its siblings', () => {
+    const given: Record<string, unknown> = JSON.parse('{"__proto__":{"city":"Bergen","zip":"1"}}');
+    const result = setValueByPath(given, '__proto__.city', 'Oslo');
+
+    expect(Object.getOwnPropertyDescriptor(result, '__proto__')?.value).toEqual({ city: 'Oslo', zip: '1' });
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  });
+
+  test('a key that is only inherited is not read: the container is made anew, from the next segment', () => {
+    const result = setValueByPath({}, 'constructor.0', 'x');
+
+    expect(Object.getOwnPropertyDescriptor(result, 'constructor')?.value).toEqual(['x']);
+  });
+
+  test('an own accessor is read, so a write next to it keeps its siblings', () => {
+    const given = Object.defineProperty({ name: 'x' }, 'address', {
+      get: () => ({ city: 'Oslo', zip: '0150' }),
+      enumerable: true,
+      configurable: true,
+    });
+    const result = setLoose(given, 'address.city', 'Bergen');
+
+    expect(result).toEqual({ name: 'x', address: { city: 'Bergen', zip: '0150' } });
+  });
+
+  test('an all-digit segment under a list is the index, not a key: list.007 writes index 7', () => {
+    const result = setLoose({ list: [] }, 'list.007', 'x');
+
+    expect(Object.keys(Array.isArray(result.list) ? result.list : {})).toEqual(['7']);
   });
 
   test('sets top-level property', () => {
@@ -166,12 +310,11 @@ describe('setValueByPath', () => {
     });
   });
 
-  test('handles empty path by replacing entire object', () => {
+  test.each(['', '.'])('an empty path (%p) writes nothing and gives the object back', (path) => {
     const obj = { name: 'John' };
-    const result = setValueByPath(obj, '', { age: 30 }) as unknown as {
-      age: number;
-    };
-    expect(result).toEqual({ age: 30 });
+
+    expect(setValueByPath(obj, path, { age: 30 })).toBe(obj);
+    expect(obj).toEqual({ name: 'John' });
   });
 
   test('maintains immutability at all levels', () => {
@@ -190,6 +333,82 @@ describe('setValueByPath', () => {
     expect(result.level1.level2).not.toBe(obj.level1.level2);
     expect(obj.level1.level2.level3).toBe('value');
     expect(result.level1.level2.level3).toBe('new value');
+  });
+
+  describe('with what the schema says each parent is', () => {
+    type Priced = { name?: string; prices?: Record<string, number> | null };
+    type Listed = { name?: string; items?: Array<{ name: string }> };
+    type Nested = { a?: unknown };
+
+    test('a missing parent it says is an object is created as one, and an all-digit segment is its key', () => {
+      const given: Priced = { name: 'x' };
+
+      const result = setValueByPath(given, 'prices.101', 5, ['object']);
+
+      expect(result).toEqual({ name: 'x', prices: { '101': 5 } });
+      expect(Array.isArray(result.prices)).toBe(false);
+    });
+
+    test('a parent that is null is created the same way', () => {
+      const priced: Priced = { prices: null };
+      const listed: { items?: Array<{ name: string }> | null } = { items: null };
+
+      const object = setValueByPath(priced, 'prices.101', 5, ['object']);
+      // A null that were copied would give an object here: it is created as the list it is said to be
+      const list = setValueByPath(listed, 'items.0.name', 'x', ['list', 'object']);
+      // Where nothing is said, it is created from the next segment, as a missing parent is
+      const unsaid = setValueByPath(listed, 'items.0.name', 'x');
+
+      expect(object).toEqual({ prices: { '101': 5 } });
+      expect(Array.isArray(object.prices)).toBe(false);
+      expect(list).toEqual({ items: [{ name: 'x' }] });
+      expect(Array.isArray(list.items)).toBe(true);
+      expect(Array.isArray(unsaid.items)).toBe(true);
+    });
+
+    test('a missing parent it says is a list is a list, as before', () => {
+      const given: Listed = {};
+
+      const result = setValueByPath(given, 'items.0.name', 'x', ['list', 'object']);
+
+      expect(result).toEqual({ items: [{ name: 'x' }] });
+      expect(Array.isArray(result.items)).toBe(true);
+    });
+
+    test('a missing parent it says is a list, with a segment that is no index, gets nothing below it', () => {
+      const given: Listed = Object.freeze({ name: 'x' });
+
+      const result = setValueByPath(given, 'items.name', 'y', ['list']);
+
+      expect(result).toEqual({ name: 'x', items: [] });
+      expect(Object.keys(result.items ?? { missing: true })).toEqual([]);
+      expect(given).toEqual({ name: 'x' });
+    });
+
+    test('where it doesn’t say, the parent comes from the next segment, as before', () => {
+      const given: Nested = {};
+
+      expect(setValueByPath(given, 'a.0.name', 'x', [undefined, undefined])).toEqual({ a: [{ name: 'x' }] });
+      expect(setValueByPath(given, 'a.name', 'x', [undefined])).toEqual({ a: { name: 'x' } });
+      expect(setValueByPath(given, 'a.1', 'x', [])).toEqual({ a: [undefined, 'x'] });
+      // It says what the first parent is and not the second: the second comes from its next segment
+      expect(setValueByPath(given, 'a.5.1', 'x', ['object'])).toEqual({ a: { '5': [undefined, 'x'] } });
+    });
+
+    test('a parent that is in the values is left as it is, whatever it says', () => {
+      const tagged: { tags: Record<string, string> } = { tags: { '0': 'a' } };
+
+      expect(setValueByPath({ prices: [1] }, 'prices.1', 5, ['object'])).toEqual({ prices: [1, 5] });
+      expect(setValueByPath(tagged, 'tags.0', 'b', ['list'])).toEqual({ tags: { '0': 'b' } });
+      expect(setValueByPath(tagged, 'tags.x', 'b', ['list'])).toEqual({ tags: { '0': 'a', x: 'b' } });
+    });
+
+    test('two missing parents in a row are each created as it says', () => {
+      const given: Nested = {};
+
+      expect(setValueByPath(given, 'a.5.7', 'x', ['object', 'object'])).toEqual({ a: { '5': { '7': 'x' } } });
+      expect(setValueByPath(given, 'a.5.0', 'x', ['object', 'list'])).toEqual({ a: { '5': ['x'] } });
+    });
   });
 });
 
@@ -362,6 +581,20 @@ describe('collectFieldPaths', () => {
 });
 
 describe('deepMerge', () => {
+  test('merges into what the target holds as its own key only, as setValueByPath writes', () => {
+    class Profile {
+      name = 'a';
+
+      get meta() {
+        return { inherited: true };
+      }
+    }
+
+    expect<unknown>(deepMerge({ p: new Profile() }, { p: { meta: { x: 1 } } })).toEqual({
+      p: { name: 'a', meta: { x: 1 } },
+    });
+  });
+
   test('shallow keys merge normally', () => {
     const target: Record<string, unknown> = { a: 1, b: 2 };
     const source = { b: 3, c: 4 };
@@ -830,5 +1063,56 @@ describe('isPromiseLike', () => {
     expect(isPromiseLike(null)).toBe(false);
     expect(isPromiseLike({ ok: true, value: 'a' })).toBe(false);
     expect(isPromiseLike({ then: 'a' })).toBe(false);
+  });
+});
+
+describe('errorsByPath', () => {
+  test('keys an error by its path joined with dots', () => {
+    expect(
+      errorsByPath([
+        { path: ['name'], message: 'A' },
+        { path: ['address', 'city'], message: 'B' },
+        { path: ['items', '0', 'label'], message: 'C' },
+      ]),
+    ).toEqual({ name: 'A', 'address.city': 'B', 'items.0.label': 'C' });
+  });
+
+  test('normalizes bracket notation inside a segment, as every path is', () => {
+    expect(
+      errorsByPath([
+        { path: ['addresses[0]', 'city'], message: 'A' },
+        { path: ['items[0].name'], message: 'B' },
+        { path: ['r1[0]'], message: 'C' },
+      ]),
+    ).toEqual({ 'addresses.0.city': 'A', 'items.0.name': 'B', 'r1.0': 'C' });
+  });
+
+  test('an error at path [] goes to the root key', () => {
+    expect(errorsByPath([{ path: [], message: 'Whole form' }])).toEqual({ [ROOT_ERROR_KEY]: 'Whole form' });
+  });
+
+  test('a top-level key that is all digits gets no leading dot', () => {
+    expect(errorsByPath([{ path: ['42', 'qty'], message: 'A' }])).toEqual({ '42.qty': 'A' });
+    expect(errorsByPath([{ path: ['42'], message: 'B' }])).toEqual({ '42': 'B' });
+  });
+
+  test('the later of two errors at one path wins', () => {
+    expect(
+      errorsByPath([
+        { path: ['name'], message: 'First' },
+        { path: ['name'], message: 'Second' },
+      ]),
+    ).toEqual({ name: 'Second' });
+  });
+
+  test('a path named __proto__ stays an own key', () => {
+    const errors = errorsByPath([{ path: ['__proto__'], message: 'A' }]);
+
+    expect(Object.hasOwn(errors, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(errors)).toBe(Object.prototype);
+  });
+
+  test('no errors give an empty record', () => {
+    expect(errorsByPath([])).toEqual({});
   });
 });

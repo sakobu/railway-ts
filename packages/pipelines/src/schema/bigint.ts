@@ -1,5 +1,7 @@
 import { err, ok } from '../result';
 
+import { VALUE, mark } from './parts';
+
 import type { Validator } from './core';
 
 /**
@@ -14,10 +16,10 @@ import type { Validator } from './core';
  * @returns A validator that checks if the value is a bigint
  */
 export function bigint(message: string = 'Must be a bigint'): Validator<unknown, bigint> {
-  return (value, path = []) => {
+  return mark((value, path = []) => {
     if (typeof value !== 'bigint') {
       return err([{ path, message }]);
     }
     return ok(value);
-  };
+  }, VALUE);
 }

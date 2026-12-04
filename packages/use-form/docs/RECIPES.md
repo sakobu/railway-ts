@@ -601,7 +601,7 @@ Error paths are handled automatically: `object()` constructs the field path (e.g
 
 **Problem:** You want the form to submit automatically when values change -- for search boxes or filter panels.
 
-**Solution:** the `autoSave` option submits the form after a debounce delay, once it's valid. For manual control, `useDebounce` wraps any callback.
+**Solution:** the `autoSave` option submits the form after a debounce delay, once it's valid. While it is on, `getFieldError` shows every error as soon as it exists, so the person can see why a save is waiting. For manual control, `useDebounce` wraps any callback.
 
 | Tool                                         | Use case                | How it works                                                                                   |
 | -------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------- |
@@ -1249,7 +1249,7 @@ function ValibotForm() {
 | Feature                | @railway-ts/pipelines         | Zod                        | Valibot                  |
 | ---------------------- | ----------------------------- | -------------------------- | ------------------------ |
 | Error accumulation     | All errors in one pass        | First error per field      | All errors in one pass   |
-| Bundle size            | ~4 KB                         | ~13 KB                     | ~7 KB                    |
+| Bundle size            | ~5 KB                         | ~13 KB                     | ~7 KB                    |
 | Cross-field validation | `refineAt` (targeted)         | `.refine` / `.superRefine` | `v.forward` + `v.custom` |
 | Async validation       | `chainAsync`, `refineAtAsync` | `.refine` with async       | `v.pipeAsync`            |
 | Result type            | Native `Result<T, E>`         | Throws or `.safeParse`     | Throws or `.safeParse`   |

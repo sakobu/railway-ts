@@ -12,16 +12,7 @@ import {
   startSchemaCheck,
   syncValidators,
 } from './formChecks';
-import {
-  deepEqual,
-  deepMerge,
-  getValueByPath,
-  normalizePath,
-  normalizePathKeys,
-  outdatedBy,
-  setValueByPath,
-  withoutPaths,
-} from './utils';
+import { deepEqual, deepMerge, getValueByPath, normalizePath, outdatedBy, setValueByPath, withoutPaths } from './utils';
 
 import type { ChecksState, FieldPath, FormAction, FormState, ResetKey } from './types';
 
@@ -192,14 +183,17 @@ const withoutErrorsChanged = <TValues extends Record<string, unknown>>(
   return { ...state, clientErrors: sharedWhenEmpty(clientErrors), serverErrors: sharedWhenEmpty(serverErrors) };
 };
 
-/** The touched map with each of `fields` marked touched, by normalized path. */
-const withTouched = (touched: Record<FieldPath, boolean>, fields: readonly FieldPath[]): Record<FieldPath, boolean> => {
-  const marked: Record<FieldPath, boolean> = {};
-  fields.forEach((path) => {
-    marked[normalizePath(path)] = true;
-  });
-  return { ...touched, ...marked };
-};
+/**
+ * The touched map with each of `fields` marked touched, by normalized path. Built from entries, so a path named
+ * `__proto__` stays an own key.
+ */
+const withTouched = (
+  touched: Record<FieldPath, boolean>,
+  fields: readonly FieldPath[],
+): Record<FieldPath, boolean> => ({
+  ...touched,
+  ...Object.fromEntries(fields.map((path) => [normalizePath(path), true])),
+});
 
 /** Sets the checks. Checks a rule left unchanged keep the state itself, so the store skips notifying. */
 const withChecks = <TValues extends Record<string, unknown>>(
@@ -217,7 +211,7 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'SET_FIELD_VALUE': {
       if (getValueByPath(state.values, action.field) === action.value) return state;
 
-      return withEdit(state, setValueByPath(state.values, action.field, action.value));
+      return withEdit(state, setValueByPath(state.values, action.field, action.value, action.parents));
     }
 
     case 'SET_VALUES':
@@ -234,10 +228,11 @@ const reduce = <TValues extends Record<string, unknown>>(
 
     case 'SET_SERVER_ERRORS': {
       const { submitError: _submitError, ...rest } = state;
-      const errors = normalizePathKeys(action.errors);
       // Errors of values the form may no longer hold land only where the values still match, as a schema check's do
       const landed =
-        action.describes === undefined ? errors : withoutOutdated(errors, outdatedBy(action.describes, state.values));
+        action.describes === undefined
+          ? action.errors
+          : withoutOutdated(action.errors, outdatedBy(action.describes, state.values));
       return {
         ...rest,
         serverErrors: landed,
@@ -285,7 +280,7 @@ const reduce = <TValues extends Record<string, unknown>>(
       const { values, passed, errors } = action.answer;
       // Its errors describe the values it checked: those at the paths edited since it started no longer apply
       const landed = withoutOutdated(errors, outdatedBy(values, state.values));
-      return { ...ended, clientErrors: sharedWhenEmpty(normalizePathKeys(landed)), verdict: { values, passed } };
+      return { ...ended, clientErrors: sharedWhenEmpty(landed), verdict: { values, passed } };
     }
 
     case 'SUBMISSION_WENT_OUT':
@@ -452,7 +447,7 @@ const reduce = <TValues extends Record<string, unknown>>(
  * });
  *
  * @example
- * // Marking all fields as touched on submit
+ * // Marking touched what a submit marks: the fields the values hold, and the paths of the schema and server errors
  * dispatch({
  *   type: "MARK_ALL_TOUCHED",
  *   fields: ["name", "email", "password"]

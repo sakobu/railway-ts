@@ -1,5 +1,7 @@
 import { err, isOk, type Result } from '../result';
 
+import { mark, markSkipping } from './parts';
+
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
 /** Options for {@link union}. */
@@ -99,7 +101,7 @@ export function union<I, O>(
     );
   };
 
-  return (value, parentPath = []) => {
+  const run: MaybeAsyncValidator<I, O> = (value, parentPath = []) => {
     if (validators.length === 0) {
       return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
     }
@@ -136,11 +138,18 @@ export function union<I, O>(
     // Every validator failed
     return buildError(allErrors);
   };
+  return mark(run, { kind: 'union', members: validators });
 }
 
 /**
  * Create a discriminated union validator that selects the validator based on
  * a discriminant field's value.
+ *
+ * The map is read as `object` reads its record: once as the union is built, and again each time it runs. A getter in
+ * the map is read only when the union is used, never as it is built, so a variant can name the union through one. A
+ * key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with
+ * `fallbackMessage`, and it is not among the variants the union says it has (`partsOf`), unless the key is a getter,
+ * which is always said.
  *
  * @example
  * const validate = discriminatedUnion('type', {
@@ -170,7 +179,7 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   validatorMap: M,
   fallbackMessage: string = `Invalid discriminant value for '${discriminantField}'`,
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
-  return (value, parentPath = []) => {
+  const run: MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> = (value, parentPath = []) => {
     // Ensure value is an object
     if (value === null || typeof value !== 'object') {
       return err([{ path: parentPath, message: 'Expected an object' }]);
@@ -214,4 +223,5 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
     }
     return result as Result<ValidatorMapOutput<M>, ValidationError[]>;
   };
+  return markSkipping(run, { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap });
 }

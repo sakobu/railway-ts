@@ -1,6 +1,7 @@
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
+import { VALUE, mark, withParts } from './parts';
 import { string } from './string';
 import { chain } from './utils';
 
@@ -20,7 +21,7 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 export function array<I, O>(itemValidator: Validator<I, O>): Validator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]> {
-  return (value, parentPath = []) => {
+  const run: MaybeAsyncValidator<unknown, O[]> = (value, parentPath = []) => {
     if (!Array.isArray(value)) {
       return err([{ path: parentPath, message: 'Expected an array' }]);
     }
@@ -68,6 +69,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
     if (allErrors.length > 0) return err(allErrors);
     return ok(validatedItems);
   };
+  return mark(run, { kind: 'array', item: itemValidator });
 }
 
 /**
@@ -215,10 +217,12 @@ export function stringEnum<T extends string>(
   allowedValues: T[],
   message: string = `Value must be one of: ${allowedValues.join(', ')}`,
 ): Validator<unknown, T> {
-  return chain(string('Value must be a string'), (value: string, path = []) => {
+  const built = chain(string('Value must be a string'), (value: string, path = []) => {
     if (!allowedValues.includes(value as T)) {
       return err([{ path, message }]);
     }
     return ok(value as T);
   });
+  // The chain says it is a chain. stringEnum checks one value, and says so on a validator of its own.
+  return withParts(built, VALUE);
 }
