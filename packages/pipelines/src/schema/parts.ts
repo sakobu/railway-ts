@@ -139,7 +139,7 @@ const tried = (record: object, key: PropertyKey): unknown => {
  * So what is said below such a key is not fixed when the schema is built, and it can lead back to the schema.
  */
 const standIn = (record: object, key: PropertyKey): FieldPart =>
-  Object.defineProperty<FieldPart>(
+  Object.defineProperty(
     // The path is read from the rest, as in withParts: a length of 1, and the value and the path handed on
     (value, ...[path]) => {
       const entry: unknown = Reflect.get(record, key);
@@ -474,7 +474,7 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O> {
   // The path is read from the rest and not declared, so the function has a length of 1, as every validator has. It
   // hands on the value and the path, and nothing that comes after them.
-  return marked((value: I, ...[path]: [path?: string[]]) => validator(value, path), parts, frozenRecord);
+  return marked((value, ...[path]) => validator(value, path), parts, frozenRecord);
 }
 
 /**
