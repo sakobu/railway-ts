@@ -23,7 +23,7 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * Called, that one runs the validator the getter gives then, and throws a `TypeError` while the getter gives none.
  * Asked what it says (`partsOf`), it says what the validator the getter gives then says, and nothing while the getter
  * throws or gives none. So what is said below a getter isn't fixed when the schema is built, and a schema that names
- * itself through one says parts that lead back to it: a walk over everything it says must note where it has been.
+ * itself through one says parts that lead back to it: a walk over everything it says needs a bound of its own.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
  * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
@@ -72,22 +72,22 @@ const isListOf = <T>(value: unknown): value is readonly T[] => Array.isArray(val
 const isRecordOf = <T>(value: unknown): value is Readonly<Record<string, T>> => isObject(value);
 
 /**
- * A frozen shallow copy of a list of validators, or nothing when an entry of the list is no validator. The list is read
+ * A frozen shallow copy of a list of validators, or `false` when an entry of the list is no validator. The list is read
  * as `union` reads it when it runs: the entry at each index from 0 up, each read once, and the length before each. No
  * method of the list is called, so a list with an iterator or an `entries` of its own is copied by its indexes. The
  * copy stops at the first entry that is no validator, a hole included, and no index after it is read: such a list says
  * nothing, however long it is. The validators are kept as they are.
  */
-const frozenList = <T>(list: readonly T[]): readonly T[] | undefined => {
+const frozenList = <T>(list: readonly T[]): readonly T[] | false => {
   const copy: unknown[] = [];
   for (let index = 0; index < list.length; index += 1) {
     const entry: unknown = Reflect.get(list, index);
-    if (!isPart(entry)) return undefined;
+    if (!isPart(entry)) return false;
     copy.push(entry);
   }
   // What an index holds is typed `any`, which the compiler doesn't check, so each entry was read as unknown, and the
   // copy is checked to be a list. It always is one.
-  return isListOf<T>(copy) ? Object.freeze(copy) : undefined;
+  return isListOf<T>(copy) && Object.freeze(copy);
 };
 
 /** How {@link frozen} copies a record of validators: {@link frozenRecord}, or {@link frozenRunRecord}. */
@@ -183,10 +183,11 @@ const frozenRunRecord = <T extends Part>(
 
 /**
  * The parts {@link bodyOf} read, frozen, with each list in them a frozen shallow copy, and each record the copy
- * `copyRecord` makes. `value` is always {@link VALUE}. Nothing when a list in them has an entry that is no validator
- * ({@link frozenList}); the entries of a record are checked on its copy, by {@link namesValidators}.
+ * `copyRecord` makes. `value` is always {@link VALUE}. `false` when a list in them has an entry that is no validator
+ * ({@link frozenList}); the entries of a record are checked on its copy, by {@link namesValidators}. A kind added to or
+ * taken from {@link SchemaParts} fails to compile here until it is covered.
  */
-const frozen = (parts: SchemaParts, copyRecord: RecordCopy): SchemaParts | undefined => {
+const frozen = (parts: SchemaParts, copyRecord: RecordCopy): SchemaParts | false => {
   switch (parts.kind) {
     case 'object': {
       return Object.freeze({ ...parts, fields: copyRecord(parts.fields) });
@@ -377,7 +378,7 @@ const marked = <V extends object>(validator: V, parts: SchemaParts, copyRecord: 
   const said = readParts(parts);
   if (said === undefined) return validator;
   const copy = frozen(said, copyRecord);
-  if (copy === undefined || !namesValidators(copy)) return validator;
+  if (copy === false || !namesValidators(copy)) return validator;
   return Object.defineProperty(validator, PARTS, { value: copy });
 };
 
