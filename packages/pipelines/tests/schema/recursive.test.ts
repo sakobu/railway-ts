@@ -298,11 +298,15 @@ describe('a getter in the record given to object() or discriminatedUnion() is no
       said?.('x', ['a']);
       // What comes after the path is not handed on
       if (said) Reflect.apply(said, undefined, ['x', ['a'], 'more']);
+      // As ['p', 'q'].map(said) calls it, with the index and the list: the index is handed on as it came, and the
+      // list is not
+      if (said) Reflect.apply(said, undefined, ['p', 0, ['p', 'q']]);
 
       expect(calls).toStrictEqual([
         ['x', undefined],
         ['x', ['a']],
         ['x', ['a']],
+        ['p', 0],
       ]);
     });
 

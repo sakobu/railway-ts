@@ -35,11 +35,14 @@ for (const file of jsFiles) {
   assert.ok(comments.length <= 1, `${file} has ${comments.length} sourceMappingURL comments`);
 }
 
-// No validator carries a name from the implementation, and each has a length of 1, so curry() runs it on one argument.
-// This is checked here and not in `bun test`: Bun's transpiler hides the name of a function that is assigned to a
-// `const` and used once, which is how a validator comes to have one.
+// No validator has a `name` from the implementation, and each has a length of 1, so curry() runs it on one argument.
+// This is checked here and not in `bun test`: a validator comes to have a name by being assigned to a `const`, and
+// Bun's transpiler inlines a `const` that is used once where it can, so the name goes with it.
+// It is `name` that is read, which is what a log or a snapshot of a schema shows. What a stack trace calls a
+// validator's frame is the engine's own guess from where the function is written, `mark.kind` or `markSkipping.kind`
+// under V8 for a combinator, and is not checked.
 const text = () => schema.string();
-const async = () => Promise.resolve(true);
+const holdsLater = () => Promise.resolve(true);
 // A call for every export of the schema entry that returns a validator
 const builds = {
   array: () => schema.array(text()),
@@ -94,9 +97,9 @@ const builds = {
   positive: () => schema.positive(),
   precision: () => schema.precision(2),
   refine: () => schema.refine(() => true, 'no'),
-  refineAsync: () => schema.refineAsync(async, 'no'),
+  refineAsync: () => schema.refineAsync(holdsLater, 'no'),
   refineAt: () => schema.refineAt('a', () => true, 'no'),
-  refineAtAsync: () => schema.refineAtAsync('a', async, 'no'),
+  refineAtAsync: () => schema.refineAtAsync('a', holdsLater, 'no'),
   required: () => schema.required(text()),
   string: () => schema.string(),
   stringEnum: () => schema.stringEnum(['a', 'b']),
@@ -109,7 +112,7 @@ const builds = {
   url: () => schema.url(),
   uuid: () => schema.uuid(),
   when: () => schema.when(() => true, schema.minLength(1)),
-  whenAsync: () => schema.whenAsync(async, schema.minLength(1)),
+  whenAsync: () => schema.whenAsync(() => true, schema.minLength(1)),
   withParts: () => schema.withParts(text(), { kind: 'value' }),
 };
 // The exports of the schema entry that return no validator
