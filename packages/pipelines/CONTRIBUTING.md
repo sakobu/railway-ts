@@ -119,10 +119,10 @@ What a validator says is read with `partsOf`, by `@railway-ts/use-form` among ot
 
 - A rule that is a step of a chain, like the one above, says nothing: `'nothing'` in the table.
 - A validator that checks one value on its own and accepts only a value that has nothing below it, as `string()` does, returns through `mark(run, VALUE)`: `'value'`. One that also accepts a list or an object, as `parseString()` does, returns unmarked, because the form refuses a write below a validator that says `value`.
-- A combinator returns through `mark(run, { kind, … })` with the validators it was given, as `array()` does. A new kind is a new member of `SchemaParts` in `src/schema/parts.ts`. The same file fails to compile until the kind is in three more places: `KINDS`, the kinds the package knows; `bodyOf`, which reads that kind's members from the parts given and returns `false` when one isn't what the kind must hold; and `frozen`, which makes the frozen copy a validator keeps. The form's reader, `packages/use-form/src/schemaFields.ts`, must handle it too.
+- A combinator returns through `mark(run, { kind, … })` with the validators it was given, as `array()` does. One that skips a falsy entry of its record when it runs, as `object()` and `discriminatedUnion()` do, returns through `markSkipping`, which leaves such an entry out of what is said. A new kind is a new member of `SchemaParts` in `src/schema/parts.ts`. The same file fails to compile until the kind is in four more places: `KINDS`, the kinds the package knows; `bodyOf`, which reads that kind's members from the parts given and returns `false` when one isn't what the kind must hold; `frozen`, which makes the frozen copy a validator keeps; and `namesValidators`, which checks that a list or a record of that kind holds validators only. The form's reader, `packages/use-form/src/schemaFields.ts`, must handle it too.
 - A combinator built from `chain`, `union` or the like returns `withParts(built, parts)`, a new validator around what those built. `stringEnum()` is the example.
 
-`mark` writes on the function it is given, so it is only for the function a combinator has just built, and isn't exported from the package. `withParts` is the public one: it returns a new validator.
+`mark` and `markSkipping` write on the function they are given, so they are only for the function a combinator has just built, and aren't exported from the package. `withParts` is the public one: it returns a new validator.
 
 ## Build System
 
