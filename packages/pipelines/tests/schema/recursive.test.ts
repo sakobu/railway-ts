@@ -317,6 +317,15 @@ describe('a getter in the record given to object() or discriminatedUnion() is no
       expect(Object.getOwnPropertySymbols({ ...said })).toEqual([]);
     });
 
+    test('what it says can’t be set by hand: the key it answers under can’t be defined again', () => {
+      const { said } = withLater(city);
+      const key = Symbol.for('@railway-ts/pipelines/parts');
+
+      expect(Reflect.defineProperty(said ?? {}, key, { value: { kind: 'value' } })).toBe(false);
+      expect(Reflect.set(said ?? {}, key, { kind: 'value' })).toBe(false);
+      expect(S.partsOf(said)).toBe(S.partsOf(city));
+    });
+
     test.each([
       ['undefined', undefined],
       ['null', null],
