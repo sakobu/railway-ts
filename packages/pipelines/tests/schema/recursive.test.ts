@@ -204,9 +204,9 @@ describe('a getter in the record given to object() or discriminatedUnion() is tr
   });
 
   describe('when it gives no validator then, its key is said with a validator that says nothing', () => {
-    /** An object whose one field is a getter that gives nothing until `later.nickname` is set. */
-    const withLater = () => {
-      const later: { nickname?: unknown; reads: number } = { reads: 0 };
+    /** An object whose one field is a getter that gives `first`, or nothing, until `later.nickname` is set. */
+    const withLater = (first?: unknown) => {
+      const later: { nickname?: unknown; reads: number } = { nickname: first, reads: 0 };
       const user = S.object({
         get nickname(): S.Validator<unknown, string> {
           later.reads += 1;
@@ -265,6 +265,25 @@ describe('a getter in the record given to object() or discriminatedUnion() is tr
       expect(() => said?.('Ada')).toThrow('The getter of nickname gives no validator');
     });
 
+    test.each([
+      ['null', null],
+      ['a number', 5],
+      ['an object', {}],
+      ['a string', 'text'],
+    ])(
+      'a getter that gives %s as the schema is built is said that way too, and the schema says its fields',
+      (_name, given) => {
+        const { later, user, said } = withLater(given);
+
+        expect(Object.keys(fieldsOf(user) ?? {})).toEqual(['nickname']);
+        expect(said).toBeInstanceOf(Function);
+        expect(S.partsOf(said)).toBeUndefined();
+
+        later.nickname = city;
+        expect(said?.('Paris')).toEqual(ok('Paris'));
+      },
+    );
+
     test('its key is said whatever it gives: also an entry the schema skips when it runs', () => {
       const { later, user } = withLater();
 
@@ -319,6 +338,28 @@ describe('a getter in the record given to object() or discriminatedUnion() is tr
     expect(reads).toEqual({ symbol: 1, unlisted: 0 });
     expect(Object.keys(fields ?? {})).toEqual(['city']);
     expect(fields?.['city']).toBe(city);
+  });
+
+  test('a getter under a symbol that throws or gives no validator as the schema is built costs the schema nothing: its fields are said', () => {
+    const hidden = Symbol('hidden');
+    const throwing = { city };
+    Object.defineProperty(throwing, hidden, {
+      get() {
+        throw new Error('boom');
+      },
+      enumerable: true,
+    });
+    const empty = { city };
+    Object.defineProperty(empty, hidden, { get: () => undefined, enumerable: true });
+
+    for (const record of [throwing, empty]) {
+      const fields = fieldsOf(S.object(record));
+
+      expect(Object.keys(fields ?? {})).toEqual(['city']);
+      expect(fields?.['city']).toBe(city);
+      // The symbol holds a validator that says nothing, as the key of any getter that gave none
+      expect(typeof Reflect.get(fields ?? {}, hidden)).toBe('function');
+    }
   });
 
   test('a key with a setter and no getter holds nothing, so it is left out as an entry the schema skips', () => {

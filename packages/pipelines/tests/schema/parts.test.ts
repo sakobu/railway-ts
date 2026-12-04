@@ -55,7 +55,7 @@ const notValidators: ReadonlyArray<readonly [string, unknown]> = [
   ['an object', {}],
 ];
 // Parts of each kind whose list or record holds, after its one validator, an entry that is no validator, or, in a
-// list, a hole
+// list, a hole; and those whose list holds such an entry before its one validator
 const withNoValidator = eachContainer.flatMap(([label, key, make]) => [
   ...notValidators.map(
     ([name, entry]) =>
@@ -64,6 +64,17 @@ const withNoValidator = eachContainer.flatMap(([label, key, make]) => [
         changedAt(make, key, (container) => Reflect.set(container, after(container), entry)),
       ] as const,
   ),
+  ...(Array.isArray(Reflect.get(make(), key))
+    ? notValidators.map(
+        ([name, entry]) =>
+          [
+            `${name} first in the ${key} of ${label}`,
+            changedAt(make, key, (list) => {
+              if (Array.isArray(list)) list.unshift(entry);
+            }),
+          ] as const,
+      )
+    : []),
   ...(Array.isArray(Reflect.get(make(), key))
     ? [[`a hole in the ${key} of ${label}`, changedAt(make, key, (list) => Reflect.set(list, 'length', 2))] as const]
     : []),
@@ -319,6 +330,29 @@ describe('partsOf', () => {
     },
   );
 
+  test.each(['__proto__', 'constructor', 'toString'])(
+    'a key named %s is held too in a record object() and discriminatedUnion() copy key by key: beside an entry they skip, and beside a getter',
+    (key) => {
+      const text = S.string();
+      const skipping: Record<string, S.Validator<unknown, string>> = { [key]: text, skipped: undefined as never };
+      const getting: Record<string, S.Validator<unknown, string>> = { [key]: text };
+      Object.defineProperty(getting, 'got', { get: () => text, enumerable: true });
+      const said = [
+        ['object(), beside a skipped entry', S.partsOf(S.object(skipping)), [key]],
+        ['discriminatedUnion(), beside a skipped entry', S.partsOf(S.discriminatedUnion('k', skipping)), [key]],
+        ['object(), beside a getter', S.partsOf(S.object(getting)), [key, 'got']],
+        ['discriminatedUnion(), beside a getter', S.partsOf(S.discriminatedUnion('k', getting)), [key, 'got']],
+      ] as const;
+
+      for (const [name, parts, keys] of said) {
+        const held = recordOf(parts) ?? {};
+        expect([name, Object.keys(held)]).toEqual([name, [...keys]]);
+        expect([name, Object.hasOwn(held, key)]).toEqual([name, true]);
+        expect([name, held[key]]).toEqual([name, text]);
+      }
+    },
+  );
+
   test('every validator that says value says one shared frozen object', () => {
     const value = S.partsOf(S.string());
 
@@ -438,6 +472,21 @@ describe('saying what a validator is freezes nothing but the copy of its parts',
     ...combinators.map(
       ([place, _name, build]) => [`a function of the caller’s given as ${place}`, givenTo(build)] as const,
     ),
+    [
+      'a function of the caller’s given as a field of object(), beside an entry it skips',
+      givenTo((given) => S.object({ a: given, skipped: undefined as never })),
+    ],
+    [
+      'a function of the caller’s given as a variant of discriminatedUnion(), beside a getter that gives it',
+      givenTo((given) =>
+        S.discriminatedUnion('k', {
+          a: given,
+          get b() {
+            return given;
+          },
+        }),
+      ),
+    ],
     ...placesInParts.map(
       ([place, key, make]) =>
         [
@@ -925,6 +974,18 @@ describe('a list is said by its indexes, and no method of it is called', () => {
     const noticed = noting(holes);
     expect(S.partsOf(S.union(noticed.noted))).toBeUndefined();
     expect(noticed.read).toEqual(['length', '0']);
+  });
+
+  test('the items of a tuple and the steps of a chain are read the same way: up to that entry, and no index twice', () => {
+    const items = noting<unknown>([text, 5, count]);
+    expect(S.partsOf(S.tuple(items.noted as never))).toBeUndefined();
+    expect(items.read).toEqual(['length', '0', 'length', '1']);
+
+    // chain() makes a list of its own, so the steps are given through withParts
+    const steps = noting<unknown>([text, 5, count]);
+    const run = (value: unknown) => text(value);
+    expect(S.partsOf(S.withParts(run, { kind: 'chain', steps: steps.noted as never }))).toBeUndefined();
+    expect(steps.read).toEqual(['length', '0', 'length', '1']);
   });
 });
 
