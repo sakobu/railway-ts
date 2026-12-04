@@ -121,12 +121,15 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing.
  *
  * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
- * output doesn't, and it is not among the fields the schema says it has (`partsOf`). The types reject such an entry,
- * but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
+ * output doesn't, and it is not among the fields the schema says it has (`partsOf`), unless the key is a getter, which
+ * is always said. The types reject such an entry, but for an `undefined` one under an optional key when
+ * `exactOptionalPropertyTypes` is off.
  *
  * The record is read once as the schema is built, to record what it holds (`partsOf`), and again each time the schema
- * runs. A getter in the record is run only when the schema runs, so a schema can name itself through one, or through a
- * field that is a function of your own. Either way the schema says it has that field, and nothing below it.
+ * runs. A getter in the record is tried once as the schema is built, and one that throws then doesn't stop it. So a
+ * schema can name itself through a getter, which throws while the schema isn't there yet, or through a field that is a
+ * function of your own. Either way the schema says it has that field, and nothing below it. A getter that gives a
+ * validator as the schema is built is said like any other field.
  *
  * @example
  * const userSchema = object({
@@ -136,7 +139,7 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * userSchema({ name: 'John', age: 25 }); // ok({ name: "John", age: 25 })
  *
  * @example
- * // A schema that names itself: the field is a getter, which runs only when the schema does
+ * // A schema that names itself: the field is a getter, which gives the schema once the schema is there
  * const category: Validator<unknown, Category> = object({
  *   name: required(string()),
  *   get children(): Validator<unknown, Category[]> {

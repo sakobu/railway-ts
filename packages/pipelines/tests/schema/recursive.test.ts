@@ -35,7 +35,7 @@ describe('a schema that names itself', () => {
 
     const fields = fieldsOf(node);
     expect(Object.keys(fields ?? {})).toEqual(['value', 'children']);
-    // The getter isn't run as the schema is built, so nothing is said below its key
+    // Tried as the schema is built, the getter throws: the schema isn't there yet. So nothing is said below its key
     expect(S.partsOf(fields?.['children'])).toBeUndefined();
   });
 
@@ -69,7 +69,7 @@ describe('a schema that names itself', () => {
     const variants = variantsOf(tree);
     expect(Object.keys(variants ?? {})).toEqual(['leaf', 'branch']);
     expect(variants?.['leaf']).toBe(leaf);
-    // The getter isn't run as the union is built, so nothing is said below its key
+    // Tried as the union is built, the getter throws: the union isn't there yet. So nothing is said below its key
     expect(S.partsOf(variants?.['branch'])).toBeUndefined();
   });
 
@@ -122,13 +122,14 @@ describe('a schema that names itself', () => {
 
     expect(tree(branched)).toEqual(ok(branched));
     expect(Object.keys(variantsOf(tree) ?? {})).toEqual(['leaf', 'branch']);
+    expect(S.partsOf(variantsOf(tree)?.['branch'])).toBeUndefined();
   });
 });
 
-describe('a getter in the record given to object() or discriminatedUnion()', () => {
+describe('a getter in the record given to object() or discriminatedUnion() is tried once as the schema is built', () => {
   const city = S.required(S.string());
 
-  test('is not run as the schema is built or asked what it says, and is run once each time the schema runs', () => {
+  test('it is read once as the schema is built, not when the schema is asked what it says, and once each time the schema runs', () => {
     let reads = 0;
     const address = S.object({
       get city() {
@@ -137,17 +138,17 @@ describe('a getter in the record given to object() or discriminatedUnion()', () 
       },
     });
 
-    expect(reads).toBe(0);
+    expect(reads).toBe(1);
     expect(Object.keys(fieldsOf(address) ?? {})).toEqual(['city']);
-    expect(reads).toBe(0);
+    expect(reads).toBe(1);
 
     expect(address({ city: 'Paris' })).toEqual(ok({ city: 'Paris' }));
-    expect(reads).toBe(1);
-    expect(address({ city: 'Rome' })).toEqual(ok({ city: 'Rome' }));
     expect(reads).toBe(2);
+    expect(address({ city: 'Rome' })).toEqual(ok({ city: 'Rome' }));
+    expect(reads).toBe(3);
   });
 
-  test('a getter of a discriminated union’s map is not run as the union is built, and is run when its variant is checked', () => {
+  test('a getter of a discriminated union’s map is read once as the union is built, and when its variant is checked', () => {
     let reads = 0;
     const circle = S.object({ kind: S.required(S.literal('circle' as const)) });
     const shape = S.discriminatedUnion('kind', {
@@ -157,115 +158,215 @@ describe('a getter in the record given to object() or discriminatedUnion()', () 
       },
     });
 
-    expect(reads).toBe(0);
-    expect(Object.keys(variantsOf(shape) ?? {})).toEqual(['circle']);
-    expect(reads).toBe(0);
+    expect(reads).toBe(1);
+    expect(variantsOf(shape)?.['circle']).toBe(circle);
+    expect(reads).toBe(1);
 
     expect(shape({ kind: 'circle' })).toEqual(ok({ kind: 'circle' }));
-    expect(reads).toBe(1);
-  });
-
-  test('its key is said with a validator that runs what the getter gives when it is called, with the path it is given', () => {
-    let reads = 0;
-    const address = S.object({
-      get city() {
-        reads += 1;
-        return city;
-      },
-    });
-    const said = fieldsOf(address)?.['city'];
-
-    // It is a validator of its own, which says nothing, though the getter gives one that says it is required
-    expect(said).not.toBe(city);
-    expect(S.partsOf(said)).toBeUndefined();
-    expect(S.partsOf(city)?.kind).toBe('required');
-
-    expect(said?.('Paris')).toEqual(ok('Paris'));
-    expect(reads).toBe(1);
-    expect(said?.(undefined, ['address', 'city'])).toEqual(
-      err([{ path: ['address', 'city'], message: 'Field is required' }]),
-    );
     expect(reads).toBe(2);
   });
 
-  test('the validator said for a getter gives what an async validator gives: a promise', async () => {
-    const free = S.chainAsync(
-      S.string(),
-      S.refineAsync<string>((name) => Promise.resolve(name !== 'admin'), 'Taken'),
-    );
-    const account = S.object({
+  test('a validator it gives is said as for any key: a record whose keys are all getters says what the plain record says', () => {
+    // What a bundler makes of `import * as fields`: an object whose keys are getters
+    const plain = { name: S.required(S.string()), address: S.object({ city }) };
+    const bundled = {
       get name() {
-        return free;
+        return plain.name;
       },
-    });
+      get address() {
+        return plain.address;
+      },
+    };
 
-    const answer = fieldsOf(account)?.['name']?.('admin', ['name']);
+    const fields = fieldsOf(S.object(bundled));
 
-    expect(answer).toBeInstanceOf(Promise);
-    expect(await answer).toEqual(err([{ path: ['name'], message: 'Taken' }]));
+    expect(Object.keys(fields ?? {})).toEqual(['name', 'address']);
+    expect(fields?.['name']).toBe(plain.name);
+    expect(fields?.['address']).toBe(plain.address);
+    expect(fieldsOf(fields?.['address'])?.['city']).toBe(city);
   });
 
-  test('called while the getter gives no validator, the validator said for it throws a TypeError', () => {
-    const later: { nickname?: S.Validator<unknown, string> } = {};
-    const user = S.object({
+  test('it sees the record as `this`, as the schema is built and when the validator said for it is called', () => {
+    const seen: unknown[] = [];
+    let ready = false;
+    const record = {
       get nickname(): S.Validator<unknown, string> {
-        return later.nickname as never;
+        seen.push(this);
+        return (ready ? S.string() : undefined) as never;
       },
-    });
-    const said = fieldsOf(user)?.['nickname'];
+    };
+    const said = fieldsOf(S.object(record))?.['nickname'];
+    ready = true;
 
-    expect(() => said?.('Ada')).toThrow(new TypeError('The getter of nickname gives no validator'));
-
-    later.nickname = S.string();
     expect(said?.('Ada')).toEqual(ok('Ada'));
+    expect(seen).toHaveLength(2);
+    expect(seen.every((receiver) => receiver === record)).toBe(true);
   });
 
-  test('a getter is never left out: its key is said even when it gives an entry the schema skips', () => {
-    let reads = 0;
-    const user = S.object({
-      name: city,
-      get nickname(): never {
-        reads += 1;
-        return undefined as never;
-      },
+  describe('when it gives no validator then, its key is said with a validator that says nothing', () => {
+    /** An object whose one field is a getter that gives nothing until `later.nickname` is set. */
+    const withLater = () => {
+      const later: { nickname?: unknown; reads: number } = { reads: 0 };
+      const user = S.object({
+        get nickname(): S.Validator<unknown, string> {
+          later.reads += 1;
+          return later.nickname as never;
+        },
+      });
+      return { later, user, said: fieldsOf(user)?.['nickname'] };
+    };
+
+    test('it runs what the getter gives when it is called, with the path it is given, and reads the getter at each call', () => {
+      const { later, said } = withLater();
+      later.nickname = city;
+      expect(later.reads).toBe(1);
+
+      // It is a validator of its own, which says nothing, though the getter now gives one that says it is required
+      expect(said).not.toBe(city);
+      expect(S.partsOf(said)).toBeUndefined();
+
+      expect(said?.('Paris')).toEqual(ok('Paris'));
+      expect(later.reads).toBe(2);
+      expect(said?.(undefined, ['address', 'city'])).toEqual(
+        err([{ path: ['address', 'city'], message: 'Field is required' }]),
+      );
+      expect(later.reads).toBe(3);
+
+      // What the getter gives is read each time: another validator is run the next time
+      later.nickname = S.number();
+      expect(said?.(5)).toEqual(ok(5));
     });
 
-    expect(Object.keys(fieldsOf(user) ?? {})).toEqual(['name', 'nickname']);
-    expect(reads).toBe(0);
-    // Run, the schema reads the getter and skips what it gives
-    expect(user({ name: 'Ada', nickname: 'A' })).toEqual(ok({ name: 'Ada' }));
-    expect(reads).toBe(1);
+    test('it gives what an async validator gives: a promise', async () => {
+      const { later, said } = withLater();
+      later.nickname = S.chainAsync(
+        S.string(),
+        S.refineAsync<string>((name) => Promise.resolve(name !== 'admin'), 'Taken'),
+      );
+
+      const answer = said?.('admin', ['name']);
+
+      expect(answer).toBeInstanceOf(Promise);
+      expect(await answer).toEqual(err([{ path: ['name'], message: 'Taken' }]));
+    });
+
+    test.each([
+      ['undefined', undefined],
+      ['null', null],
+      ['a number', 5],
+      ['an object', {}],
+      ['a string', 'text'],
+    ])('called while the getter gives %s, it throws a TypeError that names the key', (_name, given) => {
+      const { later, said } = withLater();
+      later.nickname = given;
+
+      expect(said).toBeInstanceOf(Function);
+      expect(() => said?.('Ada')).toThrow(TypeError);
+      expect(() => said?.('Ada')).toThrow('The getter of nickname gives no validator');
+    });
+
+    test('its key is said whatever it gives: also an entry the schema skips when it runs', () => {
+      const { later, user } = withLater();
+
+      expect(Object.keys(fieldsOf(user) ?? {})).toEqual(['nickname']);
+      // Run, the schema reads the getter and skips what it gives
+      expect<unknown>(user({ nickname: 'A' })).toEqual(ok({}));
+      expect(later.reads).toBe(2);
+    });
   });
 
-  test('a getter that throws doesn’t stop the schema being built: its error reaches whoever runs the schema', () => {
+  test('when it throws then, the schema is built all the same, and its error reaches whoever runs the schema', () => {
     const boom = new Error('boom');
+    const name = S.required(S.string());
     const broken = S.object({
+      name,
       get city(): never {
         throw boom;
       },
     });
 
-    expect(Object.keys(fieldsOf(broken) ?? {})).toEqual(['city']);
-    expect(() => broken({ city: 'Paris' })).toThrow(boom);
+    const fields = fieldsOf(broken);
+    // The other fields are said as ever, and the getter's key with a validator that says nothing
+    expect(Object.keys(fields ?? {})).toEqual(['name', 'city']);
+    expect(fields?.['name']).toBe(name);
+    expect(S.partsOf(fields?.['city'])).toBeUndefined();
+
+    expect(() => broken({ name: 'Ada', city: 'Paris' })).toThrow(boom);
+    expect(() => fields?.['city']?.('Paris')).toThrow(boom);
   });
 
-  test('a getter under a symbol, or one the record doesn’t enumerate, is not run as the schema is built', () => {
-    let reads = 0;
-    const counted = {
+  test('a getter the record doesn’t enumerate is not run, and one under a symbol is tried as any other', () => {
+    const reads = { symbol: 0, unlisted: 0 };
+    const hidden = Symbol('hidden');
+    const record = { city };
+    Object.defineProperty(record, hidden, {
       get() {
-        reads += 1;
+        reads.symbol += 1;
         return city;
       },
-    };
+      enumerable: true,
+    });
+    Object.defineProperty(record, 'unlisted', {
+      get() {
+        reads.unlisted += 1;
+        return city;
+      },
+      enumerable: false,
+    });
+
+    const fields = fieldsOf(S.object(record));
+
+    expect(reads).toEqual({ symbol: 1, unlisted: 0 });
+    expect(Object.keys(fields ?? {})).toEqual(['city']);
+    expect(fields?.['city']).toBe(city);
+  });
+
+  test('a key with a setter and no getter holds nothing, so it is left out as an entry the schema skips', () => {
     const record = { city };
-    Object.defineProperty(record, Symbol('hidden'), { ...counted, enumerable: true });
-    Object.defineProperty(record, 'unlisted', { ...counted, enumerable: false });
+    Object.defineProperty(record, 'nickname', { set() {}, enumerable: true });
 
     const address = S.object(record);
 
-    expect(reads).toBe(0);
     expect(Object.keys(fieldsOf(address) ?? {})).toEqual(['city']);
-    expect(fieldsOf(address)?.['city']).toBe(city);
+    expect(address({ city: 'Paris' })).toEqual(ok({ city: 'Paris' }));
+  });
+
+  test('the fields said beside a getter are a frozen record with no prototype, as without one', () => {
+    const record = {
+      get nickname() {
+        return city;
+      },
+    };
+    Object.defineProperty(record, '__proto__', { value: city, enumerable: true });
+    const fields = fieldsOf(S.object(record));
+
+    expect(fields === undefined ? 'unread' : Object.getPrototypeOf(fields)).toBeNull();
+    expect(Object.isFrozen(fields)).toBe(true);
+    expect(Object.keys(fields ?? {})).toEqual(['nickname', '__proto__']);
+    expect(fields?.['__proto__']).toBe(city);
+  });
+
+  test('a key that is a symbol is no field: what it holds is kept as it is, beside a getter as without one', () => {
+    const five = Symbol('five');
+    const nothing = Symbol('nothing');
+    const hidden = { [five]: 5, [nothing]: undefined };
+    const alone = fieldsOf(S.object({ city, ...hidden } as never));
+    const beside = fieldsOf(
+      S.object({
+        city,
+        ...hidden,
+        get nickname() {
+          return city;
+        },
+      } as never),
+    );
+
+    expect(Object.keys(alone ?? {})).toEqual(['city']);
+    expect(Object.keys(beside ?? {})).toEqual(['city', 'nickname']);
+    for (const fields of [alone, beside]) {
+      expect(Object.getOwnPropertySymbols(fields ?? {})).toEqual([five, nothing]);
+      expect(Reflect.get(fields ?? {}, five)).toBe(5);
+    }
   });
 
   test('the record given keeps its getter: it is not replaced by what it gives', () => {
@@ -278,6 +379,48 @@ describe('a getter in the record given to object() or discriminatedUnion()', () 
 
     expect(typeof Object.getOwnPropertyDescriptor(record, 'city')?.get).toBe('function');
     expect(Object.isFrozen(record)).toBe(false);
+  });
+});
+
+describe('each entry of the record given to object() or discriminatedUnion() is read once as the schema is built', () => {
+  const name = S.required(S.string());
+
+  /** A record that counts how often each of its keys is read. */
+  const counting = <R extends object>(record: R) => {
+    const reads: Record<string, number> = {};
+    const counted = new Proxy(record, {
+      get(target, key, receiver) {
+        if (typeof key === 'string') reads[key] = (reads[key] ?? 0) + 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    return { counted, reads };
+  };
+
+  test('a record said as it is given', () => {
+    const { counted, reads } = counting({ name, email: name });
+
+    expect(Object.keys(fieldsOf(S.object(counted)) ?? {})).toEqual(['name', 'email']);
+    expect(reads).toEqual({ name: 1, email: 1 });
+
+    const circle = counting({ circle: S.object({ kind: S.required(S.literal('circle' as const)) }) });
+    expect(Object.keys(variantsOf(S.discriminatedUnion('kind', circle.counted)) ?? {})).toEqual(['circle']);
+    expect(circle.reads).toEqual({ circle: 1 });
+  });
+
+  test('a record with an entry the schema skips, and one with a getter', () => {
+    const skipping = counting({ name, nickname: undefined as never });
+    expect(Object.keys(fieldsOf(S.object(skipping.counted)) ?? {})).toEqual(['name']);
+    expect(skipping.reads).toEqual({ name: 1, nickname: 1 });
+
+    const getting = counting({
+      name,
+      get email() {
+        return name;
+      },
+    });
+    expect(Object.keys(fieldsOf(S.object(getting.counted)) ?? {})).toEqual(['name', 'email']);
+    expect(getting.reads).toEqual({ name: 1, email: 1 });
   });
 });
 
@@ -301,5 +444,19 @@ describe('a schema reads its record each time it runs, and says what the record 
 
     expect(schema({ name: 5 })).toEqual(ok({ name: 5 }));
     expect(fieldsOf(schema)?.['name']).toBe(name);
+  });
+
+  test('a getter that gives another validator each time is said as it gave the first, and run as it gives then', () => {
+    const first = S.required(S.string());
+    let given: S.Validator<unknown, unknown> = first;
+    const schema = S.object({
+      get name() {
+        return given;
+      },
+    });
+    given = S.required(S.number());
+
+    expect(schema({ name: 5 })).toEqual(ok({ name: 5 }));
+    expect(fieldsOf(schema)?.['name']).toBe(first);
   });
 });

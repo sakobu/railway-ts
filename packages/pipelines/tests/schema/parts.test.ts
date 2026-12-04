@@ -880,19 +880,120 @@ describe('a list is said by its indexes, and no method of it is called', () => {
     expect(membersOf(either)).toEqual([text, count]);
   });
 
-  test('each index is read once, from 0 up to the length', () => {
+  /** A list that notes each of its keys that is read, in order. */
+  const noting = <T>(list: T[]) => {
     const read: string[] = [];
-    const members = new Proxy(both(), {
-      get(list, key, receiver) {
+    const noted = new Proxy(list, {
+      get(target, key, receiver) {
         if (typeof key === 'string') read.push(key);
-        return Reflect.get(list, key, receiver);
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    return { noted, read };
+  };
+
+  test('each index is read once from 0 up, and the length before each, as union reads them when it runs', () => {
+    const { noted, read } = noting(both());
+
+    const either = S.union(noted);
+
+    expect(read).toEqual(['length', '0', 'length', '1', 'length']);
+    expect(membersOf(either)).toEqual([text, count]);
+  });
+
+  test('a list that grows as an index of it is read is said to its end, as union runs it', () => {
+    const members = both();
+    const growing = new Proxy(members, {
+      get(target, key, receiver) {
+        if (key === '0' && target.length === 2) target.push(text);
+        return Reflect.get(target, key, receiver) as unknown;
       },
     });
 
-    const either = S.union(members);
+    expect(membersOf(S.union(growing))).toEqual([text, count, text]);
+  });
 
-    expect(read).toEqual(['length', '0', '1']);
-    expect(membersOf(either)).toEqual([text, count]);
+  test('the copy stops at the first entry that is no validator: no index after it is read, and the list says nothing', () => {
+    const { noted, read } = noting<unknown>([text, 5, count]);
+
+    expect(S.partsOf(S.union(noted as never))).toBeUndefined();
+    expect(read).toEqual(['length', '0', 'length', '1']);
+
+    // So a list of holes says nothing however long it is
+    const holes: S.Validator<unknown, string>[] = [];
+    holes.length = 10_000_000;
+    const noticed = noting(holes);
+    expect(S.partsOf(S.union(noticed.noted))).toBeUndefined();
+    expect(noticed.read).toEqual(['length', '0']);
+  });
+});
+
+describe('a combinator that can’t read what it was given builds, as before, and says nothing', () => {
+  const text = S.string();
+  const boom = new Error('boom');
+  /** A trap that throws. */
+  const throwing = (): never => {
+    throw boom;
+  };
+
+  test('union() of a list whose getter at an index names the union builds and runs', () => {
+    const members: S.Validator<unknown, unknown>[] = [text];
+    Object.defineProperty(members, 1, { get: () => S.array(either), enumerable: true });
+    const either: S.Validator<unknown, unknown> = S.union(members);
+
+    expect(S.partsOf(either)).toBeUndefined();
+    expect(either('a')).toEqual(ok('a'));
+    expect(either(['a', ['b']])).toEqual(ok(['a', ['b']]));
+  });
+
+  test('tuple() of a list whose getter at an index names the tuple builds and runs', () => {
+    const items: S.Validator<unknown, unknown>[] = [text];
+    Object.defineProperty(items, 1, { get: () => S.optional(pair), enumerable: true });
+    const pair: S.Validator<unknown, unknown> = S.tuple(items as never);
+
+    expect(S.partsOf(pair)).toBeUndefined();
+    expect(pair(['a', ['b', undefined]])).toEqual(ok(['a', ['b', undefined]]));
+  });
+
+  test.each([
+    ['its keys are listed', { ownKeys: throwing }],
+    ['a key is described', { getOwnPropertyDescriptor: throwing }],
+    ['a key is read', { get: throwing }],
+  ])('object() and discriminatedUnion() of a record that throws when %s', (_name, traps) => {
+    const user = S.object(new Proxy({ name: text }, traps));
+    const shape = S.discriminatedUnion('kind', new Proxy({ circle: S.object({ kind: S.literal('circle') }) }, traps));
+
+    expect(S.partsOf(user)).toBeUndefined();
+    expect(S.partsOf(shape)).toBeUndefined();
+    // The error comes when the schema runs and reads its record again, which object() does in each of these ways
+    expect(() => user({ name: 'Ada' })).toThrow(boom);
+  });
+
+  test.each([
+    ['its length is read', (key: PropertyKey) => key === 'length'],
+    ['an index is read', (key: PropertyKey) => key === '0'],
+  ])('union(), tuple() and chain() of a list that throws when %s', (_name, isRefused) => {
+    const list = (): S.Validator<unknown, string>[] =>
+      new Proxy([text], {
+        get(target, key, receiver) {
+          if (isRefused(key)) throw boom;
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+
+    const either = S.union(list());
+    expect(S.partsOf(either)).toBeUndefined();
+    expect(S.partsOf(S.tuple(list() as never))).toBeUndefined();
+    expect(() => either('a')).toThrow(boom);
+  });
+
+  test('withParts lets the error out, as it names what you gave it', () => {
+    const run = (value: unknown) => text(value);
+    const fields = new Proxy({ name: text }, { ownKeys: throwing });
+    const members = new Proxy([text], { get: throwing });
+
+    expect(() => S.withParts(run, { kind: 'object', fields, strict: true })).toThrow(boom);
+    expect(() => S.withParts(run, { kind: 'union', members })).toThrow(boom);
   });
 });
 
