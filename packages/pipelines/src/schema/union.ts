@@ -146,10 +146,10 @@ export function union<I, O>(
  * a discriminant field's value.
  *
  * The map is read as `object` reads its record: once as the union is built, and again each time it runs. A getter in
- * the map is tried once as the union is built, and one that throws then doesn't stop it, so a variant can name the
- * union through one. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value
- * fails with `fallbackMessage`, and it is not among the variants the union says it has (`partsOf`), unless the key is a
- * getter, which is always said.
+ * the map is read only when the union is used, never as it is built, so a variant can name the union through one. A
+ * key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with
+ * `fallbackMessage`, and it is not among the variants the union says it has (`partsOf`), unless the key is a getter,
+ * which is always said.
  *
  * @example
  * const validate = discriminatedUnion('type', {

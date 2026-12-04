@@ -1033,7 +1033,7 @@ describe('a combinator that can’t read what it was given builds, as before, an
   test.each([
     ['its length is read', (key: PropertyKey) => key === 'length'],
     ['an index is read', (key: PropertyKey) => key === '0'],
-  ])('union(), tuple() and chain() of a list that throws when %s', (_name, isRefused) => {
+  ])('union() and tuple() of a list that throws when %s', (_name, isRefused) => {
     const list = (): S.Validator<unknown, string>[] =>
       new Proxy([text], {
         get(target, key, receiver) {

@@ -126,10 +126,10 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * `exactOptionalPropertyTypes` is off.
  *
  * The record is read once as the schema is built, to record what it holds (`partsOf`), and again each time the schema
- * runs. A getter in the record is tried once as the schema is built, and one that throws then doesn't stop it. So a
- * schema can name itself through a getter, which throws while the schema isn't there yet, or through a field that is a
- * function of your own. Either way the schema says it has that field, and nothing below it. A getter that gives a
- * validator as the schema is built is said like any other field.
+ * runs. A getter in the record is read only when the schema is used: each time it runs, and each time its key is asked
+ * what it says. It is never run as the schema is built, so a schema can name itself through a getter, or through a
+ * field that is a function of your own. Either way the schema says it has that field. Below a getter it says what the
+ * getter gives when it is asked; below a function of your own, nothing.
  *
  * @example
  * const userSchema = object({
@@ -139,7 +139,7 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * userSchema({ name: 'John', age: 25 }); // ok({ name: "John", age: 25 })
  *
  * @example
- * // A schema that names itself: the field is a getter, which gives the schema once the schema is there
+ * // A schema that names itself: the field is a getter, which is read only when the schema is used
  * const category: Validator<unknown, Category> = object({
  *   name: required(string()),
  *   get children(): Validator<unknown, Category[]> {

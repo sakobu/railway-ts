@@ -19,9 +19,11 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * `fields[key]` and `key in fields` answer for the schema's own fields only: `fields['constructor']` is undefined unless
  * the schema has a field named so. They hold the validators the schema runs. An entry of the record it was given that
  * is `undefined`, `null` or otherwise falsy, which the schema skips when it runs, is left out. An entry that is a getter
- * is tried once as the schema is built, and its key is held whatever it gives: with the validator it gives, or, when it
- * throws or gives none, as a getter that names its own schema does, with a validator that runs what the getter gives
- * when it is called, and says nothing. Called while the getter gives no validator, that one throws a `TypeError`.
+ * isn't run as the schema is built: its key is held, whatever the getter gives, with a validator that stands for it.
+ * Called, that one runs the validator the getter gives then, and throws a `TypeError` while the getter gives none.
+ * Asked what it says (`partsOf`), it says what the validator the getter gives then says, and nothing while the getter
+ * throws or gives none. So what is said below a getter isn't fixed when the schema is built, and a schema that names
+ * itself through one says parts that lead back to it: a walk over everything it says must note where it has been.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
  * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
@@ -110,23 +112,9 @@ const frozenRecord = <T extends Part>(record: Readonly<Record<string, T>>): Read
   Object.freeze(Object.assign(bareRecord<T>(), record));
 
 /**
- * The validator said for a key of a record that is a getter, when the getter gave no validator as the schema was built
- * ({@link saidForGetter}). It runs the validator the getter gives at the time it is called, as the schema does each
- * time it runs, and it says nothing, so nothing is said below the key. Called while the getter gives no validator, it
- * throws a `TypeError`.
- */
-const standIn =
-  (record: object, key: PropertyKey): FieldPart =>
-  (value, path) => {
-    const entry: unknown = Reflect.get(record, key);
-    if (!isFieldPart(entry)) throw new TypeError(`The getter of ${String(key)} gives no validator`);
-    return entry(value, path);
-  };
-
-/**
- * What a getter of a record gives as the schema is built, or nothing when it throws. It may name a schema that isn't
- * there yet, as a schema that names itself does, and that must not stop the schema being built. The error isn't lost:
- * the getter throws it again when the schema runs.
+ * What a getter of a record gives now, or nothing when it throws. For asking, which throws nothing: a getter that
+ * names a schema that isn't there yet throws, and so may any getter. An error it throws is not lost to the schema,
+ * which reads the getter itself when it runs.
  */
 const tried = (record: object, key: PropertyKey): unknown => {
   try {
@@ -137,19 +125,32 @@ const tried = (record: object, key: PropertyKey): unknown => {
 };
 
 /**
- * The validator said for a key of a record that is a getter. `object()` and `discriminatedUnion()` try the getter once
- * as they are built: a validator it gives is said, as for any key. When it throws or gives none, the key is said with a
- * {@link standIn}. So the key is said whatever the getter gives.
+ * The validator said for a key of a record that is a getter. A getter is read when the schema is used, never as it is
+ * built: it may name a schema that isn't there yet, build a schema each time it is read, or keep the one it built, and
+ * each of those goes wrong when it is read too early. So the key holds this validator, which stands for whatever the
+ * getter gives, and reads the getter with the record as its receiver, as the schema does:
+ *
+ * - Called, it runs the validator the getter gives then, as the schema does each time it runs. While the getter gives
+ *   no validator, it throws a `TypeError`.
+ * - Asked what it says, it says what the validator the getter gives then says ({@link partsOf}), and nothing while the
+ *   getter throws or gives none. It holds a getter of its own under the parts key for that, where every other
+ *   validator holds its parts.
+ *
+ * So what is said below such a key is not fixed when the schema is built, and it can lead back to the schema.
  */
-const saidForGetter = (record: object, key: PropertyKey): FieldPart => {
-  const given = tried(record, key);
-  return isFieldPart(given) ? given : standIn(record, key);
+const standIn = (record: object, key: PropertyKey): FieldPart => {
+  const run: FieldPart = (value, path) => {
+    const entry: unknown = Reflect.get(record, key);
+    if (!isFieldPart(entry)) throw new TypeError(`The getter of ${String(key)} gives no validator`);
+    return entry(value, path);
+  };
+  return Object.defineProperty(run, PARTS, { get: () => partsOf(tried(record, key)) });
 };
 
 /**
  * Whether `object()` and `discriminatedUnion()` say a record as it is given: no key of its own is a getter or holds an
- * entry they skip, and none is a symbol. Almost every record is one. Nothing of the record is run to find out: a key is
- * asked for the value it holds, and a getter holds none.
+ * entry they skip, and none is a symbol. Almost every record is one. No getter of the record is run to find out: a key
+ * is asked for the value it holds, and a getter holds none. (A Proxy answers that from its own traps.)
  */
 const runsAsGiven = (record: object): boolean =>
   Object.getOwnPropertySymbols(record).length === 0 &&
@@ -157,14 +158,14 @@ const runsAsGiven = (record: object): boolean =>
 
 /**
  * A frozen copy of a record as `object()` and `discriminatedUnion()` run it, with no prototype ({@link bareRecord}). It
- * holds the record's own enumerable keys, each entry read once. A key that is a getter holds what
- * {@link saidForGetter} gives: the getter is tried, and never stops the schema being built. An entry they skip when
- * they run, which is one that is `undefined`, `null` or otherwise falsy, is left out. So what they say names the
- * validators they run.
+ * holds the record's own enumerable keys, each data entry read once. A key that is a getter holds a {@link standIn}:
+ * the getter isn't run. An entry they skip when they run, which is one that is `undefined`, `null` or otherwise falsy,
+ * is left out. So what they say names the validators they run.
  *
  * A record they say as it is given ({@link runsAsGiven}) is copied as any other is, by {@link frozenRecord}, which is
- * one call. The walk below gives the same copy of it, more slowly. A key that is a symbol is no field or variant: the
- * walk keeps it as `frozenRecord` does, whatever it holds, with a getter tried as any other is.
+ * one call. The walk below gives the same copy of such a record that is no Proxy, more slowly. A key that is a symbol
+ * is no field or variant: the walk keeps it as `frozenRecord` does, whatever it holds, but for its getter, which isn't
+ * run either.
  */
 const frozenRunRecord = <T extends Part>(
   record: Readonly<Record<string, T>>,
@@ -174,7 +175,7 @@ const frozenRunRecord = <T extends Part>(
   for (const key of Reflect.ownKeys(record)) {
     const described = Reflect.getOwnPropertyDescriptor(record, key);
     if (described?.enumerable !== true) continue;
-    const entry: unknown = described.get === undefined ? Reflect.get(record, key) : saidForGetter(record, key);
+    const entry: unknown = described.get === undefined ? Reflect.get(record, key) : standIn(record, key);
     if (entry || typeof key === 'symbol') Reflect.set(copy, key, entry);
   }
   return Object.freeze(copy);
@@ -413,10 +414,10 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts): V =>
 
 /**
  * As {@link mark}, for `object()` and `discriminatedUnion()`, which read their record again each time they run. The
- * copy kept here tries a getter of the record once: it says a validator the getter gives, and when the getter throws
- * or gives none, it says the getter's key with a validator that runs what the getter gives when it is called. It leaves
- * out an entry that is `undefined`, `null` or otherwise falsy, which the two skip when they run. So what they say names
- * the validators they run. The record they were given is left as it was.
+ * copy kept here runs no getter of the record: it says a getter's key with a validator that runs what the getter gives
+ * when it is called, and says what the getter gives when it is asked. It leaves out an entry that is `undefined`,
+ * `null` or otherwise falsy, which the two skip when they run. So what they say names the validators they run. The
+ * record they were given is left as it was.
  *
  * @param validator - The function the combinator just built
  * @param parts - What it says, its record as the combinator was given it
@@ -469,6 +470,10 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * It returns the parts the validator holds, the same object, when they are parts of a kind this copy knows, with the
  * body that kind has, that name validators only: parts whose list or record has an entry that is no validator say
  * nothing.
+ *
+ * The validator `object()` and `discriminatedUnion()` say for a key that is a getter holds no parts of its own. Asked,
+ * it reads the getter and answers with the parts of the validator the getter gives then, so the answer can differ from
+ * one call to the next, and it is undefined while the getter throws or gives no validator.
  *
  * @example
  * const user = object({ name: required(string()) });
