@@ -100,19 +100,21 @@ export function chain<A, B, C, D, E, F, G, H, I, J, K>(
  * @returns A combined validator that applies all validators in sequence
  */
 export function chain(...validators: Validator<unknown, unknown>[]): Validator<unknown, unknown> {
-  const run: Validator<unknown, unknown> = (value, path = []) => {
-    let result: Result<unknown, ValidationError[]> = ok(value);
+  return mark(
+    (value, path = []) => {
+      let result: Result<unknown, ValidationError[]> = ok(value);
 
-    for (const validator of validators) {
-      if (isErr(result)) return result;
+      for (const validator of validators) {
+        if (isErr(result)) return result;
 
-      const nextResult = validator(result.value, path);
-      result = isErr(nextResult) ? nextResult : ok(nextResult.value);
-    }
+        const nextResult = validator(result.value, path);
+        result = isErr(nextResult) ? nextResult : ok(nextResult.value);
+      }
 
-    return result;
-  };
-  return mark(run, { kind: 'chain', steps: validators });
+      return result;
+    },
+    { kind: 'chain', steps: validators },
+  );
 }
 
 /**
@@ -202,16 +204,18 @@ export function chainAsync<A, B, C, D, E, F, G, H, I, J, K>(
   v10: MaybeAsyncValidator<J, K>,
 ): AsyncValidator<A, K>;
 export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[]): AsyncValidator<unknown, unknown> {
-  const run: AsyncValidator<unknown, unknown> = async (value, path = []) => {
-    let current = value;
-    for (const validator of validators) {
-      const result = await validator(current, path);
-      if (isErr(result)) return result;
-      current = result.value;
-    }
-    return ok(current);
-  };
-  return mark(run, { kind: 'chain', steps: validators });
+  return mark(
+    async (value, path = []) => {
+      let current = value;
+      for (const validator of validators) {
+        const result = await validator(current, path);
+        if (isErr(result)) return result;
+        current = result.value;
+      }
+      return ok(current);
+    },
+    { kind: 'chain', steps: validators },
+  );
 }
 
 /**

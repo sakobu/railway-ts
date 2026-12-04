@@ -616,6 +616,11 @@ describe('core - emptyAsOptional validator', () => {
 });
 
 describe('core - literal validator', () => {
+  test('has no name, for a primitive and for an object', () => {
+    expect(literal('active').name).toBe('');
+    expect(literal({ id: 1 }).name).toBe('');
+  });
+
   test('should validate exact string matches', () => {
     const validator = literal('active');
 

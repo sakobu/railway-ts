@@ -48,65 +48,67 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
   validators: V,
 ): MaybeAsyncValidator<unknown, TupleType<V>> {
-  const run: MaybeAsyncValidator<unknown, TupleType<V>> = (value, parentPath = []) => {
-    if (!Array.isArray(value)) {
-      return err([{ path: parentPath, message: 'Expected an array' }]);
-    }
-
-    if (value.length !== validators.length) {
-      return err([
-        {
-          path: parentPath,
-          message: `Expected tuple of length ${validators.length}, got ${value.length}`,
-        },
-      ]);
-    }
-
-    const abortEarly = _getAbortEarly();
-    const allErrors: ValidationError[] = [];
-    const validatedItems: unknown[] = Array.from({ length: validators.length });
-    const pendingResults: Promise<void>[] = [];
-
-    for (const [i, validator] of validators.entries()) {
-      if (abortEarly && allErrors.length > 0) break;
-
-      const itemPath = [...parentPath, i.toString()];
-      const item = (value as unknown[]).at(i);
-      const result = validator(item, itemPath);
-
-      if (result instanceof Promise) {
-        if (abortEarly && allErrors.length > 0) continue;
-        const index = i;
-        pendingResults.push(
-          result.then((r) => {
-            if (isOk(r)) {
-              // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
-              validatedItems[index] = r.value;
-            } else {
-              allErrors.push(...r.error);
-            }
-          }),
-        );
-      } else if (isOk(result)) {
-        // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
-        validatedItems[i] = result.value;
-      } else {
-        allErrors.push(...result.error);
-        if (abortEarly) break;
+  return mark(
+    (value, parentPath = []) => {
+      if (!Array.isArray(value)) {
+        return err([{ path: parentPath, message: 'Expected an array' }]);
       }
-    }
 
-    if (pendingResults.length > 0) {
-      return Promise.all(pendingResults).then(() => {
-        if (allErrors.length > 0) return err(allErrors);
-        return ok(validatedItems as TupleType<V>);
-      });
-    }
+      if (value.length !== validators.length) {
+        return err([
+          {
+            path: parentPath,
+            message: `Expected tuple of length ${validators.length}, got ${value.length}`,
+          },
+        ]);
+      }
 
-    if (allErrors.length > 0) return err(allErrors);
-    return ok(validatedItems as TupleType<V>);
-  };
-  return mark(run, { kind: 'tuple', items: validators });
+      const abortEarly = _getAbortEarly();
+      const allErrors: ValidationError[] = [];
+      const validatedItems: unknown[] = Array.from({ length: validators.length });
+      const pendingResults: Promise<void>[] = [];
+
+      for (const [i, validator] of validators.entries()) {
+        if (abortEarly && allErrors.length > 0) break;
+
+        const itemPath = [...parentPath, i.toString()];
+        const item = (value as unknown[]).at(i);
+        const result = validator(item, itemPath);
+
+        if (result instanceof Promise) {
+          if (abortEarly && allErrors.length > 0) continue;
+          const index = i;
+          pendingResults.push(
+            result.then((r) => {
+              if (isOk(r)) {
+                // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+                validatedItems[index] = r.value;
+              } else {
+                allErrors.push(...r.error);
+              }
+            }),
+          );
+        } else if (isOk(result)) {
+          // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+          validatedItems[i] = result.value;
+        } else {
+          allErrors.push(...result.error);
+          if (abortEarly) break;
+        }
+      }
+
+      if (pendingResults.length > 0) {
+        return Promise.all(pendingResults).then(() => {
+          if (allErrors.length > 0) return err(allErrors);
+          return ok(validatedItems as TupleType<V>);
+        });
+      }
+
+      if (allErrors.length > 0) return err(allErrors);
+      return ok(validatedItems as TupleType<V>);
+    },
+    { kind: 'tuple', items: validators },
+  );
 }
 
 /**
@@ -192,62 +194,64 @@ export function tupleOf<T>(
   elementValidator: MaybeAsyncValidator<unknown, T>,
   length: number,
 ): MaybeAsyncValidator<unknown, T[]> {
-  const run: MaybeAsyncValidator<unknown, T[]> = (value, parentPath = []) => {
-    if (!Array.isArray(value)) {
-      return err([{ path: parentPath, message: 'Expected an array' }]);
-    }
-
-    if (value.length !== length) {
-      return err([
-        {
-          path: parentPath,
-          message: `Expected tuple of length ${length}, got ${value.length}`,
-        },
-      ]);
-    }
-
-    const abortEarly = _getAbortEarly();
-    const allErrors: ValidationError[] = [];
-    const validatedItems: T[] = Array.from({ length }) as T[];
-    const pendingResults: Promise<void>[] = [];
-
-    for (const [i, item] of value.entries()) {
-      if (abortEarly && allErrors.length > 0) break;
-
-      const itemPath = [...parentPath, i.toString()];
-      const result = elementValidator(item, itemPath);
-
-      if (result instanceof Promise) {
-        if (abortEarly && allErrors.length > 0) continue;
-        const index = i;
-        pendingResults.push(
-          result.then((r) => {
-            if (isOk(r)) {
-              // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
-              validatedItems[index] = r.value;
-            } else {
-              allErrors.push(...r.error);
-            }
-          }),
-        );
-      } else if (isOk(result)) {
-        // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
-        validatedItems[i] = result.value;
-      } else {
-        allErrors.push(...result.error);
-        if (abortEarly) break;
+  return mark(
+    (value, parentPath = []) => {
+      if (!Array.isArray(value)) {
+        return err([{ path: parentPath, message: 'Expected an array' }]);
       }
-    }
 
-    if (pendingResults.length > 0) {
-      return Promise.all(pendingResults).then(() => {
-        if (allErrors.length > 0) return err(allErrors);
-        return ok(validatedItems as T[] & { length: typeof length });
-      });
-    }
+      if (value.length !== length) {
+        return err([
+          {
+            path: parentPath,
+            message: `Expected tuple of length ${length}, got ${value.length}`,
+          },
+        ]);
+      }
 
-    if (allErrors.length > 0) return err(allErrors);
-    return ok(validatedItems as T[] & { length: typeof length });
-  };
-  return mark(run, { kind: 'array', item: elementValidator, length: isArrayLength(length) ? length : 0 });
+      const abortEarly = _getAbortEarly();
+      const allErrors: ValidationError[] = [];
+      const validatedItems: T[] = Array.from({ length }) as T[];
+      const pendingResults: Promise<void>[] = [];
+
+      for (const [i, item] of value.entries()) {
+        if (abortEarly && allErrors.length > 0) break;
+
+        const itemPath = [...parentPath, i.toString()];
+        const result = elementValidator(item, itemPath);
+
+        if (result instanceof Promise) {
+          if (abortEarly && allErrors.length > 0) continue;
+          const index = i;
+          pendingResults.push(
+            result.then((r) => {
+              if (isOk(r)) {
+                // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+                validatedItems[index] = r.value;
+              } else {
+                allErrors.push(...r.error);
+              }
+            }),
+          );
+        } else if (isOk(result)) {
+          // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+          validatedItems[i] = result.value;
+        } else {
+          allErrors.push(...result.error);
+          if (abortEarly) break;
+        }
+      }
+
+      if (pendingResults.length > 0) {
+        return Promise.all(pendingResults).then(() => {
+          if (allErrors.length > 0) return err(allErrors);
+          return ok(validatedItems as T[] & { length: typeof length });
+        });
+      }
+
+      if (allErrors.length > 0) return err(allErrors);
+      return ok(validatedItems as T[] & { length: typeof length });
+    },
+    { kind: 'array', item: elementValidator, length: isArrayLength(length) ? length : 0 },
+  );
 }
