@@ -409,8 +409,9 @@ const markedByCombinator = <V extends object>(
  * only name validators that were there before it. What it keeps is a frozen copy of the parts ({@link marked}), so a
  * list or a record changed afterwards changes nothing. Given parts that can't be read, or whose list or record has an
  * entry that is no validator, which the types reject, or can't be read without an error, the validator says nothing
- * ({@link markedByCombinator}). Given `undefined`, it records nothing: that is how a combinator returns a validator
- * that says nothing, as `literal()` does for an object.
+ * ({@link markedByCombinator}). Given `undefined`, it records nothing: that is for a combinator that says something
+ * for some of its arguments and nothing for others, as `literal()` says nothing for an object. One that never says
+ * anything returns its function unmarked.
  *
  * The function is written where it is passed, never assigned to a name first: a function assigned to a `const` takes
  * that name, and a validator has none.
