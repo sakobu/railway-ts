@@ -656,7 +656,7 @@ const userSchema = object({
 });
 ```
 
-The record is read once as the schema is built, to record what it holds (see [What a Schema Says](#what-a-schema-says)), and again each time the schema runs. A getter in the record is tried once as the schema is built, and one that throws then doesn't stop it. So a schema can name itself through a getter, which throws while the schema isn't there yet:
+The record is read once as the schema is built, to record what it holds (see [What a Schema Says](#what-a-schema-says)), and again each time the schema runs. A getter in the record is read only when the schema is used: each time it runs, and each time its key is asked what it says. It is never run as the schema is built, so a schema can name itself through one:
 
 ```typescript
 type Category = { name: string; children: Category[] };
@@ -669,7 +669,7 @@ const category: Validator<unknown, Category> = object({
 });
 ```
 
-A field that is a function of your own does the same: `children: (value: unknown, path?: string[]) => required(array(category))(value, path)`. Either way the schema says it has the field `children`, and nothing below it. A getter that gives a validator as the schema is built is said like any other field: a record whose keys are getters, as a bundler makes of `import * as fields from './fields'`, says what the plain record says.
+A field that is a function of your own does the same: `children: (value: unknown, path?: string[]) => required(array(category))(value, path)`. Either way the schema says it has the field `children`. Below a getter it says what the getter gives when it is asked, so here it says an array of `category` itself; below a function of your own it says nothing. A record whose keys are getters, as a bundler makes of `import * as fields from './fields'`, says what the plain record says.
 
 #### `array`
 
@@ -1244,7 +1244,7 @@ const validate = discriminatedUnion('type', {
 });
 ```
 
-The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. A getter in the map is tried once as the union is built, and one that throws then doesn't stop it, so a variant can name the union through one. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has, unless the key is a getter, which is always said.
+The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. A getter in the map is read only when the union is used, never as it is built, so a variant can name the union through one. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has, unless the key is a getter, which is always said.
 
 ### Combinators
 
@@ -1601,15 +1601,20 @@ partsOf(minLength(3)); // undefined
 
 The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen copies with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other. The two records hold the validators the schema runs: an entry that is `undefined`, `null` or otherwise falsy, which `object()` and `discriminatedUnion()` skip when they run, is left out, so `object({ name, nickname: undefined })` says the one field `name`. A key that is a getter is the exception: it is said whatever the getter gives.
 
-What a validator says is fixed when it is built: a combinator reads the list or the record it is given once then. The validator still reads that list or record each time it runs. So a field added to the record afterwards is checked when the schema runs, and isn't among what the schema says.
+What a validator says is fixed when it is built: a combinator reads the list or the record it is given once then. The validator still reads that list or record each time it runs. So a field added to the record afterwards is checked when the schema runs, and isn't among what the schema says. The one exception is what is said below a key that is a getter.
 
-`object()` and `discriminatedUnion()` try a getter of their record once as they are built. A validator it gives is said, like the entry of any other key. When the getter throws, as one that names a schema that isn't there yet does (see [`object`](#object)), or gives no validator, the schema is built all the same and says the getter's key with a validator that runs what the getter gives when it is called. That validator says nothing, so nothing is said below such a field, as below one that is a function of your own. Called while the getter gives no validator, it throws a `TypeError`. An error the getter throws as the schema is built isn't lost: the getter throws it again when the schema runs.
+`object()` and `discriminatedUnion()` don't run a getter of their record as they are built. It may name a schema that isn't there yet (see [`object`](#object)), build a schema each time it is read, or keep the one it built, and each of those goes wrong when the getter is read too early. The schema says the getter's key with a validator that stands for it:
 
-A combinator builds whatever it is given. When it can't read its list or its record, because reading throws (a getter at an index of a list that names a schema that isn't there yet, a Proxy whose trap throws), its validator says nothing, and the error comes when the validator runs. A list is read up to its first entry that is no validator. `withParts` is the exception: an error thrown as it reads the parts you give it reaches you.
+- Called, that validator runs what the getter gives then, as the schema does each time it runs. While the getter gives no validator, it throws a `TypeError`.
+- Asked what it says, it reads the getter and says what the validator the getter gives then says. While the getter throws or gives no validator, it says nothing, and asking throws nothing.
+
+So what is said below a getter isn't fixed when the schema is built: `partsOf` can return nothing for it now and parts later, and a getter that builds a schema each time it is read builds one each time it is asked. A field that is a function of your own says nothing below it.
+
+A combinator builds whatever it is given. When it can't read its list or its record, because reading throws (a getter at an index of a list that names a schema that isn't there yet, a Proxy whose trap throws), its validator says nothing and runs as it would have: an error that reading still throws then comes when the validator runs. A list is read up to its first entry that is no validator. `withParts` is the exception: an error thrown as it reads the parts you give it reaches you.
 
 The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate` and `parseURL`. They all say the same frozen object. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
 
-Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a `literal()` of an object, an array or a function (it matches by reference, so it can hold more than one value), `parseString()` (it accepts a list or an object too), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`), and a key the function only inherits: `partsOf` returns `undefined` for it. A combinator given what the types reject in place of the list, the record or the one validator it takes, such as `union(5)`, `object(null)` or `required(5)`, or given a `strict` that is no boolean, builds and says nothing too. Parts name validators only, so a list or a record that holds something that is no validator says nothing as well: `union([5])` and `object({ a: 5 })` build and say nothing, and `partsOf` returns `undefined` for such parts under the key. The one exception is above: an entry that `object()` and `discriminatedUnion()` skip when they run is left out, and the rest is said. In a list, every index from 0 up to its length is looked at, a hole included; in a record, every key `Object.keys` gives.
+Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a `literal()` of an object, an array or a function (it matches by reference, so it can hold more than one value), `parseString()` (it accepts a list or an object too), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`), and a key the function only inherits: `partsOf` returns `undefined` for it. A combinator given what the types reject in place of the list, the record or the one validator it takes, such as `union(5)`, `object(null)` or `required(5)`, or given a `strict` that is no boolean, builds and says nothing too. Parts name validators only, so a list or a record that holds something that is no validator says nothing as well: `union([5])` and `object({ a: 5 })` build and say nothing, and `partsOf` returns `undefined` for such parts under the key. The one exception is above: an entry that `object()` and `discriminatedUnion()` skip when they run is left out, and the rest is said. A list is looked at from index 0 up to its first entry that is no validator, a hole included; a record at every key `Object.keys` gives.
 
 #### `withParts`
 
@@ -1639,7 +1644,7 @@ A combinator of your own built from `chain`, `union` or the like returns a valid
 const slug = (): Validator<unknown, string> => withParts(chain(string(), pattern(/^[a-z-]+$/)), { kind: 'value' });
 ```
 
-What a validator built by this package's combinators or by `withParts` says never changes, and it can only name validators that were there before it, so what such a schema says never refers back to itself. Parts written by hand under the symbol key, so that a validator names itself, are out of contract: `partsOf` doesn't guard against them.
+What a validator built by this package's combinators or by `withParts` says never changes, and it can only name validators that were there before it. A key that is a getter is the one exception, on both counts: what is said below it is read when you ask, and a schema that names itself through a getter says parts that lead back to it. So code that walks everything a schema says must note the validators it has met, or go only as deep as a path it was given. Parts written by hand under the symbol key, so that a validator names itself, are out of contract: `partsOf` doesn't guard against them.
 
 #### `SchemaParts`
 
