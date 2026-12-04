@@ -413,7 +413,7 @@ describe('where a schema doesn’t say', () => {
     expect(knows(fields, 'depth')).toBe('unknown');
   });
 
-  describe('a field or a variant that is a getter is one the schema has, and nothing is said below it', () => {
+  describe('a field or a variant that is a getter is one the schema has, and nothing is said below one that gave no validator as the schema was built', () => {
     type Node = { value: string; children: Node[] };
     type Tree = { kind: 'leaf'; value: string } | { kind: 'branch'; children: Tree[] };
     const city = S.object({ city: S.required(S.string()) });
@@ -452,19 +452,36 @@ describe('where a schema doesn’t say', () => {
       expect(knows(fields, 'nmae')).toBe('none');
     });
 
-    test('a getter that gives a schema that was there before says no more', () => {
-      const user = S.object({
+    test('a record whose keys are all getters, as a bundler makes of a namespace import, is asked as the plain record is', () => {
+      const plain = {
         name: S.required(S.string()),
-        get address() {
-          return city;
+        address: city,
+        prices: S.optional(S.object({ '101': S.optional(S.number()) })),
+      };
+      const bundled = {
+        get name() {
+          return plain.name;
         },
-      });
-      const fields = schemaFieldsOf(user);
+        get address() {
+          return plain.address;
+        },
+        get prices() {
+          return plain.prices;
+        },
+      };
+      const fromPlain = schemaFieldsOf(S.object(plain));
+      const fromBundled = schemaFieldsOf(S.object(bundled));
 
-      expect(knows(fields, 'address')).toBe('field');
-      expect(knows(fields, 'address.city')).toBe('unknown');
-      expect(knows(fields, 'address.nmae')).toBe('unknown');
-      expect(knows(fields, 'nmae')).toBe('none');
+      for (const path of ['name', 'address.city', 'address.nmae', 'prices.101', 'prices.x', 'nmae']) {
+        expect([path, fromBundled.forWrite(pathSegments(path))]).toEqual([
+          path,
+          fromPlain.forWrite(pathSegments(path)),
+        ]);
+      }
+      expect(knows(fromBundled, 'address.city')).toBe('field');
+      expect(knows(fromBundled, 'address.nmae')).toBe('none');
+      // A missing parent is made what the schema says it is: an object, though the next key is all digits
+      expect(holds(fromBundled, ['prices'])).toBe('object');
     });
 
     test('a discriminated union that names itself through a variant that is a getter', () => {
