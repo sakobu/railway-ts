@@ -413,96 +413,6 @@ describe('where a schema doesn’t say', () => {
     expect(knows(fields, 'depth')).toBe('unknown');
   });
 
-  describe('a field or a variant that is a getter is one the schema has, and nothing is said below one that gave no validator as the schema was built', () => {
-    type Node = { value: string; children: Node[] };
-    type Tree = { kind: 'leaf'; value: string } | { kind: 'branch'; children: Tree[] };
-    const city = S.object({ city: S.required(S.string()) });
-
-    test('a schema that names itself through a getter', () => {
-      const node: S.Validator<unknown, Node> = S.object({
-        value: S.required(S.string()),
-        get children(): S.Validator<unknown, Node[]> {
-          return S.required(S.array(node));
-        },
-      });
-      const fields = schemaFieldsOf(node);
-
-      expect(knows(fields, 'value')).toBe('field');
-      expect(knows(fields, 'children')).toBe('field');
-      expect(knows(fields, 'children.0.value')).toBe('unknown');
-      expect(knows(fields, 'children.0.nmae')).toBe('unknown');
-      expect(knows(fields, 'nmae')).toBe('none');
-      expect(holds(fields, ['children'])).toBeUndefined();
-    });
-
-    test('a getter that gives a schema assigned after the object was built', () => {
-      const later: { address?: typeof city } = {};
-      const user = S.object({
-        name: S.required(S.string()),
-        get address(): typeof city {
-          // Typed as the validator it will be: as the object is built, it is still undefined
-          return later.address as never;
-        },
-      });
-      later.address = city;
-      const fields = schemaFieldsOf(user);
-
-      expect(knows(fields, 'address')).toBe('field');
-      expect(knows(fields, 'address.city')).toBe('unknown');
-      expect(knows(fields, 'nmae')).toBe('none');
-    });
-
-    test('a record whose keys are all getters, as a bundler makes of a namespace import, is asked as the plain record is', () => {
-      const plain = {
-        name: S.required(S.string()),
-        address: city,
-        prices: S.optional(S.object({ '101': S.optional(S.number()) })),
-      };
-      const bundled = {
-        get name() {
-          return plain.name;
-        },
-        get address() {
-          return plain.address;
-        },
-        get prices() {
-          return plain.prices;
-        },
-      };
-      const fromPlain = schemaFieldsOf(S.object(plain));
-      const fromBundled = schemaFieldsOf(S.object(bundled));
-
-      for (const path of ['name', 'address.city', 'address.nmae', 'prices.101', 'prices.x', 'nmae']) {
-        expect([path, fromBundled.forWrite(pathSegments(path))]).toEqual([
-          path,
-          fromPlain.forWrite(pathSegments(path)),
-        ]);
-      }
-      expect(knows(fromBundled, 'address.city')).toBe('field');
-      expect(knows(fromBundled, 'address.nmae')).toBe('none');
-      // A missing parent is made what the schema says it is: an object, though the next key is all digits
-      expect(holds(fromBundled, ['prices'])).toBe('object');
-    });
-
-    test('a discriminated union that names itself through a variant that is a getter', () => {
-      const leaf = S.object({ kind: S.required(S.literal('leaf' as const)), value: S.required(S.string()) });
-      const tree: S.Validator<unknown, Tree> = S.discriminatedUnion('kind', {
-        leaf,
-        get branch(): S.Validator<unknown, { kind: 'branch'; children: Tree[] }> {
-          return S.object({ kind: S.required(S.literal('branch' as const)), children: S.required(S.array(tree)) });
-        },
-      });
-      const fields = schemaFieldsOf(S.object({ tree }));
-
-      expect(knows(fields, 'tree')).toBe('field');
-      expect(knows(fields, 'tree.value')).toBe('field');
-      expect(knows(fields, 'tree.children')).toBe('unknown');
-      expect(knows(fields, 'tree.children.0.value')).toBe('unknown');
-      expect(knows(fields, 'tree.nmae')).toBe('unknown');
-      expect(knows(fields, 'nmae')).toBe('none');
-    });
-  });
-
   test('a railway schema turned into a Standard Schema object says nothing', () => {
     // toStandardSchema() returns an object around the schema, for other libraries: the form can't ask it
     const standard = S.toStandardSchema(userSchema);
@@ -1121,5 +1031,183 @@ describe('what a write asks: the field the keys lead to, and each parent on the 
       expect([name, keys, fields.forWrite(keys)]).toEqual([name, keys, { known, parents }]);
       expect([name, keys, fields.knowsKeys(keys)]).toEqual([name, keys, known]);
     }
+  });
+});
+
+describe('a field or a variant that is a getter is asked when the form asks', () => {
+  type Node = { value: string; children: Node[] };
+  type Tree = { kind: 'leaf'; value: string } | { kind: 'branch'; children: Tree[] };
+  type Comment = { body: string; replies?: Comment[] | undefined };
+  const city = S.object({ city: S.required(S.string()) });
+
+  test('a schema that names itself through a getter is known at every depth', () => {
+    const node: S.Validator<unknown, Node> = S.object({
+      value: S.required(S.string()),
+      get children(): S.Validator<unknown, Node[]> {
+        return S.required(S.array(node));
+      },
+    });
+    const fields = schemaFieldsOf(node);
+
+    expect(knows(fields, 'value')).toBe('field');
+    expect(knows(fields, 'children')).toBe('field');
+    expect(knows(fields, 'children.0.value')).toBe('field');
+    expect(knows(fields, 'children.0.children.3.value')).toBe('field');
+    expect(knows(fields, 'children.0.nmae')).toBe('none');
+    expect(knows(fields, 'children.x')).toBe('none');
+    expect(knows(fields, 'nmae')).toBe('none');
+    // Each parent on the way is what the schema says it is
+    expect(fields.forWrite(pathSegments('children.0.children.1.value')).parents).toEqual([
+      'list',
+      'object',
+      'list',
+      'object',
+    ]);
+  });
+
+  test('a getter that gives a schema assigned later: nothing is said below it until then, and everything after', () => {
+    const later: { address?: typeof city } = {};
+    const user = S.object({
+      name: S.required(S.string()),
+      get address(): typeof city {
+        // Typed as the validator it will be: until it is assigned, it is undefined
+        return later.address as never;
+      },
+    });
+    const fields = schemaFieldsOf(user);
+
+    expect(knows(fields, 'address')).toBe('field');
+    expect(knows(fields, 'address.city')).toBe('unknown');
+    expect(holds(fields, ['address'])).toBeUndefined();
+    expect(knows(fields, 'nmae')).toBe('none');
+
+    later.address = city;
+
+    expect(knows(fields, 'address.city')).toBe('field');
+    expect(knows(fields, 'address.cty')).toBe('none');
+    expect(holds(fields, ['address'])).toBe('object');
+  });
+
+  test('a getter that throws when the form asks: nothing is said below it, and nothing is thrown', () => {
+    const user = S.object({
+      name: S.required(S.string()),
+      get address(): typeof city {
+        throw new Error('boom');
+      },
+    });
+    const fields = schemaFieldsOf(user);
+
+    expect(knows(fields, 'address')).toBe('field');
+    expect(knows(fields, 'address.city')).toBe('unknown');
+    expect(knows(fields, 'nmae')).toBe('none');
+  });
+
+  test('a getter is read only when the form asks below its key, once each time', () => {
+    let reads = 0;
+    const user = S.object({
+      name: S.required(S.string()),
+      get address() {
+        reads += 1;
+        return city;
+      },
+    });
+    const fields = schemaFieldsOf(user);
+    expect(reads).toBe(0);
+
+    expect(knows(fields, 'name')).toBe('field');
+    expect(knows(fields, 'address')).toBe('field');
+    expect(reads).toBe(0);
+
+    expect(knows(fields, 'address.city')).toBe('field');
+    expect(reads).toBe(1);
+    expect(knows(fields, 'address.cty')).toBe('none');
+    expect(reads).toBe(2);
+  });
+
+  test('a record whose keys are all getters, as a bundler makes of a namespace import, is asked as the plain record is', () => {
+    const plain = {
+      name: S.required(S.string()),
+      address: city,
+      prices: S.optional(S.object({ '101': S.optional(S.number()) })),
+    };
+    const bundled = {
+      get name() {
+        return plain.name;
+      },
+      get address() {
+        return plain.address;
+      },
+      get prices() {
+        return plain.prices;
+      },
+    };
+    const fromPlain = schemaFieldsOf(S.object(plain));
+    const fromBundled = schemaFieldsOf(S.object(bundled));
+
+    for (const path of ['name', 'address.city', 'address.nmae', 'prices.101', 'prices.x', 'nmae']) {
+      expect([path, fromBundled.forWrite(pathSegments(path))]).toEqual([path, fromPlain.forWrite(pathSegments(path))]);
+    }
+    expect(knows(fromBundled, 'address.city')).toBe('field');
+    expect(knows(fromBundled, 'address.nmae')).toBe('none');
+    // A missing parent is made what the schema says it is: an object, though the next key is all digits
+    expect(holds(fromBundled, ['prices'])).toBe('object');
+  });
+
+  test('a discriminated union that names itself through a variant that is a getter is known at every depth', () => {
+    const leaf = S.object({ kind: S.required(S.literal('leaf' as const)), value: S.required(S.string()) });
+    const tree: S.Validator<unknown, Tree> = S.discriminatedUnion('kind', {
+      leaf,
+      get branch(): S.Validator<unknown, { kind: 'branch'; children: Tree[] }> {
+        return S.object({ kind: S.required(S.literal('branch' as const)), children: S.required(S.array(tree)) });
+      },
+    });
+    const fields = schemaFieldsOf(S.object({ tree }));
+
+    expect(knows(fields, 'tree')).toBe('field');
+    expect(knows(fields, 'tree.value')).toBe('field');
+    expect(knows(fields, 'tree.children')).toBe('field');
+    expect(knows(fields, 'tree.children.0.value')).toBe('field');
+    expect(knows(fields, 'tree.children.0.children.2.kind')).toBe('field');
+    expect(knows(fields, 'tree.nmae')).toBe('none');
+    expect(knows(fields, 'tree.children.0.nmae')).toBe('none');
+    expect(knows(fields, 'nmae')).toBe('none');
+  });
+
+  test('a discriminated union whose variant getter gives the union itself is walked once, and the walk ends', () => {
+    type Same = { kind: 'leaf'; value: string } | { kind: 'same' };
+    const leaf = S.object({ kind: S.required(S.literal('leaf' as const)), value: S.required(S.string()) });
+    const same: S.Validator<unknown, Same> = S.discriminatedUnion('kind', {
+      leaf,
+      get same(): S.Validator<unknown, Same> {
+        return same;
+      },
+    });
+    const fields = schemaFieldsOf(same);
+
+    expect(knows(fields, 'value')).toBe('field');
+    expect(knows(fields, 'nmae')).toBe('none');
+    expect(holds(fields, ['value'])).toBeUndefined();
+  });
+
+  test('a schema built anew each time its getter is read is known too, at one build for each step through the getter', () => {
+    let built = 0;
+    const comment = (): S.Validator<unknown, Comment> => {
+      built += 1;
+      return S.object({
+        body: S.required(S.string()),
+        get replies(): S.Validator<unknown, Comment[] | undefined> {
+          return S.optional(S.array(comment()));
+        },
+      });
+    };
+    const fields = schemaFieldsOf(comment());
+    expect(built).toBe(1);
+
+    expect(knows(fields, 'replies.0.replies.0.body')).toBe('field');
+    expect(built).toBe(3);
+    expect(knows(fields, 'replies.0.nmae')).toBe('none');
+    expect(built).toBe(4);
+    expect(knows(fields, 'body')).toBe('field');
+    expect(built).toBe(4);
   });
 });

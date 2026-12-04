@@ -137,6 +137,33 @@ describe('useForm', () => {
       // Errors should not be cleared automatically
       expect(result.current.errors.name).toBeUndefined();
     });
+
+    test('with a schema that names itself through a getter, a write is refused or stored as the schema says, at every depth', () => {
+      type Node = { value: string; children: Node[] };
+      const node: Validator<unknown, Node> = object({
+        value: required(string()),
+        get children(): Validator<unknown, Node[]> {
+          return required(array(node));
+        },
+      });
+      const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useForm(node, { initialValues: { value: 'a', children: [] } }));
+
+      // The schema has no such field two levels down, so the write is ignored
+      act(() => result.current.setFieldValue('children.0.nmae', 'x' as never));
+      expect(result.current.values).toEqual({ value: 'a', children: [] });
+
+      // Each missing parent is created as the schema says it is: an object in a list, and a list under `children`
+      act(() => result.current.setFieldValue('children.0.children.1.value', 'b' as never));
+      const first: unknown = result.current.values.children[0];
+      expect(Array.isArray(first)).toBe(false);
+      expect(first).toEqual({ children: [undefined, { value: 'b' }] });
+
+      expect(consoleError.mock.calls).toEqual([
+        ['useForm: the schema has no field "children.0.nmae", so the write was ignored.'],
+      ]);
+      consoleError.mockRestore();
+    });
   });
 
   describe('setValues', () => {

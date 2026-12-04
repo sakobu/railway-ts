@@ -37,9 +37,10 @@ type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOpti
  * What a validator is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what they wrap,
  * and a chain what its first step is. Undefined when the validator doesn't say.
  *
- * Validators built by the package's combinators and by withParts only name validators that were there before them, so
- * this ends for those, and so does the walk below. Parts set by hand under the key that name themselves are out of
- * contract.
+ * A wrapper and a chain built by the package's combinators or by withParts only name validators that were there before
+ * them, so this ends for those. A field or a variant written as a getter is read here, when it is asked: it says what
+ * the getter gives now, which can lead back to the schema. The walk below still ends, since it takes one key for each
+ * object or list it goes through. Parts set by hand under the key that name themselves are out of contract.
  */
 const shapeOf = (validator: unknown): Shape | undefined => {
   const parts = partsOf(validator);
@@ -132,9 +133,11 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
  * Takes `key` below a validator at `depth`, once per validator and depth (`met`), and returns what the validator holds.
  *
  * It is marked as met before it is walked, so one met again inside its own walk, at the same depth, isn't walked again.
- * That matters only for parts set by hand under the key that name themselves, which are out of contract: a validator
- * built by the package's combinators or by withParts names only validators that were there before it, so it is never
- * met inside its own walk. With the mark, such parts end the walk; without it, they overflow the stack.
+ * That matters for a discriminated union whose variant, written as a getter, gives the union itself, and for parts set
+ * by hand under the key that name themselves, which are out of contract. With the mark, the walk ends; without it, it
+ * overflows the stack. The mark doesn't end the walk of a union whose variant getter builds a new union each time it
+ * is read, with no object between: each is a validator not met before. Such a union overflows the stack as well when
+ * it runs on a value of that variant.
  */
 const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
   const met = (walk.met[depth] ??= new Map<unknown, Holds>());
