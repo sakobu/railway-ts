@@ -374,8 +374,8 @@ const isParts = (value: unknown): value is SchemaParts => {
  * read unless the parts can be: the copy then reads each entry once, a list up to its first entry that is no validator,
  * and it is the copy's entries that {@link namesValidators} checks. Given parts that can't be read, `undefined` among
  * them, or whose list or record has an entry that is no validator, it records nothing and returns the validator as it
- * is, so the validator says nothing. An error thrown by the list or the record as it is read, or by a getter of the parts, reaches the
- * caller.
+ * is, so the validator says nothing. An error thrown by the list or the record as it is read, or by a getter of the
+ * parts, reaches the caller.
  */
 const marked = <V extends object>(validator: V, parts: SchemaParts | undefined, copyRecord: RecordCopy): V => {
   const said = readParts(parts);
@@ -472,8 +472,8 @@ export function withParts<I, O>(validator: Validator<I, O>, parts: SchemaParts):
 export function withParts<I, O>(validator: AsyncValidator<I, O>, parts: SchemaParts): AsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O> {
-  // The path is read from the rest, so the function declares one parameter, as every validator does, and has a length
-  // of 1. It hands on the value and the path, and nothing that comes after them.
+  // The path is read from the rest and not declared, so the function has a length of 1, as every validator has. It
+  // hands on the value and the path, and nothing that comes after them.
   return marked((value: I, ...[path]: [path?: string[]]) => validator(value, path), parts, frozenRecord);
 }
 
