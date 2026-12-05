@@ -2,7 +2,7 @@
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markSkipping } from './parts';
-import { isObjectRecord } from './plain';
+import { isObjectRecord, isPlainObject } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -330,7 +330,10 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
 }
 
 /**
- * Create a validator that treats empty strings, empty arrays, and empty objects as optional.
+ * Create a validator that treats an empty string, an empty array and an empty plain object as optional.
+ *
+ * A `Date`, a `File`, a `Blob` or any other object that isn't plain ({@link isPlainObject}) is never empty: it goes to
+ * the validator.
  *
  * @example
  * const schema = object({
@@ -352,11 +355,11 @@ export function emptyAsOptional<I, O>(
   const delegate = optional(validator);
   return mark(
     (value, path = []) => {
-      // Handle empty strings, empty arrays, etc.
+      // An empty string, an empty array and an empty plain object: a Date or a File has no keys and is not empty
       if (
         value === '' ||
         (Array.isArray(value) && value.length === 0) ||
-        (typeof value === 'object' && value !== null && Object.keys(value).length === 0)
+        (isPlainObject(value) && Object.keys(value).length === 0)
       ) {
         return ok(undefined);
       }

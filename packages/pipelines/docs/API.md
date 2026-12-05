@@ -803,7 +803,7 @@ function emptyAsOptional<I, O>(
 ): MaybeAsyncValidator<I | undefined | null, O | undefined>;
 ```
 
-Treat empty strings, empty arrays, and empty objects as optional (returns `undefined`).
+Treat an empty string, an empty array and an empty plain object ([`isPlainObject`](#isplainobject)) as optional (returns `undefined`). A `Date`, a `File`, a `Blob` or any other object that isn't plain is never empty: it goes to the validator.
 
 #### `literal`
 

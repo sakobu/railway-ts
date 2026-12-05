@@ -13,6 +13,7 @@ import {
   type Validator,
   type ValidationError,
 } from '@/schema/core';
+import { date } from '@/schema/date';
 import { number } from '@/schema/number';
 import { string } from '@/schema/string';
 import { validate } from '@/schema/utils';
@@ -697,6 +698,62 @@ describe('core - emptyAsOptional validator', () => {
     if (isOk(result2)) {
       expect(result2.value.data).toEqual({ value: '   ' });
     }
+  });
+
+  describe('a value that holds something', () => {
+    class Sealed {
+      #secret = 1;
+
+      get secret(): number {
+        return this.#secret;
+      }
+    }
+
+    class Marker {}
+
+    /** A validator that accepts anything and records what it was called with. */
+    const counting = () => {
+      const seen: unknown[] = [];
+      const validator: Validator<unknown, unknown> = (value) => {
+        seen.push(value);
+        return ok(value);
+      };
+      return { seen, validator };
+    };
+
+    test('a Date reaches date(), and is kept', () => {
+      const born = new Date(0);
+      expect(emptyAsOptional(date())(born)).toEqual(ok(born));
+      expect(object({ born: emptyAsOptional(date()) })({ born })).toEqual(ok({ born }));
+    });
+
+    test.each<[string, unknown]>([
+      ['a Date', new Date(0)],
+      ['a File', new File(['x'], 'a.txt')],
+      ['a Blob', new Blob(['x'])],
+      ['a Map', new Map()],
+      ['a Set', new Set()],
+      ['a URL', new URL('https://example.com')],
+      ['a RegExp', /x/],
+      ['an instance of a class with private fields only', new Sealed()],
+      ['an instance of a class with no fields', new Marker()],
+    ])('%s is not empty: the validator runs on it', (_, value) => {
+      const { seen, validator } = counting();
+      expect(emptyAsOptional(validator)(value)).toEqual(ok(value));
+      expect(seen).toEqual([value]);
+    });
+
+    test.each<[string, unknown]>([
+      ['an empty string', ''],
+      ['an empty list', []],
+      ['an empty object literal', {}],
+      ['an empty object with no prototype', Object.create(null)],
+      ['an empty object literal from another realm', runInNewContext('({})')],
+    ])('%s is empty: the validator does not run', (_, value) => {
+      const { seen, validator } = counting();
+      expect(emptyAsOptional(validator)(value)).toEqual(ok(undefined));
+      expect(seen).toEqual([]);
+    });
   });
 });
 
