@@ -603,6 +603,31 @@ const leavesOf = (value: unknown, path: FieldPath): FieldPath[] => {
 const listsKey = (value: object, key: string): boolean => Object.prototype.propertyIsEnumerable.call(value, key);
 
 /**
+ * Whether a value keeps its contents out of its own fields, as a `Map`, a `Set`, a `WeakMap`, a `WeakSet`, a typed
+ * array and a `Blob` do, so only identity tells two of them apart. happy-dom gives a `File` fields of its own, its name
+ * among them, but not its contents.
+ */
+const holdsContentsElsewhere = (value: object): boolean =>
+  value instanceof Map ||
+  value instanceof Set ||
+  value instanceof WeakMap ||
+  value instanceof WeakSet ||
+  ArrayBuffer.isView(value) ||
+  (typeof Blob !== 'undefined' && value instanceof Blob);
+
+/**
+ * Whether the walk below compares a value the form doesn't look inside (see {@link isBranch}) by its own fields: an
+ * object with fields of its own that holds its contents in them, such as an `Error` with fields or an instance of a
+ * class that names its own type.
+ */
+const comparesByFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !isBranch(value) &&
+  !holdsContentsElsewhere(value) &&
+  Object.keys(value).length > 0;
+
+/**
  * Walks two values by {@link deepEqual}'s rules, calling `found` at each path where they part, until it returns
  * `false`. They part where the walk can't go on into both: at a key or item only one side has, at a value the form
  * looks inside (see {@link isBranch}) against one it doesn't, at an array against an object, and at two other values
@@ -626,6 +651,21 @@ const walkDifferences = (
   if (Object.is(a, b)) return true;
   if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime()) || found(path, a, b);
   if (a instanceof RegExp && b instanceof RegExp) return a.toString() === b.toString() || found(path, a, b);
+  // One the form doesn't look inside that holds its contents in fields of its own compares by them with one of its
+  // own class, so one built anew on every render is no new version. It parts whole, at its own path.
+  if (comparesByFields(a) && comparesByFields(b) && Object.getPrototypeOf(a) === Object.getPrototypeOf(b)) {
+    if (running.some(([x, y]) => x === a && y === b)) return true;
+    const keys = Object.keys(a);
+    running.push([a, b]);
+    try {
+      const same =
+        keys.length === Object.keys(b).length &&
+        keys.every((key) => listsKey(b, key) && walkDifferences(a[key], b[key], path, running, () => false));
+      return same || found(path, a, b);
+    } finally {
+      running.pop();
+    }
+  }
   // Any other value the form doesn't look inside compares by identity, which Object.is has ruled out. The form's
   // edits keep an array an array.
   if (!isBranch(a) || !isBranch(b) || Array.isArray(a) !== Array.isArray(b)) return found(path, a, b);
@@ -773,9 +813,12 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  *   since `setFieldValue` rebuilds the objects on a field's path as plain objects. Neither does
  *   state in a class's `#private` fields, which only the class can read.
  * - `Date` and `RegExp` compare by value. Two invalid Dates are equal.
- * - Every other value compares by identity: `File`, `Blob`, `Map`, `Set`, typed arrays and any other
- *   value with a type tag of its own, such as an `Error` or a Temporal value, whatever fields it
- *   holds, and objects with no fields of their own, such as classes with only private fields.
+ * - A value with a type tag of its own that holds its contents in fields of its own, such as an
+ *   `Error` with fields or an instance of a class that names its own type, compares by those fields
+ *   with one of its own class, and differs from a value of any other class.
+ * - Every other value compares by identity: `File`, `Blob`, `Map`, `Set` and typed arrays, whose
+ *   contents aren't in their fields, and objects with no fields of their own, such as Temporal
+ *   values and classes with only private fields.
  * - A value that contains itself compares without looping: a pair met again inside itself is
  *   settled by the comparison already running on it.
  *

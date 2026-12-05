@@ -348,9 +348,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * misses still shows: the form turns stale after every edit.
    * Create such values once, at module scope or with `useState(() => …)`.
    *
-   * A `Set`, a `Map`, a Temporal date and any other value with a type tag of its own, such as an `Error` or an
-   * instance of a class that sets `Symbol.toStringTag`, compare by identity, whatever fields they hold, and so does a
-   * class instance with no own properties. One built anew on every render does the same. Build them with `useMemo`, keyed on the
+   * A `Set`, a `Map` and a class instance with no own properties, such as a Temporal date, compare by
+   * identity, so one built anew on every render does the same. Build them with `useMemo`, keyed on the
    * data they come from, or use an array or plain object, which compare by content. A `Set` rebuilt
    * from refetched data still counts as a new version, even with the same items.
    */

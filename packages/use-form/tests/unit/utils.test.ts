@@ -1060,12 +1060,51 @@ describe('deepEqual', () => {
     expect(deepEqual(new Sealed(1), new Sealed(2))).toBe(false);
   });
 
-  test('a value with a type tag of its own compares by identity, whatever fields it holds', () => {
-    expect(deepEqual(Object.assign(new Error('x'), { code: 1 }), Object.assign(new Error('x'), { code: 1 }))).toBe(
-      false,
-    );
-    expect(deepEqual(new Money(), new Money())).toBe(false);
-    expect(deepEqual(strings('ab'), strings('ab'))).toBe(false);
+  test('a value with a type tag of its own compares by its fields with one of its own class', () => {
+    const failure = (code: number) => Object.assign(new Error('x'), { code });
+    const priced = (code: number) => Object.assign(new Money(), { code });
+
+    expect(deepEqual(failure(1), failure(1))).toBe(true);
+    expect(deepEqual(failure(1), failure(2))).toBe(false);
+    expect(deepEqual(new Money(), new Money())).toBe(true);
+    expect(deepEqual(new Money(), priced(2))).toBe(false);
+    expect(deepEqual(strings('ab'), strings('ab'))).toBe(true);
+    expect(deepEqual(strings('ab'), strings('ac'))).toBe(false);
+  });
+
+  test('a value with a type tag of its own differs from a value of another class with the same fields', () => {
+    class Coins {
+      code = 1;
+      get [Symbol.toStringTag](): string {
+        return 'Money';
+      }
+    }
+
+    expect(deepEqual(new Money(), new Coins())).toBe(false);
+    expect(deepEqual(new Money(), { code: 1 })).toBe(false);
+    expect(deepEqual({ code: 1 }, new Money())).toBe(false);
+  });
+
+  test('a value with a type tag of its own that contains itself compares without overflowing the stack', () => {
+    const looped = (code: number) => {
+      const money = Object.assign(new Money(), { code });
+      return Object.assign(money, { self: money });
+    };
+
+    expect(deepEqual(looped(1), looped(1))).toBe(true);
+    expect(deepEqual(looped(1), looped(2))).toBe(false);
+  });
+
+  test('a value with a type tag of its own and no fields of its own compares by identity', () => {
+    class Instant {
+      get [Symbol.toStringTag](): string {
+        return 'Instant';
+      }
+    }
+    const one = new Instant();
+
+    expect(deepEqual(one, one)).toBe(true);
+    expect(deepEqual(new Instant(), new Instant())).toBe(false);
   });
 
   test('typed arrays compare by identity', () => {

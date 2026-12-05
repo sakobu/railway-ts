@@ -1500,7 +1500,7 @@ describe('initialValues that changes on its own', () => {
     expect(container.textContent).toContain('Maximum update depth exceeded');
   });
 
-  test('a value with a type tag of its own, built inline with fields, logs the message, which names it', () => {
+  test('a value with a type tag of its own, built inline with fields, is no new version: nothing is logged', () => {
     /** As a money library builds a value: it names its own type, and holds its state in a field */
     class Money {
       constructor(readonly cents: number) {}
@@ -1526,11 +1526,8 @@ describe('initialValues that changes on its own', () => {
       </Boundary>,
     );
 
-    const messages = consoleError.mock.calls.flatMap(([logged]) =>
-      typeof logged === 'string' && logged.includes('keeps changing along with') ? [logged] : [],
-    );
-    expect(messages).toEqual([expect.stringContaining('another value with a type tag of its own')]);
-    expect(container.textContent).toContain('Maximum update depth exceeded');
+    expect(reports()).toBe(0);
+    expect(container.textContent).toBe('clean');
   });
 
   test('logs it when the app also writes to the form after every change', () => {
