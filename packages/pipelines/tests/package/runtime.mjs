@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 
 import * as option from '@railway-ts/pipelines/option';
 import * as result from '@railway-ts/pipelines/result';
@@ -123,6 +124,8 @@ const others = [
   'decodeResult',
   'formatErrors',
   'is',
+  'isObjectRecord',
+  'isPlainObject',
   'partsOf',
   'toStandardSchema',
   'validate',
@@ -164,5 +167,18 @@ const wrong = Object.entries({ ...builds, ...more }).flatMap(([built, build]) =>
   return name === '' && length === 1 ? [] : [`${built}: name ${JSON.stringify(name)}, length ${length}`];
 });
 assert.deepStrictEqual(wrong, [], 'a validator has a name, or a length other than 1');
+
+// Both tests take an object literal another realm made, and no list or Date from one: they read the tag and the
+// prototype, not this realm's Object.
+for (const isIt of [schema.isObjectRecord, schema.isPlainObject]) {
+  assert.equal(isIt(runInNewContext('({ name: "Ada" })')), true);
+  assert.equal(isIt(runInNewContext('[]')), false);
+  assert.equal(isIt(runInNewContext('new Date(0)')), false);
+}
+
+// Under Node, process.env is no plain object: its prototype is one of Node's own. It is a record, as a class
+// instance is. Under Bun it is plain, so only this run sees the difference.
+assert.equal(schema.isObjectRecord(process.env), true);
+assert.equal(schema.isPlainObject(process.env), false);
 
 console.log('package runtime checks passed');

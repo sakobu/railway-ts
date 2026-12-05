@@ -718,6 +718,44 @@ Validate a homogeneous tuple with a fixed length. All elements share the same ty
 const point3D = tupleOf(number(), 3); // [number, number, number]
 ```
 
+#### `isObjectRecord`
+
+```typescript
+function isObjectRecord(value: unknown): value is Record<string, unknown>;
+```
+
+Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an `Object.create(null)`, an instance of a class, Node's `process.env` and an object literal from another realm, such as an iframe or `node:vm`, are records.
+
+A list is not, whatever its prototype or its tag was set to. Nor is a value with a type tag of its own: a `Date`, a `Map`, a `Set`, a `RegExp`, a typed array, a `FormData`, a `URLSearchParams`, an `Error`, a promise, `Math`, `JSON` or `arguments`. Nor is a `Blob`, a `File` among them, even where a DOM library such as happy-dom builds one without a tag of its own.
+
+Every plain object ([`isPlainObject`](#isplainobject)) is a record.
+
+```typescript
+isObjectRecord({ name: 'Ada' }); // true
+isObjectRecord(new (class User {})()); // true
+isObjectRecord([]); // false
+isObjectRecord(new Date()); // false
+isObjectRecord(new Map()); // false
+```
+
+#### `isPlainObject`
+
+```typescript
+function isPlainObject(value: unknown): value is Record<string, unknown>;
+```
+
+Whether a value is a plain object: a record ([`isObjectRecord`](#isobjectrecord)) whose prototype is `null` or a root object, meaning one whose own prototype is `null`. An object literal, an `Object.create(null)` and what `JSON.parse` gives for `{…}` are plain. So is a plain object from another realm: an iframe, `node:vm`, or a test runner reading JSON from Node's own `fetch`.
+
+An instance of a class is a record, and is not plain. Neither is an object made with `Object.create(proto)`, unless `proto` is itself a root object, which is what another realm's `Object.prototype` is.
+
+```typescript
+isPlainObject({ name: 'Ada' }); // true
+isPlainObject(Object.create(null)); // true
+isPlainObject([]); // false
+isPlainObject(new Date()); // false
+isPlainObject(new (class User {})()); // false
+```
+
 ### Field Modifiers
 
 #### `required`

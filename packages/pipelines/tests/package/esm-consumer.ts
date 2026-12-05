@@ -4,6 +4,8 @@ import { pipe } from '@railway-ts/pipelines/composition';
 import { mapToResult, some, type Option } from '@railway-ts/pipelines/option';
 import { mapToOption, ok, type Result } from '@railway-ts/pipelines/result';
 import {
+  isObjectRecord,
+  isPlainObject,
   minLength,
   number,
   object,
@@ -104,3 +106,10 @@ export const wrappedStaysMaybeAsync: Equal<typeof wrappedMaybe, MaybeAsyncValida
 export const notSync: Validator<unknown, string> = withParts(fetchName, { kind: 'value' });
 // @ts-expect-error no combinator has this kind
 export const badParts: SchemaParts = { kind: 'form' };
+
+// isObjectRecord and isPlainObject are in the published declarations, and narrow a value to a record read by key.
+declare const parsed: unknown;
+export const narrowed: Record<string, unknown> | undefined = isPlainObject(parsed) ? parsed : undefined;
+export const guards: Equal<typeof isPlainObject, (value: unknown) => value is Record<string, unknown>> = true;
+export const narrowedRecord: Record<string, unknown> | undefined = isObjectRecord(parsed) ? parsed : undefined;
+export const guardsRecord: Equal<typeof isObjectRecord, (value: unknown) => value is Record<string, unknown>> = true;
