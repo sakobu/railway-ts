@@ -24,10 +24,6 @@ class Decimal {
   }
 }
 
-// A list is a list whatever its prototype was set to
-const listWithoutPrototype: unknown = Object.setPrototypeOf(['a'], null);
-const listWithObjectPrototype: unknown = Object.setPrototypeOf(['a'], Object.prototype);
-const listTaggedObject: unknown = Object.assign(['a'], { [Symbol.toStringTag]: 'Object' });
 const argumentsOf = function (..._: unknown[]): unknown {
   // eslint-disable-next-line prefer-rest-params -- the value under test is an arguments object
   return arguments;
@@ -71,9 +67,10 @@ const neither: [string, unknown][] = [
   ['an empty list', []],
   ['a list', ['a', 'b']],
   ['a list from another realm', runInNewContext('[]')],
-  ['a list whose prototype was set to null', listWithoutPrototype],
-  ['a list whose prototype was set to Object.prototype', listWithObjectPrototype],
-  ['a list whose own tag says Object', listTaggedObject],
+  // A list is a list whatever its prototype was set to
+  ['a list whose prototype was set to null', Object.setPrototypeOf(['a'], null)],
+  ['a list whose prototype was set to Object.prototype', Object.setPrototypeOf(['a'], Object.prototype)],
+  ['a list whose own tag says Object', Object.assign(['a'], { [Symbol.toStringTag]: 'Object' })],
   ['a Proxy around a list', new Proxy(['a'], {})],
   ['a Date', new Date(0)],
   ['a Date from another realm', runInNewContext('new Date(0)')],

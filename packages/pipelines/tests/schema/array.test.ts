@@ -482,14 +482,13 @@ describe('array - a list is read by its indexes', () => {
         ].values(),
       at: () => 'a',
     });
+  const notStrings = err([
+    { path: ['0'], message: 'Must be a string' },
+    { path: ['1'], message: 'Must be a string' },
+  ]);
 
   test('array() validates what the indexes hold, not what an entries() of the list gives', () => {
-    expect(array(string())(numbers())).toEqual(
-      err([
-        { path: ['0'], message: 'Must be a string' },
-        { path: ['1'], message: 'Must be a string' },
-      ]),
-    );
+    expect(array(string())(numbers())).toEqual(notStrings);
     expect(array(number())(numbers())).toEqual(ok([1, 2]));
   });
 
@@ -528,12 +527,7 @@ describe('array - a list is read by its indexes', () => {
 
   test('array() validates a list with no prototype', () => {
     expect(array(number())(bare(1, 2))).toEqual(ok([1, 2]));
-    expect(array(string())(bare(1, 2))).toEqual(
-      err([
-        { path: ['0'], message: 'Must be a string' },
-        { path: ['1'], message: 'Must be a string' },
-      ]),
-    );
+    expect(array(string())(bare(1, 2))).toEqual(notStrings);
   });
 
   test('unique() compares the items of a list with no prototype', () => {

@@ -391,19 +391,15 @@ describe('discriminatedUnion validator', () => {
       ['a Date with a discriminant of its own', Object.assign(new Date(0), message)],
       ['a Map with a discriminant of its own', Object.assign(new Map(), message)],
       ['an Error with a discriminant of its own', Object.assign(new Error('Hello'), message)],
+      // Not as a missing discriminant
+      ['an empty list', []],
+      ['a Date', new Date(0)],
     ])('%s fails with Expected an object', (_, value) => {
       expect(validator(value)).toEqual(err([{ path: [], message: 'Expected an object' }]));
       expect(validator(value, ['messages', '0'])).toEqual(
         err([{ path: ['messages', '0'], message: 'Expected an object' }]),
       );
       expect(lenient(value)).toEqual(err([{ path: [], message: 'Expected an object' }]));
-    });
-
-    test.each<[string, unknown]>([
-      ['an empty list', []],
-      ['a Date', new Date(0)],
-    ])('%s fails with Expected an object, not as a missing discriminant', (_, value) => {
-      expect(validator(value)).toEqual(err([{ path: [], message: 'Expected an object' }]));
     });
 
     test('an object with no prototype is validated', () => {

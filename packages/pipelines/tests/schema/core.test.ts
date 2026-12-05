@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
-import { isErr, isOk, ok, err } from '@/result';
+import { isErr, isOk, ok, err, unwrap } from '@/result';
 import { array } from '@/schema/array';
 import {
   object,
@@ -321,38 +321,34 @@ describe('core - object validator', () => {
   describe('a field named __proto__', () => {
     // A computed key, so the record holds a key named __proto__ of its own, as JSON.parse gives one
     const named = object({ ['__proto__']: required(string()), name: optional(string()) });
-    const ownKey = (value: unknown) => ({ value, writable: true, enumerable: true, configurable: true });
+    /** The output holds `value` under a key `__proto__` of its own, and its prototype is `Object.prototype`. */
+    const expectOwnProtoKey = (output: object, value: unknown): void => {
+      expect(Object.getOwnPropertyDescriptor(output, '__proto__')).toEqual({
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      expect(Object.getPrototypeOf(output)).toBe(Object.prototype);
+    };
 
     test('is a key of the output like any other', () => {
-      const result = named(JSON.parse('{"__proto__":"x","name":"Ada"}'));
-      expect(isOk(result)).toBe(true);
-      if (isOk(result)) {
-        expect(Object.keys(result.value).toSorted()).toEqual(['__proto__', 'name']);
-        expect(Object.getOwnPropertyDescriptor(result.value, '__proto__')).toEqual(ownKey('x'));
-        expect(Object.getPrototypeOf(result.value)).toBe(Object.prototype);
-      }
+      const output = unwrap(named(JSON.parse('{"__proto__":"x","name":"Ada"}')));
+      expectOwnProtoKey(output, 'x');
+      expect(Object.keys(output).toSorted()).toEqual(['__proto__', 'name']);
     });
 
     test('an object validated there is held under the key, and is not the prototype of the output', () => {
       const schema = object({ ['__proto__']: required(object({ admin: required(string()) })) });
-      const result = schema(JSON.parse('{"__proto__":{"admin":"yes"}}'));
-      expect(isOk(result)).toBe(true);
-      if (isOk(result)) {
-        expect(Object.getOwnPropertyDescriptor(result.value, '__proto__')).toEqual(ownKey({ admin: 'yes' }));
-        expect(Object.getPrototypeOf(result.value)).toBe(Object.prototype);
-        expect('admin' in result.value).toBe(false);
-      }
+      const output = unwrap(schema(JSON.parse('{"__proto__":{"admin":"yes"}}')));
+      expectOwnProtoKey(output, { admin: 'yes' });
+      expect('admin' in output).toBe(false);
     });
 
     test('is kept when its validator is async', async () => {
       const later: AsyncValidator<unknown, string> = (value) =>
         Promise.resolve(typeof value === 'string' ? ok(value) : err([{ path: [], message: 'Expected a string' }]));
-      const result = await object({ ['__proto__']: later })(JSON.parse('{"__proto__":"x"}'));
-      expect(isOk(result)).toBe(true);
-      if (isOk(result)) {
-        expect(Object.getOwnPropertyDescriptor(result.value, '__proto__')).toEqual(ownKey('x'));
-        expect(Object.getPrototypeOf(result.value)).toBe(Object.prototype);
-      }
+      expectOwnProtoKey(unwrap(await object({ ['__proto__']: later })(JSON.parse('{"__proto__":"x"}'))), 'x');
     });
 
     test('a value that fails there is reported at its path', () => {
