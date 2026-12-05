@@ -331,11 +331,15 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
   }, VALUE);
 }
 
+/** What a blank file input sends in a `FormData`: a `File` with no name and no bytes. */
+const isBlankFile = (value: unknown): boolean =>
+  typeof File !== 'undefined' && value instanceof File && value.name === '' && value.size === 0;
+
 /**
- * Create a validator that treats an empty string, an empty array and an empty plain object ({@link isPlainObject}) as
- * optional.
+ * Create a validator that treats an empty string, an empty array, an empty plain object ({@link isPlainObject}) and the
+ * `File` a blank file input sends, which has no name and no bytes, as optional.
  *
- * No other object is empty: a `Date`, a `File` or a `Blob` goes to the validator.
+ * No other object is empty: a `Date`, a `File` someone chose, an empty one included, or a `Blob` goes to the validator.
  *
  * @example
  * const schema = object({
@@ -357,11 +361,13 @@ export function emptyAsOptional<I, O>(
   const delegate = optional(validator);
   return mark(
     (value, path = []) => {
-      // An empty string, an empty array and an empty plain object: a Date or a File has no keys and is not empty
+      // An empty string, an empty array, an empty plain object and a blank file input's File: a Date or a File someone
+      // chose has no keys and is not empty
       if (
         value === '' ||
         (Array.isArray(value) && value.length === 0) ||
-        (isPlainObject(value) && Object.keys(value).length === 0)
+        (isPlainObject(value) && Object.keys(value).length === 0) ||
+        isBlankFile(value)
       ) {
         return ok(undefined);
       }

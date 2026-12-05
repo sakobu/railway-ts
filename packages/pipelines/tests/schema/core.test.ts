@@ -764,6 +764,16 @@ describe('core - emptyAsOptional validator', () => {
       return { seen, validator };
     };
 
+    test('a blank file input, read from a FormData, is empty inside object()', () => {
+      const form = new FormData();
+      form.set('avatar', new File([], ''));
+      const { seen, validator } = counting();
+      expect(object({ avatar: emptyAsOptional(validator) })(Object.fromEntries(form))).toEqual(
+        ok({ avatar: undefined }),
+      );
+      expect(seen).toEqual([]);
+    });
+
     test('a Date reaches date(), and is kept', () => {
       const born = new Date(0);
       expect(emptyAsOptional(date())(born)).toEqual(ok(born));
@@ -773,7 +783,10 @@ describe('core - emptyAsOptional validator', () => {
     test.each<[string, unknown]>([
       ['a Date', new Date(0)],
       ['a File', new File(['x'], 'a.txt')],
+      ['a File with a name and no bytes', new File([], 'empty.txt')],
+      ['a File with bytes and no name', new File(['x'], '')],
       ['a Blob', new Blob(['x'])],
+      ['an empty Blob', new Blob([])],
       ['a Map', new Map()],
       ['a Set', new Set()],
       ['a URL', new URL('https://example.com')],
@@ -792,6 +805,7 @@ describe('core - emptyAsOptional validator', () => {
       ['an empty object literal', {}],
       ['an empty object with no prototype', Object.create(null)],
       ['an empty object literal from another realm', runInNewContext('({})')],
+      ['a File with no name and no bytes, as a blank file input sends', new File([], '')],
     ])('%s is empty: the validator does not run', (_, value) => {
       const { seen, validator } = counting();
       expect(emptyAsOptional(validator)(value)).toEqual(ok(undefined));
