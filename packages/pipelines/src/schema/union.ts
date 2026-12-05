@@ -1,6 +1,7 @@
 import { err, isOk, type Result } from '../result';
 
 import { mark, markSkipping } from './parts';
+import { isObjectRecord } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -147,6 +148,9 @@ export function union<I, O>(
  * Create a discriminated union validator that selects the validator based on
  * a discriminant field's value.
  *
+ * The value must be a record ({@link isObjectRecord}), as for `object`: a list, a `Date`, a `Map` and every other value
+ * with a type tag of its own fail with `Expected an object`.
+ *
  * The map is read as `object` reads its record: once as the union is built, and again each time it runs. A getter in
  * the map is read only when the union is used, never as it is built, so a variant can name the union through one. A
  * key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with
@@ -183,15 +187,14 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
   return markSkipping(
     (value, parentPath = []) => {
-      // Ensure value is an object
-      if (value === null || typeof value !== 'object') {
+      // Ensure value is a record, as object() does
+      if (!isObjectRecord(value)) {
         return err([{ path: parentPath, message: 'Expected an object' }]);
       }
 
       // Extract the discriminant value from the input's own properties, as object() reads its fields
-      const input = value as Record<string, unknown>;
       // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
-      const discriminantValue = Object.hasOwn(input, discriminantField) ? input[discriminantField] : undefined;
+      const discriminantValue = Object.hasOwn(value, discriminantField) ? value[discriminantField] : undefined;
 
       // Ensure discriminant value exists and is a string
       if (typeof discriminantValue !== 'string') {

@@ -9,6 +9,8 @@
  * or `arguments`. Nor is a `Blob`, a `File` among them, even where a DOM library such as happy-dom builds one without a
  * tag of its own.
  *
+ * `object()`, `discriminatedUnion()` and `decodeResult()` take a record only.
+ *
  * Every plain object ({@link isPlainObject}) is a record.
  *
  * @example

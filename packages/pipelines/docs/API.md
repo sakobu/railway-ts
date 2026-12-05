@@ -647,7 +647,7 @@ function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, ObjectOutput<T>>;
 ```
 
-Validate objects against a schema. Each key maps to a validator. Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
+Validate objects against a schema. Each key maps to a validator. The value must be a record ([`isObjectRecord`](#isobjectrecord)): a list, a `Date`, a `Map` and every other value with a type tag of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is. Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
 
 ```typescript
 const userSchema = object({
@@ -727,6 +727,8 @@ function isObjectRecord(value: unknown): value is Record<string, unknown>;
 Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an `Object.create(null)`, an instance of a class, Node's `process.env` and an object literal from another realm, such as an iframe or `node:vm`, are records.
 
 A list is not, whatever its prototype or its tag was set to. Nor is a value with a type tag of its own: a `Date`, a `Map`, a `Set`, a `RegExp`, a typed array, a `FormData`, a `URLSearchParams`, an `Error`, a promise, `Math`, `JSON` or `arguments`. Nor is a `Blob`, a `File` among them, even where a DOM library such as happy-dom builds one without a tag of its own.
+
+[`object`](#object), [`discriminatedUnion`](#discriminatedunion) and [`decodeResult`](#decoderesult) take a record only.
 
 Every plain object ([`isPlainObject`](#isplainobject)) is a record.
 
@@ -1273,7 +1275,7 @@ function discriminatedUnion<const M extends Record<string, MaybeAsyncValidator<u
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>>;
 ```
 
-Select a validator based on a discriminant field's value. More efficient than `union` for tagged objects. The discriminant is read from the input's own properties, as `object` reads its fields, and its value must be one of the map's own keys: any other value, including an `Object.prototype` name like `'toString'`, fails with `fallbackMessage`.
+Select a validator based on a discriminant field's value. More efficient than `union` for tagged objects. The value must be a record, as for [`object`](#object). The discriminant is read from the input's own properties, as `object` reads its fields, and its value must be one of the map's own keys: any other value, including an `Object.prototype` name like `'toString'`, fails with `fallbackMessage`.
 
 ```typescript
 const validate = discriminatedUnion('type', {
@@ -1537,7 +1539,7 @@ Read a `Result` that crossed the wire as JSON back into a typed `Result`, with n
 
 - `{ ok: true, value }`, where `schema` accepts `value`: `ok` with the parsed value.
 - `{ ok: false, error }`, where `error` is a non-empty `ValidationError[]`: `err` with those errors, keeping only `path` and `message` from each.
-- Anything else, such as an error page's JSON or a value `schema` rejects: one error at path `[]` with `message`. Its `cause` lists why, with paths into the response, for example `[{ path: ['value', 'createdAt'], message: 'Must be a Date object' }]`.
+- Anything else, such as a value that is no record ([`isObjectRecord`](#isobjectrecord)), an error page's JSON or a value `schema` rejects: one error at path `[]` with `message`. Its `cause` lists why, with paths into the response, for example `[{ path: ['value', 'createdAt'], message: 'Must be a Date object' }]`.
 
 ```typescript
 // shared

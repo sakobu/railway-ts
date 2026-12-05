@@ -1,7 +1,17 @@
 import { describe, test, expect } from 'bun:test';
 
 import { isErr, isOk, ok, err } from '@/result';
-import { union, discriminatedUnion, object, required, type Validator, type MaybeAsyncValidator } from '@/schema';
+import {
+  array,
+  union,
+  discriminatedUnion,
+  object,
+  optional,
+  required,
+  string,
+  type Validator,
+  type MaybeAsyncValidator,
+} from '@/schema';
 
 const stringValidator: Validator<unknown, string> = (value) => {
   if (typeof value !== 'string') {
@@ -167,6 +177,16 @@ describe('union validator', () => {
       const error = result.error[0] || { path: [], message: '' };
       expect(error.path).toEqual(['user', 'name']);
     }
+  });
+});
+
+describe('union of an object and a list', () => {
+  const settings = object({ theme: optional(string()) });
+  const tags = array(string());
+
+  test('an empty list is taken by the list member, not by an object whose fields are all optional', () => {
+    expect(union([settings, tags])([])).toEqual(ok([]));
+    expect(union([settings, tags])({})).toEqual(ok({}));
   });
 });
 
@@ -352,6 +372,51 @@ describe('discriminatedUnion validator', () => {
     if (isErr(result)) {
       expect(result.error[0]?.message || '').toContain('Missing or invalid discriminant field');
     }
+  });
+
+  describe('a value that is no record', () => {
+    class Message {
+      type = 'text';
+      content = 'Hello';
+    }
+
+    const validator = discriminatedUnion('type', { text: textSchema, image: imageSchema });
+    // A variant that takes anything, so the union's own check answers, not an object() below it
+    const anything: Validator<unknown, unknown> = (value) => ok(value);
+    const lenient = discriminatedUnion('type', { text: anything });
+    const message = { type: 'text', content: 'Hello' };
+
+    test.each<[string, unknown]>([
+      ['a list with a discriminant of its own', Object.assign([], message)],
+      ['a Date with a discriminant of its own', Object.assign(new Date(0), message)],
+      ['a Map with a discriminant of its own', Object.assign(new Map(), message)],
+      ['an Error with a discriminant of its own', Object.assign(new Error('Hello'), message)],
+    ])('%s fails with Expected an object', (_, value) => {
+      expect(validator(value)).toEqual(err([{ path: [], message: 'Expected an object' }]));
+      expect(validator(value, ['messages', '0'])).toEqual(
+        err([{ path: ['messages', '0'], message: 'Expected an object' }]),
+      );
+      expect(lenient(value)).toEqual(err([{ path: [], message: 'Expected an object' }]));
+    });
+
+    test.each<[string, unknown]>([
+      ['an empty list', []],
+      ['a Date', new Date(0)],
+    ])('%s fails with Expected an object, not as a missing discriminant', (_, value) => {
+      expect(validator(value)).toEqual(err([{ path: [], message: 'Expected an object' }]));
+    });
+
+    test('an object with no prototype is validated', () => {
+      const bare: unknown = Object.assign(Object.create(null), message);
+      expect(validator(bare)).toEqual(ok(message));
+      expect(lenient(bare)).toEqual(ok(bare));
+    });
+
+    test('an instance of a class with the fields is validated, by its own keys', () => {
+      const instance = new Message();
+      expect(validator(instance)).toEqual(ok(message));
+      expect(lenient(instance)).toEqual(ok(instance));
+    });
   });
 
   test.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'])(

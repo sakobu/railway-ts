@@ -20,6 +20,20 @@ describe('decodeResult', () => {
     expect(decodeResult({ ok: true, value: { id: 'u1' } }, createdUser)).toEqual(ok({ id: 'u1' }));
   });
 
+  test('decodes a Result that never crossed the wire: it is a record', () => {
+    const taken = [{ path: ['email'], message: 'Taken' }];
+    expect(decodeResult(ok({ id: 'u1' }), createdUser)).toEqual(ok({ id: 'u1' }));
+    expect(decodeResult(err(taken), createdUser)).toEqual(err(taken));
+  });
+
+  test('decodes an envelope held in a class instance, by its own keys', () => {
+    class Created {
+      ok = true;
+      value = { id: 'u1' };
+    }
+    expect(decodeResult(new Created(), createdUser)).toEqual(ok({ id: 'u1' }));
+  });
+
   test('round-trips ok and err through JSON', () => {
     const sent = ok({ id: 'u1' });
     expect(decodeResult(overTheWire(sent), createdUser)).toEqual(sent);
@@ -76,7 +90,16 @@ describe('decodeResult', () => {
     ['a number', 42, notAnObject],
     ['an empty object', {}, noOk],
     ['a non-Result error body', { error: 'Internal Server Error' }, noOk],
-    ['a bare ValidationError[] (no envelope)', [{ path: ['email'], message: 'Taken' }], noOk],
+    ['a bare ValidationError[] (no envelope)', [{ path: ['email'], message: 'Taken' }], notAnObject],
+    ['a list shaped like an ok envelope', Object.assign([], { ok: true, value: { id: 'u1' } }), notAnObject],
+    ['a Date', new Date(0), notAnObject],
+    ['a Map', new Map([['ok', true]]), notAnObject],
+    // A record, read by its own keys: it has no ok of its own
+    [
+      'an object that inherits an ok envelope from an object literal',
+      Object.create({ ok: true, value: { id: 'u1' } }),
+      noOk,
+    ],
     ['a non-boolean ok', { ok: 'true', value: { id: 'u1' } }, noOk],
     ['ok false without error', { ok: false }, [{ path: ['error'], message: 'Expected an array' }]],
     [
@@ -118,7 +141,7 @@ describe('decodeResult', () => {
 
   test('a Response passed without .json() is rejected, not read through its prototype', () => {
     const res = Response.json(ok({ id: 'u1' }), { status: 201 });
-    expect(decodeResult(res, optional(string()))).toEqual(failed(noOk));
+    expect(decodeResult(res, optional(string()))).toEqual(failed(notAnObject));
   });
 
   test('a value that omits an optional field decodes without the key', () => {

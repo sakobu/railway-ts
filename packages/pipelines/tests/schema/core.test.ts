@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { isErr, isOk, ok, err } from '@/result';
 import { array } from '@/schema/array';
@@ -227,6 +228,90 @@ describe('core - object validator', () => {
       expect(isOk(result)).toBe(true);
       if (isOk(result)) {
         expect(result.value).toStrictEqual({ name: 'a' });
+      }
+    });
+  });
+
+  describe('a value that is no record', () => {
+    class Address {
+      city = 'LA';
+    }
+
+    /** A class that names its own type, as a number or a date library may. */
+    class Place {
+      city = 'LA';
+
+      get [Symbol.toStringTag](): string {
+        return 'Place';
+      }
+    }
+
+    const allOptional = object({ city: optional(string()) });
+    const loose = object({ city: optional(string()) }, { strict: false });
+    const expected = (path: string[]) => err([{ path, message: 'Expected an object' }]);
+    const formOf = (city: string): FormData => {
+      const form = new FormData();
+      form.set('city', city);
+      return form;
+    };
+
+    const notRecords: [string, unknown][] = [
+      ['an empty list', []],
+      ['a list', [1, 2, 3]],
+      ['a list from another realm', runInNewContext('[]')],
+      ['a list whose prototype was set to null', Object.setPrototypeOf([], null)],
+      ['a list whose prototype was set to Object.prototype', Object.setPrototypeOf([], Object.prototype)],
+      ['a Date', new Date(0)],
+      ['a Map', new Map([['city', 'LA']])],
+      ['a Set', new Set(['LA'])],
+      ['a RegExp', /la/],
+      // Its fields don't count: its tag says what it is
+      ['an Error with a field of its own', Object.assign(new Error('LA'), { city: 'LA' })],
+      ['an instance of a class with a tag of its own', new Place()],
+      // As a server action or a request handler is given them
+      ['a FormData', formOf('LA')],
+      ['a URLSearchParams', new URLSearchParams('city=LA')],
+    ];
+
+    test.each(notRecords)('%s fails with Expected an object, whatever its fields allow', (_, value) => {
+      expect(allOptional(value)).toEqual(expected([]));
+      expect(loose(value)).toEqual(expected([]));
+    });
+
+    test.each(notRecords)('%s fails at the path of the field that holds it', (_, value) => {
+      const nested = object({ address: required(allOptional) });
+      expect(nested({ address: value })).toEqual(expected(['address']));
+    });
+
+    test('a row given as a list fails at its own index, and the rows after it are still validated', () => {
+      const rows = array(object({ city: required(string()) }));
+      expect(rows([['LA'], { city: 'NYC' }, {}])).toEqual(
+        err([
+          { path: ['0'], message: 'Expected an object' },
+          { path: ['2', 'city'], message: 'Field is required' },
+        ]),
+      );
+      expect(validate([['LA'], {}], rows, { abortEarly: true })).toEqual(expected(['0']));
+    });
+
+    test.each<[string, unknown, { city?: string | undefined }]>([
+      ['Object.create(null)', Object.assign(Object.create(null), { city: 'LA' }), { city: 'LA' }],
+      ['an object literal from another realm', runInNewContext('({ city: "LA" })'), { city: 'LA' }],
+      ['what JSON.parse gives', JSON.parse('{"city":"LA"}'), { city: 'LA' }],
+      ['an empty object literal', {}, {}],
+      // Read by its own keys, as an object literal is
+      ['an instance of a class with a field', new Address(), { city: 'LA' }],
+      ['an object that inherits from an object literal', Object.create({ city: 'LA' }), {}],
+      ['the entries of a FormData', Object.fromEntries(formOf('LA')), { city: 'LA' }],
+      ['the entries of a URLSearchParams', Object.fromEntries(new URLSearchParams('city=LA')), { city: 'LA' }],
+      // As a state library hands out: a Vue reactive object, an Immer draft
+      ['a Proxy around an object literal', new Proxy({ city: 'LA' }, {}), { city: 'LA' }],
+    ])('%s is validated', (_, value, output) => {
+      const result = allOptional(value);
+      expect(isOk(result)).toBe(true);
+      if (isOk(result)) {
+        expect(result.value).toStrictEqual(output);
+        expect(Object.getPrototypeOf(result.value)).toBe(Object.prototype);
       }
     });
   });

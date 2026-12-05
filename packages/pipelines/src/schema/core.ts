@@ -2,6 +2,7 @@
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markSkipping } from './parts';
+import { isObjectRecord } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -115,6 +116,9 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
 /**
  * Create a validator for objects based on a schema.
  *
+ * The value must be a record ({@link isObjectRecord}): a list, a `Date`, a `Map` and every other value with a type tag
+ * of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is.
+ *
  * A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output:
  * `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives.
  * The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives
@@ -165,7 +169,7 @@ export function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, T> {
   return markSkipping(
     (obj, parentPath = []) => {
-      if (obj === null || typeof obj !== 'object') {
+      if (!isObjectRecord(obj)) {
         return err([{ path: parentPath, message: 'Expected an object' }]);
       }
 
@@ -174,7 +178,7 @@ export function object<T extends Record<string, unknown>>(
       const validatedObj: Record<string, unknown> = {};
 
       if (strict !== false) {
-        const extraKeys = Object.keys(obj as object).filter((key) => !Object.hasOwn(schema, key));
+        const extraKeys = Object.keys(obj).filter((key) => !Object.hasOwn(schema, key));
 
         if (extraKeys.length > 0) {
           if (abortEarly) {
@@ -204,7 +208,7 @@ export function object<T extends Record<string, unknown>>(
         // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
         // The output has the key when the input has it, or when the validator returns a value.
         const present = Object.hasOwn(obj, key);
-        const value = present ? (obj as Record<string, unknown>)[key] : undefined;
+        const value = present ? obj[key] : undefined;
         const fieldPath = [...parentPath, key];
 
         const result = validator(value, fieldPath);
