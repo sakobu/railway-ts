@@ -284,7 +284,8 @@ describe('what setValues applies', () => {
     const list = { tags: [{ nmae: 'A' }] };
 
     // Not plain either: a list, whatever its prototype was set to
-    const bare = { address: Object.setPrototypeOf([{ cty: 'Y' }], null) as unknown };
+    const bareList: unknown = Object.setPrototypeOf([{ cty: 'Y' }], null);
+    const bare = { address: bareList };
 
     expect(refusals.valuesToApply({ address: instance }, fields)).toEqual({ address: instance });
     expect(refusals.valuesToApply(unsaid, fields)).toBe(unsaid);

@@ -472,7 +472,7 @@ describe('unique', () => {
 });
 
 describe('array - a list is read by its indexes', () => {
-  // Numbers at the indexes, and methods of its own that give strings: the list is validated by what it holds
+  // Numbers at the indexes, and methods of its own that give strings: the list is validated by what its indexes read
   const numbers = (): unknown =>
     Object.assign([1, 2], {
       entries: () =>
@@ -517,6 +517,29 @@ describe('array - a list is read by its indexes', () => {
         ].values(),
     });
     expect(unique()(distinct)).toEqual(ok(distinct));
+  });
+
+  // A list with no prototype has no method at all: any method read from it throws
+  const bare = (first: number, second: number): number[] => {
+    const list = [first, second];
+    Object.setPrototypeOf(list, null);
+    return list;
+  };
+
+  test('array() validates a list with no prototype', () => {
+    expect(array(number())(bare(1, 2))).toEqual(ok([1, 2]));
+    expect(array(string())(bare(1, 2))).toEqual(
+      err([
+        { path: ['0'], message: 'Must be a string' },
+        { path: ['1'], message: 'Must be a string' },
+      ]),
+    );
+  });
+
+  test('unique() compares the items of a list with no prototype', () => {
+    const distinct = bare(1, 2);
+    expect(unique()(distinct)).toEqual(ok(distinct));
+    expect(unique()(bare(1, 1))).toEqual(err([{ path: ['1'], message: 'Array must contain unique values' }]));
   });
 
   test('a hole reads as undefined', () => {
