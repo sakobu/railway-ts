@@ -750,6 +750,17 @@ describe('core - emptyAsOptional validator', () => {
 
     class Marker {}
 
+    /** A `File` as another realm builds it: no `File` of this realm, with a type tag that says `File`. */
+    const fileOfAnotherRealm = (name: string, size: number): unknown =>
+      runInNewContext(
+        `new (class File {
+          get [Symbol.toStringTag]() { return 'File'; }
+          get name() { return name; }
+          get size() { return size; }
+        })()`,
+        { name, size },
+      );
+
     /** A validator that accepts anything and records what it was called with. */
     const counting = () => {
       const seen: unknown[] = [];
@@ -781,6 +792,7 @@ describe('core - emptyAsOptional validator', () => {
       ['a File', new File(['x'], 'a.txt')],
       ['a File with a name and no bytes', new File([], 'empty.txt')],
       ['a File with bytes and no name', new File(['x'], '')],
+      ['a File from another realm', fileOfAnotherRealm('a.txt', 1)],
       ['a Blob', new Blob(['x'])],
       ['an empty Blob', new Blob([])],
       ['a Map', new Map()],
@@ -802,6 +814,7 @@ describe('core - emptyAsOptional validator', () => {
       ['an empty object with no prototype', Object.create(null)],
       ['an empty object literal from another realm', runInNewContext('({})')],
       ['a File with no name and no bytes, as a blank file input sends', new File([], '')],
+      ['a File from another realm with no name and no bytes', fileOfAnotherRealm('', 0)],
     ])('%s is empty: the validator does not run', (_, value) => {
       const { seen, validator } = counting();
       expect(emptyAsOptional(validator)(value)).toEqual(ok(undefined));

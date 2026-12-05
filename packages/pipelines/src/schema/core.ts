@@ -331,9 +331,16 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
   }, VALUE);
 }
 
+/**
+ * Whether a value is a `File`: one of this realm's, or one whose type tag says `File`, as another realm's says, such as
+ * Node's own where a DOM library such as happy-dom replaced the global `File`.
+ */
+const isFile = (value: object): boolean =>
+  (typeof File !== 'undefined' && value instanceof File) || Object.prototype.toString.call(value) === '[object File]';
+
 /** What a blank file input sends in a `FormData`: a `File` with no name and no bytes. */
 const isBlankFile = (value: object): boolean =>
-  typeof File !== 'undefined' && value instanceof File && value.name === '' && value.size === 0;
+  isFile(value) && 'name' in value && value.name === '' && 'size' in value && value.size === 0;
 
 /**
  * Whether `emptyAsOptional` takes a value for empty: an empty string, an empty array, an empty plain object, or the
