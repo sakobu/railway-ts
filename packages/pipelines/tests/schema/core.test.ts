@@ -248,6 +248,24 @@ describe('core - object validator', () => {
       }
     }
 
+    /** As a strict config object is: reading a key it doesn't hold, its type tag among them, throws. */
+    const strict = <T extends object>(target: T): T =>
+      new Proxy(target, {
+        get(held, key) {
+          if (!Reflect.has(held, key)) throw new Error(`Unknown key: ${String(key)}`);
+          return Reflect.get(held, key);
+        },
+      });
+
+    /** A class whose type tag can't be read. */
+    class Unreadable {
+      city = 'LA';
+
+      get [Symbol.toStringTag](): string {
+        throw new Error('No tag');
+      }
+    }
+
     const allOptional = object({ city: optional(string()) });
     const loose = object({ city: optional(string()) }, { strict: false });
     const expected = (path: string[]) => err([{ path, message: 'Expected an object' }]);
@@ -260,6 +278,7 @@ describe('core - object validator', () => {
     const notRecords: [string, unknown][] = [
       ['an empty list', []],
       ['a list', [1, 2, 3]],
+      ['a list behind a Proxy that throws for a key it does not hold', strict([1, 2, 3])],
       ['a list from another realm', runInNewContext('[]')],
       ['a list whose prototype was set to null', Object.setPrototypeOf([], null)],
       ['a list whose prototype was set to Object.prototype', Object.setPrototypeOf([], Object.prototype)],
@@ -308,6 +327,13 @@ describe('core - object validator', () => {
       ['the entries of a URLSearchParams', Object.fromEntries(new URLSearchParams('city=LA')), { city: 'LA' }],
       // As a state library hands out: a Vue reactive object, an Immer draft
       ['a Proxy around an object literal', new Proxy({ city: 'LA' }, {}), { city: 'LA' }],
+      // Its tag can't be read, so it is read by its own keys
+      [
+        'an object literal behind a Proxy that throws for a key it does not hold',
+        strict({ city: 'LA' }),
+        { city: 'LA' },
+      ],
+      ['an instance of a class whose tag cannot be read', new Unreadable(), { city: 'LA' }],
     ])('%s is validated', (_, value, output) => {
       const result = allOptional(value);
       expect(isOk(result)).toBe(true);
@@ -761,6 +787,15 @@ describe('core - emptyAsOptional validator', () => {
         { name, size },
       );
 
+    /** A class whose type tag can't be read. */
+    class Unreadable {
+      name = 'Ada';
+
+      get [Symbol.toStringTag](): string {
+        throw new Error('No tag');
+      }
+    }
+
     /** A validator that accepts anything and records what it was called with. */
     const counting = () => {
       const seen: unknown[] = [];
@@ -801,6 +836,7 @@ describe('core - emptyAsOptional validator', () => {
       ['a RegExp', /x/],
       ['an instance of a class with private fields only', new Sealed()],
       ['an instance of a class with no fields', new Marker()],
+      ['an instance of a class whose type tag cannot be read', new Unreadable()],
     ])('%s is not empty: the validator runs on it', (_, value) => {
       const { seen, validator } = counting();
       expect(emptyAsOptional(validator)(value)).toEqual(ok(value));

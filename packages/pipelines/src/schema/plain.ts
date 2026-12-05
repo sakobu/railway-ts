@@ -1,8 +1,27 @@
 /**
+ * The type tag of an object, as `Object.prototype.toString` gives it, such as `[object Date]`. Reading it reads the
+ * object's `Symbol.toStringTag`, which runs a getter or a Proxy's `get` trap: where that throws, the tag is
+ * `[object Object]`, the tag of an object read by its own keys.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The object
+ * @returns Its type tag
+ */
+export const tagOf = (value: object): string => {
+  try {
+    return Object.prototype.toString.call(value);
+  } catch {
+    return '[object Object]';
+  }
+};
+
+/**
  * Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is
  * `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an
  * `Object.create(null)`, an instance of a class that sets no type tag of its own, Node's `process.env` and an object
- * literal from another realm, such as an iframe or `node:vm`, are records.
+ * literal from another realm, such as an iframe or `node:vm`, are records. So is an object whose tag can't be read,
+ * such as a strict config object behind a Proxy that throws for a key it doesn't hold: it is read by its own keys.
  *
  * A list is not, whatever its prototype or its tag was set to. Nor is a value with a type tag of its own: a `Date`, a
  * `Map`, a `Set`, a `RegExp`, a typed array, a `FormData`, a `URLSearchParams`, an `Error`, a promise, `Math`, `JSON`
@@ -35,7 +54,7 @@ export const isObjectRecord = (value: unknown): value is Record<string, unknown>
   value !== null &&
   typeof value === 'object' &&
   !Array.isArray(value) &&
-  Object.prototype.toString.call(value) === '[object Object]' &&
+  tagOf(value) === '[object Object]' &&
   // happy-dom builds a Blob, and so a File, with no tag: it holds its contents out of its own fields all the same
   !(typeof Blob !== 'undefined' && value instanceof Blob);
 

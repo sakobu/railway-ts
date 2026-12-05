@@ -24,6 +24,24 @@ class Decimal {
   }
 }
 
+/** As a strict config object is: reading a key it doesn't hold, its type tag among them, throws. */
+const strict = <T extends object>(target: T): T =>
+  new Proxy(target, {
+    get(held, key) {
+      if (!Reflect.has(held, key)) throw new Error(`Unknown key: ${String(key)}`);
+      return Reflect.get(held, key);
+    },
+  });
+
+/** A class whose type tag can't be read. */
+class Unreadable {
+  name = 'Ada';
+
+  get [Symbol.toStringTag](): string {
+    throw new Error('No tag');
+  }
+}
+
 const argumentsOf = function (..._: unknown[]): unknown {
   // eslint-disable-next-line prefer-rest-params -- the value under test is an arguments object
   return arguments;
@@ -42,6 +60,8 @@ const plain: [string, unknown][] = [
   ['an object whose prototype is itself a root object', Object.create(Object.create(null))],
   // As a state library hands out: a Vue reactive object, an Immer draft
   ['a Proxy around an object literal', new Proxy({ name: 'Ada' }, {})],
+  // Its tag can't be read, so it is read by its own keys
+  ['an object literal behind a Proxy that throws for a key it does not hold', strict({ name: 'Ada' })],
 ];
 
 /** Records that are not plain. */
@@ -52,6 +72,7 @@ const recordsOnly: [string, unknown][] = [
   ['an object that inherits from a class instance', Object.create(new User())],
   // Its tag is the whole test: a value can say it is an Object
   ['a Date whose own tag says Object', Object.assign(new Date(0), { [Symbol.toStringTag]: 'Object' })],
+  ['an instance of a class whose tag cannot be read', new Unreadable()],
 ];
 
 /** Neither. */
@@ -72,6 +93,7 @@ const neither: [string, unknown][] = [
   ['a list whose prototype was set to Object.prototype', Object.setPrototypeOf(['a'], Object.prototype)],
   ['a list whose own tag says Object', Object.assign(['a'], { [Symbol.toStringTag]: 'Object' })],
   ['a Proxy around a list', new Proxy(['a'], {})],
+  ['a list behind a Proxy that throws for a key it does not hold', strict(['a'])],
   ['a Date', new Date(0)],
   ['a Date from another realm', runInNewContext('new Date(0)')],
   ['a Map', new Map([['name', 'Ada']])],

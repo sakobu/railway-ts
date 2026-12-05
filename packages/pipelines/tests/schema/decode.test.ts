@@ -34,6 +34,20 @@ describe('decodeResult', () => {
     expect(decodeResult(new Created(), createdUser)).toEqual(ok({ id: 'u1' }));
   });
 
+  test('decodes an envelope whose type tag cannot be read, by its own keys', () => {
+    // As a strict config object is: reading a key it doesn't hold, its type tag among them, throws
+    const strict = new Proxy(
+      { ok: true, value: { id: 'u1' } },
+      {
+        get(held, key) {
+          if (!Reflect.has(held, key)) throw new Error(`Unknown key: ${String(key)}`);
+          return Reflect.get(held, key);
+        },
+      },
+    );
+    expect(decodeResult(strict, createdUser)).toEqual(ok({ id: 'u1' }));
+  });
+
   test('round-trips ok and err through JSON', () => {
     const sent = ok({ id: 'u1' });
     expect(decodeResult(overTheWire(sent), createdUser)).toEqual(sent);

@@ -413,6 +413,18 @@ describe('discriminatedUnion validator', () => {
       expect(validator(instance)).toEqual(ok(message));
       expect(lenient(instance)).toEqual(ok(instance));
     });
+
+    test('an object whose type tag cannot be read is validated, by its own keys', () => {
+      // As a strict config object is: reading a key it doesn't hold, its type tag among them, throws
+      const strict = new Proxy(message, {
+        get(held, key) {
+          if (!Reflect.has(held, key)) throw new Error(`Unknown key: ${String(key)}`);
+          return Reflect.get(held, key);
+        },
+      });
+      expect(validator(strict)).toEqual(ok(message));
+      expect(lenient(strict)).toEqual(ok(strict));
+    });
   });
 
   test.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'])(

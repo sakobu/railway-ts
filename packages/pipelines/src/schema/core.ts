@@ -2,7 +2,7 @@
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markSkipping } from './parts';
-import { isObjectRecord, isPlainObject, setKey } from './plain';
+import { isObjectRecord, isPlainObject, setKey, tagOf } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -336,7 +336,7 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
  * Node's own where a DOM library such as happy-dom replaced the global `File`.
  */
 const isFile = (value: object): boolean =>
-  (typeof File !== 'undefined' && value instanceof File) || Object.prototype.toString.call(value) === '[object File]';
+  (typeof File !== 'undefined' && value instanceof File) || tagOf(value) === '[object File]';
 
 /** What a blank file input sends in a `FormData`: a `File` with no name and no bytes. */
 const isBlankFile = (value: object): boolean =>
