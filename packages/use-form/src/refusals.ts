@@ -1,4 +1,6 @@
-import { INDEX, getValueByPath, isPlainObject, pathSegments } from './utils';
+import { isPlainObject } from '@railway-ts/pipelines/schema';
+
+import { INDEX, getValueByPath, pathSegments } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
 import type { FieldPath, ParentKinds } from './types';

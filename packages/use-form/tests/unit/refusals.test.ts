@@ -283,9 +283,13 @@ describe('what setValues applies', () => {
     const unsaid = { meta: { extra: { deep: 1 } }, custom: { a: { b: 1 } } };
     const list = { tags: [{ nmae: 'A' }] };
 
+    // Not plain either: a list, whatever its prototype was set to
+    const bare = { address: Object.setPrototypeOf([{ cty: 'Y' }], null) as unknown };
+
     expect(refusals.valuesToApply({ address: instance }, fields)).toEqual({ address: instance });
     expect(refusals.valuesToApply(unsaid, fields)).toBe(unsaid);
     expect(refusals.valuesToApply(list, fields)).toBe(list);
+    expect(refusals.valuesToApply(bare, fields)).toBe(bare);
     expect(consoleError.mock.calls).toEqual([]);
 
     // A value that refers to itself, at a path the schema doesn't say anything of: kept as given, and nothing overflows

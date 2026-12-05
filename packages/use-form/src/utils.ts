@@ -1,4 +1,4 @@
-import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
+import { ROOT_ERROR_KEY, isObjectRecord, isPlainObject } from '@railway-ts/pipelines/schema';
 
 import type { FieldPath, ParentKinds } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
@@ -423,52 +423,23 @@ export const withoutPaths = <T>(
 };
 
 /**
- * Whether a value is a plain object: an object literal, or one with a `null` prototype.
- * Its prototype is a root object, so objects from another realm count too: an iframe,
- * `node:vm`, or a test runner reading JSON from Node's own `fetch`.
- */
-export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (value === null || typeof value !== 'object') return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === null || Object.getPrototypeOf(proto) === null;
-};
-
-/**
- * Whether a value keeps its contents out of its own fields, even when it has some: a `Date`'s
- * time, a `RegExp`'s pattern, a file's contents, a `Map`'s or `Set`'s entries, or a typed array's
- * bytes, which would be one field each.
- */
-const hidesContents = (value: object): boolean =>
-  value instanceof Date ||
-  value instanceof RegExp ||
-  value instanceof Map ||
-  value instanceof Set ||
-  value instanceof WeakMap ||
-  value instanceof WeakSet ||
-  ArrayBuffer.isView(value) ||
-  (typeof Blob !== 'undefined' && value instanceof Blob);
-
-/**
  * Whether the form looks inside a value, or treats it as one value. `setValues` ({@link deepMerge}),
  * {@link deepEqual}, {@link replacedPaths}, {@link changedPaths} and {@link collectFieldPaths} all follow it, so they
  * agree on the shape of form values.
  *
- * The form looks inside arrays and objects that keep their state in their own fields: plain
- * objects, and class instances with fields, such as a record class or a dayjs value. That's how
- * `setFieldValue` edits them. Every other value is one value: primitives, `Date`, `RegExp`, `File`,
- * `Blob`, `Map`, `Set`, typed arrays, and objects with no fields of their own, such as Temporal
- * values and classes with only private fields.
+ * The form looks inside arrays, and records ({@link isObjectRecord}) that keep their state in their own fields: plain
+ * objects, even empty ones, and class instances with fields, such as a record class or a dayjs value. That is what
+ * `object()` reads by key, and how `setFieldValue` edits them. Every other value is one value: primitives, values with
+ * a type tag of their own, such as a `Date`, `RegExp`, `File`, `Blob`, `Map`, `Set`, typed array, `Error` or Temporal
+ * value, whatever fields they hold, and records with no fields of their own, such as classes with only private fields.
  *
  * A value it looks inside is typed as a record read by key, as any object can be: each field reads as `unknown`.
  *
  * @param value - Any form value
  * @returns Whether the form looks inside the value
  */
-const isBranch = (value: unknown): value is Readonly<Record<string, unknown>> => {
-  if (value === null || typeof value !== 'object') return false;
-  if (Array.isArray(value) || isPlainObject(value)) return true;
-  return !hidesContents(value) && Object.keys(value).length > 0;
-};
+const isBranch = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  Array.isArray(value) || isPlainObject(value) || (isObjectRecord(value) && Object.keys(value).length > 0);
 
 /** The path of `key` inside the value at `path`, where `''` is the root. */
 const join = (path: FieldPath, key: string | number): FieldPath => (path ? `${path}.${key}` : `${key}`);

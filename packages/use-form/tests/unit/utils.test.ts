@@ -38,6 +38,21 @@ class Address {
   city = 'LA';
 }
 
+// Names its own type, as a number or a date library may: one value, whatever fields it holds
+class Money {
+  code = 1;
+
+  get [Symbol.toStringTag](): string {
+    return 'Money';
+  }
+}
+
+const strings = (text: string): object => new String(text);
+
+const argumentsOf = function (..._: unknown[]): unknown {
+  return arguments;
+};
+
 describe('getValueByPath', () => {
   test('gets top-level property', () => {
     const obj = { name: 'John', age: 30 };
@@ -548,6 +563,22 @@ describe('collectFieldPaths', () => {
     expect(collectFieldPaths({ bytes: new Uint8Array(3) })).toEqual(['bytes']);
   });
 
+  test.each<[string, unknown]>([
+    ['an Error', Object.assign(new Error('x'), { code: 1 })],
+    ['an instance of a class with a tag of its own', new Money()],
+    ['a String object', strings('ab')],
+    ['an arguments object', argumentsOf('a')],
+    ['an object literal with a tag of its own', { [Symbol.toStringTag]: 'Money', code: 1 }],
+    ['a Date from another realm', runInNewContext('Object.assign(new Date(0), { code: 1 })')],
+  ])('stops at %s with fields of its own: its type tag says it is one value', (_, value) => {
+    expect(collectFieldPaths({ value })).toEqual(['value']);
+  });
+
+  test('walks the fields of a value whose own tag says Object', () => {
+    const value = Object.assign(new Date(0), { [Symbol.toStringTag]: 'Object', code: 1 });
+    expect(collectFieldPaths({ value })).toEqual(['value', 'value.code']);
+  });
+
   test('lists a value that contains itself once, and a value shared by two fields under both', () => {
     const root: Record<string, unknown> = { name: 'a' };
     root.self = root;
@@ -723,6 +754,15 @@ describe('deepMerge', () => {
     const address = Object.assign(Object.create(null) as Record<string, unknown>, { city: 'NYC' });
     const result = deepMerge({ address: { street: '1 Main', city: 'LA' } }, { address });
     expect(result).toEqual({ address: { street: '1 Main', city: 'NYC' } });
+  });
+
+  test.each<[string, object | null]>([
+    ['null', null],
+    ['Object.prototype', Object.prototype],
+  ])('a list whose prototype was set to %s is a list: it replaces the object before it', (_, proto) => {
+    const tags: unknown = Object.setPrototypeOf(['x'], proto);
+    const result: Record<string, unknown> = deepMerge({ tags: { a: 1 } }, { tags });
+    expect(result.tags).toBe(tags);
   });
 });
 
@@ -1002,6 +1042,30 @@ describe('deepEqual', () => {
 
     expect(deepEqual(new Registry([['a', 1]]), new Registry([['b', 2]]))).toBe(false);
     expect(deepEqual(new Tags(['a']), new Tags(['b']))).toBe(false);
+  });
+
+  test('a class instance with only private fields compares by identity: it has no fields of its own to compare', () => {
+    class Sealed {
+      #amount: number;
+      constructor(amount: number) {
+        this.#amount = amount;
+      }
+      get amount(): number {
+        return this.#amount;
+      }
+    }
+    const one = new Sealed(1);
+
+    expect(deepEqual(one, one)).toBe(true);
+    expect(deepEqual(new Sealed(1), new Sealed(2))).toBe(false);
+  });
+
+  test('a value with a type tag of its own compares by identity, whatever fields it holds', () => {
+    expect(deepEqual(Object.assign(new Error('x'), { code: 1 }), Object.assign(new Error('x'), { code: 1 }))).toBe(
+      false,
+    );
+    expect(deepEqual(new Money(), new Money())).toBe(false);
+    expect(deepEqual(strings('ab'), strings('ab'))).toBe(false);
   });
 
   test('typed arrays compare by identity', () => {
