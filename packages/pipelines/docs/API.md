@@ -807,7 +807,7 @@ function emptyAsOptional<I, O>(
 ): MaybeAsyncValidator<I | undefined | null, O | undefined>;
 ```
 
-Treat an empty string, an empty array, an empty plain object ([`isPlainObject`](#isplainobject)) and the `File` a blank file input sends, which has no name and no bytes, as optional (returns `undefined`). No other object is empty: a `Date`, a `File` someone chose, an empty one included, or a `Blob` goes to the validator.
+Treat an empty string, an empty array, an empty plain object ([`isPlainObject`](#isplainobject)), the `File` a blank file input sends, which has no name and no bytes, and an empty `FileList`, such as `input.files` of a blank file input, as optional (returns `undefined`). No other object is empty: a `Date`, a `File` someone chose, an empty one included, a `FileList` with a file in it, or a `Blob` goes to the validator.
 
 #### `literal`
 

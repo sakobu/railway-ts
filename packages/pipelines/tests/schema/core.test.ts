@@ -787,6 +787,20 @@ describe('core - emptyAsOptional validator', () => {
         { name, size },
       );
 
+    /** A `FileList` as a browser builds one: its type tag says `FileList`, and its files are at its indexes. */
+    class FileListLike {
+      readonly length: number;
+
+      constructor(files: File[]) {
+        this.length = files.length;
+        Object.assign(this, files);
+      }
+
+      get [Symbol.toStringTag](): string {
+        return 'FileList';
+      }
+    }
+
     /** A class whose type tag can't be read. */
     class Unreadable {
       name = 'Ada';
@@ -836,6 +850,7 @@ describe('core - emptyAsOptional validator', () => {
       ['a RegExp', /x/],
       ['an instance of a class with private fields only', new Sealed()],
       ['an instance of a class with no fields', new Marker()],
+      ['a FileList with a file in it', new FileListLike([new File(['x'], 'a.txt')])],
       ['an instance of a class whose type tag cannot be read', new Unreadable()],
     ])('%s is not empty: the validator runs on it', (_, value) => {
       const { seen, validator } = counting();
@@ -851,6 +866,7 @@ describe('core - emptyAsOptional validator', () => {
       ['an empty object literal from another realm', runInNewContext('({})')],
       ['a File with no name and no bytes, as a blank file input sends', new File([], '')],
       ['a File from another realm with no name and no bytes', fileOfAnotherRealm('', 0)],
+      ['an empty FileList, as input.files gives for a blank file input', new FileListLike([])],
     ])('%s is empty: the validator does not run', (_, value) => {
       const { seen, validator } = counting();
       expect(emptyAsOptional(validator)(value)).toEqual(ok(undefined));

@@ -342,22 +342,29 @@ const isFile = (value: object): boolean =>
 const isBlankFile = (value: object): boolean =>
   isFile(value) && 'name' in value && value.name === '' && 'size' in value && value.size === 0;
 
+/** What a blank file input's `files` is: a `FileList`, by its type tag, with no file in it. */
+const isEmptyFileList = (value: object): boolean =>
+  tagOf(value) === '[object FileList]' && 'length' in value && value.length === 0;
+
 /**
- * Whether `emptyAsOptional` takes a value for empty: an empty string, an empty array, an empty plain object, or the
- * `File` a blank file input sends. A `Date` or a `File` someone chose has no keys, and is not empty.
+ * Whether `emptyAsOptional` takes a value for empty: an empty string, an empty array, an empty plain object, the
+ * `File` a blank file input sends, or an empty `FileList`. A `Date` or a `File` someone chose has no keys, and is not
+ * empty.
  */
 const isEmpty = (value: unknown): boolean => {
   if (value === '') return true;
   if (typeof value !== 'object' || value === null) return false;
   if (Array.isArray(value)) return value.length === 0;
-  return isPlainObject(value) ? Object.keys(value).length === 0 : isBlankFile(value);
+  return isPlainObject(value) ? Object.keys(value).length === 0 : isBlankFile(value) || isEmptyFileList(value);
 };
 
 /**
- * Create a validator that treats an empty string, an empty array, an empty plain object ({@link isPlainObject}) and the
- * `File` a blank file input sends, which has no name and no bytes, as optional.
+ * Create a validator that treats an empty string, an empty array, an empty plain object ({@link isPlainObject}), the
+ * `File` a blank file input sends, which has no name and no bytes, and an empty `FileList`, such as `input.files` of a
+ * blank file input, as optional.
  *
- * No other object is empty: a `Date`, a `File` someone chose, an empty one included, or a `Blob` goes to the validator.
+ * No other object is empty: a `Date`, a `File` someone chose, an empty one included, a `FileList` with a file in it, or
+ * a `Blob` goes to the validator.
  *
  * @example
  * const schema = object({
