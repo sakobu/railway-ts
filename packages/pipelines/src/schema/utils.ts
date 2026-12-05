@@ -3,7 +3,6 @@ import { isErr, ok, err, type Result, match } from '../result';
 
 import { _withAbortEarly } from './core';
 import { mark } from './parts';
-import { setKey } from './plain';
 
 import type { AsyncValidator, MaybeAsyncValidator, ValidationError, ValidationResult, Validator } from './core';
 
@@ -327,8 +326,9 @@ export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unkno
  * @returns An object mapping paths to error messages
  */
 export function formatErrors(errors: ValidationError[]): Record<string, string> {
-  return errors.reduce(
-    (acc, error) => {
+  // Object.fromEntries defines each key, so a path named __proto__ is a key like any other
+  return Object.fromEntries(
+    errors.map((error) => {
       const formattedPath = error.path.reduce((path, segment, index) => {
         if (/^\d+$/.test(segment)) {
           return `${path}[${segment}]`;
@@ -336,10 +336,8 @@ export function formatErrors(errors: ValidationError[]): Record<string, string> 
         return index === 0 ? segment : `${path}.${segment}`;
       }, '');
 
-      setKey(acc, formattedPath || ROOT_ERROR_KEY, error.message);
-      return acc;
-    },
-    {} as Record<string, string>,
+      return [formattedPath || ROOT_ERROR_KEY, error.message];
+    }),
   );
 }
 
