@@ -117,7 +117,8 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * Create a validator for objects based on a schema.
  *
  * The value must be a record ({@link isObjectRecord}): a list, a `Date`, a `Map` and every other value with a type tag
- * of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is.
+ * of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is,
+ * unless its class sets a type tag of its own (`Symbol.toStringTag`).
  *
  * A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output:
  * `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives.

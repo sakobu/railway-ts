@@ -1,13 +1,15 @@
 /**
  * Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is
  * `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an
- * `Object.create(null)`, an instance of a class, Node's `process.env` and an object literal from another realm, such as
- * an iframe or `node:vm`, are records.
+ * `Object.create(null)`, an instance of a class that sets no type tag of its own, Node's `process.env` and an object
+ * literal from another realm, such as an iframe or `node:vm`, are records.
  *
  * A list is not, whatever its prototype or its tag was set to. Nor is a value with a type tag of its own: a `Date`, a
  * `Map`, a `Set`, a `RegExp`, a typed array, a `FormData`, a `URLSearchParams`, an `Error`, a promise, `Math`, `JSON`
  * or `arguments`. Nor is a `Blob`, a `File` among them, even where a DOM library such as happy-dom builds one without a
- * tag of its own.
+ * tag of its own. happy-dom builds a `FormData` without a tag too, and there it is a record with no fields of its own:
+ * a test run under happy-dom that gives one to `object()` sees its fields missing, where Node and the browsers give
+ * `Expected an object`.
  *
  * `object()`, `discriminatedUnion()` and `decodeResult()` take a record only.
  *
