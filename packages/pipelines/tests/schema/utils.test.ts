@@ -196,6 +196,24 @@ describe('utils - formatErrors', () => {
       'config.settings.notifications': 'Invalid setting',
     });
   });
+
+  test('keeps an error at a path named __proto__ as a key of its own, the later one when two share it', () => {
+    const formatted = formatErrors([
+      { path: ['__proto__'], message: 'First' },
+      { path: ['__proto__'], message: 'Second' },
+      { path: ['user', '__proto__'], message: 'Nested' },
+    ]);
+
+    expect(Object.keys(formatted).toSorted()).toEqual(['__proto__', 'user.__proto__']);
+    expect(Object.getOwnPropertyDescriptor(formatted, '__proto__')).toEqual({
+      value: 'Second',
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    expect(formatted['user.__proto__']).toBe('Nested');
+    expect(Object.getPrototypeOf(formatted)).toBe(Object.prototype);
+  });
 });
 
 describe('utils - transform', () => {
@@ -736,6 +754,16 @@ describe('utils - validateAndFormatResult', () => {
       : { valid: false as const, errors: formatErrors(validationResult.error) };
 
     expect(helperResult).toEqual(manualResult);
+  });
+
+  test('reports a key named __proto__ that the schema has no field for', () => {
+    const result = validateAndFormatResult(JSON.parse('{"__proto__":1}'), object({}));
+
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(Object.keys(result.errors)).toEqual(['__proto__']);
+      expect(Object.getOwnPropertyDescriptor(result.errors, '__proto__')?.value).toBe("Unexpected field: '__proto__'");
+    }
   });
 });
 

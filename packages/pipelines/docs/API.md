@@ -647,7 +647,7 @@ function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, ObjectOutput<T>>;
 ```
 
-Validate objects against a schema. Each key maps to a validator. The value must be a record ([`isObjectRecord`](#isobjectrecord)): a list, a `Date`, a `Map` and every other value with a type tag of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is. Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
+Validate objects against a schema. Each key maps to a validator. The value must be a record ([`isObjectRecord`](#isobjectrecord)): a list, a `Date`, a `Map` and every other value with a type tag of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is. Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A field named `__proto__` is a key of the output like any other. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
 
 ```typescript
 const userSchema = object({
@@ -1515,7 +1515,7 @@ Pass `{ abortEarly: true }` as the third argument to stop on the first error.
 function formatErrors(errors: ValidationError[]): Record<string, string>;
 ```
 
-Convert validation errors to a flat object. Array paths use bracket notation.
+Convert validation errors to a flat object. Array paths use bracket notation. Each path is a key of the object's own, one named `__proto__` included.
 
 ```typescript
 formatErrors([

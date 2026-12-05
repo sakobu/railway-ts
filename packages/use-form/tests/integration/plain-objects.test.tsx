@@ -154,3 +154,31 @@ describe('an all-digit key under a parent the values do not hold', () => {
     expect(submitted).toEqual([]);
   });
 });
+
+describe('a field named __proto__', () => {
+  const schema = S.object({ ['__proto__']: S.optional(S.string()), name: S.optional(S.string()) });
+
+  test('written with setFieldValue, it reaches onSubmit as a key of the values', async () => {
+    const submitted: object[] = [];
+    const { result } = renderHook(() =>
+      useForm(schema, {
+        initialValues: { name: 'Ada' },
+        onSubmit: (values) => {
+          submitted.push(values);
+        },
+      }),
+    );
+
+    act(() => result.current.setFieldValue('__proto__', 'x'));
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(result.current.errors).toEqual({});
+    expect(submitted).toHaveLength(1);
+    const [values] = submitted;
+    expect(Object.keys(values ?? {}).toSorted()).toEqual(['__proto__', 'name']);
+    expect(Object.getOwnPropertyDescriptor(values, '__proto__')?.value).toBe('x');
+    expect(Object.getPrototypeOf(values)).toBe(Object.prototype);
+  });
+});

@@ -60,3 +60,22 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
   // This realm's Object.prototype first: the usual case, in one read
   return proto === Object.prototype || proto === null || Object.getPrototypeOf(proto) === null;
 };
+
+/**
+ * Writes `key` of an object as a key of its own. Assigning a key named `__proto__` sets the object's prototype and
+ * writes no key, so that one is defined. Every other key is assigned, which is the fast way.
+ *
+ * Not part of the package's API, as {@link isObjectRecord} and {@link isPlainObject} are.
+ *
+ * @param target - The object to write to
+ * @param key - The key, whatever it is named
+ * @param value - What the key holds afterwards
+ */
+export const setKey = <T>(target: Record<string, T>, key: string, value: T): void => {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+  } else {
+    // eslint-disable-next-line security/detect-object-injection -- every key but __proto__ is written as an own key
+    target[key] = value;
+  }
+};

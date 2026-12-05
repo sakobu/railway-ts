@@ -2,7 +2,7 @@
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markSkipping } from './parts';
-import { isObjectRecord, isPlainObject } from './plain';
+import { isObjectRecord, isPlainObject, setKey } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -122,7 +122,8 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output:
  * `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives.
  * The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives
- * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing.
+ * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing. A field
+ * named `__proto__` is a key of the output like any other.
  *
  * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
  * output doesn't, and it is not among the fields the schema says it has (`partsOf`), unless the key is a getter, which
@@ -218,14 +219,14 @@ export function object<T extends Record<string, unknown>>(
           pendingResults.push(
             result.then((r) => {
               if (isOk(r)) {
-                if (present || r.value !== undefined) validatedObj[key] = r.value;
+                if (present || r.value !== undefined) setKey(validatedObj, key, r.value);
               } else {
                 allErrors.push(...r.error);
               }
             }),
           );
         } else if (isOk(result)) {
-          if (present || result.value !== undefined) validatedObj[key] = result.value;
+          if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;

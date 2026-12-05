@@ -3,6 +3,7 @@ import { isErr, ok, err, type Result, match } from '../result';
 
 import { _withAbortEarly } from './core';
 import { mark } from './parts';
+import { setKey } from './plain';
 
 import type { AsyncValidator, MaybeAsyncValidator, ValidationError, ValidationResult, Validator } from './core';
 
@@ -312,7 +313,8 @@ export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unkno
 
 /**
  * Format validation errors into a user-friendly object.
- * Converts array paths to dot/bracket notation strings.
+ * Converts array paths to dot/bracket notation strings. Each path is a key of the object's own, one named
+ * `__proto__` included.
  *
  * @example
  * formatErrors([
@@ -334,7 +336,7 @@ export function formatErrors(errors: ValidationError[]): Record<string, string> 
         return index === 0 ? segment : `${path}.${segment}`;
       }, '');
 
-      acc[formattedPath || ROOT_ERROR_KEY] = error.message;
+      setKey(acc, formattedPath || ROOT_ERROR_KEY, error.message);
       return acc;
     },
     {} as Record<string, string>,
