@@ -732,6 +732,8 @@ A list is not, whatever its prototype or its tag was set to. Nor is a value with
 
 Every plain object ([`isPlainObject`](#isplainobject)) is a record.
 
+The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though a list or a `Date` with those fields gets there when the code runs.
+
 ```typescript
 isObjectRecord({ name: 'Ada' }); // true
 isObjectRecord(new (class User {})()); // true
@@ -749,6 +751,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown>;
 Whether a value is a plain object: a record ([`isObjectRecord`](#isobjectrecord)) whose prototype is `null` or a root object, meaning one whose own prototype is `null`. An object literal, an `Object.create(null)` and what `JSON.parse` gives for `{…}` are plain. So is a plain object from another realm: an iframe, `node:vm`, or a test runner reading JSON from Node's own `fetch`.
 
 An instance of a class is a record, and is not plain. Neither is an object made with `Object.create(proto)`, unless `proto` is itself a root object, which is what another realm's `Object.prototype` is.
+
+The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though an instance of a class with those fields gets there when the code runs.
 
 ```typescript
 isPlainObject({ name: 'Ada' }); // true
@@ -803,7 +807,7 @@ function emptyAsOptional<I, O>(
 ): MaybeAsyncValidator<I | undefined | null, O | undefined>;
 ```
 
-Treat an empty string, an empty array and an empty plain object ([`isPlainObject`](#isplainobject)) as optional (returns `undefined`). A `Date`, a `File`, a `Blob` or any other object that isn't plain is never empty: it goes to the validator.
+Treat an empty string, an empty array and an empty plain object ([`isPlainObject`](#isplainobject)) as optional (returns `undefined`). No other object is empty: a `Date`, a `File` or a `Blob` goes to the validator.
 
 #### `literal`
 

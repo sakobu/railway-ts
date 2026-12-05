@@ -11,7 +11,7 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
  * Create a validator for arrays where each item is validated by the provided validator.
  *
  * The array is read by its indexes, from 0 up to its length: no method of the array is called, so one with an
- * `entries()` of its own is validated by what it holds.
+ * `entries()` of its own is validated by what `value[i]` reads at each index.
  *
  * @example
  * const validate = array(string());

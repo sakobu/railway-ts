@@ -331,10 +331,10 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
 }
 
 /**
- * Create a validator that treats an empty string, an empty array and an empty plain object as optional.
+ * Create a validator that treats an empty string, an empty array and an empty plain object ({@link isPlainObject}) as
+ * optional.
  *
- * A `Date`, a `File`, a `Blob` or any other object that isn't plain ({@link isPlainObject}) is never empty: it goes to
- * the validator.
+ * No other object is empty: a `Date`, a `File` or a `Blob` goes to the validator.
  *
  * @example
  * const schema = object({

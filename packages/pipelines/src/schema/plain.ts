@@ -13,6 +13,10 @@
  *
  * Every plain object ({@link isPlainObject}) is a record.
  *
+ * The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an
+ * `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though a list or a `Date` with those
+ * fields gets there when the code runs.
+ *
  * @example
  * isObjectRecord({ name: 'Ada' });         // true
  * isObjectRecord(new (class User {})());   // true
@@ -41,6 +45,10 @@ export const isObjectRecord = (value: unknown): value is Record<string, unknown>
  *
  * An instance of a class is a record, and is not plain. Neither is an object made with `Object.create(proto)`, unless
  * `proto` is itself a root object, which is what another realm's `Object.prototype` is.
+ *
+ * The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an
+ * `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though an instance of a class with
+ * those fields gets there when the code runs.
  *
  * @example
  * isPlainObject({ name: 'Ada' });       // true

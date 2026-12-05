@@ -697,7 +697,7 @@ const duration = chain(string(), isoDuration());
 
 ### Empty-String Handling
 
-`emptyAsOptional` treats empty strings (and `null`/`undefined`) as `undefined` instead of failing validation. A `Date` from a date picker or a `File` from a file input is never empty: it goes to the validator. Useful for HTML forms where blank fields submit as `""`:
+`emptyAsOptional` treats empty strings (and `null`/`undefined`) as `undefined` instead of failing validation. Useful for HTML forms where blank fields submit as `""`:
 
 ```typescript
 import {
@@ -723,6 +723,8 @@ validate({ name: 'Alice', nickname: '', age: '' }, formSchema);
 validate({ name: 'Alice' }, formSchema);
 // Ok({ name: 'Alice' }) -- a field the input doesn't have stays out of the output
 ```
+
+A `Date` from a date picker or a `File` from a file input is never empty: it goes to the validator.
 
 ### Reusable Validators
 
