@@ -1,0 +1,19 @@
+---
+'@railway-ts/pipelines': minor
+---
+
+`object()` takes a record only, and `isObjectRecord` and `isPlainObject` say what a record and a plain object are.
+
+- New: `isObjectRecord(value)`, from `@railway-ts/pipelines/schema`. A record is an object read by its own keys: a non-null object that is no list, whose type tag is `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an `Object.create(null)`, an instance of a class, Node's `process.env` and an object literal from another realm, such as an iframe or `node:vm`, are records. A list is not, whatever its prototype was set to. Nor is a value with a type tag of its own: a `Date`, a `Map`, a `Set`, a `RegExp`, a typed array, a `FormData`, a `URLSearchParams`, an `Error`, a promise, `Math`, `JSON` or `arguments`. Nor is a `Blob` or a `File`, even where a DOM library such as happy-dom builds one without a tag. It narrows the value to `Record<string, unknown>`.
+- New: `isPlainObject(value)`. A plain object is a record whose prototype is `null` or a root object, one whose own prototype is `null`: an object literal, what `JSON.parse` gives for `{…}`, an `Object.create(null)`, and an object literal from another realm. An instance of a class is a record, and is not plain. Neither is an `Object.create(proto)`, unless `proto` is itself a root object. It narrows the value to `Record<string, unknown>`.
+- **Breaking:** `object()` and `discriminatedUnion()` fail a value that is no record with `Expected an object`, at the value's own path. Before, they read any object by its own keys. An `object()` whose fields are all optional returned `ok({})` for `[]`, a `Date`, a `Map`, a `Set` and a `RegExp`, and one built with `{ strict: false }` did for any list. So `union([settings, array(string())])` gave `[]` to `settings` and returned `{}`: it returns `[]` now. A list that carried the discriminant as a key of its own was validated as that variant.
+  - A strict `object()` already failed a list that holds something. Its error was `Unexpected field: '0'` at `['0']`, and is `Expected an object` at the list's path.
+  - A `FormData` or a `URLSearchParams` given straight to `object()` fails too. Validate `Object.fromEntries(form)`.
+  - An instance of a class, Node's `process.env` and an object that inherits from another one are read by their own keys, as before.
+- **Breaking:** `decodeResult()` fails a value that is no record with the cause `Expected an object` at `[]`: a list, a `Date`, a `Response` passed without `.json()`. Before, the cause was `Must be a boolean` at `['ok']`, and a list that carried `ok` and `value` as keys of its own was decoded as a `Result`.
+- **Breaking:** `emptyAsOptional()` runs its validator for a `Date`, a `File` and a `Blob`. Before, each gave `ok(undefined)` and the validator never ran, so `object({ born: emptyAsOptional(date()) })({ born: new Date(0) })` returned `ok({})`. Only `''`, `[]` and `{}` are empty. Fixes #88.
+- Fixed: a field named `__proto__` is a key of what `object()` returns. Before, `object({ ['__proto__']: required(string()) })` given `{"__proto__":"x"}` returned `ok({})`, and an object validated at that field became the prototype of what was returned.
+- Fixed: `formatErrors` keeps an error at a path named `__proto__`. Before, it dropped it, so `validateAndFormatResult` returned `{ valid: false, errors: {} }` for a strict `object()` given `{"__proto__":1}`. The error is under the key `__proto__`, as a key of the object's own.
+- Fixed: `array()`, `unique()`, `tuple()` and `tupleOf()` read a list by its indexes, from 0 up to its length, and call no method of it. Before, a list with an `entries()` or an `at()` of its own was validated by what that method gave: `array(string())` returned `ok(['a', 'b'])` for a list of two numbers whose `entries()` gave those strings.
+
+Under Node, `object()` takes about 10 to 18 ns longer for each object it validates, and under Bun about 3 ns.
