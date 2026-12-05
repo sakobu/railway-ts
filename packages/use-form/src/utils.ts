@@ -457,9 +457,10 @@ const walkPaths = (value: unknown, path: FieldPath, visit: (path: FieldPath, isL
   // The values being walked, so a value that contains itself is walked once
   const ancestors = new Set<object>();
   const walk = (current: unknown, at: FieldPath): void => {
-    const entries = isBranch(current) && !ancestors.has(current) ? Object.entries(current) : [];
+    const branch = isBranch(current);
+    const entries = branch && !ancestors.has(current) ? Object.entries(current) : [];
     visit(at, entries.length === 0);
-    if (!isBranch(current) || entries.length === 0) return;
+    if (!branch || entries.length === 0) return;
     ancestors.add(current);
     for (const [key, child] of entries) walk(child, join(at, key));
     ancestors.delete(current);
