@@ -5,7 +5,30 @@ import { renderHook, act } from '@testing-library/react';
 
 import { useForm } from '../../src/useForm';
 
+import type { FormValidator } from '../../src/standardSchema';
+
 // What a form sees of object() taking a record only
+
+/**
+ * Renders a form whose initial values `initial` builds anew on every render, and keeps what each submit hands to
+ * `onSubmit`.
+ */
+const renderForm = <V extends Record<string, unknown>>(schema: FormValidator<V>, initial: () => NoInfer<V>) => {
+  const submitted: unknown[] = [];
+  const { result } = renderHook(() =>
+    useForm(schema, {
+      initialValues: initial(),
+      onSubmit: (values) => {
+        submitted.push(values);
+      },
+    }),
+  );
+  const submit = () =>
+    act(async () => {
+      await result.current.handleSubmit();
+    });
+  return { result, submitted, submit };
+};
 
 describe('a class instance with fields', () => {
   class Address {
@@ -17,79 +40,41 @@ describe('a class instance with fields', () => {
   const schema = S.object({ address: S.required(address) });
 
   test('under an object() field, it is validated by its fields on a submit with nothing edited', async () => {
-    const submitted: unknown[] = [];
-    const { result } = renderHook(() =>
-      useForm(schema, {
-        initialValues: { address: new Address() },
-        onSubmit: (values) => {
-          submitted.push(values);
-        },
-      }),
-    );
+    const { result, submitted, submit } = renderForm(schema, () => ({ address: new Address() }));
 
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
+    await submit();
     expect(result.current.values.address).toBeInstanceOf(Address);
     expect(result.current.errors).toEqual({});
     expect(submitted).toStrictEqual([{ address: { city: 'LA', zip: '90001' } }]);
   });
 
   test('given to setValues, it is stored as given, and the submit passes', async () => {
-    const submitted: unknown[] = [];
-    const { result } = renderHook(() =>
-      useForm(schema, {
-        initialValues: { address: { city: '', zip: '' } },
-        onSubmit: (values) => {
-          submitted.push(values);
-        },
-      }),
-    );
+    const { result, submitted, submit } = renderForm(schema, () => ({ address: { city: '', zip: '' } }));
 
     // As a model from a fetch
     act(() => result.current.setValues({ address: new Address() }));
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
+    await submit();
     expect(result.current.values.address).toBeInstanceOf(Address);
     expect(result.current.errors).toEqual({});
     expect(submitted).toStrictEqual([{ address: { city: 'LA', zip: '90001' } }]);
   });
 
   test('as the values of the form, it passes a submit with nothing edited', async () => {
-    const submitted: unknown[] = [];
-    const { result } = renderHook(() =>
-      useForm(address, {
-        initialValues: new Address(),
-        onSubmit: (values) => {
-          submitted.push(values);
-        },
-      }),
-    );
+    const { result, submitted, submit } = renderForm(address, () => new Address());
 
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
+    await submit();
     expect(result.current.errors).toEqual({});
     expect(submitted).toStrictEqual([{ city: 'LA', zip: '90001' }]);
   });
 
   test('as the items of a list, they pass a submit with nothing edited', async () => {
-    const submitted: unknown[] = [];
-    const { result } = renderHook(() =>
-      useForm(S.object({ addresses: S.required(S.array(address)) }), {
-        initialValues: { addresses: [new Address(), new Address()] },
-        onSubmit: (values) => {
-          submitted.push(values);
-        },
-      }),
-    );
+    const { result, submitted, submit } = renderForm(S.object({ addresses: S.required(S.array(address)) }), () => ({
+      addresses: [new Address(), new Address()],
+    }));
 
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
+    await submit();
     expect(result.current.errors).toEqual({});
-    expect(submitted).toEqual([
+    expect(submitted).toStrictEqual([
       {
         addresses: [
           { city: 'LA', zip: '90001' },
@@ -110,21 +95,12 @@ describe('an instance of a class with a type tag of its own', () => {
   }
 
   test('under an object() field, it fails the submit with Expected an object at that field', async () => {
-    const submitted: unknown[] = [];
-    // Built once: it compares by identity, so one built inline would be a new version on every render
-    const initialValues = { place: new Place() };
-    const { result } = renderHook(() =>
-      useForm(S.object({ place: S.required(S.object({ city: S.required(S.string()) })) }), {
-        initialValues,
-        onSubmit: (values) => {
-          submitted.push(values);
-        },
-      }),
+    const { result, submitted, submit } = renderForm(
+      S.object({ place: S.required(S.object({ city: S.required(S.string()) })) }),
+      () => ({ place: new Place() }),
     );
 
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
+    await submit();
     expect(result.current.errors).toEqual({ place: 'Expected an object' });
     expect(submitted).toEqual([]);
   });
@@ -145,20 +121,10 @@ describe('an all-digit key under a parent the values do not hold', () => {
 
   /** Writes `prices.101` into a form with no `prices`, submits, and says what the form holds and what was submitted. */
   const writeAndSubmit = async (schema: S.Validator<unknown, Values>) => {
-    const submitted: unknown[] = [];
-    const { result } = renderHook(() =>
-      useForm<Values>(schema, {
-        initialValues: {},
-        onSubmit: (values) => {
-          submitted.push(values);
-        },
-      }),
-    );
+    const { result, submitted, submit } = renderForm<Values>(schema, () => ({}));
     act(() => result.current.setFieldValue('prices.101', 5));
     const stored: unknown = result.current.values.prices;
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
+    await submit();
     return { stored, errors: result.current.errors, submitted };
   };
 
@@ -189,20 +155,10 @@ describe('a field named __proto__', () => {
   const schema = S.object({ ['__proto__']: S.optional(S.string()), name: S.optional(S.string()) });
 
   test('written with setFieldValue, it reaches onSubmit as a key of the values', async () => {
-    const submitted: object[] = [];
-    const { result } = renderHook(() =>
-      useForm(schema, {
-        initialValues: { name: 'Ada' },
-        onSubmit: (values) => {
-          submitted.push(values);
-        },
-      }),
-    );
+    const { result, submitted, submit } = renderForm(schema, () => ({ name: 'Ada' }));
 
     act(() => result.current.setFieldValue('__proto__', 'x'));
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
+    await submit();
 
     expect(result.current.errors).toEqual({});
     expect(submitted).toHaveLength(1);
