@@ -618,14 +618,13 @@ const holdsContentsElsewhere = (value: object): boolean =>
 /**
  * Whether the walk below compares a value the form doesn't look inside (see {@link isBranch}) by its own fields: an
  * object with fields of its own that holds its contents in them, such as an `Error` with fields or an instance of a
- * class that names its own type.
+ * class that names its own type. Asked only of a value {@link isBranch} has turned down.
  */
 const comparesByFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' &&
-  value !== null &&
-  !isBranch(value) &&
-  !holdsContentsElsewhere(value) &&
-  Object.keys(value).length > 0;
+  typeof value === 'object' && value !== null && !holdsContentsElsewhere(value) && Object.keys(value).length > 0;
+
+/** A `found` for {@link walkDifferences} that stops the walk at the first place two values part. */
+const never = (): boolean => false;
 
 /**
  * Walks two values by {@link deepEqual}'s rules, calling `found` at each path where they part, until it returns
@@ -651,24 +650,44 @@ const walkDifferences = (
   if (Object.is(a, b)) return true;
   if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime()) || found(path, a, b);
   if (a instanceof RegExp && b instanceof RegExp) return a.toString() === b.toString() || found(path, a, b);
+  // The form's edits keep an array an array
+  if (isBranch(a)) {
+    return isBranch(b) && Array.isArray(a) === Array.isArray(b)
+      ? walkInside(a, b, path, running, found)
+      : found(path, a, b);
+  }
   // One the form doesn't look inside that holds its contents in fields of its own compares by them with one of its
   // own class, so one built anew on every render is no new version. It parts whole, at its own path.
-  if (comparesByFields(a) && comparesByFields(b) && Object.getPrototypeOf(a) === Object.getPrototypeOf(b)) {
-    if (running.some(([x, y]) => x === a && y === b)) return true;
-    const keys = Object.keys(a);
-    running.push([a, b]);
-    try {
-      const same =
-        keys.length === Object.keys(b).length &&
-        keys.every((key) => listsKey(b, key) && walkDifferences(a[key], b[key], path, running, () => false));
-      return same || found(path, a, b);
-    } finally {
-      running.pop();
-    }
+  if (
+    !isBranch(b) &&
+    comparesByFields(a) &&
+    comparesByFields(b) &&
+    Object.getPrototypeOf(a) === Object.getPrototypeOf(b)
+  ) {
+    return walkInside(a, b, path, running, never) || found(path, a, b);
   }
-  // Any other value the form doesn't look inside compares by identity, which Object.is has ruled out. The form's
-  // edits keep an array an array.
-  if (!isBranch(a) || !isBranch(b) || Array.isArray(a) !== Array.isArray(b)) return found(path, a, b);
+  // Any other value the form doesn't look inside compares by identity, which Object.is has ruled out
+  return found(path, a, b);
+};
+
+/**
+ * Walks the items or fields of two values {@link walkDifferences} goes inside, two arrays or two objects, by its
+ * rules.
+ *
+ * @param a - The first value
+ * @param b - The second value
+ * @param path - The path of the values walked, `''` at the root
+ * @param running - The pairs of values whose walk is running, outermost first
+ * @param found - Called with each path where the values part, and the values there. Returning `false` stops the walk.
+ * @returns `false` when `found` stopped the walk, and `true` otherwise
+ */
+const walkInside = (
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>,
+  path: FieldPath,
+  running: Array<readonly [object, object]>,
+  found: (path: FieldPath, before: unknown, after: unknown) => boolean,
+): boolean => {
   // Met again inside itself: the walk already running on this pair settles it
   if (running.some(([x, y]) => x === a && y === b)) return true;
 
@@ -834,4 +853,4 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  * deepEqual(new Date("2024-01-01"), new Date("2024-01-01")); // true
  * deepEqual(new File(["a"], "a.txt"), new File(["a"], "a.txt")); // false: compared by identity
  */
-export const deepEqual = (a: unknown, b: unknown): boolean => walkDifferences(a, b, '', [], () => false);
+export const deepEqual = (a: unknown, b: unknown): boolean => walkDifferences(a, b, '', [], never);
