@@ -773,9 +773,9 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  *   since `setFieldValue` rebuilds the objects on a field's path as plain objects. Neither does
  *   state in a class's `#private` fields, which only the class can read.
  * - `Date` and `RegExp` compare by value. Two invalid Dates are equal.
- * - Every other value compares by identity: `File`, `Blob`, `Map`, `Set` and typed arrays, whose
- *   contents aren't in their fields, and objects with no fields of their own, such as Temporal
- *   values and classes with only private fields.
+ * - Every other value compares by identity: `File`, `Blob`, `Map`, `Set`, typed arrays and any other
+ *   value with a type tag of its own, such as an `Error` or a Temporal value, whatever fields it
+ *   holds, and objects with no fields of their own, such as classes with only private fields.
  * - A value that contains itself compares without looping: a pair met again inside itself is
  *   settled by the comparison already running on it.
  *

@@ -107,9 +107,9 @@ const AUTO_SAVE_DELAY = 200;
 const UNSTABLE_INITIAL_VALUES_MESSAGE =
   "useForm: initialValues or resetKey keeps changing along with the form's own state. " +
   "It's probably built from something that changes on its own, such as crypto.randomUUID(), new Date() or storage read during render, " +
-  'or holds a Set, Map or Temporal value built anew on every render. ' +
+  'or holds a Set, a Map, a Temporal value or another value with a type tag of its own, built anew on every render. ' +
   'Create generated values once, at module scope or with useState(() => …). ' +
-  'A Set, Map or Temporal value compares by identity, so build it with useMemo, keyed on the data it comes from, ' +
+  'Such a value compares by identity, whatever fields it holds, so build it with useMemo, keyed on the data it comes from, ' +
   'or use an array or plain object.';
 
 /**

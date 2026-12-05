@@ -1500,6 +1500,39 @@ describe('initialValues that changes on its own', () => {
     expect(container.textContent).toContain('Maximum update depth exceeded');
   });
 
+  test('a value with a type tag of its own, built inline with fields, logs the message, which names it', () => {
+    /** As a money library builds a value: it names its own type, and holds its state in a field */
+    class Money {
+      constructor(readonly cents: number) {}
+      get [Symbol.toStringTag](): string {
+        return 'Money';
+      }
+    }
+    const anything: MaybeAsyncValidator<unknown, unknown> = (value) => ok(value);
+    const priced = object({ price: required(anything) });
+    const Priced = () => {
+      const form = useForm(priced, { initialValues: { price: new Money(100) } });
+      return <output>{form.isDirty ? 'dirty' : 'clean'}</output>;
+    };
+    const { container, rerender } = render(
+      <Boundary>
+        <Priced />
+      </Boundary>,
+    );
+
+    rerender(
+      <Boundary>
+        <Priced />
+      </Boundary>,
+    );
+
+    const messages = consoleError.mock.calls.flatMap(([logged]) =>
+      typeof logged === 'string' && logged.includes('keeps changing along with') ? [logged] : [],
+    );
+    expect(messages).toEqual([expect.stringContaining('another value with a type tag of its own')]);
+    expect(container.textContent).toContain('Maximum update depth exceeded');
+  });
+
   test('logs it when the app also writes to the form after every change', () => {
     const Generated = () => {
       // eslint-disable-next-line @eslint-react/purity -- the impure render is the case under test
