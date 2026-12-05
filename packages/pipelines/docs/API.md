@@ -678,7 +678,7 @@ function array<I, O>(itemValidator: Validator<I, O>): Validator<unknown, O[]>;
 function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]>;
 ```
 
-Validate arrays where each item is validated by the provided validator.
+Validate arrays where each item is validated by the provided validator. The array is read by its indexes, from 0 up to its length: no method of the array is called. `tuple`, `tupleOf` and `unique` read it the same way.
 
 #### `tuple`
 

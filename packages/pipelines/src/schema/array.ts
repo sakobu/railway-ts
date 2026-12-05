@@ -10,6 +10,9 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 /**
  * Create a validator for arrays where each item is validated by the provided validator.
  *
+ * The array is read by its indexes, from 0 up to its length: no method of the array is called, so one with an
+ * `entries()` of its own is validated by what it holds.
+ *
  * @example
  * const validate = array(string());
  * validate(['a', 'b']);   // ok(["a", "b"])
@@ -32,9 +35,11 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
       const validatedItems: O[] = Array.from({ length: value.length }) as O[];
       const pendingResults: Promise<void>[] = [];
 
-      for (const [i, item] of value.entries()) {
+      for (let i = 0; i < value.length; i += 1) {
         if (abortEarly && allErrors.length > 0) break;
 
+        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+        const item: unknown = value[i];
         const itemPath = [...parentPath, i.toString()];
         const result = itemValidator(item as I, itemPath);
 
@@ -44,7 +49,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
           pendingResults.push(
             result.then((r) => {
               if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+                // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
                 validatedItems[index] = r.value;
               } else {
                 allErrors.push(...r.error);
@@ -52,7 +57,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
             }),
           );
         } else if (isOk(result)) {
-          // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+          // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
           validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);
@@ -140,6 +145,8 @@ export function notEmpty<T>(message: string = 'Array must not be empty'): Valida
 /**
  * Validate that an array contains only unique values.
  *
+ * The array is read by its indexes, as `array` reads it: no method of the array is called.
+ *
  * @example
  * const validate = unique();
  * validate([1, 2, 3]);    // ok([1, 2, 3])
@@ -160,7 +167,10 @@ export function unique<T>(
   return (value, path = []) => {
     const seen = new Set();
 
-    for (const [i, item] of value.entries()) {
+    // By index, as array() reads it: no method of the array is called
+    for (let i = 0; i < value.length; i += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+      const item = value[i]!;
       const key = keyExtractor ? keyExtractor(item) : item;
 
       if (seen.has(key)) {

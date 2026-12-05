@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
+import { number, optional, string } from '@/schema';
 import { array, oneOf, stringEnum, minItems, maxItems, notEmpty, unique } from '@/schema/array';
 
 import type { Validator, ValidationError } from '@/schema/core';
@@ -467,5 +468,60 @@ describe('unique', () => {
       // Should report index 3 (second occurrence of 2) as the first duplicate
       expect(result.error[0]?.path || []).toEqual(['3']);
     }
+  });
+});
+
+describe('array - a list is read by its indexes', () => {
+  // Numbers at the indexes, and methods of its own that give strings: the list is validated by what it holds
+  const numbers = (): unknown =>
+    Object.assign([1, 2], {
+      entries: () =>
+        [
+          [0, 'a'],
+          [1, 'b'],
+        ].values(),
+      at: () => 'a',
+    });
+
+  test('array() validates what the indexes hold, not what an entries() of the list gives', () => {
+    expect(array(string())(numbers())).toEqual(
+      err([
+        { path: ['0'], message: 'Must be a string' },
+        { path: ['1'], message: 'Must be a string' },
+      ]),
+    );
+    expect(array(number())(numbers())).toEqual(ok([1, 2]));
+  });
+
+  test('array() does the same when its item validator is async', async () => {
+    const later: Validator<unknown, unknown> = (value) => (typeof value === 'number' ? ok(value) : err([]));
+    const slow = array((value: unknown, path?: string[]) => Promise.resolve(later(value, path)));
+    expect(await slow(numbers())).toEqual(ok([1, 2]));
+  });
+
+  test('unique() compares what the indexes hold', () => {
+    const repeated = Object.assign([1, 1], {
+      entries: () =>
+        [
+          [0, 1],
+          [1, 2],
+        ].values(),
+    });
+    expect(unique()(repeated)).toEqual(err([{ path: ['1'], message: 'Array must contain unique values' }]));
+
+    const distinct = Object.assign([1, 2], {
+      entries: () =>
+        [
+          [0, 1],
+          [1, 1],
+        ].values(),
+    });
+    expect(unique()(distinct)).toEqual(ok(distinct));
+  });
+
+  test('a hole reads as undefined', () => {
+    const sparse: unknown[] = [];
+    sparse[1] = 'a';
+    expect(array(optional(string()))(sparse)).toEqual(ok([undefined, 'a']));
   });
 });

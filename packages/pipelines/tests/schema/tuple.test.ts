@@ -457,3 +457,38 @@ describe('tuple type inference with InferSchemaType', () => {
     }
   });
 });
+
+describe('tuple and tupleOf - a list is read by its indexes', () => {
+  // Numbers at the indexes, and methods of its own that give strings: the list is validated by what it holds
+  const numbers = (): unknown =>
+    Object.assign([1, 2], {
+      entries: () =>
+        [
+          [0, 'a'],
+          [1, 'b'],
+        ].values(),
+      at: () => 'a',
+    });
+  const notStrings = err([
+    { path: ['0'], message: 'Must be a string' },
+    { path: ['1'], message: 'Must be a string' },
+  ]);
+
+  test('tuple() validates what the indexes hold, not what an at() of the list gives', () => {
+    expect(tuple([string(), string()])(numbers())).toEqual(notStrings);
+    expect(tuple([number(), number()])(numbers())).toEqual(ok([1, 2]));
+  });
+
+  test('tupleOf() validates what the indexes hold, not what an entries() of the list gives', () => {
+    expect(tupleOf(string(), 2)(numbers())).toEqual(notStrings);
+    expect(tupleOf(number(), 2)(numbers())).toEqual(ok([1, 2]));
+  });
+
+  test('a hole reads as undefined', () => {
+    const sparse: unknown[] = [];
+    sparse[1] = 'a';
+    const present = (value: unknown) => ok(value === undefined ? 'hole' : value);
+    expect(tuple([present, present])(sparse)).toEqual(ok(['hole', 'a']));
+    expect(tupleOf(present, 2)(sparse)).toEqual(ok(['hole', 'a']));
+  });
+});

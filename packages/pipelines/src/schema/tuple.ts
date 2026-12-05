@@ -31,6 +31,8 @@ type TupleType<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>> =
 /**
  * Validate a heterogeneous tuple where each position has its own validator.
  *
+ * The array is read by its indexes, as `array` reads it: no method of the array is called.
+ *
  * @example
  * const validate = tuple([string(), number(), boolean()]);
  * validate(['a', 1, true]); // ok(["a", 1, true])
@@ -72,7 +74,9 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
         if (abortEarly && allErrors.length > 0) break;
 
         const itemPath = [...parentPath, i.toString()];
-        const item = (value as unknown[]).at(i);
+        // By index, as array() reads it: no method of the array is called
+        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+        const item: unknown = value[i];
         const result = validator(item, itemPath);
 
         if (result instanceof Promise) {
@@ -113,6 +117,8 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 
 /**
  * Validate a homogeneous tuple where all elements share the same type and fixed length.
+ *
+ * The array is read by its indexes, as `array` reads it: no method of the array is called.
  *
  * @example
  * const point3D = tupleOf(number(), 3);  // [number, number, number]
@@ -214,9 +220,12 @@ export function tupleOf<T>(
       const validatedItems: T[] = Array.from({ length }) as T[];
       const pendingResults: Promise<void>[] = [];
 
-      for (const [i, item] of value.entries()) {
+      // By index, as array() reads it: no method of the array is called
+      for (let i = 0; i < value.length; i += 1) {
         if (abortEarly && allErrors.length > 0) break;
 
+        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+        const item: unknown = value[i];
         const itemPath = [...parentPath, i.toString()];
         const result = elementValidator(item, itemPath);
 
@@ -226,7 +235,7 @@ export function tupleOf<T>(
           pendingResults.push(
             result.then((r) => {
               if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+                // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
                 validatedItems[index] = r.value;
               } else {
                 allErrors.push(...r.error);
@@ -234,7 +243,7 @@ export function tupleOf<T>(
             }),
           );
         } else if (isOk(result)) {
-          // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+          // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
           validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);
