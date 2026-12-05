@@ -32,7 +32,7 @@ describe('a class instance with fields', () => {
     });
     expect(result.current.values.address).toBeInstanceOf(Address);
     expect(result.current.errors).toEqual({});
-    expect(submitted).toEqual([{ address: { city: 'LA', zip: '90001' } }]);
+    expect(submitted).toStrictEqual([{ address: { city: 'LA', zip: '90001' } }]);
   });
 
   test('given to setValues, it is stored as given, and the submit passes', async () => {
@@ -53,7 +53,7 @@ describe('a class instance with fields', () => {
     });
     expect(result.current.values.address).toBeInstanceOf(Address);
     expect(result.current.errors).toEqual({});
-    expect(submitted).toEqual([{ address: { city: 'LA', zip: '90001' } }]);
+    expect(submitted).toStrictEqual([{ address: { city: 'LA', zip: '90001' } }]);
   });
 
   test('as the values of the form, it passes a submit with nothing edited', async () => {
@@ -71,7 +71,7 @@ describe('a class instance with fields', () => {
       await result.current.handleSubmit();
     });
     expect(result.current.errors).toEqual({});
-    expect(submitted).toEqual([{ city: 'LA', zip: '90001' }]);
+    expect(submitted).toStrictEqual([{ city: 'LA', zip: '90001' }]);
   });
 
   test('as the items of a list, they pass a submit with nothing edited', async () => {
@@ -97,6 +97,36 @@ describe('a class instance with fields', () => {
         ],
       },
     ]);
+  });
+});
+
+describe('an instance of a class with a type tag of its own', () => {
+  /** As a library that names its own type builds a value, with its state in a field */
+  class Place {
+    city = 'LA';
+    get [Symbol.toStringTag](): string {
+      return 'Place';
+    }
+  }
+
+  test('under an object() field, it fails the submit with Expected an object at that field', async () => {
+    const submitted: unknown[] = [];
+    // Built once: it compares by identity, so one built inline would be a new version on every render
+    const initialValues = { place: new Place() };
+    const { result } = renderHook(() =>
+      useForm(S.object({ place: S.required(S.object({ city: S.required(S.string()) })) }), {
+        initialValues,
+        onSubmit: (values) => {
+          submitted.push(values);
+        },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    expect(result.current.errors).toEqual({ place: 'Expected an object' });
+    expect(submitted).toEqual([]);
   });
 });
 
@@ -140,7 +170,7 @@ describe('an all-digit key under a parent the values do not hold', () => {
     expect(stored).toEqual({ '101': 5 });
     expect(Array.isArray(stored)).toBe(false);
     expect(errors).toEqual({});
-    expect(submitted).toEqual([{ prices: { '101': 5 } }]);
+    expect(submitted).toStrictEqual([{ prices: { '101': 5 } }]);
   });
 
   test.each([
