@@ -167,7 +167,6 @@ export function unique<T>(
   return (value, path = []) => {
     const seen = new Set();
 
-    // By index, as array() reads it: no method of the array is called
     for (let i = 0; i < value.length; i += 1) {
       // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
       const item = value[i]!;

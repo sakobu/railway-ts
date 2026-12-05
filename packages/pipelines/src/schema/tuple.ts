@@ -74,7 +74,6 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
         if (abortEarly && allErrors.length > 0) break;
 
         const itemPath = [...parentPath, i.toString()];
-        // By index, as array() reads it: no method of the array is called
         // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
         const item: unknown = value[i];
         const result = validator(item, itemPath);
@@ -220,7 +219,6 @@ export function tupleOf<T>(
       const validatedItems: T[] = Array.from({ length }) as T[];
       const pendingResults: Promise<void>[] = [];
 
-      // By index, as array() reads it: no method of the array is called
       for (let i = 0; i < value.length; i += 1) {
         if (abortEarly && allErrors.length > 0) break;
 
