@@ -859,6 +859,14 @@ describe('changedPaths', () => {
     expect(changedPaths({ address: undefined }, { address: {} })).toEqual(['address']);
   });
 
+  test('a value compared by its fields that differ is a change at its own path, whole', () => {
+    const priced = Object.assign(new Money(), { code: 2 });
+
+    expect(changedPaths({ v: new Money() }, { v: priced })).toEqual(['v']);
+    expect(replacedPaths({ v: new Money() }, { v: priced })).toEqual(['v']);
+    expect(changedPaths({ v: new Money() }, { v: new Money() })).toEqual([]);
+  });
+
   test('a value that contains itself is walked once', () => {
     const a: Record<string, unknown> = { name: 'a' };
     a.self = a;
