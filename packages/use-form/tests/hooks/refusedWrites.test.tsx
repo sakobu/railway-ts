@@ -442,6 +442,20 @@ describe('setValues and a plain object that loses every key it was given to refu
     expect(consoleError.mock.calls).toEqual([[refused('name.first')]]);
   });
 
+  test('a call that loses every key it was given changes nothing, so onValuesChange isn’t called', () => {
+    const onValuesChange = mock(() => {});
+    const { result } = renderHook(() => useForm(schema, { initialValues, onValuesChange }));
+    const before = result.current.values;
+    // What the mount called
+    const calls = onValuesChange.mock.calls.length;
+
+    act(() => result.current.setValues({ nmae: 'y' } as never, false));
+
+    expect(result.current.values).toBe(before);
+    expect(onValuesChange).toHaveBeenCalledTimes(calls);
+    expect(consoleError.mock.calls).toEqual([[refused('nmae')]]);
+  });
+
   test('a field that holds a list keeps it', () => {
     const { result } = renderHook(() => useForm(schema, { initialValues: { ...initialValues, tags: ['a'] } }));
 
