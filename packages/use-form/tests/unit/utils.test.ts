@@ -671,6 +671,20 @@ describe('collectFieldPaths', () => {
 });
 
 describe('deepMerge', () => {
+  test('values that are themselves a list, as fetched JSON may be, are merged into by index, keeping every item', () => {
+    const rows: Record<string, unknown> = JSON.parse('[{"a":1,"b":2},{"c":3}]');
+
+    expect(deepMerge(rows, { 0: { a: 9 } })).toStrictEqual({ 0: { a: 9, b: 2 }, 1: { c: 3 } });
+  });
+
+  test('a merge that applies no key leaves the values as they are, whatever they are', () => {
+    const tagged = taggedValues();
+    const plain = { a: { b: 1 } };
+
+    expect(deepMerge(tagged, {})).toBe(tagged);
+    expect(deepMerge(plain, {})).toBe(plain);
+  });
+
   test('merges into what the target holds as its own key only, as setValueByPath writes', () => {
     class Profile {
       name = 'a';

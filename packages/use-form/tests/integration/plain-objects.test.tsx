@@ -167,6 +167,17 @@ describe('an instance of a class with a type tag of its own', () => {
     await byField.submit();
     expect(byField.submitted).toStrictEqual([{ city: 'NY' }]);
   });
+
+  test('given as the values themselves, a setValues whose every key is refused leaves them as they are', () => {
+    const { result } = renderForm(spot, () => new Spot());
+    const held = result.current.values;
+
+    // The types offer no key the schema lacks: a call from untyped code
+    const given: Record<string, unknown> = { emial: 'x' };
+    act(() => result.current.setValues(given));
+    expect(result.current.values).toBe(held);
+    expect(result.current.isDirty).toBe(false);
+  });
 });
 
 describe('an all-digit key under a parent the values do not hold', () => {

@@ -565,11 +565,11 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * `File`, `Map`, `Set` or class instance) replaces the value before it, stored as given. A
  * `__proto__` key is skipped: `JSON.parse` makes it an own key, and assigning it would replace the
  * values' prototype. Where the form doesn't look inside `target` itself, nothing of it is kept: the result holds the
- * keys of `source` only.
+ * keys of `source` only. A `source` with no key that applies changes nothing.
  *
  * @param target - The current values (not mutated)
  * @param source - The values to write over them
- * @returns A new object with `source` merged in
+ * @returns A new object with `source` merged in, or `target` itself when no key of `source` applies
  *
  * @example
  * deepMerge({ address: { city: "LA", zip: "90001" } }, { address: { city: "NYC" } });
@@ -579,10 +579,12 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * deepMerge({ avatar: oldFile }, { avatar: newFile }); // { avatar: newFile }
  */
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
-  // Only what the form looks inside is merged into: anything else is replaced, as below
-  const result: Record<string, unknown> = isMergeTarget(target) ? { ...target } : {};
+  const keys = Object.keys(source);
+  if (keys.every((key) => key === '__proto__')) return target;
+  // What the form looks inside is merged into, a list included: anything else is replaced, as below
+  const result: Record<string, unknown> = isBranch(target) ? { ...target } : {};
 
-  for (const key of Object.keys(source)) {
+  for (const key of keys) {
     if (key === '__proto__') continue;
     const value = source[key];
     const before = readOwn(target, key);
