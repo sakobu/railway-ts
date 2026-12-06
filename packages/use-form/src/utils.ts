@@ -1,6 +1,6 @@
 import { ROOT_ERROR_KEY, isObjectRecord, isPlainObject } from '@railway-ts/pipelines/schema';
 
-import type { FieldPath, ParentKinds } from './types';
+import type { ContainerKind, FieldPath, ParentKinds } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
 /** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
@@ -210,8 +210,8 @@ export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldP
  *
  * Internally normalizes bracket notation to dot notation. A parent the object doesn't hold, or holds as `null`, is
  * created as `parents` says it is: a list or an object. Where `parents` doesn't say, it is created from the next
- * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a parent the
- * object holds.
+ * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a list or an
+ * object the form looks inside that the object holds.
  *
  * A parent that holds a value the form doesn't look inside ({@link isBranch}), such as a string, a `Date` or a value
  * with a type tag of its own, is created the same way: the write keeps nothing it held, as `setValues` keeps nothing
@@ -279,7 +279,8 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   const holder = { values: obj };
   const result = { ...holder };
   const parts = ['values', ...segments];
-  const kinds: ParentKinds = ['object', ...(parents ?? [])];
+  // What each container on the way is said to be: the values an object, then each parent as `parents` says
+  const kinds: readonly (ContainerKind | undefined)[] = ['object', ...(parents ?? [])];
   let currNew: Container = result;
   let currOld: unknown = holder;
 
@@ -297,14 +298,15 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
       break;
     }
 
-    // Prepare next container: what is held as the key's own value, copied
-    const nextOld = readOwn(currOld, key);
+    // Prepare next container: what is held as the key's own value, copied where the form looks inside it
+    const held = readOwn(currOld, key);
+    const branch = isBranch(held) ? held : undefined;
     let nextNew: Container;
 
-    if (Array.isArray(nextOld)) {
-      nextNew = Array.from<unknown>(nextOld);
-    } else if (isBranch(nextOld)) {
-      nextNew = { ...nextOld };
+    if (Array.isArray(branch)) {
+      nextNew = Array.from<unknown>(branch);
+    } else if (branch) {
+      nextNew = { ...branch };
     } else {
       // Missing, or a value the form doesn't look inside: created as the schema says it is, or else from the next
       // segment
@@ -314,7 +316,7 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
 
     define(currNew, key, nextNew);
     currNew = nextNew;
-    currOld = isBranch(nextOld) ? nextOld : nextNew;
+    currOld = branch ?? nextNew;
   }
 
   return result.values;
@@ -433,9 +435,10 @@ export const withoutPaths = <T>(
 };
 
 /**
- * Whether the form looks inside a value, or treats it as one value. `setValues` ({@link deepMerge}),
- * {@link deepEqual}, {@link replacedPaths}, {@link changedPaths} and {@link collectFieldPaths} all follow it, so they
- * agree on the shape of form values.
+ * Whether the form looks inside a value, or treats it as one value. What the form reads ({@link getValueByPath}) and
+ * writes ({@link setValueByPath}), `setValues` ({@link deepMerge}), {@link deepEqual}, {@link replacedPaths},
+ * {@link changedPaths} and {@link collectFieldPaths} all follow it, so they agree on the shape of form values: below a
+ * value it doesn't look inside, the form holds nothing.
  *
  * The form looks inside arrays, and records ({@link isObjectRecord}) that keep their state in their own fields: plain
  * objects, even empty ones, and class instances with fields, such as a record class or a dayjs value. That is what

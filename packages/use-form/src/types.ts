@@ -1331,13 +1331,16 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
 // Action Types
 // =============================================================================
 
-/** What a schema says a value is: a list or an object. A write creates a parent the values don't hold as it. */
+/**
+ * What a schema says a value is: a list or an object. A write creates a parent as it, where the values hold none, or
+ * hold a value the form doesn't look inside.
+ */
 export type ContainerKind = 'list' | 'object';
 
 /**
  * What the schema says each parent on a write's path is, one entry per segment but the last: the entry at `i` is what
  * the first `i + 1` segments lead to, a list or an object, and `undefined` where the schema doesn't say. A parent the
- * values don't hold is created as its entry says.
+ * write creates, where the values hold none or a value the form doesn't look inside, is created as its entry says.
  */
 export type ParentKinds = readonly (ContainerKind | undefined)[];
 
@@ -1457,7 +1460,7 @@ export type FormAction<TValues extends Record<string, unknown>> =
       field: FieldPath;
       /** The new value for the field */
       value: unknown;
-      /** What the schema says each parent on the path is, as `setValueByPath` creates a parent the values don't hold */
+      /** What the schema says each parent on the path is, as `setValueByPath` creates the parents the write needs */
       parents?: ParentKinds;
       /** Whether to trigger validation after setting the value */
       shouldValidate?: boolean;

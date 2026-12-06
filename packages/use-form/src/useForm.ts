@@ -1307,7 +1307,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const setFieldValue = useCallback(
     <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void => {
-      // What the schema says of each parent on the way, so a parent the values don't hold is created as that, or
+      // What the schema says of each parent on the way, so a parent the write creates is created as that, or
       // undefined when the write is refused
       const parents = refusals.parentsToWrite(field, fields);
       if (parents === undefined) return;

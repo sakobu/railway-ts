@@ -256,6 +256,18 @@ describe('setValueByPath', () => {
     expect(setLoose({ v: held }, 'v.0', 'V')).toStrictEqual({ v: ['V'] });
   });
 
+  test('below a class instance with no fields of its own, a write creates the container as for a missing parent', () => {
+    // Shaped like a date library's value: its state is out of its own fields
+    class Instant {
+      get epoch(): number {
+        return 0;
+      }
+    }
+
+    expect(setLoose({ at: new Instant() }, 'at.0', 'x')).toStrictEqual({ at: ['x'] });
+    expect(setLoose({ at: new Instant() }, 'at.x', 'x')).toStrictEqual({ at: { x: 'x' } });
+  });
+
   test('a class instance with fields is written into, as setValues merges into it, and takes no all-digit key', () => {
     expect(setValueByPath({ v: new Address() }, 'v.city', 'NY')).toStrictEqual({ v: { street: '1 Main', city: 'NY' } });
     expect(setLoose({ v: new Address() }, 'v.0', 'x')).toStrictEqual({ v: { street: '1 Main', city: 'LA' } });
@@ -263,6 +275,8 @@ describe('setValueByPath', () => {
 
   test('values that are themselves a value the form does not look inside are replaced by a write, as by setValues', () => {
     expect(setValueByPath(taggedValues(), 'code', 2)).toStrictEqual({ code: 2 });
+    // The values are an object, so an all-digit key is a key of it
+    expect(setValueByPath(taggedValues(), '0', 'x')).toStrictEqual({ '0': 'x' });
     expect(setValueByPath(taggedValues(), 'a.b', 9)).toStrictEqual({ a: { b: 9 } });
     expect(deepMerge(taggedValues(), { code: 2 })).toStrictEqual({ code: 2 });
     expect(deepMerge(taggedValues(), { a: { b: 9 } })).toStrictEqual({ a: { b: 9 } });
@@ -463,7 +477,7 @@ describe('setValueByPath', () => {
       expect(setValueByPath(given, 'a.5.1', 'x', ['object'])).toEqual({ a: { '5': [undefined, 'x'] } });
     });
 
-    test('a parent that is in the values is left as it is, whatever it says', () => {
+    test('a list or an object the form looks inside, in the values, is left as it is, whatever it says', () => {
       const tagged: { tags: Record<string, string> } = { tags: { '0': 'a' } };
 
       expect(setValueByPath({ prices: [1] }, 'prices.1', 5, ['object'])).toEqual({ prices: [1, 5] });

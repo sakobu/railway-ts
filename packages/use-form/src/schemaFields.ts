@@ -62,7 +62,7 @@ const shapeOf = (validator: unknown): Shape | undefined => {
 };
 
 /**
- * What a validator holds, as the form reads it to create a parent the values don't hold: a list, an object, `none` when
+ * What a validator holds, as the form reads it to create a parent a write needs: a list, an object, `none` when
  * nothing is written below it, or `unknown` when it doesn't say.
  */
 type Holds = ContainerKind | 'none' | 'unknown';
