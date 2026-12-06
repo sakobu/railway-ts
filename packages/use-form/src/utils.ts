@@ -14,14 +14,14 @@ type Container = Record<string, unknown> | unknown[];
  * accessor included: none for a key it only inherits, such as `constructor`. Below any other value, a string or a
  * function included, the form holds nothing, as below a missing one.
  *
- * A read asks first whether the container holds `key`, and takes a record that holds it as a field for one with a
- * field of its own, which is all {@link isBranch} asks of a record. So a read of a field a class instance holds, or of
- * one it doesn't hold, doesn't count its fields, and costs the same however many it holds.
+ * A read asks first whether the container holds `key`, then {@link isBranch} with that key, which spares a record that
+ * lists it counting its fields. So a read of a field a class instance holds, or of one it doesn't hold, costs the
+ * same however many fields it has.
  */
 const readOwn = (container: unknown, key: string | number): unknown =>
-  (Array.isArray(container) || isObjectRecord(container)) &&
+  ((typeof container === 'object' && container !== null) || typeof container === 'function') &&
   Object.hasOwn(container, key) &&
-  (listsKey(container, key) || isBranch(container))
+  isBranch(container, key)
     ? Reflect.get(container, key)
     : undefined;
 
@@ -457,10 +457,14 @@ export const withoutPaths = <T>(
  * A value it looks inside is typed as a record read by key, as any object can be: each field reads as `unknown`.
  *
  * @param value - Any form value
+ * @param key - A key the value is read at, if any: a record that lists it has a field of its own, so its fields aren't
+ * counted, and a read through a class instance costs the same however many it has
  * @returns Whether the form looks inside the value
  */
-const isBranch = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  Array.isArray(value) || isPlainObject(value) || (isObjectRecord(value) && Object.keys(value).length > 0);
+const isBranch = (value: unknown, key?: string | number): value is Readonly<Record<string, unknown>> =>
+  Array.isArray(value) ||
+  isPlainObject(value) ||
+  (isObjectRecord(value) && ((key !== undefined && listsKey(value, key)) || Object.keys(value).length > 0));
 
 /** The path of `key` inside the value at `path`, where `''` is the root. */
 const join = (path: FieldPath, key: string | number): FieldPath => (path ? `${path}.${key}` : `${key}`);
