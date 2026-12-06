@@ -1,5 +1,19 @@
 # @railway-ts/use-form
 
+## 0.14.0
+
+### Minor Changes
+
+- aa6d86d: Requires `@railway-ts/pipelines` 0.8, where `object()` takes a record only. The form looks inside what `object()` reads.
+
+  - **Breaking:** the form needs `@railway-ts/pipelines` 0.8. It asks pipelines' `isPlainObject` what a plain object is, where it had a test of its own, so the form and the schema give one answer.
+    - The two tests differ for a list whose prototype was set to `null` or to a root object, such as `Object.prototype`, and for a value with a type tag of its own whose prototype is `null` or a root object: an object literal or an `Object.create(null)` given a tag, `arguments`, `Math`, `JSON` and a module namespace. `setValues` took each for a plain object: it merged it into the object before it, and looked inside it for keys the schema has no field for. Now it replaces the value before it, and is stored as given.
+  - **Breaking:** the form looks inside what `object()` reads by key, pipelines' `isObjectRecord`: a plain object, and a class instance with fields of its own, as well as a list. Before, it looked inside any object with fields of its own but a `Date`, `RegExp`, `Map`, `Set`, `WeakMap`, `WeakSet`, typed array or `Blob` of this realm. An `Error`, a value with a type tag of its own, a `String` object, an `arguments` object and a `Date` from another realm are one value now, whatever fields they hold: `setValues` replaces them, and the form lists no field inside them. Nothing below one is read either: `getFieldProps` and a field validator read nothing inside it, and the array helpers find no list there. A write below one with `setFieldValue` replaces it, keeping nothing it held, with the parent created as for a missing one: as the schema says it is, or, where it doesn't say, a list when the next key is all digits and an object otherwise. Before, the form read the fields it held and wrote into a copy of them. The same holds for a string, whose characters the form read and wrote into a copy of, for a function, and for values that are themselves such a value, which a write or `setValues` starts from an empty object. Two of one class still compare by their fields, so one built anew on every render in `initialValues` is no new version.
+  - What pipelines 0.8 changes for a form with a railway schema:
+    - A form that holds an instance of a class that sets a type tag of its own (`Symbol.toStringTag`) under an `object()` field fails its submit with `Expected an object` at that field. Before, `object()` read its fields. Give the form a plain object with those fields, or validate the instance with a validator of your own.
+    - A write of an all-digit key under a parent the values don't hold, where the schema doesn't say what that parent is, creates the parent as a list, as before. The submit then fails with `Expected an object` at the parent. Before, it passed, because `object()` read the keys of a list. The schema doesn't say what the parent is when it is a function of your own without `withParts`, and when a part on the way to the parent says nothing: a chain whose first step is `parseJSON()`, or a field that is a function of your own. Give such an object an initial value. A railway schema that says the parent is an object creates an object, as before.
+    - A field named `__proto__` that the schema declares reaches `onSubmit` when it was written with `setFieldValue`. Before, `object()` dropped it. `setValues` still ignores a key named `__proto__` in what it is given.
+
 ## 0.13.0
 
 ### Minor Changes
