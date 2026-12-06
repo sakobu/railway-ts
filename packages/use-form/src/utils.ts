@@ -13,9 +13,17 @@ type Container = Record<string, unknown> | unknown[];
  * The value a container the form looks inside ({@link isBranch}) holds as its own `key`, of any kind of property, an
  * accessor included: none for a key it only inherits, such as `constructor`. Below any other value, a string or a
  * function included, the form holds nothing, as below a missing one.
+ *
+ * A read asks first whether the container holds `key`, and takes a record that holds it as a field for one with a
+ * field of its own, which is all {@link isBranch} asks of a record. So a read of a field a class instance holds, or of
+ * one it doesn't hold, doesn't count its fields, and costs the same however many it holds.
  */
 const readOwn = (container: unknown, key: string | number): unknown =>
-  isBranch(container) && Object.hasOwn(container, key) ? Reflect.get(container, key) : undefined;
+  (Array.isArray(container) || isObjectRecord(container)) &&
+  Object.hasOwn(container, key) &&
+  (listsKey(container, key) || isBranch(container))
+    ? Reflect.get(container, key)
+    : undefined;
 
 /** The segments of a path, in canonical form: none for an empty path, such as `''` or `'.'`. */
 export const pathSegments = (path: FieldPath): string[] => normalizePath(path).split('.').filter(Boolean);
@@ -615,10 +623,11 @@ const leavesOf = (value: unknown, path: FieldPath): FieldPath[] => {
 };
 
 /**
- * Whether a value has `key` as one of its own enumerable keys, the ones `Object.keys` lists, so the walk below treats a
+ * Whether a value has `key` as one of its own enumerable keys, the ones `Object.keys` lists. The walk below treats a
  * non-enumerable own property as missing, on both sides.
  */
-const listsKey = (value: object, key: string): boolean => Object.prototype.propertyIsEnumerable.call(value, key);
+const listsKey = (value: object, key: string | number): boolean =>
+  Object.prototype.propertyIsEnumerable.call(value, key);
 
 /**
  * Whether a value keeps its contents out of its own fields, as a `Map`, a `Set`, a `WeakMap`, a `WeakSet`, a typed

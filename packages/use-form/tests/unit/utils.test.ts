@@ -146,6 +146,26 @@ describe('getValueByPath', () => {
     expect(getValueByPath(values, 'list.length')).toBe(2);
   });
 
+  test('a read lists none of the fields of a class instance, so it costs the same however many it holds', () => {
+    class Model {
+      city = 'NY';
+      zip = '10001';
+    }
+    let listed = 0;
+    const model = new Proxy(new Model(), {
+      ownKeys: (target) => {
+        listed += 1;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const values = { model };
+
+    expect(getValueByPath(values, 'model.city')).toBe('NY');
+    expect(listed).toBe(0);
+    expect(getValueByPath(values, 'model.street')).toBeUndefined();
+    expect(listed).toBe(0);
+  });
+
   test.each<[string, unknown, string[]]>([
     ['a string', 'abc', ['0', 'length']],
     ['a function with a field of its own', Object.assign(() => 'called', { extra: 'x' }), ['extra']],
