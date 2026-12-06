@@ -2,6 +2,7 @@
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markSkipping } from './parts';
+import { isObjectRecord, isPlainObject, setKey, tagOf } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -115,10 +116,15 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
 /**
  * Create a validator for objects based on a schema.
  *
+ * The value must be a record ({@link isObjectRecord}): a list, a `Date`, a `Map` and every other value with a type tag
+ * of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is,
+ * unless its class sets a type tag of its own (`Symbol.toStringTag`).
+ *
  * A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output:
  * `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives.
  * The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives
- * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing.
+ * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing. A field
+ * named `__proto__` is a key of the output like any other.
  *
  * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
  * output doesn't, and it is not among the fields the schema says it has (`partsOf`), unless the key is a getter, which
@@ -165,7 +171,7 @@ export function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, T> {
   return markSkipping(
     (obj, parentPath = []) => {
-      if (obj === null || typeof obj !== 'object') {
+      if (!isObjectRecord(obj)) {
         return err([{ path: parentPath, message: 'Expected an object' }]);
       }
 
@@ -174,7 +180,7 @@ export function object<T extends Record<string, unknown>>(
       const validatedObj: Record<string, unknown> = {};
 
       if (strict !== false) {
-        const extraKeys = Object.keys(obj as object).filter((key) => !Object.hasOwn(schema, key));
+        const extraKeys = Object.keys(obj).filter((key) => !Object.hasOwn(schema, key));
 
         if (extraKeys.length > 0) {
           if (abortEarly) {
@@ -204,7 +210,7 @@ export function object<T extends Record<string, unknown>>(
         // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
         // The output has the key when the input has it, or when the validator returns a value.
         const present = Object.hasOwn(obj, key);
-        const value = present ? (obj as Record<string, unknown>)[key] : undefined;
+        const value = present ? obj[key] : undefined;
         const fieldPath = [...parentPath, key];
 
         const result = validator(value, fieldPath);
@@ -214,14 +220,14 @@ export function object<T extends Record<string, unknown>>(
           pendingResults.push(
             result.then((r) => {
               if (isOk(r)) {
-                if (present || r.value !== undefined) validatedObj[key] = r.value;
+                if (present || r.value !== undefined) setKey(validatedObj, key, r.value);
               } else {
                 allErrors.push(...r.error);
               }
             }),
           );
         } else if (isOk(result)) {
-          if (present || result.value !== undefined) validatedObj[key] = result.value;
+          if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
@@ -326,7 +332,39 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
 }
 
 /**
- * Create a validator that treats empty strings, empty arrays, and empty objects as optional.
+ * Whether a value is a `File`: one of this realm's, or one whose type tag says `File`, as another realm's says, such as
+ * Node's own where a DOM library such as happy-dom replaced the global `File`.
+ */
+const isFile = (value: object): boolean =>
+  (typeof File !== 'undefined' && value instanceof File) || tagOf(value) === '[object File]';
+
+/** What a blank file input sends in a `FormData`: a `File` with no name and no bytes. */
+const isBlankFile = (value: object): boolean =>
+  isFile(value) && 'name' in value && value.name === '' && 'size' in value && value.size === 0;
+
+/** What a blank file input's `files` is: a `FileList`, by its type tag, with no file in it. */
+const isEmptyFileList = (value: object): boolean =>
+  tagOf(value) === '[object FileList]' && 'length' in value && value.length === 0;
+
+/**
+ * Whether `emptyAsOptional` takes a value for empty: an empty string, an empty array, an empty plain object, the
+ * `File` a blank file input sends, or an empty `FileList`. A `Date` or a `File` someone chose has no keys, and is not
+ * empty.
+ */
+const isEmpty = (value: unknown): boolean => {
+  if (value === '') return true;
+  if (typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value)) return value.length === 0;
+  return isPlainObject(value) ? Object.keys(value).length === 0 : isBlankFile(value) || isEmptyFileList(value);
+};
+
+/**
+ * Create a validator that treats an empty string, an empty array, an empty plain object ({@link isPlainObject}), the
+ * `File` a blank file input sends, which has no name and no bytes, and an empty `FileList`, such as `input.files` of a
+ * blank file input, as optional.
+ *
+ * No other object is empty: a `Date`, a `File` someone chose, an empty one included, a `FileList` with a file in it, or
+ * a `Blob` goes to the validator.
  *
  * @example
  * const schema = object({
@@ -348,14 +386,7 @@ export function emptyAsOptional<I, O>(
   const delegate = optional(validator);
   return mark(
     (value, path = []) => {
-      // Handle empty strings, empty arrays, etc.
-      if (
-        value === '' ||
-        (Array.isArray(value) && value.length === 0) ||
-        (typeof value === 'object' && value !== null && Object.keys(value).length === 0)
-      ) {
-        return ok(undefined);
-      }
+      if (isEmpty(value)) return ok(undefined);
 
       // Delegate to the built-in optional for other cases
       return delegate(value, path);

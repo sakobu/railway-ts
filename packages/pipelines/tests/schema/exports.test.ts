@@ -21,6 +21,8 @@ type OtherExports =
   | 'decodeResult'
   | 'partsOf'
   | 'withParts'
+  | 'isObjectRecord'
+  | 'isPlainObject'
   | 'ROOT_ERROR_KEY'
   | '_getAbortEarly'
   | '_withAbortEarly';
@@ -109,6 +111,8 @@ const SAYS: Record<keyof typeof S, Says> = {
   decodeResult: 'other',
   partsOf: 'other',
   withParts: 'other',
+  isObjectRecord: 'other',
+  isPlainObject: 'other',
   ROOT_ERROR_KEY: 'other',
   _getAbortEarly: 'other',
   _withAbortEarly: 'other',

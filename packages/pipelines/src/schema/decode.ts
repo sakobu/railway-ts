@@ -3,6 +3,7 @@ import { err, isErr, type Result } from '../result';
 import { array, minItems } from './array';
 import { boolean } from './boolean';
 import { object, required } from './core';
+import { isObjectRecord } from './plain';
 import { string } from './string';
 import { chain } from './utils';
 
@@ -12,10 +13,11 @@ import type { ValidationError, Validator } from './core';
  * Read a `Result` that crossed the wire as JSON back into a typed `Result`, with no cast.
  *
  * A `Result` serializes to `{ ok: true, value }` or `{ ok: false, error }` (the brand is a symbol
- * key, so `JSON.stringify` leaves it out). `decodeResult` checks that shape: the `ok` value goes
- * through `schema`, and the error list must be a non-empty `ValidationError[]` (only `path` and
- * `message` are kept). Anything else becomes one error at path `[]` with `message`, whose `cause`
- * lists why, with paths into the response (for example `['value', 'createdAt']`).
+ * key, so `JSON.stringify` leaves it out). `decodeResult` checks that shape: the value must be a
+ * record ({@link isObjectRecord}), the `ok` value goes through `schema`, and the error list
+ * must be a non-empty `ValidationError[]` (only `path` and `message` are kept). Anything else
+ * becomes one error at path `[]` with `message`, whose `cause` lists why, with paths into the
+ * response (for example `['value', 'createdAt']`).
  *
  * @example
  * // server
@@ -39,9 +41,10 @@ export function decodeResult<T>(
 ): Result<T, ValidationError[]> {
   const fail = (cause: ValidationError[]): Result<never, ValidationError[]> => err([{ path: [], message, cause }]);
 
-  if (typeof value !== 'object' || value === null) return fail([{ path: [], message: 'Expected an object' }]);
+  // A record only: a list, or a Response passed without .json(), is no Result
+  if (!isObjectRecord(value)) return fail([{ path: [], message: 'Expected an object' }]);
 
-  // Own keys only: parsed JSON has no inherited ones, and a Response passed without .json() must not be read
+  // Own keys only, as object() reads its fields: parsed JSON has no inherited ones
   const own = (key: string): unknown => Object.getOwnPropertyDescriptor(value, key)?.value;
 
   const flag = boolean()(own('ok'), ['ok']);

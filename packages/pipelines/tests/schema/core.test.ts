@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
-import { isErr, isOk, ok, err } from '@/result';
+import { isErr, isOk, ok, err, unwrap } from '@/result';
 import { array } from '@/schema/array';
 import {
   object,
@@ -9,9 +10,11 @@ import {
   nullable,
   emptyAsOptional,
   literal,
+  type AsyncValidator,
   type Validator,
   type ValidationError,
 } from '@/schema/core';
+import { date } from '@/schema/date';
 import { number } from '@/schema/number';
 import { string } from '@/schema/string';
 import { validate } from '@/schema/utils';
@@ -228,6 +231,154 @@ describe('core - object validator', () => {
       if (isOk(result)) {
         expect(result.value).toStrictEqual({ name: 'a' });
       }
+    });
+  });
+
+  describe('a value that is no record', () => {
+    class Address {
+      city = 'LA';
+    }
+
+    /** A class that names its own type, as a number or a date library may. */
+    class Place {
+      city = 'LA';
+
+      get [Symbol.toStringTag](): string {
+        return 'Place';
+      }
+    }
+
+    /** As a strict config object is: reading a key it doesn't hold, its type tag among them, throws. */
+    const strict = <T extends object>(target: T): T =>
+      new Proxy(target, {
+        get(held, key) {
+          if (!Reflect.has(held, key)) throw new Error(`Unknown key: ${String(key)}`);
+          return Reflect.get(held, key);
+        },
+      });
+
+    /** A class whose type tag can't be read. */
+    class Unreadable {
+      city = 'LA';
+
+      get [Symbol.toStringTag](): string {
+        throw new Error('No tag');
+      }
+    }
+
+    const allOptional = object({ city: optional(string()) });
+    const loose = object({ city: optional(string()) }, { strict: false });
+    const expected = (path: string[]) => err([{ path, message: 'Expected an object' }]);
+    const formOf = (city: string): FormData => {
+      const form = new FormData();
+      form.set('city', city);
+      return form;
+    };
+
+    const notRecords: [string, unknown][] = [
+      ['an empty list', []],
+      ['a list', [1, 2, 3]],
+      ['a list behind a Proxy that throws for a key it does not hold', strict([1, 2, 3])],
+      ['a list from another realm', runInNewContext('[]')],
+      ['a list whose prototype was set to null', Object.setPrototypeOf([], null)],
+      ['a list whose prototype was set to Object.prototype', Object.setPrototypeOf([], Object.prototype)],
+      ['a Date', new Date(0)],
+      ['a Map', new Map([['city', 'LA']])],
+      ['a Set', new Set(['LA'])],
+      ['a RegExp', /la/],
+      // Its fields don't count: its tag says what it is
+      ['an Error with a field of its own', Object.assign(new Error('LA'), { city: 'LA' })],
+      ['an instance of a class with a tag of its own', new Place()],
+      // As a server action or a request handler is given them
+      ['a FormData', formOf('LA')],
+      ['a URLSearchParams', new URLSearchParams('city=LA')],
+    ];
+
+    test.each(notRecords)('%s fails with Expected an object, whatever its fields allow', (_, value) => {
+      expect(allOptional(value)).toEqual(expected([]));
+      expect(loose(value)).toEqual(expected([]));
+    });
+
+    test.each(notRecords)('%s fails at the path of the field that holds it', (_, value) => {
+      const nested = object({ address: required(allOptional) });
+      expect(nested({ address: value })).toEqual(expected(['address']));
+    });
+
+    test('a row given as a list fails at its own index, and the rows after it are still validated', () => {
+      const rows = array(object({ city: required(string()) }));
+      expect(rows([['LA'], { city: 'NYC' }, {}])).toEqual(
+        err([
+          { path: ['0'], message: 'Expected an object' },
+          { path: ['2', 'city'], message: 'Field is required' },
+        ]),
+      );
+      expect(validate([['LA'], {}], rows, { abortEarly: true })).toEqual(expected(['0']));
+    });
+
+    test.each<[string, unknown, { city?: string | undefined }]>([
+      ['Object.create(null)', Object.assign(Object.create(null), { city: 'LA' }), { city: 'LA' }],
+      ['an object literal from another realm', runInNewContext('({ city: "LA" })'), { city: 'LA' }],
+      ['what JSON.parse gives', JSON.parse('{"city":"LA"}'), { city: 'LA' }],
+      ['an empty object literal', {}, {}],
+      // Read by its own keys, as an object literal is
+      ['an instance of a class with a field', new Address(), { city: 'LA' }],
+      ['an object that inherits from an object literal', Object.create({ city: 'LA' }), {}],
+      ['the entries of a FormData', Object.fromEntries(formOf('LA')), { city: 'LA' }],
+      ['the entries of a URLSearchParams', Object.fromEntries(new URLSearchParams('city=LA')), { city: 'LA' }],
+      // As a state library hands out: a Vue reactive object, an Immer draft
+      ['a Proxy around an object literal', new Proxy({ city: 'LA' }, {}), { city: 'LA' }],
+      // Its tag can't be read, so it is read by its own keys
+      [
+        'an object literal behind a Proxy that throws for a key it does not hold',
+        strict({ city: 'LA' }),
+        { city: 'LA' },
+      ],
+      ['an instance of a class whose tag cannot be read', new Unreadable(), { city: 'LA' }],
+    ])('%s is validated', (_, value, output) => {
+      const result = allOptional(value);
+      expect(isOk(result)).toBe(true);
+      if (isOk(result)) {
+        expect(result.value).toStrictEqual(output);
+        expect(Object.getPrototypeOf(result.value)).toBe(Object.prototype);
+      }
+    });
+  });
+
+  describe('a field named __proto__', () => {
+    // A computed key, so the record holds a key named __proto__ of its own, as JSON.parse gives one
+    const named = object({ ['__proto__']: required(string()), name: optional(string()) });
+    /** The output holds `value` under a key `__proto__` of its own, and its prototype is `Object.prototype`. */
+    const expectOwnProtoKey = (output: object, value: unknown): void => {
+      expect(Object.getOwnPropertyDescriptor(output, '__proto__')).toEqual({
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      expect(Object.getPrototypeOf(output)).toBe(Object.prototype);
+    };
+
+    test('is a key of the output like any other', () => {
+      const output = unwrap(named(JSON.parse('{"__proto__":"x","name":"Ada"}')));
+      expectOwnProtoKey(output, 'x');
+      expect(Object.keys(output).toSorted()).toEqual(['__proto__', 'name']);
+    });
+
+    test('an object validated there is held under the key, and is not the prototype of the output', () => {
+      const schema = object({ ['__proto__']: required(object({ admin: required(string()) })) });
+      const output = unwrap(schema(JSON.parse('{"__proto__":{"admin":"yes"}}')));
+      expectOwnProtoKey(output, { admin: 'yes' });
+      expect('admin' in output).toBe(false);
+    });
+
+    test('is kept when its validator is async', async () => {
+      const later: AsyncValidator<unknown, string> = (value) =>
+        Promise.resolve(typeof value === 'string' ? ok(value) : err([{ path: [], message: 'Expected a string' }]));
+      expectOwnProtoKey(unwrap(await object({ ['__proto__']: later })(JSON.parse('{"__proto__":"x"}'))), 'x');
+    });
+
+    test('a value that fails there is reported at its path', () => {
+      expect(named(JSON.parse('{"__proto__":1}'))).toEqual(err([{ path: ['__proto__'], message: 'Must be a string' }]));
     });
   });
 });
@@ -612,6 +763,115 @@ describe('core - emptyAsOptional validator', () => {
     if (isOk(result2)) {
       expect(result2.value.data).toEqual({ value: '   ' });
     }
+  });
+
+  describe('a value that holds something', () => {
+    class Sealed {
+      #secret = 1;
+
+      get secret(): number {
+        return this.#secret;
+      }
+    }
+
+    class Marker {}
+
+    /** A `File` as another realm builds it: no `File` of this realm, with a type tag that says `File`. */
+    const fileOfAnotherRealm = (name: string, size: number): unknown =>
+      runInNewContext(
+        `new (class File {
+          get [Symbol.toStringTag]() { return 'File'; }
+          get name() { return name; }
+          get size() { return size; }
+        })()`,
+        { name, size },
+      );
+
+    /** A `FileList` as a browser builds one: its type tag says `FileList`, and its files are at its indexes. */
+    class FileListLike {
+      readonly length: number;
+
+      constructor(files: File[]) {
+        this.length = files.length;
+        Object.assign(this, files);
+      }
+
+      get [Symbol.toStringTag](): string {
+        return 'FileList';
+      }
+    }
+
+    /** A class whose type tag can't be read. */
+    class Unreadable {
+      name = 'Ada';
+
+      get [Symbol.toStringTag](): string {
+        throw new Error('No tag');
+      }
+    }
+
+    /** A validator that accepts anything and records what it was called with. */
+    const counting = () => {
+      const seen: unknown[] = [];
+      const validator: Validator<unknown, unknown> = (value) => {
+        seen.push(value);
+        return ok(value);
+      };
+      return { seen, validator };
+    };
+
+    test('a blank file input, read from a FormData, is empty inside object()', () => {
+      const form = new FormData();
+      form.set('avatar', new File([], ''));
+      const { seen, validator } = counting();
+      expect(object({ avatar: emptyAsOptional(validator) })(Object.fromEntries(form))).toEqual(
+        ok({ avatar: undefined }),
+      );
+      expect(seen).toEqual([]);
+    });
+
+    test('a Date reaches date(), and is kept', () => {
+      const born = new Date(0);
+      expect(emptyAsOptional(date())(born)).toEqual(ok(born));
+      expect(object({ born: emptyAsOptional(date()) })({ born })).toEqual(ok({ born }));
+    });
+
+    test.each<[string, unknown]>([
+      ['a Date', new Date(0)],
+      ['a File', new File(['x'], 'a.txt')],
+      ['a File with a name and no bytes', new File([], 'empty.txt')],
+      ['a File with bytes and no name', new File(['x'], '')],
+      ['a File from another realm', fileOfAnotherRealm('a.txt', 1)],
+      ['a Blob', new Blob(['x'])],
+      ['an empty Blob', new Blob([])],
+      ['a Map', new Map()],
+      ['a Set', new Set()],
+      ['a URL', new URL('https://example.com')],
+      ['a RegExp', /x/],
+      ['an instance of a class with private fields only', new Sealed()],
+      ['an instance of a class with no fields', new Marker()],
+      ['a FileList with a file in it', new FileListLike([new File(['x'], 'a.txt')])],
+      ['an instance of a class whose type tag cannot be read', new Unreadable()],
+    ])('%s is not empty: the validator runs on it', (_, value) => {
+      const { seen, validator } = counting();
+      expect(emptyAsOptional(validator)(value)).toEqual(ok(value));
+      expect(seen).toEqual([value]);
+    });
+
+    test.each<[string, unknown]>([
+      ['an empty string', ''],
+      ['an empty list', []],
+      ['an empty object literal', {}],
+      ['an empty object with no prototype', Object.create(null)],
+      ['an empty object literal from another realm', runInNewContext('({})')],
+      ['a File with no name and no bytes, as a blank file input sends', new File([], '')],
+      ['a File from another realm with no name and no bytes', fileOfAnotherRealm('', 0)],
+      ['an empty FileList, as input.files gives for a blank file input', new FileListLike([])],
+    ])('%s is empty: the validator does not run', (_, value) => {
+      const { seen, validator } = counting();
+      expect(emptyAsOptional(validator)(value)).toEqual(ok(undefined));
+      expect(seen).toEqual([]);
+    });
   });
 });
 

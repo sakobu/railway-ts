@@ -1,6 +1,6 @@
-import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
+import { ROOT_ERROR_KEY, isObjectRecord, isPlainObject } from '@railway-ts/pipelines/schema';
 
-import type { FieldPath, ParentKinds } from './types';
+import type { ContainerKind, FieldPath, ParentKinds } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
 /** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
@@ -10,16 +10,20 @@ export const INDEX = /^\d+$/;
 type Container = Record<string, unknown> | unknown[];
 
 /**
- * The value a container holds as its own `key`, of any kind of property, an accessor included: none for a key it only
- * inherits, such as `constructor`. The form reads and writes a key only as the object's own. A string holds its
- * characters and its length.
+ * The value a container the form looks inside ({@link isBranch}) holds as its own `key`, of any kind of property, an
+ * accessor included: none for a key it only inherits, such as `constructor`. Below any other value, a string or a
+ * function included, the form holds nothing, as below a missing one.
+ *
+ * A read asks first whether the container holds `key`, then {@link isBranch} with that key, which spares a record that
+ * lists it counting its fields. So a read of a field a class instance holds, or of one it doesn't hold, costs the
+ * same however many fields it has.
  */
-const readOwn = (container: unknown, key: string | number): unknown => {
-  const held = typeof container === 'string' ? new String(container) : container;
-  return (typeof held === 'object' || typeof held === 'function') && held !== null && Object.hasOwn(held, key)
-    ? Reflect.get(held, key)
+const readOwn = (container: unknown, key: string | number): unknown =>
+  ((typeof container === 'object' && container !== null) || typeof container === 'function') &&
+  Object.hasOwn(container, key) &&
+  isBranch(container, key)
+    ? Reflect.get(container, key)
     : undefined;
-};
 
 /** The segments of a path, in canonical form: none for an empty path, such as `''` or `'.'`. */
 export const pathSegments = (path: FieldPath): string[] => normalizePath(path).split('.').filter(Boolean);
@@ -163,6 +167,10 @@ export const mapAnswer = <T, U>(
  * @example
  * // A path that names no field returns undefined, not the object
  * getValueByPath({ name: "John" }, ""); // undefined
+ *
+ * @example
+ * // Below a value the form doesn't look inside, such as a string or a Date, nothing is read
+ * getValueByPath({ name: "John" }, "name.0"); // undefined
  */
 export const getValueByPath = <TObj extends Record<string, unknown>, TValue = unknown>(
   obj: TObj,
@@ -210,8 +218,13 @@ export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldP
  *
  * Internally normalizes bracket notation to dot notation. A parent the object doesn't hold, or holds as `null`, is
  * created as `parents` says it is: a list or an object. Where `parents` doesn't say, it is created from the next
- * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a parent the
- * object holds.
+ * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a list or an
+ * object the form looks inside that the object holds.
+ *
+ * A parent that holds a value the form doesn't look inside ({@link isBranch}), such as a string, a `Date` or a value
+ * with a type tag of its own, is created the same way: the write keeps nothing it held, as `setValues` keeps nothing
+ * of it. So are the values themselves, which are an object: where the form doesn't look inside them, the write starts
+ * from an empty one.
  *
  * @template TObj - The object type to update
  * @template TValue - The value type to set
@@ -267,17 +280,22 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   parents?: ParentKinds,
 ): TObj => {
   // A write names a field: an empty path names none
-  const parts = pathSegments(path);
-  if (parts.length === 0) return obj;
+  const segments = pathSegments(path);
+  if (segments.length === 0) return obj;
 
-  // Clone the root: the form's values are an object
-  const result: TObj = { ...obj };
+  // The values are held below a key of their own, as any value is, so one rule decides what a write keeps of them
+  const holder = { values: obj };
+  const result = { ...holder };
+  const parts = ['values', ...segments];
+  // What each container on the way is said to be: the values an object, then each parent as `parents` says
+  const kinds: readonly (ContainerKind | undefined)[] = ['object', ...(parents ?? [])];
   let currNew: Container = result;
-  let currOld: unknown = obj;
+  let currOld: unknown = holder;
 
   for (const [i, segment] of parts.entries()) {
     // Where the old container is a list, a segment is its index: all digits, or the write is dropped. Where it is a
-    // plain object, a segment is its key. Below any other value, only a segment that isn't all digits writes.
+    // plain object, a segment is its key. Below a record that is no plain object, such as a class instance with fields,
+    // only a segment that isn't all digits writes.
     const inList = Array.isArray(currOld);
     if (INDEX.test(segment) ? !inList && !isPlainObject(currOld) : inList) break;
     const key = inList ? Number(segment) : segment;
@@ -288,26 +306,28 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
       break;
     }
 
-    // Prepare next container: what is held as the key's own value, copied
-    const nextOld: unknown = typeof currOld === 'object' && currOld !== null ? readOwn(currOld, key) : undefined;
+    // Prepare next container: what is held as the key's own value, copied where the form looks inside it
+    const held = readOwn(currOld, key);
+    const branch = isBranch(held) ? held : undefined;
     let nextNew: Container;
 
-    if (nextOld == null) {
-      // Create the missing container as the schema says it is, or else from the next segment
-      const kind = parents?.[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
-      nextNew = kind === 'list' ? [] : {};
-    } else if (Array.isArray(nextOld)) {
-      nextNew = Array.from<unknown>(nextOld);
+    if (Array.isArray(branch)) {
+      nextNew = Array.from<unknown>(branch);
+    } else if (branch) {
+      nextNew = { ...branch };
     } else {
-      nextNew = typeof nextOld === 'object' ? { ...nextOld } : Object.fromEntries(Object.entries(nextOld));
+      // Missing, or a value the form doesn't look inside: created as the schema says it is, or else from the next
+      // segment
+      const kind = kinds[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
+      nextNew = kind === 'list' ? [] : {};
     }
 
     define(currNew, key, nextNew);
     currNew = nextNew;
-    currOld = nextOld ?? nextNew;
+    currOld = branch ?? nextNew;
   }
 
-  return result;
+  return result.values;
 };
 
 /**
@@ -423,52 +443,28 @@ export const withoutPaths = <T>(
 };
 
 /**
- * Whether a value is a plain object: an object literal, or one with a `null` prototype.
- * Its prototype is a root object, so objects from another realm count too: an iframe,
- * `node:vm`, or a test runner reading JSON from Node's own `fetch`.
- */
-export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (value === null || typeof value !== 'object') return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === null || Object.getPrototypeOf(proto) === null;
-};
-
-/**
- * Whether a value keeps its contents out of its own fields, even when it has some: a `Date`'s
- * time, a `RegExp`'s pattern, a file's contents, a `Map`'s or `Set`'s entries, or a typed array's
- * bytes, which would be one field each.
- */
-const hidesContents = (value: object): boolean =>
-  value instanceof Date ||
-  value instanceof RegExp ||
-  value instanceof Map ||
-  value instanceof Set ||
-  value instanceof WeakMap ||
-  value instanceof WeakSet ||
-  ArrayBuffer.isView(value) ||
-  (typeof Blob !== 'undefined' && value instanceof Blob);
-
-/**
- * Whether the form looks inside a value, or treats it as one value. `setValues` ({@link deepMerge}),
- * {@link deepEqual}, {@link replacedPaths}, {@link changedPaths} and {@link collectFieldPaths} all follow it, so they
- * agree on the shape of form values.
+ * Whether the form looks inside a value, or treats it as one value. What the form reads ({@link getValueByPath}) and
+ * writes ({@link setValueByPath}), `setValues` ({@link deepMerge}), {@link deepEqual}, {@link replacedPaths},
+ * {@link changedPaths} and {@link collectFieldPaths} all follow it, so they agree on the shape of form values: below a
+ * value it doesn't look inside, the form holds nothing.
  *
- * The form looks inside arrays and objects that keep their state in their own fields: plain
- * objects, and class instances with fields, such as a record class or a dayjs value. That's how
- * `setFieldValue` edits them. Every other value is one value: primitives, `Date`, `RegExp`, `File`,
- * `Blob`, `Map`, `Set`, typed arrays, and objects with no fields of their own, such as Temporal
- * values and classes with only private fields.
+ * The form looks inside arrays, and records ({@link isObjectRecord}) that keep their state in their own fields: plain
+ * objects, even empty ones, and class instances with fields, such as a record class or a dayjs value. That is what
+ * `object()` reads by key, and how `setFieldValue` edits them. Every other value is one value: primitives, values with
+ * a type tag of their own, such as a `Date`, `RegExp`, `File`, `Blob`, `Map`, `Set`, typed array, `Error` or Temporal
+ * value, whatever fields they hold, and records with no fields of their own, such as classes with only private fields.
  *
  * A value it looks inside is typed as a record read by key, as any object can be: each field reads as `unknown`.
  *
  * @param value - Any form value
+ * @param key - A key the value is read at, if any: a record that lists it has a field of its own, so its fields aren't
+ * counted, and a read through a class instance costs the same however many it has
  * @returns Whether the form looks inside the value
  */
-const isBranch = (value: unknown): value is Readonly<Record<string, unknown>> => {
-  if (value === null || typeof value !== 'object') return false;
-  if (Array.isArray(value) || isPlainObject(value)) return true;
-  return !hidesContents(value) && Object.keys(value).length > 0;
-};
+const isBranch = (value: unknown, key?: string | number): value is Readonly<Record<string, unknown>> =>
+  Array.isArray(value) ||
+  isPlainObject(value) ||
+  (isObjectRecord(value) && ((key !== undefined && listsKey(value, key)) || Object.keys(value).length > 0));
 
 /** The path of `key` inside the value at `path`, where `''` is the root. */
 const join = (path: FieldPath, key: string | number): FieldPath => (path ? `${path}.${key}` : `${key}`);
@@ -486,9 +482,10 @@ const walkPaths = (value: unknown, path: FieldPath, visit: (path: FieldPath, isL
   // The values being walked, so a value that contains itself is walked once
   const ancestors = new Set<object>();
   const walk = (current: unknown, at: FieldPath): void => {
-    const entries = isBranch(current) && !ancestors.has(current) ? Object.entries(current) : [];
+    const branch = isBranch(current);
+    const entries = branch && !ancestors.has(current) ? Object.entries(current) : [];
     visit(at, entries.length === 0);
-    if (!isBranch(current) || entries.length === 0) return;
+    if (!branch || entries.length === 0) return;
     ancestors.add(current);
     for (const [key, child] of entries) walk(child, join(at, key));
     ancestors.delete(current);
@@ -582,11 +579,12 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * instance, where `setFieldValue` doesn't write it. Every other value in `source` (an array, `Date`,
  * `File`, `Map`, `Set` or class instance) replaces the value before it, stored as given. A
  * `__proto__` key is skipped: `JSON.parse` makes it an own key, and assigning it would replace the
- * values' prototype.
+ * values' prototype. Where the form doesn't look inside `target` itself, nothing of it is kept: the result holds the
+ * keys of `source` only. A `source` with no key that applies changes nothing.
  *
  * @param target - The current values (not mutated)
  * @param source - The values to write over them
- * @returns A new object with `source` merged in
+ * @returns A new object with `source` merged in, or `target` itself when no key of `source` applies
  *
  * @example
  * deepMerge({ address: { city: "LA", zip: "90001" } }, { address: { city: "NYC" } });
@@ -596,9 +594,12 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * deepMerge({ avatar: oldFile }, { avatar: newFile }); // { avatar: newFile }
  */
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
-  const result: Record<string, unknown> = { ...target };
+  const keys = Object.keys(source);
+  if (keys.every((key) => key === '__proto__')) return target;
+  // What the form looks inside is merged into, a list included: anything else is replaced, as below
+  const result: Record<string, unknown> = isBranch(target) ? { ...target } : {};
 
-  for (const key of Object.keys(source)) {
+  for (const key of keys) {
     if (key === '__proto__') continue;
     const value = source[key];
     const before = readOwn(target, key);
@@ -626,10 +627,35 @@ const leavesOf = (value: unknown, path: FieldPath): FieldPath[] => {
 };
 
 /**
- * Whether a value has `key` as one of its own enumerable keys, the ones `Object.keys` lists, so the walk below treats a
+ * Whether a value has `key` as one of its own enumerable keys, the ones `Object.keys` lists. The walk below treats a
  * non-enumerable own property as missing, on both sides.
  */
-const listsKey = (value: object, key: string): boolean => Object.prototype.propertyIsEnumerable.call(value, key);
+const listsKey = (value: object, key: string | number): boolean =>
+  Object.prototype.propertyIsEnumerable.call(value, key);
+
+/**
+ * Whether a value keeps its contents out of its own fields, as a `Map`, a `Set`, a `WeakMap`, a `WeakSet`, a typed
+ * array and a `Blob` do, so only identity tells two of them apart. happy-dom gives a `File` fields of its own, its name
+ * among them, but not its contents.
+ */
+const holdsContentsElsewhere = (value: object): boolean =>
+  value instanceof Map ||
+  value instanceof Set ||
+  value instanceof WeakMap ||
+  value instanceof WeakSet ||
+  ArrayBuffer.isView(value) ||
+  (typeof Blob !== 'undefined' && value instanceof Blob);
+
+/**
+ * Whether the walk below compares a value the form doesn't look inside (see {@link isBranch}) by its own fields: an
+ * object with fields of its own that holds its contents in them, such as an `Error` with fields or an instance of a
+ * class that names its own type. Asked only of a value {@link isBranch} has turned down.
+ */
+const comparesByFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !holdsContentsElsewhere(value) && Object.keys(value).length > 0;
+
+/** A `found` for {@link walkDifferences} that stops the walk at the first place two values part. */
+const never = (): boolean => false;
 
 /**
  * Walks two values by {@link deepEqual}'s rules, calling `found` at each path where they part, until it returns
@@ -655,9 +681,44 @@ const walkDifferences = (
   if (Object.is(a, b)) return true;
   if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime()) || found(path, a, b);
   if (a instanceof RegExp && b instanceof RegExp) return a.toString() === b.toString() || found(path, a, b);
-  // Any other value the form doesn't look inside compares by identity, which Object.is has ruled out. The form's
-  // edits keep an array an array.
-  if (!isBranch(a) || !isBranch(b) || Array.isArray(a) !== Array.isArray(b)) return found(path, a, b);
+  // The form's edits keep an array an array
+  if (isBranch(a)) {
+    return isBranch(b) && Array.isArray(a) === Array.isArray(b)
+      ? walkInside(a, b, path, running, found)
+      : found(path, a, b);
+  }
+  // One the form doesn't look inside that holds its contents in fields of its own compares by them with one of its
+  // own class, so one built anew on every render is no new version. It parts whole, at its own path.
+  if (
+    !isBranch(b) &&
+    comparesByFields(a) &&
+    comparesByFields(b) &&
+    Object.getPrototypeOf(a) === Object.getPrototypeOf(b)
+  ) {
+    return walkInside(a, b, path, running, never) || found(path, a, b);
+  }
+  // Any other value the form doesn't look inside compares by identity, which Object.is has ruled out
+  return found(path, a, b);
+};
+
+/**
+ * Walks the items or fields of two values {@link walkDifferences} goes inside, two arrays or two objects, by its
+ * rules.
+ *
+ * @param a - The first value
+ * @param b - The second value
+ * @param path - The path of the values walked, `''` at the root
+ * @param running - The pairs of values whose walk is running, outermost first
+ * @param found - Called with each path where the values part, and the values there. Returning `false` stops the walk.
+ * @returns `false` when `found` stopped the walk, and `true` otherwise
+ */
+const walkInside = (
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>,
+  path: FieldPath,
+  running: Array<readonly [object, object]>,
+  found: (path: FieldPath, before: unknown, after: unknown) => boolean,
+): boolean => {
   // Met again inside itself: the walk already running on this pair settles it
   if (running.some(([x, y]) => x === a && y === b)) return true;
 
@@ -802,6 +863,9 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  *   since `setFieldValue` rebuilds the objects on a field's path as plain objects. Neither does
  *   state in a class's `#private` fields, which only the class can read.
  * - `Date` and `RegExp` compare by value. Two invalid Dates are equal.
+ * - A value with a type tag of its own that holds its contents in fields of its own, such as an
+ *   `Error` with fields or an instance of a class that names its own type, compares by those fields
+ *   with one of its own class, and differs from a value of any other class.
  * - Every other value compares by identity: `File`, `Blob`, `Map`, `Set` and typed arrays, whose
  *   contents aren't in their fields, and objects with no fields of their own, such as Temporal
  *   values and classes with only private fields.
@@ -820,4 +884,4 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  * deepEqual(new Date("2024-01-01"), new Date("2024-01-01")); // true
  * deepEqual(new File(["a"], "a.txt"), new File(["a"], "a.txt")); // false: compared by identity
  */
-export const deepEqual = (a: unknown, b: unknown): boolean => walkDifferences(a, b, '', [], () => false);
+export const deepEqual = (a: unknown, b: unknown): boolean => walkDifferences(a, b, '', [], never);

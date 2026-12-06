@@ -1,0 +1,110 @@
+/**
+ * The type tag of an object, as `Object.prototype.toString` gives it, such as `[object Date]`. Reading it reads the
+ * object's `Symbol.toStringTag`, which runs a getter or a Proxy's `get` trap: where that throws, the tag is
+ * `[object Object]`, the tag of an object read by its own keys.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The object
+ * @returns Its type tag
+ */
+export const tagOf = (value: object): string => {
+  try {
+    return Object.prototype.toString.call(value);
+  } catch {
+    return '[object Object]';
+  }
+};
+
+/**
+ * Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is
+ * `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an
+ * `Object.create(null)`, an instance of a class that sets no type tag of its own, Node's `process.env` and an object
+ * literal from another realm, such as an iframe or `node:vm`, are records. So is an object whose tag can't be read,
+ * such as a strict config object behind a Proxy that throws for a key it doesn't hold: it is read by its own keys.
+ *
+ * A list is not, whatever its prototype or its tag was set to. Nor is a value with a type tag of its own: a `Date`, a
+ * `Map`, a `Set`, a `RegExp`, a typed array, a `FormData`, a `URLSearchParams`, an `Error`, a promise, `Math`, `JSON`
+ * or `arguments`. Nor is a `Blob`, a `File` among them, even where a DOM library such as happy-dom builds one without a
+ * tag of its own. happy-dom builds a `FormData` without a tag too, and there it is a record with no fields of its own:
+ * a test run under happy-dom that gives one to `object()` sees its fields missing, where Node and the browsers give
+ * `Expected an object`.
+ *
+ * `object()`, `discriminatedUnion()` and `decodeResult()` take a record only.
+ *
+ * Every plain object ({@link isPlainObject}) is a record.
+ *
+ * The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an
+ * `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though a list or a `Date` with those
+ * fields gets there when the code runs.
+ *
+ * @example
+ * isObjectRecord({ name: 'Ada' });         // true
+ * isObjectRecord(new (class User {})());   // true
+ * isObjectRecord([]);                      // false
+ * isObjectRecord(new Date());              // false
+ * isObjectRecord(new Map());               // false
+ * isObjectRecord(null);                    // false
+ *
+ * @param value - Any value
+ * @returns Whether the value is a record, which narrows it to a record read by key
+ */
+export const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
+  // A list is never a record, whatever its tag was set to
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  tagOf(value) === '[object Object]' &&
+  // happy-dom builds a Blob, and so a File, with no tag: it holds its contents out of its own fields all the same
+  !(typeof Blob !== 'undefined' && value instanceof Blob);
+
+/**
+ * Whether a value is a plain object: a record ({@link isObjectRecord}) whose prototype is `null` or a root object,
+ * meaning one whose own prototype is `null`. An object literal, an `Object.create(null)` and what `JSON.parse` gives
+ * for `{…}` are plain. So is a plain object from another realm: an iframe, `node:vm`, or a test runner reading JSON
+ * from Node's own `fetch`.
+ *
+ * An instance of a class is a record, and is not plain. Neither is an object made with `Object.create(proto)`, unless
+ * `proto` is itself a root object, which is what another realm's `Object.prototype` is.
+ *
+ * The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an
+ * `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though an instance of a class with
+ * those fields gets there when the code runs.
+ *
+ * @example
+ * isPlainObject({ name: 'Ada' });       // true
+ * isPlainObject(Object.create(null));   // true
+ * isPlainObject(JSON.parse('{}'));      // true
+ * isPlainObject([]);                    // false
+ * isPlainObject(new Date());            // false
+ * isPlainObject(new (class User {})()); // false
+ * isPlainObject(null);                  // false
+ *
+ * @param value - Any value
+ * @returns Whether the value is a plain object, which narrows it to a record read by key
+ */
+export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (!isObjectRecord(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  // This realm's Object.prototype first: the usual case, in one read
+  return proto === Object.prototype || proto === null || Object.getPrototypeOf(proto) === null;
+};
+
+/**
+ * Writes `key` of an object as a key of its own. Assigning a key named `__proto__` sets the object's prototype and
+ * writes no key, so that one is defined. Every other key is assigned, which is the fast way.
+ *
+ * Not part of the package's API, as {@link isObjectRecord} and {@link isPlainObject} are.
+ *
+ * @param target - The object to write to
+ * @param key - The key, whatever it is named
+ * @param value - What the key holds afterwards
+ */
+export const setKey = <T>(target: Record<string, T>, key: string, value: T): void => {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+  } else {
+    // eslint-disable-next-line security/detect-object-injection -- every key but __proto__ is written as an own key
+    target[key] = value;
+  }
+};

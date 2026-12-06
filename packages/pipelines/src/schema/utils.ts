@@ -312,7 +312,8 @@ export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unkno
 
 /**
  * Format validation errors into a user-friendly object.
- * Converts array paths to dot/bracket notation strings.
+ * Converts array paths to dot/bracket notation strings. Each path is a key of the object's own, one named
+ * `__proto__` included.
  *
  * @example
  * formatErrors([
@@ -325,8 +326,9 @@ export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unkno
  * @returns An object mapping paths to error messages
  */
 export function formatErrors(errors: ValidationError[]): Record<string, string> {
-  return errors.reduce(
-    (acc, error) => {
+  // Object.fromEntries defines each key, so a path named __proto__ is a key like any other
+  return Object.fromEntries(
+    errors.map((error) => {
       const formattedPath = error.path.reduce((path, segment, index) => {
         if (/^\d+$/.test(segment)) {
           return `${path}[${segment}]`;
@@ -334,10 +336,8 @@ export function formatErrors(errors: ValidationError[]): Record<string, string> 
         return index === 0 ? segment : `${path}.${segment}`;
       }, '');
 
-      acc[formattedPath || ROOT_ERROR_KEY] = error.message;
-      return acc;
-    },
-    {} as Record<string, string>,
+      return [formattedPath || ROOT_ERROR_KEY, error.message];
+    }),
   );
 }
 

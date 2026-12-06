@@ -647,7 +647,7 @@ function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, ObjectOutput<T>>;
 ```
 
-Validate objects against a schema. Each key maps to a validator. Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
+Validate objects against a schema. Each key maps to a validator. The value must be a record ([`isObjectRecord`](#isobjectrecord)): a list, a `Date`, a `Map` and every other value with a type tag of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is, unless its class sets a type tag of its own (`Symbol.toStringTag`). Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A field named `__proto__` is a key of the output like any other. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
 
 ```typescript
 const userSchema = object({
@@ -678,7 +678,7 @@ function array<I, O>(itemValidator: Validator<I, O>): Validator<unknown, O[]>;
 function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]>;
 ```
 
-Validate arrays where each item is validated by the provided validator.
+Validate arrays where each item is validated by the provided validator. The array is read by its indexes, from 0 up to its length: no method of the array is called. `tuple`, `tupleOf` and `unique` read it the same way.
 
 #### `tuple`
 
@@ -716,6 +716,50 @@ Validate a homogeneous tuple with a fixed length. All elements share the same ty
 
 ```typescript
 const point3D = tupleOf(number(), 3); // [number, number, number]
+```
+
+#### `isObjectRecord`
+
+```typescript
+function isObjectRecord(value: unknown): value is Record<string, unknown>;
+```
+
+Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an `Object.create(null)`, an instance of a class that sets no type tag of its own, Node's `process.env` and an object literal from another realm, such as an iframe or `node:vm`, are records. So is an object whose tag can't be read, such as a strict config object behind a Proxy that throws for a key it doesn't hold: it is read by its own keys.
+
+A list is not, whatever its prototype or its tag was set to. Nor is a value with a type tag of its own: a `Date`, a `Map`, a `Set`, a `RegExp`, a typed array, a `FormData`, a `URLSearchParams`, an `Error`, a promise, `Math`, `JSON` or `arguments`. Nor is a `Blob`, a `File` among them, even where a DOM library such as happy-dom builds one without a tag of its own. happy-dom builds a `FormData` without a tag too, and there it is a record with no fields of its own: a test run under happy-dom that gives one to `object()` sees its fields missing, where Node and the browsers give `Expected an object`.
+
+[`object`](#object), [`discriminatedUnion`](#discriminatedunion) and [`decodeResult`](#decoderesult) take a record only.
+
+Every plain object ([`isPlainObject`](#isplainobject)) is a record.
+
+The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though a list or a `Date` with those fields gets there when the code runs.
+
+```typescript
+isObjectRecord({ name: 'Ada' }); // true
+isObjectRecord(new (class User {})()); // true
+isObjectRecord([]); // false
+isObjectRecord(new Date()); // false
+isObjectRecord(new Map()); // false
+```
+
+#### `isPlainObject`
+
+```typescript
+function isPlainObject(value: unknown): value is Record<string, unknown>;
+```
+
+Whether a value is a plain object: a record ([`isObjectRecord`](#isobjectrecord)) whose prototype is `null` or a root object, meaning one whose own prototype is `null`. An object literal, an `Object.create(null)` and what `JSON.parse` gives for `{…}` are plain. So is a plain object from another realm: an iframe, `node:vm`, or a test runner reading JSON from Node's own `fetch`.
+
+An instance of a class is a record, and is not plain. Neither is an object made with `Object.create(proto)`, unless `proto` is itself a root object, which is what another realm's `Object.prototype` is.
+
+The guard is meant for a value typed `unknown`. Given a value whose type is already an object type alias, such as an `InferSchemaType`, TypeScript takes the `false` branch for unreachable (`never`), though an instance of a class with those fields gets there when the code runs.
+
+```typescript
+isPlainObject({ name: 'Ada' }); // true
+isPlainObject(Object.create(null)); // true
+isPlainObject([]); // false
+isPlainObject(new Date()); // false
+isPlainObject(new (class User {})()); // false
 ```
 
 ### Field Modifiers
@@ -763,7 +807,7 @@ function emptyAsOptional<I, O>(
 ): MaybeAsyncValidator<I | undefined | null, O | undefined>;
 ```
 
-Treat empty strings, empty arrays, and empty objects as optional (returns `undefined`).
+Treat an empty string, an empty array, an empty plain object ([`isPlainObject`](#isplainobject)), the `File` a blank file input sends, which has no name and no bytes, and an empty `FileList`, such as `input.files` of a blank file input, as optional (returns `undefined`). No other object is empty: a `Date`, a `File` someone chose, an empty one included, a `FileList` with a file in it, or a `Blob` goes to the validator.
 
 #### `literal`
 
@@ -1235,7 +1279,7 @@ function discriminatedUnion<const M extends Record<string, MaybeAsyncValidator<u
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>>;
 ```
 
-Select a validator based on a discriminant field's value. More efficient than `union` for tagged objects. The discriminant is read from the input's own properties, as `object` reads its fields, and its value must be one of the map's own keys: any other value, including an `Object.prototype` name like `'toString'`, fails with `fallbackMessage`.
+Select a validator based on a discriminant field's value. More efficient than `union` for tagged objects. The value must be a record, as for [`object`](#object). The discriminant is read from the input's own properties, as `object` reads its fields, and its value must be one of the map's own keys: any other value, including an `Object.prototype` name like `'toString'`, fails with `fallbackMessage`.
 
 ```typescript
 const validate = discriminatedUnion('type', {
@@ -1475,7 +1519,7 @@ Pass `{ abortEarly: true }` as the third argument to stop on the first error.
 function formatErrors(errors: ValidationError[]): Record<string, string>;
 ```
 
-Convert validation errors to a flat object. Array paths use bracket notation.
+Convert validation errors to a flat object. Array paths use bracket notation. Each path is a key of the object's own, one named `__proto__` included.
 
 ```typescript
 formatErrors([
@@ -1499,7 +1543,7 @@ Read a `Result` that crossed the wire as JSON back into a typed `Result`, with n
 
 - `{ ok: true, value }`, where `schema` accepts `value`: `ok` with the parsed value.
 - `{ ok: false, error }`, where `error` is a non-empty `ValidationError[]`: `err` with those errors, keeping only `path` and `message` from each.
-- Anything else, such as an error page's JSON or a value `schema` rejects: one error at path `[]` with `message`. Its `cause` lists why, with paths into the response, for example `[{ path: ['value', 'createdAt'], message: 'Must be a Date object' }]`.
+- Anything else, such as a value that is no record ([`isObjectRecord`](#isobjectrecord)), an error page's JSON or a value `schema` rejects: one error at path `[]` with `message`. Its `cause` lists why, with paths into the response, for example `[{ path: ['value', 'createdAt'], message: 'Must be a Date object' }]`.
 
 ```typescript
 // shared

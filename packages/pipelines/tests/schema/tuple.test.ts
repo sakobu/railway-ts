@@ -457,3 +457,55 @@ describe('tuple type inference with InferSchemaType', () => {
     }
   });
 });
+
+describe('tuple and tupleOf - a list is read by its indexes', () => {
+  // Numbers at the indexes, and methods of its own that give strings: the list is validated by what its indexes read
+  const numbers = (): unknown =>
+    Object.assign([1, 2], {
+      entries: () =>
+        [
+          [0, 'a'],
+          [1, 'b'],
+        ].values(),
+      at: () => 'a',
+    });
+  const notStrings = err([
+    { path: ['0'], message: 'Must be a string' },
+    { path: ['1'], message: 'Must be a string' },
+  ]);
+
+  test('tuple() validates what the indexes hold, not what an at() of the list gives', () => {
+    expect(tuple([string(), string()])(numbers())).toEqual(notStrings);
+    expect(tuple([number(), number()])(numbers())).toEqual(ok([1, 2]));
+  });
+
+  test('tupleOf() validates what the indexes hold, not what an entries() of the list gives', () => {
+    expect(tupleOf(string(), 2)(numbers())).toEqual(notStrings);
+    expect(tupleOf(number(), 2)(numbers())).toEqual(ok([1, 2]));
+  });
+
+  // A list with no prototype has no method at all: any method read from it throws
+  const bare = (first: number, second: number): number[] => {
+    const list = [first, second];
+    Object.setPrototypeOf(list, null);
+    return list;
+  };
+
+  test('tuple() validates a list with no prototype', () => {
+    expect(tuple([number(), number()])(bare(1, 2))).toEqual(ok([1, 2]));
+    expect(tuple([string(), string()])(bare(1, 2))).toEqual(notStrings);
+  });
+
+  test('tupleOf() validates a list with no prototype', () => {
+    expect(tupleOf(number(), 2)(bare(1, 2))).toEqual(ok([1, 2]));
+    expect(tupleOf(string(), 2)(bare(1, 2))).toEqual(notStrings);
+  });
+
+  test('a hole reads as undefined', () => {
+    const sparse: unknown[] = [];
+    sparse[1] = 'a';
+    const present = (value: unknown) => ok(value === undefined ? 'hole' : value);
+    expect(tuple([present, present])(sparse)).toEqual(ok(['hole', 'a']));
+    expect(tupleOf(present, 2)(sparse)).toEqual(ok(['hole', 'a']));
+  });
+});

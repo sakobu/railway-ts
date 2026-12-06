@@ -724,6 +724,8 @@ validate({ name: 'Alice' }, formSchema);
 // Ok({ name: 'Alice' }) -- a field the input doesn't have stays out of the output
 ```
 
+A file input left blank sends a `File` with no name and no bytes in a `FormData`, which is empty too. A `Date` from a date picker or a `File` someone chose goes to the validator.
+
 ### Reusable Validators
 
 ```typescript

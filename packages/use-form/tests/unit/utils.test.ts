@@ -22,6 +22,8 @@ import {
   inputsAt,
 } from '../../src/utils';
 
+import type { ParentKinds } from '../../src/types';
+
 // Shaped like a dayjs value: a date picker creates a new one on every pick
 class DayjsLike {
   $d: Date;
@@ -37,6 +39,25 @@ class Address {
   street = '1 Main';
   city = 'LA';
 }
+
+// Names its own type, as a number or a date library may: one value, whatever fields it holds
+class Money {
+  code = 1;
+
+  get [Symbol.toStringTag](): string {
+    return 'Money';
+  }
+}
+
+const strings = (text: string): object => new String(text);
+
+// Values given a type tag of their own: one value, whose fields the form doesn't read
+const taggedValues = (): Record<string, unknown> =>
+  Object.defineProperty({ code: 1, a: { b: 1, c: 2 } }, Symbol.toStringTag, { value: 'Money' });
+
+const argumentsOf = function (..._: unknown[]): unknown {
+  return arguments;
+};
 
 describe('getValueByPath', () => {
   test('gets top-level property', () => {
@@ -118,20 +139,58 @@ describe('getValueByPath', () => {
     expect(getValueByPath(values, 'when')).toBe(values.when);
   });
 
-  test('an own key of a function the values hold is read as it was, and a key it only inherits reads as missing', () => {
-    const values = { fn: Object.assign(() => 'called', { extra: 'x' }) };
-
-    expect(getValueByPath(values, 'fn.extra')).toBe('x');
-    expect(getValueByPath(values, 'fn.call')).toBeUndefined();
-  });
-
-  test('a list index, the length of a list and a character of a string are read as they were', () => {
-    const values = { list: ['a', 'b'], text: 'abc' };
+  test('a list index and the length of a list are read as they were', () => {
+    const values = { list: ['a', 'b'] };
 
     expect(getValueByPath(values, 'list.1')).toBe('b');
     expect(getValueByPath(values, 'list.length')).toBe(2);
-    expect(getValueByPath(values, 'text.0')).toBe('a');
-    expect(getValueByPath(values, 'text.length')).toBe(3);
+  });
+
+  test('a read lists none of the fields of a class instance, so it costs the same however many it holds', () => {
+    class Model {
+      city = 'NY';
+      zip = '10001';
+    }
+    let listed = 0;
+    const model = new Proxy(new Model(), {
+      ownKeys: (target) => {
+        listed += 1;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const values = { model };
+
+    expect(getValueByPath(values, 'model.city')).toBe('NY');
+    expect(listed).toBe(0);
+    expect(getValueByPath(values, 'model.street')).toBeUndefined();
+    expect(listed).toBe(0);
+  });
+
+  test.each<[string, unknown, string[]]>([
+    ['a string', 'abc', ['0', 'length']],
+    ['a function with a field of its own', Object.assign(() => 'called', { extra: 'x' }), ['extra']],
+    ['a value with a type tag of its own', new Money(), ['code']],
+    ['an Error with a field of its own', Object.assign(new Error('declined'), { code: 1 }), ['code', 'message']],
+    ['a Map with a field of its own', Object.assign(new Map([['a', 1]]), { code: 1 }), ['code']],
+    ['a String object', strings('abc'), ['0', 'length']],
+    ['a Date with a field of its own', Object.assign(new Date(0), { code: 1 }), ['code']],
+  ])(
+    'below %s, which the form does not look inside, nothing is read, and the value reads as it is held',
+    (_, held, keys) => {
+      const values = { v: held, list: [held] };
+
+      for (const key of keys) {
+        expect(getValueByPath(values, `v.${key}`)).toBeUndefined();
+        expect(getValueByPath(values, `list.0.${key}`)).toBeUndefined();
+        expect(inputAt(values, `v.${key}`)).toBeUndefined();
+      }
+      expect(getValueByPath(values, 'v')).toBe(held);
+    },
+  );
+
+  test('values that are themselves a value the form does not look inside read nothing', () => {
+    expect(getValueByPath(taggedValues(), 'code')).toBeUndefined();
+    expect(getValueByPath(taggedValues(), 'a.b')).toBeUndefined();
   });
 });
 
@@ -158,8 +217,12 @@ test('a field validator’s input at a path with no segment is the whole of the 
 
 describe('setValueByPath', () => {
   /** The values hold something other than the path's type says: a value of the wrong kind is the case. */
-  const setLoose = (obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> =>
-    setValueByPath(obj, path, value);
+  const setLoose = (
+    obj: Record<string, unknown>,
+    path: string,
+    value: unknown,
+    parents?: ParentKinds,
+  ): Record<string, unknown> => setValueByPath(obj, path, value, parents);
 
   test('an all-digit segment is the key of a plain object, and an index of a list', () => {
     expect(setValueByPath({ '42': '' }, '42', 'y')).toEqual({ '42': 'y' });
@@ -188,16 +251,55 @@ describe('setValueByPath', () => {
     expect(Object.keys(result.list)).toEqual(['0']);
   });
 
-  test('below a value that is neither a list nor a plain object, an all-digit segment writes nothing', () => {
-    expect(setLoose({ when: new Date(0) }, 'when.0', 'V')).toEqual({ when: {} });
-    expect(setLoose({ tags: '' }, 'tags.0', 'V')).toEqual({ tags: {} });
-    expect(setLoose({ tags: 'ab' }, 'tags.0', 'V')).toEqual({ tags: { '0': 'a', '1': 'b' } });
-    expect(setLoose({ n: 5 }, 'n.0.x', 'V')).toEqual({ n: {} });
+  test('below a value the form does not look inside, a write creates the container as for a missing parent', () => {
+    // A list for an all-digit segment, an object for any other, whatever the value held
+    expect(setLoose({ when: new Date(0) }, 'when.0', 'V')).toStrictEqual({ when: ['V'] });
+    expect(setLoose({ tags: '' }, 'tags.0', 'V')).toStrictEqual({ tags: ['V'] });
+    expect(setLoose({ tags: 'ab' }, 'tags.0', 'V')).toStrictEqual({ tags: ['V'] });
+    expect(setLoose({ n: 5 }, 'n.0.x', 'V')).toStrictEqual({ n: [{ x: 'V' }] });
+    expect(setLoose({ tags: 'ab' }, 'tags.x', 'V')).toStrictEqual({ tags: { x: 'V' } });
+    expect(setLoose({ when: new Date(0) }, 'when.x', 'V')).toStrictEqual({ when: { x: 'V' } });
   });
 
-  test('below such a value, a segment that is not all digits is written as before', () => {
-    expect(setLoose({ tags: 'ab' }, 'tags.x', 'V')).toEqual({ tags: { '0': 'a', '1': 'b', x: 'V' } });
-    expect(setLoose({ when: new Date(0) }, 'when.x', 'V')).toEqual({ when: { x: 'V' } });
+  test.each<[string, object]>([
+    ['a value with a type tag of its own', new Money()],
+    ['an Error with a field of its own', Object.assign(new Error('declined'), { code: 1 })],
+    ['a Map with a field of its own', Object.assign(new Map([['a', 1]]), { code: 1 })],
+    ['a String object', strings('ab')],
+    ['a function with a field of its own', Object.assign(() => 'called', { code: 1 })],
+  ])('below %s, a write replaces it, as setValues does, and keeps nothing it held', (_, held) => {
+    expect(setLoose({ v: held }, 'v.x', 'V')).toStrictEqual({ v: { x: 'V' } });
+    expect(setLoose({ v: held }, 'v.x', 'V')).toStrictEqual(deepMerge({ v: held }, { v: { x: 'V' } }));
+    expect(setLoose({ v: Object.assign(held, { inner: { y: 2 } }) }, 'v.inner.x', 'V')).toStrictEqual({
+      v: { inner: { x: 'V' } },
+    });
+    expect(setLoose({ v: held }, 'v.0', 'V')).toStrictEqual({ v: ['V'] });
+  });
+
+  test('below a class instance with no fields of its own, a write creates the container as for a missing parent', () => {
+    // Shaped like a date library's value: its state is out of its own fields
+    class Instant {
+      get epoch(): number {
+        return 0;
+      }
+    }
+
+    expect(setLoose({ at: new Instant() }, 'at.0', 'x')).toStrictEqual({ at: ['x'] });
+    expect(setLoose({ at: new Instant() }, 'at.x', 'x')).toStrictEqual({ at: { x: 'x' } });
+  });
+
+  test('a class instance with fields is written into, as setValues merges into it, and takes no all-digit key', () => {
+    expect(setValueByPath({ v: new Address() }, 'v.city', 'NY')).toStrictEqual({ v: { street: '1 Main', city: 'NY' } });
+    expect(setLoose({ v: new Address() }, 'v.0', 'x')).toStrictEqual({ v: { street: '1 Main', city: 'LA' } });
+  });
+
+  test('values that are themselves a value the form does not look inside are replaced by a write, as by setValues', () => {
+    expect(setValueByPath(taggedValues(), 'code', 2)).toStrictEqual({ code: 2 });
+    // The values are an object, so an all-digit key is a key of it
+    expect(setValueByPath(taggedValues(), '0', 'x')).toStrictEqual({ '0': 'x' });
+    expect(setValueByPath(taggedValues(), 'a.b', 9)).toStrictEqual({ a: { b: 9 } });
+    expect(deepMerge(taggedValues(), { code: 2 })).toStrictEqual({ code: 2 });
+    expect(deepMerge(taggedValues(), { a: { b: 9 } })).toStrictEqual({ a: { b: 9 } });
   });
 
   test.each(['__proto__', '__proto__.city', 'a.__proto__.b'])(
@@ -395,12 +497,18 @@ describe('setValueByPath', () => {
       expect(setValueByPath(given, 'a.5.1', 'x', ['object'])).toEqual({ a: { '5': [undefined, 'x'] } });
     });
 
-    test('a parent that is in the values is left as it is, whatever it says', () => {
+    test('a list or an object the form looks inside, in the values, is left as it is, whatever it says', () => {
       const tagged: { tags: Record<string, string> } = { tags: { '0': 'a' } };
 
       expect(setValueByPath({ prices: [1] }, 'prices.1', 5, ['object'])).toEqual({ prices: [1, 5] });
       expect(setValueByPath(tagged, 'tags.0', 'b', ['list'])).toEqual({ tags: { '0': 'b' } });
       expect(setValueByPath(tagged, 'tags.x', 'b', ['list'])).toEqual({ tags: { '0': 'a', x: 'b' } });
+    });
+
+    test('a parent that holds a value the form does not look inside is created as it says, as a missing one is', () => {
+      expect(setLoose({ prices: new Money() }, 'prices.101', 5, ['object'])).toStrictEqual({ prices: { '101': 5 } });
+      expect(setLoose({ items: new Set([1]) }, 'items.0', 5, ['list'])).toStrictEqual({ items: [5] });
+      expect(setLoose({ items: 'ab' }, 'items.x', 5, ['list'])).toStrictEqual({ items: [] });
     });
 
     test('two missing parents in a row are each created as it says', () => {
@@ -548,6 +656,22 @@ describe('collectFieldPaths', () => {
     expect(collectFieldPaths({ bytes: new Uint8Array(3) })).toEqual(['bytes']);
   });
 
+  test.each<[string, unknown]>([
+    ['an Error', Object.assign(new Error('x'), { code: 1 })],
+    ['an instance of a class with a tag of its own', new Money()],
+    ['a String object', strings('ab')],
+    ['an arguments object', argumentsOf('a')],
+    ['an object literal with a tag of its own', { [Symbol.toStringTag]: 'Money', code: 1 }],
+    ['a Date from another realm', runInNewContext('Object.assign(new Date(0), { code: 1 })')],
+  ])('stops at %s with fields of its own: its type tag says it is one value', (_, value) => {
+    expect(collectFieldPaths({ value })).toEqual(['value']);
+  });
+
+  test('walks the fields of a value whose own tag says Object', () => {
+    const value = Object.assign(new Date(0), { [Symbol.toStringTag]: 'Object', code: 1 });
+    expect(collectFieldPaths({ value })).toEqual(['value', 'value.code']);
+  });
+
   test('lists a value that contains itself once, and a value shared by two fields under both', () => {
     const root: Record<string, unknown> = { name: 'a' };
     root.self = root;
@@ -581,6 +705,20 @@ describe('collectFieldPaths', () => {
 });
 
 describe('deepMerge', () => {
+  test('values that are themselves a list, as fetched JSON may be, are merged into by index, keeping every item', () => {
+    const rows: Record<string, unknown> = JSON.parse('[{"a":1,"b":2},{"c":3}]');
+
+    expect(deepMerge(rows, { 0: { a: 9 } })).toStrictEqual({ 0: { a: 9, b: 2 }, 1: { c: 3 } });
+  });
+
+  test('a merge that applies no key leaves the values as they are, whatever they are', () => {
+    const tagged = taggedValues();
+    const plain = { a: { b: 1 } };
+
+    expect(deepMerge(tagged, {})).toBe(tagged);
+    expect(deepMerge(plain, {})).toBe(plain);
+  });
+
   test('merges into what the target holds as its own key only, as setValueByPath writes', () => {
     class Profile {
       name = 'a';
@@ -724,6 +862,15 @@ describe('deepMerge', () => {
     const result = deepMerge({ address: { street: '1 Main', city: 'LA' } }, { address });
     expect(result).toEqual({ address: { street: '1 Main', city: 'NYC' } });
   });
+
+  test.each<[string, object | null]>([
+    ['null', null],
+    ['Object.prototype', Object.prototype],
+  ])('a list whose prototype was set to %s is a list: it replaces the object before it', (_, proto) => {
+    const tags: unknown = Object.setPrototypeOf(['x'], proto);
+    const result: Record<string, unknown> = deepMerge({ tags: { a: 1 } }, { tags });
+    expect(result.tags).toBe(tags);
+  });
 });
 
 describe('changedPaths', () => {
@@ -758,6 +905,14 @@ describe('changedPaths', () => {
     ]);
     expect(changedPaths({ address: null }, { address: { city: 'Oslo' } })).toEqual(['address.city']);
     expect(changedPaths({ address: undefined }, { address: {} })).toEqual(['address']);
+  });
+
+  test('a value compared by its fields that differ is a change at its own path, whole', () => {
+    const priced = Object.assign(new Money(), { code: 2 });
+
+    expect(changedPaths({ v: new Money() }, { v: priced })).toEqual(['v']);
+    expect(replacedPaths({ v: new Money() }, { v: priced })).toEqual(['v']);
+    expect(changedPaths({ v: new Money() }, { v: new Money() })).toEqual([]);
   });
 
   test('a value that contains itself is walked once', () => {
@@ -1002,6 +1157,69 @@ describe('deepEqual', () => {
 
     expect(deepEqual(new Registry([['a', 1]]), new Registry([['b', 2]]))).toBe(false);
     expect(deepEqual(new Tags(['a']), new Tags(['b']))).toBe(false);
+  });
+
+  test('a class instance with only private fields compares by identity: it has no fields of its own to compare', () => {
+    class Sealed {
+      #amount: number;
+      constructor(amount: number) {
+        this.#amount = amount;
+      }
+      get amount(): number {
+        return this.#amount;
+      }
+    }
+    const one = new Sealed(1);
+
+    expect(deepEqual(one, one)).toBe(true);
+    expect(deepEqual(new Sealed(1), new Sealed(2))).toBe(false);
+  });
+
+  test('a value with a type tag of its own compares by its fields with one of its own class', () => {
+    const failure = (code: number) => Object.assign(new Error('x'), { code });
+    const priced = (code: number) => Object.assign(new Money(), { code });
+
+    expect(deepEqual(failure(1), failure(1))).toBe(true);
+    expect(deepEqual(failure(1), failure(2))).toBe(false);
+    expect(deepEqual(new Money(), new Money())).toBe(true);
+    expect(deepEqual(new Money(), priced(2))).toBe(false);
+    expect(deepEqual(strings('ab'), strings('ab'))).toBe(true);
+    expect(deepEqual(strings('ab'), strings('ac'))).toBe(false);
+  });
+
+  test('a value with a type tag of its own differs from a value of another class with the same fields', () => {
+    class Coins {
+      code = 1;
+      get [Symbol.toStringTag](): string {
+        return 'Money';
+      }
+    }
+
+    expect(deepEqual(new Money(), new Coins())).toBe(false);
+    expect(deepEqual(new Money(), { code: 1 })).toBe(false);
+    expect(deepEqual({ code: 1 }, new Money())).toBe(false);
+  });
+
+  test('a value with a type tag of its own that contains itself compares without overflowing the stack', () => {
+    const looped = (code: number) => {
+      const money = Object.assign(new Money(), { code });
+      return Object.assign(money, { self: money });
+    };
+
+    expect(deepEqual(looped(1), looped(1))).toBe(true);
+    expect(deepEqual(looped(1), looped(2))).toBe(false);
+  });
+
+  test('a value with a type tag of its own and no fields of its own compares by identity', () => {
+    class Instant {
+      get [Symbol.toStringTag](): string {
+        return 'Instant';
+      }
+    }
+    const one = new Instant();
+
+    expect(deepEqual(one, one)).toBe(true);
+    expect(deepEqual(new Instant(), new Instant())).toBe(false);
   });
 
   test('typed arrays compare by identity', () => {
