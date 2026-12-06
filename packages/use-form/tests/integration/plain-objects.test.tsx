@@ -104,6 +104,69 @@ describe('an instance of a class with a type tag of its own', () => {
     expect(result.current.errors).toEqual({ place: 'Expected an object' });
     expect(submitted).toEqual([]);
   });
+
+  /** Holds its state in fields, which the form doesn't read */
+  class Spot {
+    city = 'LA';
+    zip = '90001';
+    tags = ['a'];
+    get [Symbol.toStringTag](): string {
+      return 'Spot';
+    }
+  }
+  const spot = S.object({
+    city: S.optional(S.string()),
+    zip: S.optional(S.string()),
+    tags: S.optional(S.array(S.string())),
+  });
+  const holdsSpot = S.object({ spot: S.required(spot) });
+
+  test('nothing inside it is read, and a write below it replaces it with a plain object, as setValues does', async () => {
+    const byField = renderForm(holdsSpot, () => ({ spot: new Spot() }));
+    const byValues = renderForm(holdsSpot, () => ({ spot: new Spot() }));
+
+    // The inputs inside it show nothing, so a write below it wipes nothing they showed
+    expect(byField.result.current.getFieldProps('spot.city').value).toBe('');
+    expect(byField.result.current.getFieldProps('spot.zip').value).toBe('');
+    act(() => byField.result.current.setFieldValue('spot.city', 'NY'));
+    act(() => byValues.result.current.setValues({ spot: { city: 'NY' } }));
+    expect(byField.result.current.values).toStrictEqual({ spot: { city: 'NY' } });
+    expect(byValues.result.current.values).toStrictEqual({ spot: { city: 'NY' } });
+    expect(byField.result.current.getFieldProps('spot.zip').value).toBe('');
+
+    await byField.submit();
+    expect(byField.submitted).toStrictEqual([{ spot: { city: 'NY' } }]);
+  });
+
+  test('a write of undefined below it changes nothing, as below a field that is not there', () => {
+    const { result } = renderForm(holdsSpot, () => ({ spot: new Spot() }));
+    const held = result.current.values;
+
+    act(() => result.current.setFieldValue('spot.zip', undefined));
+    expect(result.current.values).toBe(held);
+  });
+
+  test('the list helpers below it find no list, and a push replaces it with a plain object that holds the new list', () => {
+    const { result } = renderForm(holdsSpot, () => ({ spot: new Spot() }));
+
+    expect(result.current.arrayHelpers('spot.tags').values).toEqual([]);
+    act(() => result.current.arrayHelpers('spot.tags').push('b'));
+    expect(result.current.values).toStrictEqual({ spot: { tags: ['b'] } });
+  });
+
+  test('given as the values themselves, nothing inside it is read, and a write or setValues starts from an empty object', async () => {
+    const byField = renderForm(spot, () => new Spot());
+    const byValues = renderForm(spot, () => new Spot());
+
+    expect(byField.result.current.getFieldProps('zip').value).toBe('');
+    act(() => byField.result.current.setFieldValue('city', 'NY'));
+    act(() => byValues.result.current.setValues({ city: 'NY' }));
+    expect(byField.result.current.values).toStrictEqual({ city: 'NY' });
+    expect(byValues.result.current.values).toStrictEqual({ city: 'NY' });
+
+    await byField.submit();
+    expect(byField.submitted).toStrictEqual([{ city: 'NY' }]);
+  });
 });
 
 describe('an all-digit key under a parent the values do not hold', () => {

@@ -22,6 +22,8 @@ import {
   inputsAt,
 } from '../../src/utils';
 
+import type { ParentKinds } from '../../src/types';
+
 // Shaped like a dayjs value: a date picker creates a new one on every pick
 class DayjsLike {
   $d: Date;
@@ -48,6 +50,10 @@ class Money {
 }
 
 const strings = (text: string): object => new String(text);
+
+// Values given a type tag of their own: one value, whose fields the form doesn't read
+const taggedValues = (): Record<string, unknown> =>
+  Object.defineProperty({ code: 1, a: { b: 1, c: 2 } }, Symbol.toStringTag, { value: 'Money' });
 
 const argumentsOf = function (..._: unknown[]): unknown {
   return arguments;
@@ -133,20 +139,38 @@ describe('getValueByPath', () => {
     expect(getValueByPath(values, 'when')).toBe(values.when);
   });
 
-  test('an own key of a function the values hold is read as it was, and a key it only inherits reads as missing', () => {
-    const values = { fn: Object.assign(() => 'called', { extra: 'x' }) };
-
-    expect(getValueByPath(values, 'fn.extra')).toBe('x');
-    expect(getValueByPath(values, 'fn.call')).toBeUndefined();
-  });
-
-  test('a list index, the length of a list and a character of a string are read as they were', () => {
-    const values = { list: ['a', 'b'], text: 'abc' };
+  test('a list index and the length of a list are read as they were', () => {
+    const values = { list: ['a', 'b'] };
 
     expect(getValueByPath(values, 'list.1')).toBe('b');
     expect(getValueByPath(values, 'list.length')).toBe(2);
-    expect(getValueByPath(values, 'text.0')).toBe('a');
-    expect(getValueByPath(values, 'text.length')).toBe(3);
+  });
+
+  test.each<[string, unknown, string[]]>([
+    ['a string', 'abc', ['0', 'length']],
+    ['a function with a field of its own', Object.assign(() => 'called', { extra: 'x' }), ['extra']],
+    ['a value with a type tag of its own', new Money(), ['code']],
+    ['an Error with a field of its own', Object.assign(new Error('declined'), { code: 1 }), ['code', 'message']],
+    ['a Map with a field of its own', Object.assign(new Map([['a', 1]]), { code: 1 }), ['code']],
+    ['a String object', strings('abc'), ['0', 'length']],
+    ['a Date with a field of its own', Object.assign(new Date(0), { code: 1 }), ['code']],
+  ])(
+    'below %s, which the form does not look inside, nothing is read, and the value reads as it is held',
+    (_, held, keys) => {
+      const values = { v: held, list: [held] };
+
+      for (const key of keys) {
+        expect(getValueByPath(values, `v.${key}`)).toBeUndefined();
+        expect(getValueByPath(values, `list.0.${key}`)).toBeUndefined();
+        expect(inputAt(values, `v.${key}`)).toBeUndefined();
+      }
+      expect(getValueByPath(values, 'v')).toBe(held);
+    },
+  );
+
+  test('values that are themselves a value the form does not look inside read nothing', () => {
+    expect(getValueByPath(taggedValues(), 'code')).toBeUndefined();
+    expect(getValueByPath(taggedValues(), 'a.b')).toBeUndefined();
   });
 });
 
@@ -173,8 +197,12 @@ test('a field validator’s input at a path with no segment is the whole of the 
 
 describe('setValueByPath', () => {
   /** The values hold something other than the path's type says: a value of the wrong kind is the case. */
-  const setLoose = (obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> =>
-    setValueByPath(obj, path, value);
+  const setLoose = (
+    obj: Record<string, unknown>,
+    path: string,
+    value: unknown,
+    parents?: ParentKinds,
+  ): Record<string, unknown> => setValueByPath(obj, path, value, parents);
 
   test('an all-digit segment is the key of a plain object, and an index of a list', () => {
     expect(setValueByPath({ '42': '' }, '42', 'y')).toEqual({ '42': 'y' });
@@ -203,16 +231,41 @@ describe('setValueByPath', () => {
     expect(Object.keys(result.list)).toEqual(['0']);
   });
 
-  test('below a value that is neither a list nor a plain object, an all-digit segment writes nothing', () => {
-    expect(setLoose({ when: new Date(0) }, 'when.0', 'V')).toEqual({ when: {} });
-    expect(setLoose({ tags: '' }, 'tags.0', 'V')).toEqual({ tags: {} });
-    expect(setLoose({ tags: 'ab' }, 'tags.0', 'V')).toEqual({ tags: { '0': 'a', '1': 'b' } });
-    expect(setLoose({ n: 5 }, 'n.0.x', 'V')).toEqual({ n: {} });
+  test('below a value the form does not look inside, a write creates the container as for a missing parent', () => {
+    // A list for an all-digit segment, an object for any other, whatever the value held
+    expect(setLoose({ when: new Date(0) }, 'when.0', 'V')).toStrictEqual({ when: ['V'] });
+    expect(setLoose({ tags: '' }, 'tags.0', 'V')).toStrictEqual({ tags: ['V'] });
+    expect(setLoose({ tags: 'ab' }, 'tags.0', 'V')).toStrictEqual({ tags: ['V'] });
+    expect(setLoose({ n: 5 }, 'n.0.x', 'V')).toStrictEqual({ n: [{ x: 'V' }] });
+    expect(setLoose({ tags: 'ab' }, 'tags.x', 'V')).toStrictEqual({ tags: { x: 'V' } });
+    expect(setLoose({ when: new Date(0) }, 'when.x', 'V')).toStrictEqual({ when: { x: 'V' } });
   });
 
-  test('below such a value, a segment that is not all digits is written as before', () => {
-    expect(setLoose({ tags: 'ab' }, 'tags.x', 'V')).toEqual({ tags: { '0': 'a', '1': 'b', x: 'V' } });
-    expect(setLoose({ when: new Date(0) }, 'when.x', 'V')).toEqual({ when: { x: 'V' } });
+  test.each<[string, object]>([
+    ['a value with a type tag of its own', new Money()],
+    ['an Error with a field of its own', Object.assign(new Error('declined'), { code: 1 })],
+    ['a Map with a field of its own', Object.assign(new Map([['a', 1]]), { code: 1 })],
+    ['a String object', strings('ab')],
+    ['a function with a field of its own', Object.assign(() => 'called', { code: 1 })],
+  ])('below %s, a write replaces it, as setValues does, and keeps nothing it held', (_, held) => {
+    expect(setLoose({ v: held }, 'v.x', 'V')).toStrictEqual({ v: { x: 'V' } });
+    expect(setLoose({ v: held }, 'v.x', 'V')).toStrictEqual(deepMerge({ v: held }, { v: { x: 'V' } }));
+    expect(setLoose({ v: Object.assign(held, { inner: { y: 2 } }) }, 'v.inner.x', 'V')).toStrictEqual({
+      v: { inner: { x: 'V' } },
+    });
+    expect(setLoose({ v: held }, 'v.0', 'V')).toStrictEqual({ v: ['V'] });
+  });
+
+  test('a class instance with fields is written into, as setValues merges into it, and takes no all-digit key', () => {
+    expect(setValueByPath({ v: new Address() }, 'v.city', 'NY')).toStrictEqual({ v: { street: '1 Main', city: 'NY' } });
+    expect(setLoose({ v: new Address() }, 'v.0', 'x')).toStrictEqual({ v: { street: '1 Main', city: 'LA' } });
+  });
+
+  test('values that are themselves a value the form does not look inside are replaced by a write, as by setValues', () => {
+    expect(setValueByPath(taggedValues(), 'code', 2)).toStrictEqual({ code: 2 });
+    expect(setValueByPath(taggedValues(), 'a.b', 9)).toStrictEqual({ a: { b: 9 } });
+    expect(deepMerge(taggedValues(), { code: 2 })).toStrictEqual({ code: 2 });
+    expect(deepMerge(taggedValues(), { a: { b: 9 } })).toStrictEqual({ a: { b: 9 } });
   });
 
   test.each(['__proto__', '__proto__.city', 'a.__proto__.b'])(
@@ -416,6 +469,12 @@ describe('setValueByPath', () => {
       expect(setValueByPath({ prices: [1] }, 'prices.1', 5, ['object'])).toEqual({ prices: [1, 5] });
       expect(setValueByPath(tagged, 'tags.0', 'b', ['list'])).toEqual({ tags: { '0': 'b' } });
       expect(setValueByPath(tagged, 'tags.x', 'b', ['list'])).toEqual({ tags: { '0': 'a', x: 'b' } });
+    });
+
+    test('a parent that holds a value the form does not look inside is created as it says, as a missing one is', () => {
+      expect(setLoose({ prices: new Money() }, 'prices.101', 5, ['object'])).toStrictEqual({ prices: { '101': 5 } });
+      expect(setLoose({ items: new Set([1]) }, 'items.0', 5, ['list'])).toStrictEqual({ items: [5] });
+      expect(setLoose({ items: 'ab' }, 'items.x', 5, ['list'])).toStrictEqual({ items: [] });
     });
 
     test('two missing parents in a row are each created as it says', () => {

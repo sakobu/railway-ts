@@ -10,16 +10,12 @@ export const INDEX = /^\d+$/;
 type Container = Record<string, unknown> | unknown[];
 
 /**
- * The value a container holds as its own `key`, of any kind of property, an accessor included: none for a key it only
- * inherits, such as `constructor`. The form reads and writes a key only as the object's own. A string holds its
- * characters and its length.
+ * The value a container the form looks inside ({@link isBranch}) holds as its own `key`, of any kind of property, an
+ * accessor included: none for a key it only inherits, such as `constructor`. Below any other value, a string or a
+ * function included, the form holds nothing, as below a missing one.
  */
-const readOwn = (container: unknown, key: string | number): unknown => {
-  const held = typeof container === 'string' ? new String(container) : container;
-  return (typeof held === 'object' || typeof held === 'function') && held !== null && Object.hasOwn(held, key)
-    ? Reflect.get(held, key)
-    : undefined;
-};
+const readOwn = (container: unknown, key: string | number): unknown =>
+  isBranch(container) && Object.hasOwn(container, key) ? Reflect.get(container, key) : undefined;
 
 /** The segments of a path, in canonical form: none for an empty path, such as `''` or `'.'`. */
 export const pathSegments = (path: FieldPath): string[] => normalizePath(path).split('.').filter(Boolean);
@@ -163,6 +159,10 @@ export const mapAnswer = <T, U>(
  * @example
  * // A path that names no field returns undefined, not the object
  * getValueByPath({ name: "John" }, ""); // undefined
+ *
+ * @example
+ * // Below a value the form doesn't look inside, such as a string or a Date, nothing is read
+ * getValueByPath({ name: "John" }, "name.0"); // undefined
  */
 export const getValueByPath = <TObj extends Record<string, unknown>, TValue = unknown>(
   obj: TObj,
@@ -212,6 +212,11 @@ export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldP
  * created as `parents` says it is: a list or an object. Where `parents` doesn't say, it is created from the next
  * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a parent the
  * object holds.
+ *
+ * A parent that holds a value the form doesn't look inside ({@link isBranch}), such as a string, a `Date` or a value
+ * with a type tag of its own, is created the same way: the write keeps nothing it held, as `setValues` keeps nothing
+ * of it. So are the values themselves, which are an object: where the form doesn't look inside them, the write starts
+ * from an empty one.
  *
  * @template TObj - The object type to update
  * @template TValue - The value type to set
@@ -267,17 +272,21 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   parents?: ParentKinds,
 ): TObj => {
   // A write names a field: an empty path names none
-  const parts = pathSegments(path);
-  if (parts.length === 0) return obj;
+  const segments = pathSegments(path);
+  if (segments.length === 0) return obj;
 
-  // Clone the root: the form's values are an object
-  const result: TObj = { ...obj };
+  // The values are held below a key of their own, as any value is, so one rule decides what a write keeps of them
+  const holder = { values: obj };
+  const result = { ...holder };
+  const parts = ['values', ...segments];
+  const kinds: ParentKinds = ['object', ...(parents ?? [])];
   let currNew: Container = result;
-  let currOld: unknown = obj;
+  let currOld: unknown = holder;
 
   for (const [i, segment] of parts.entries()) {
     // Where the old container is a list, a segment is its index: all digits, or the write is dropped. Where it is a
-    // plain object, a segment is its key. Below any other value, only a segment that isn't all digits writes.
+    // plain object, a segment is its key. Below a record that is no plain object, such as a class instance with fields,
+    // only a segment that isn't all digits writes.
     const inList = Array.isArray(currOld);
     if (INDEX.test(segment) ? !inList && !isPlainObject(currOld) : inList) break;
     const key = inList ? Number(segment) : segment;
@@ -289,25 +298,26 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
     }
 
     // Prepare next container: what is held as the key's own value, copied
-    const nextOld: unknown = typeof currOld === 'object' && currOld !== null ? readOwn(currOld, key) : undefined;
+    const nextOld = readOwn(currOld, key);
     let nextNew: Container;
 
-    if (nextOld == null) {
-      // Create the missing container as the schema says it is, or else from the next segment
-      const kind = parents?.[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
-      nextNew = kind === 'list' ? [] : {};
-    } else if (Array.isArray(nextOld)) {
+    if (Array.isArray(nextOld)) {
       nextNew = Array.from<unknown>(nextOld);
+    } else if (isBranch(nextOld)) {
+      nextNew = { ...nextOld };
     } else {
-      nextNew = typeof nextOld === 'object' ? { ...nextOld } : Object.fromEntries(Object.entries(nextOld));
+      // Missing, or a value the form doesn't look inside: created as the schema says it is, or else from the next
+      // segment
+      const kind = kinds[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
+      nextNew = kind === 'list' ? [] : {};
     }
 
     define(currNew, key, nextNew);
     currNew = nextNew;
-    currOld = nextOld ?? nextNew;
+    currOld = isBranch(nextOld) ? nextOld : nextNew;
   }
 
-  return result;
+  return result.values;
 };
 
 /**
@@ -554,7 +564,8 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * instance, where `setFieldValue` doesn't write it. Every other value in `source` (an array, `Date`,
  * `File`, `Map`, `Set` or class instance) replaces the value before it, stored as given. A
  * `__proto__` key is skipped: `JSON.parse` makes it an own key, and assigning it would replace the
- * values' prototype.
+ * values' prototype. Where the form doesn't look inside `target` itself, nothing of it is kept: the result holds the
+ * keys of `source` only.
  *
  * @param target - The current values (not mutated)
  * @param source - The values to write over them
@@ -568,7 +579,8 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * deepMerge({ avatar: oldFile }, { avatar: newFile }); // { avatar: newFile }
  */
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
-  const result: Record<string, unknown> = { ...target };
+  // Only what the form looks inside is merged into: anything else is replaced, as below
+  const result: Record<string, unknown> = isMergeTarget(target) ? { ...target } : {};
 
   for (const key of Object.keys(source)) {
     if (key === '__proto__') continue;

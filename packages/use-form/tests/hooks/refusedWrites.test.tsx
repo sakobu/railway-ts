@@ -1704,7 +1704,7 @@ describe('a value an object inherits', () => {
 
     act(() => result.current.setFieldValue('name.first', 'A', false));
 
-    expect<unknown>(result.current.values).toEqual({ name: { '0': 'a', '1': 'b', '2': 'c', first: 'A' } });
+    expect<unknown>(result.current.values).toStrictEqual({ name: { first: 'A' } });
   });
 });
 
