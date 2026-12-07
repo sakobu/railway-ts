@@ -169,3 +169,35 @@ export const setKey = <T>(target: Record<string, T>, key: string, value: T): voi
     target[key] = value;
   }
 };
+
+/**
+ * Whether a key is a field of a record: one of its own enumerable keys, which are the keys `Object.keys` gives. A key
+ * the record inherits, or holds and doesn't enumerate, is none. `object()` and `discriminatedUnion()` count the keys of
+ * their record by it when they run, and say the same keys (`partsOf`).
+ *
+ * Not part of the package's API, as {@link isObjectRecord} and {@link isPlainObject} are.
+ *
+ * @param record - The record
+ * @param key - The key
+ */
+export const isOwnField = (record: object, key: string): boolean =>
+  Object.prototype.propertyIsEnumerable.call(record, key);
+
+/**
+ * The keys of a value that are no field of a record ({@link isOwnField}), in the order `Object.keys` gives them. The
+ * record is looked at only when the value has a key. Where the record holds no key of its own, but for a symbol, beyond
+ * the keys `Object.keys` gave for it, `Object.hasOwn` answers what `isOwnField` does, faster, so it is asked instead.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The value whose keys are looked at
+ * @param record - The record whose fields they are checked against
+ * @param fields - The keys `Object.keys` gave for the record
+ */
+export const keysNotFieldsOf = (value: object, record: object, fields: readonly string[]): string[] => {
+  const keys = Object.keys(value);
+  if (keys.length === 0) return keys;
+  return Object.getOwnPropertyNames(record).length === fields.length
+    ? keys.filter((key) => !Object.hasOwn(record, key))
+    : keys.filter((key) => !isOwnField(record, key));
+};

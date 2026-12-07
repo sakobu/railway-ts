@@ -381,6 +381,38 @@ describe('core - object validator', () => {
       expect(named(JSON.parse('{"__proto__":1}'))).toEqual(err([{ path: ['__proto__'], message: 'Must be a string' }]));
     });
   });
+
+  describe('the fields of its record', () => {
+    /** A record whose one field is `name`, beside a symbol key, a key it inherits and a key it doesn't enumerate. */
+    const recordWithKeysThatDontShow = (): Record<string, Validator<unknown, unknown>> => {
+      const record: Record<string | symbol, Validator<unknown, unknown>> = Object.create({ inherited: string() });
+      record['name'] = required(string());
+      record[Symbol('symbol')] = string();
+      Object.defineProperty(record, 'hidden', { value: string(), enumerable: false });
+      return record;
+    };
+
+    test('are the keys Object.keys gives: a strict object takes no other key of the value', () => {
+      const schema = object(recordWithKeysThatDontShow());
+      expect(schema({ name: 'Ada' })).toEqual(ok({ name: 'Ada' }));
+      expect(schema({ name: 'Ada', hidden: 'x' })).toEqual(
+        err([{ path: ['hidden'], message: "Unexpected field: 'hidden'" }]),
+      );
+      expect(schema({ name: 'Ada', inherited: 'x' })).toEqual(
+        err([{ path: ['inherited'], message: "Unexpected field: 'inherited'" }]),
+      );
+    });
+
+    test('are the keys Object.keys gives: an object that is not strict runs those, and drops every other key', () => {
+      const schema = object(recordWithKeysThatDontShow(), { strict: false });
+      expect(schema({ name: 'Ada', hidden: 1, inherited: 1 })).toEqual(ok({ name: 'Ada' }));
+    });
+
+    test('are read on every run: given null in place of its record, it lets the TypeError out, whatever the value', () => {
+      expect(() => object(null as never)({})).toThrow(TypeError);
+      expect(() => object(null as never)({ a: 1 })).toThrow(TypeError);
+    });
+  });
 });
 
 describe('core - required validator', () => {

@@ -2,7 +2,7 @@
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markSkipping } from './parts';
-import { isObjectRecord, isPlainObject, nameInMessage, setKey, tagOf } from './plain';
+import { isObjectRecord, isPlainObject, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -126,6 +126,9 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing. A field
  * named `__proto__` is a key of the output like any other.
  *
+ * The schema's fields are the keys `Object.keys` gives of the record: its own enumerable string keys. With `strict`,
+ * the default, every other key of the value fails with `Unexpected field`.
+ *
  * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
  * output doesn't, and it is not among the fields the schema says it has (`partsOf`), unless the key is a getter, which
  * is always said. The types reject such an entry, but for an `undefined` one under an optional key when
@@ -178,9 +181,10 @@ export function object<T extends Record<string, unknown>>(
       const abortEarly = _getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedObj: Record<string, unknown> = {};
+      const fields = Object.keys(schema);
 
       if (strict !== false) {
-        const extraKeys = Object.keys(obj).filter((key) => !Object.hasOwn(schema, key));
+        const extraKeys = keysNotFieldsOf(obj, schema, fields);
 
         if (extraKeys.length > 0) {
           if (abortEarly) {
@@ -199,9 +203,7 @@ export function object<T extends Record<string, unknown>>(
 
       const pendingResults: Promise<void>[] = [];
 
-      for (const key in schema) {
-        if (!Object.hasOwn(schema, key)) continue;
-
+      for (const key of fields) {
         const validator = schema[key];
         if (!validator) continue;
 

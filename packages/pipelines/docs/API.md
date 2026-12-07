@@ -647,7 +647,7 @@ function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, ObjectOutput<T>>;
 ```
 
-Validate objects against a schema. Each key maps to a validator. The value must be a record ([`isObjectRecord`](#isobjectrecord)): a list, a `Date`, a `Map` and every other value with a type tag of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is, unless its class sets a type tag of its own (`Symbol.toStringTag`). Strict mode (default) rejects extra properties. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A field named `__proto__` is a key of the output like any other. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
+Validate objects against a schema. Each key maps to a validator. The value must be a record ([`isObjectRecord`](#isobjectrecord)): a list, a `Date`, a `Map` and every other value with a type tag of its own fail with `Expected an object`. An instance of a class is read by its own keys, as an object literal is, unless its class sets a type tag of its own (`Symbol.toStringTag`). The schema's fields are the keys `Object.keys` gives of its record: its own enumerable string keys. Strict mode (default) rejects every other key of the value, with `Unexpected field`. Fields are validated in parallel when async. A key whose validator can return `undefined` (such as `optional(…)`) is an optional key in the output: `object({ age: optional(number()) })` outputs `{ age?: number | undefined }`, the same type `InferSchemaType` gives. The output has a key when the input has it as an own property, or when its validator returns a value: `{}` gives `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString` or a getter declared on a class, is missing. A field named `__proto__` is a key of the output like any other. A key of the schema whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the output doesn't, and it is not among the fields the schema says it has ([`partsOf`](#partsof)), unless the key is a getter, which is always said. The types reject such an entry, but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
 
 ```typescript
 const userSchema = object({
@@ -689,7 +689,7 @@ function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
 ): MaybeAsyncValidator<unknown, TupleType<V>>;
 ```
 
-Validate a heterogeneous tuple where each position has its own validator.
+Validate a heterogeneous tuple where each position has its own validator. The list of validators is read by index, as [`union`](#union) reads its list: no method of the list, such as an `entries()` of its own, is called.
 
 ```typescript
 const validate = tuple([string(), number(), boolean()]);
@@ -1288,7 +1288,7 @@ const validate = discriminatedUnion('type', {
 });
 ```
 
-The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. A getter in the map is read only when the union is used, never as it is built, so a variant can name the union through one. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has, unless the key is a getter, which is always said.
+Its variants are the keys `Object.keys` gives of the map, as an object's fields are: a value whose discriminant is any other key fails with `fallbackMessage`. The map is read as [`object`](#object) reads its record: once as the union is built, and again each time it runs. A getter in the map is read only when the union is used, never as it is built, so a variant can name the union through one. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has, unless the key is a getter, which is always said.
 
 ### Combinators
 

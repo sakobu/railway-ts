@@ -1,7 +1,7 @@
 import { err, isOk, type Result } from '../result';
 
 import { mark, markSkipping } from './parts';
-import { isObjectRecord } from './plain';
+import { isObjectRecord, isOwnField } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -151,7 +151,9 @@ export function union<I, O>(
  * The value must be a record ({@link isObjectRecord}), as for `object`: a list, a `Date`, a `Map` and every other value
  * with a type tag of its own fail with `Expected an object`.
  *
- * The map is read as `object` reads its record: once as the union is built, and again each time it runs. A getter in
+ * Its variants are the keys `Object.keys` gives of the map, as an object's fields are: a value whose discriminant is
+ * any other key fails with `fallbackMessage`. The map is read as `object` reads its record: once as the union is
+ * built, and again each time it runs. A getter in
  * the map is read only when the union is used, never as it is built, so a variant can name the union through one. A
  * key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with
  * `fallbackMessage`, and it is not among the variants the union says it has (`partsOf`), unless the key is a getter,
@@ -206,10 +208,10 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
         ]);
       }
 
-      // Get the validator for this discriminant value from the map's own keys, so a value like
-      // 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator
-      // eslint-disable-next-line security/detect-object-injection -- discriminantValue is one of validatorMap's own keys
-      const validator = Object.hasOwn(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined;
+      // Get the validator for this discriminant value from the map's fields, the keys Object.keys gives (isOwnField),
+      // so a value like 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator
+      // eslint-disable-next-line security/detect-object-injection -- discriminantValue is one of validatorMap's fields
+      const validator = isOwnField(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined;
 
       // If no validator is found for this discriminant value, return an error
       if (!validator) {

@@ -166,6 +166,25 @@ describe('tuple - heterogeneous tuple validator', () => {
     }
   });
 
+  test('its list is read by index, as union() reads it: no method of the list is called', () => {
+    const list = [string(), number()];
+    // An entries() of the list's own that gives the validators the other way round
+    Object.defineProperty(list, 'entries', {
+      value: () =>
+        [
+          [0, number()],
+          [1, string()],
+        ][Symbol.iterator](),
+    });
+    expect(tuple(list)(['a', 1])).toEqual(ok(['a', 1]));
+    expect(tuple(list)([1, 'a'])).toEqual(
+      err([
+        { path: ['0'], message: 'Must be a string' },
+        { path: ['1'], message: 'Must be a number' },
+      ]),
+    );
+  });
+
   test('should infer correct types', () => {
     const schema = tuple([string(), number(), boolean()]);
     type Inferred = InferSchemaType<typeof schema>;

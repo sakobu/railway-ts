@@ -374,6 +374,20 @@ describe('discriminatedUnion validator', () => {
     }
   });
 
+  test('its variants are the keys Object.keys gives of its map: a value of any other is no variant', () => {
+    const map: Record<string, Validator<unknown, unknown>> = Object.create({ inherited: textSchema });
+    map['text'] = textSchema;
+    Object.defineProperty(map, 'hidden', { value: imageSchema, enumerable: false });
+    const validator = discriminatedUnion('type', map);
+    expect(validator({ type: 'text', content: 'Hello' })).toEqual(ok({ type: 'text', content: 'Hello' }));
+    expect(validator({ type: 'hidden', url: 'x' })).toEqual(
+      err([{ path: ['type'], message: "Invalid discriminant value for 'type': 'hidden'" }]),
+    );
+    expect(validator({ type: 'inherited', content: 'Hello' })).toEqual(
+      err([{ path: ['type'], message: "Invalid discriminant value for 'type': 'inherited'" }]),
+    );
+  });
+
   describe('a value that is no record', () => {
     class Message {
       type = 'text';
