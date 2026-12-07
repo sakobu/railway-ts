@@ -233,6 +233,19 @@ describe('array - oneOf validator', () => {
     const validator = oneOf([new Color('RED'), new Color('GREEN')]);
     expect(validator(new Color('BLUE'))).toEqual(err([{ path: [], message: 'Value must be one of: RED, GREEN' }]));
   });
+
+  test('names the values its list held when naming started, as join does, when naming one adds to the list', () => {
+    const allowed: unknown[] = ['a'];
+    const grows = {
+      toString: () => {
+        // Bounded, so a loop that reads the length each time ends, and the message shows it
+        if (allowed.length < 5) allowed.push(grows);
+        return 'grows';
+      },
+    };
+    allowed.push(grows);
+    expect(oneOf(allowed)('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, grows' }]));
+  });
 });
 
 describe('array - stringEnum validator', () => {
