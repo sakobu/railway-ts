@@ -883,7 +883,7 @@ Parse strings and numbers into numbers. `'25'` becomes `25`.
 function parseString(message?: string): Validator<unknown, string>;
 ```
 
-Coerce non-null/undefined values to strings. `12345` becomes `'12345'`.
+Coerce non-null/undefined values to strings. `12345` becomes `'12345'`. A value that `String` can't convert fails with the message instead of throwing: an object without a prototype, a `toString` that throws, or JSON such as `{"toString":1}`.
 
 #### `parseBool`
 

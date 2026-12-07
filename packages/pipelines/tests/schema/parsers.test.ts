@@ -441,6 +441,27 @@ describe('parsers', () => {
         expect(result.error[0]?.path || []).toEqual(path);
       }
     });
+
+    test("fails a value String() can't convert, instead of throwing", () => {
+      const revocable = Proxy.revocable({}, {});
+      revocable.revoke();
+      const inputs: unknown[] = [
+        JSON.parse('{"toString":1}'),
+        JSON.parse('[{"toString":1}]'),
+        Object.create(null),
+        {
+          toString() {
+            throw new Error('no string');
+          },
+        },
+        revocable.proxy,
+      ];
+      for (const input of inputs) {
+        expect(parseString()(input)).toEqual(err([{ path: [], message: 'Must be convertible to string' }]));
+        expect(parseString('Not text')(input, ['name'])).toEqual(err([{ path: ['name'], message: 'Not text' }]));
+      }
+      expect(parseString()({})).toEqual(ok('[object Object]'));
+    });
   });
 
   describe('parseDate()', () => {

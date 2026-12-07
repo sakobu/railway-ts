@@ -221,7 +221,9 @@ export function parseBool(message: string = 'Must be a valid boolean value'): Va
 
 /**
  * Create a validator that parses input into a string.
- * Accepts strings and any value convertible to string, except null and undefined.
+ * Accepts strings and any value convertible to string, except null and undefined. A value that `String` can't
+ * convert fails with the message instead of throwing: an object without a prototype, a `toString` that throws, or
+ * JSON such as `{"toString":1}`.
  * It says nothing about itself (`partsOf` returns undefined): it accepts a list or an object too.
  *
  * @example
@@ -243,7 +245,13 @@ export function parseString(message: string = 'Must be convertible to string'): 
       return err([{ path, message }]);
     }
 
-    return ok(String(value));
+    // String() runs the value's own conversion, which throws for an object without a prototype and for JSON such as
+    // {"toString":1}: that fails the value, as null does
+    try {
+      return ok(String(value));
+    } catch {
+      return err([{ path, message }]);
+    }
   };
 }
 
