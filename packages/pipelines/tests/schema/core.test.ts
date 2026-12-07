@@ -1065,4 +1065,20 @@ describe('core - literal validator', () => {
       expect(isErr(result)).toBe(true);
     }
   });
+
+  test('literal(NaN) accepts NaN, as oneOf([NaN]) does', () => {
+    const result = literal(NaN)(NaN);
+    expect(isOk(result) && Number.isNaN(result.value)).toBe(true);
+  });
+
+  test('literal(NaN) rejects a value that is no NaN, without turning it into a number', () => {
+    for (const input of [1, 0, 'NaN', 'abc', undefined, null, {}, Number.POSITIVE_INFINITY]) {
+      expect(literal(NaN)(input)).toEqual(err([{ path: [], message: "Value must be 'NaN'" }]));
+    }
+  });
+
+  test('0 and -0 still match each other, as they do in oneOf', () => {
+    expect(isOk(literal(0)(-0))).toBe(true);
+    expect(isOk(literal(-0)(0))).toBe(true);
+  });
 });

@@ -815,7 +815,7 @@ Treat an empty string, an empty array, an empty plain object ([`isPlainObject`](
 function literal<T>(expectedValue: T, message?: string): Validator<unknown, T>;
 ```
 
-Accept only an exact value match.
+Accept only an exact value match. Values compare as in [`oneOf`](#oneof): `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference, so only that very value passes.
 
 ```typescript
 const validate = literal('active');

@@ -398,6 +398,9 @@ export function emptyAsOptional<I, O>(
 /**
  * Create a validator that checks if a value exactly matches the expected literal.
  *
+ * Values compare as `includes` compares them in `oneOf()`: `NaN` matches `NaN`, and `0` and `-0` match each other.
+ * An object, a list or a function matches by reference, so only that very value passes.
+ *
  * @example
  * const validate = literal('active');
  * validate('active');    // ok("active")
@@ -414,9 +417,11 @@ export function literal<T>(
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
   const isReference =
     (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
+  // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
+  const isNaNLiteral = Number.isNaN(expectedValue);
   return mark(
     (value, path = []) => {
-      if (value !== expectedValue) {
+      if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
         return err([{ path, message }]);
       }
       return ok(expectedValue);
