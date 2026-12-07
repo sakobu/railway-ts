@@ -2,6 +2,7 @@ import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
 import { VALUE, mark, withParts } from './parts';
+import { nameInMessage } from './plain';
 import { string } from './string';
 import { chain } from './utils';
 
@@ -190,6 +191,11 @@ export function unique<T>(
 /**
  * Create a validator that ensures a value is one of the allowed values.
  *
+ * Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, a list
+ * or a function matches by reference. The default message names each allowed value: a primitive as `String` names it,
+ * and an object, a list or a function as `the expected object` or `the expected function`, since what one holds doesn't
+ * say what passes. Building it runs none of the values' code, so `oneOf()` builds for any list of values.
+ *
  * @example
  * const validate = oneOf(['pending', 'approved', 'rejected']);
  * validate('approved'); // ok("approved")
@@ -201,7 +207,7 @@ export function unique<T>(
  */
 export function oneOf<T>(
   allowedValues: T[],
-  message: string = `Value must be one of: ${allowedValues.join(', ')}`,
+  message: string = `Value must be one of: ${allowedValues.map((value) => nameInMessage(value)).join(', ')}`,
 ): Validator<T> {
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {

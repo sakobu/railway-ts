@@ -158,6 +158,59 @@ describe('array - oneOf validator', () => {
       expect(error.path).toEqual(['theme', 'color']);
     }
   });
+
+  test('names its strings and numbers in its default message, as before', () => {
+    expect(oneOf(['admin', 'user'])('x')).toEqual(err([{ path: [], message: 'Value must be one of: admin, user' }]));
+    expect(oneOf([1, 2])(3)).toEqual(err([{ path: [], message: 'Value must be one of: 1, 2' }]));
+  });
+
+  test('names null, undefined and a symbol in its default message', () => {
+    expect(oneOf<unknown>([null, undefined])(0)).toEqual(
+      err([{ path: [], message: 'Value must be one of: null, undefined' }]),
+    );
+    const a = Symbol.for('a');
+    const validator = oneOf([a, Symbol.for('b')]);
+    expect(validator(Symbol.for('c'))).toEqual(
+      err([{ path: [], message: 'Value must be one of: Symbol(a), Symbol(b)' }]),
+    );
+    expect(validator(a)).toEqual(ok(a));
+  });
+
+  test('names an object, a list or a function as the expected one, and runs none of its code', () => {
+    let ran = 0;
+    const trap = (): never => {
+      ran += 1;
+      throw new Error('the value’s own code ran');
+    };
+    const watched = new Proxy(
+      {},
+      { get: trap, getPrototypeOf: trap, has: trap, ownKeys: trap, getOwnPropertyDescriptor: trap },
+    );
+    const revocable = Proxy.revocable({}, {});
+    revocable.revoke();
+    const marker = Object.create(null);
+    const validator = oneOf<unknown>([
+      1,
+      marker,
+      [],
+      { toString: trap },
+      { [Symbol.toPrimitive]: trap },
+      watched,
+      revocable.proxy,
+      Object.assign(() => 1, { toString: trap }),
+    ]);
+    const expected = 'the expected object';
+    expect(validator(2)).toEqual(
+      err([
+        {
+          path: [],
+          message: `Value must be one of: 1, ${expected}, ${expected}, ${expected}, ${expected}, ${expected}, ${expected}, the expected function`,
+        },
+      ]),
+    );
+    expect(isOk(validator(marker))).toBe(true);
+    expect(ran).toBe(0);
+  });
 });
 
 describe('array - stringEnum validator', () => {
