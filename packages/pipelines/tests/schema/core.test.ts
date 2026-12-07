@@ -1189,8 +1189,11 @@ describe('core - literal validator', () => {
   });
 
   test('literal() names a record by the string String() gives it, Symbol.toPrimitive included', () => {
-    const red = { [Symbol.toPrimitive]: () => 'RED' };
+    const red = { [Symbol.toPrimitive]: (hint: string) => (hint === 'string' ? 'RED' : 'other') };
     expect(literal(red)('RED')).toEqual(err([{ path: [], message: "Value must be 'RED'" }]));
+    // String() asks for a string, so a record's toString() goes before its valueOf()
+    const five = { valueOf: () => 5, toString: () => 'FIVE' };
+    expect(literal(five)(5)).toEqual(err([{ path: [], message: "Value must be 'FIVE'" }]));
   });
 
   test('literal() of a record that gives no name of its own, or of a URL, says the expected object', () => {
