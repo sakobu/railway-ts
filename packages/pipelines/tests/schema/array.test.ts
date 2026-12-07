@@ -159,6 +159,12 @@ describe('array - oneOf validator', () => {
     }
   });
 
+  test('matches NaN with NaN, and 0 with -0, as includes does', () => {
+    expect(oneOf([NaN])(NaN)).toEqual(ok(NaN));
+    expect(isOk(oneOf([0])(-0))).toBe(true);
+    expect(isOk(oneOf([-0])(0))).toBe(true);
+  });
+
   test('names its strings and numbers in its default message, as before', () => {
     expect(oneOf(['admin', 'user'])('x')).toEqual(err([{ path: [], message: 'Value must be one of: admin, user' }]));
     expect(oneOf([1, 2])(3)).toEqual(err([{ path: [], message: 'Value must be one of: 1, 2' }]));

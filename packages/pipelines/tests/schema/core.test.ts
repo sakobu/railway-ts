@@ -1077,9 +1077,17 @@ describe('core - literal validator', () => {
     }
   });
 
-  test('0 and -0 still match each other, as they do in oneOf', () => {
-    expect(isOk(literal(0)(-0))).toBe(true);
-    expect(isOk(literal(-0)(0))).toBe(true);
+  test('a literal of anything but NaN rejects NaN', () => {
+    for (const expected of [1, 0, 'NaN', undefined, null, Number.POSITIVE_INFINITY]) {
+      expect(isErr(literal(expected)(NaN))).toBe(true);
+    }
+  });
+
+  test("0 and -0 still match each other, as they do in oneOf, and give the literal's own value", () => {
+    const zero = literal(0)(-0);
+    expect(isOk(zero) && Object.is(zero.value, 0)).toBe(true);
+    const negativeZero = literal(-0)(0);
+    expect(isOk(negativeZero) && Object.is(negativeZero.value, -0)).toBe(true);
   });
 
   test('literal() of an object, a list or a function says the value must be the expected one', () => {
