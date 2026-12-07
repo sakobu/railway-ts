@@ -92,8 +92,9 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
 
 /**
  * The name a record gives itself, as `String` reads it, once, as a schema is built. There is none for any other
- * object, for an empty name or a type tag such as `[object Object]`, or where reading it throws: an object without a
- * prototype, a `toString` that throws, a revoked Proxy.
+ * object, for an empty name or a type tag such as `[object Object]`, or where telling a record or reading its name
+ * throws: a revoked Proxy fails the record check, and an object without a prototype or with a `toString` that throws
+ * fails `String`.
  *
  * @param value - The object a schema was given
  * @returns Its own name, or `undefined`
@@ -113,9 +114,7 @@ const recordName = (value: object): string | undefined => {
  *
  * - A primitive, as `String` names it, between two `quote`s.
  * - A function, as `the expected function`, with no quotes. Its code never runs.
- * - A record ({@link isObjectRecord}: a plain object, or an instance of a class that sets no type tag of its own) by
- *   the string `String` gives it, read once, between two `quote`s, unless `String` can't convert it or that string is
- *   empty or a type tag such as `[object Object]`.
+ * - A record ({@link isObjectRecord}) by its own name ({@link recordName}), between two `quote`s.
  * - Any other object, such as a list, a `Date`, a `URL`, an `Error` or a boxed primitive, and a record with no name,
  *   as `the expected object`, with no quotes.
  *

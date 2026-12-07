@@ -1243,7 +1243,7 @@ Validate against a TypeScript enum. Supports excluding specific values.
 function oneOf<T>(allowedValues: T[], message?: string): Validator<T>;
 ```
 
-Ensure a value is one of the allowed values. Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference. The default message names each allowed value as [`literal`](#literal) does, with no quotes: a primitive as `String` names it, as in `Value must be one of: pending, approved`, a hole as `undefined`, a record ([`isObjectRecord`](#isobjectrecord)) by the string `String` gives it, unless `String` can't convert it or that string is empty or a type tag, and such a record, any other object or a function as `the expected object` or `the expected function`. Naming the values never throws, so `oneOf()` builds for any list of values.
+Ensure a value is one of the allowed values. Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference. The default message names each allowed value as [`literal`](#literal) does, without quotes, and a hole in the list as `undefined`: `Value must be one of: pending, approved`. Naming the values never throws, so `oneOf()` builds for any list of values.
 
 ### Unions
 

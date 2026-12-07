@@ -245,8 +245,7 @@ export function parseString(message: string = 'Must be convertible to string'): 
       return err([{ path, message }]);
     }
 
-    // String() runs the value's own conversion, which throws for an object without a prototype and for JSON such as
-    // {"toString":1}: that fails the value, as null does
+    // String() runs the value's own conversion, which can throw: that fails the value, as null does
     try {
       return ok(String(value));
     } catch {
