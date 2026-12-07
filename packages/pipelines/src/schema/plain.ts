@@ -91,6 +91,67 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
 };
 
 /**
+ * The name a record gives itself, as `String` reads it, once, as a schema is built. There is none for any other
+ * object, for an empty name or a type tag such as `[object Object]`, or where telling a record or reading its name
+ * throws: a revoked Proxy fails the record check, and an object without a prototype or with a `toString` that throws
+ * fails `String`.
+ *
+ * @param value - The object a schema was given
+ * @returns Its own name, or `undefined`
+ */
+const recordName = (value: object): string | undefined => {
+  try {
+    if (!isObjectRecord(value)) return undefined;
+    const name = String(value);
+    return name === '' || name.startsWith('[object ') ? undefined : name;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * How a default message names a value that a schema was given. It never throws.
+ *
+ * - A primitive, as `String` names it, between two `quote`s.
+ * - A function, as `the expected function`, with no quotes. Its code never runs.
+ * - A record ({@link isObjectRecord}) by its own name ({@link recordName}), between two `quote`s.
+ * - Any other object, such as a list, a `Date`, a `URL`, an `Error` or a boxed primitive, and a record with no name,
+ *   as `the expected object`, with no quotes.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The value the schema was given
+ * @param quote - What a name the value gives is put between
+ * @returns The value's name in a message
+ */
+export const nameInMessage = (value: unknown, quote = ''): string => {
+  if (typeof value === 'function') return 'the expected function';
+  const name = typeof value === 'object' && value !== null ? recordName(value) : String(value);
+  return name === undefined ? 'the expected object' : `${quote}${name}${quote}`;
+};
+
+/**
+ * How a default message names the values of a list: each as {@link nameInMessage} names it, joined by `, `. It reads
+ * the list by its indexes, up to the length it has when naming starts, as `join` does: a value whose own code adds to
+ * the list while it is named doesn't make naming go on. A hole is named `undefined`, the value `includes` matches
+ * there. The names are joined into one string, which the validator keeps as small as `join` makes it.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list the schema was given
+ * @returns The names in a message
+ */
+export const namesInMessage = (values: readonly unknown[]): string => {
+  const names: string[] = [];
+  const { length } = values;
+  for (let i = 0; i < length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    names.push(nameInMessage(values[i]));
+  }
+  return names.join(', ');
+};
+
+/**
  * Writes `key` of an object as a key of its own. Assigning a key named `__proto__` sets the object's prototype and
  * writes no key, so that one is defined. Every other key is assigned, which is the fast way.
  *

@@ -876,6 +876,9 @@ describe('core - emptyAsOptional validator', () => {
 });
 
 describe('core - literal validator', () => {
+  const expectedObject = err([{ path: [], message: 'Value must be the expected object' }]);
+  const expectedFunction = err([{ path: [], message: 'Value must be the expected function' }]);
+
   // Under Bun this sees a function written with a name, or bound to a const and used twice as 0.7.0 had literal(), and
   // can miss one bound and used once: tests/package/runtime.mjs says why, and its table, which runs under Node, sees
   // that one too.
@@ -1064,5 +1067,133 @@ describe('core - literal validator', () => {
       const result = validator(input);
       expect(isErr(result)).toBe(true);
     }
+  });
+
+  test('literal(NaN) accepts NaN, as oneOf([NaN]) does', () => {
+    const result = literal(NaN)(NaN);
+    expect(isOk(result) && Number.isNaN(result.value)).toBe(true);
+  });
+
+  test('literal(NaN) rejects a value that is no NaN, without turning it into a number', () => {
+    for (const input of [1, 0, 'NaN', 'abc', undefined, null, {}, Number.POSITIVE_INFINITY]) {
+      expect(literal(NaN)(input)).toEqual(err([{ path: [], message: "Value must be 'NaN'" }]));
+    }
+  });
+
+  test('a literal of anything but NaN rejects NaN', () => {
+    for (const expected of [1, 0, 'NaN', undefined, null, Number.POSITIVE_INFINITY]) {
+      expect(isErr(literal(expected)(NaN))).toBe(true);
+    }
+  });
+
+  test("0 and -0 still match each other, as they do in oneOf, and give the literal's own value", () => {
+    const zero = literal(0)(-0);
+    expect(isOk(zero) && Object.is(zero.value, 0)).toBe(true);
+    const negativeZero = literal(-0)(0);
+    expect(isOk(negativeZero) && Object.is(negativeZero.value, -0)).toBe(true);
+  });
+
+  test('literal() of a list, a function, a record with no name or any other object says the value must be the expected one', () => {
+    const marker = Object.create(null);
+    expect(literal(marker)({})).toEqual(expectedObject);
+    expect(literal({ id: 1 })({ id: 1 })).toEqual(expectedObject);
+    expect(literal([])([])).toEqual(expectedObject);
+    expect(literal(new Date(0))(new Date(0))).toEqual(expectedObject);
+    expect(literal(() => 1)(1)).toEqual(expectedFunction);
+    expect(isOk(literal(marker)(marker))).toBe(true);
+    // A boxed string is an object: it matches by reference, so the string it holds doesn't pass
+    expect(literal(new Object('a'))('a')).toEqual(expectedObject);
+    const foreignObject: unknown = runInNewContext('Object.create(null)');
+    const foreignFunction: unknown = runInNewContext('() => 1');
+    expect(literal(foreignObject)({})).toEqual(expectedObject);
+    expect(literal(foreignFunction)(1)).toEqual(expectedFunction);
+  });
+
+  test('literal() of -0, false, a bigint or a symbol names it in its message, as before', () => {
+    const message = (expected: unknown) => {
+      const result = literal(expected)({ other: true });
+      return isErr(result) ? result.error[0]?.message : undefined;
+    };
+    expect(message(-0)).toBe("Value must be '0'");
+    expect(message(false)).toBe("Value must be 'false'");
+    expect(message(1n)).toBe("Value must be '1'");
+    expect(message(Symbol('s'))).toBe("Value must be 'Symbol(s)'");
+  });
+
+  test('literal() builds for an object whose own code throws, and names it the expected object', () => {
+    let ran = 0;
+    const trap = (): never => {
+      ran += 1;
+      throw new Error('the value’s own code ran');
+    };
+    const watched = new Proxy(
+      {},
+      { get: trap, getPrototypeOf: trap, has: trap, ownKeys: trap, getOwnPropertyDescriptor: trap },
+    );
+    const revocable = Proxy.revocable({}, {});
+    revocable.revoke();
+    const objects = [
+      Object.create(null),
+      { __proto__: null, id: 1 },
+      { toString: trap },
+      { [Symbol.toPrimitive]: trap },
+      Object.defineProperty({}, Symbol.toStringTag, { get: trap }),
+      watched,
+      revocable.proxy,
+    ];
+    for (const expected of objects) {
+      const validator = literal(expected);
+      expect(validator({})).toEqual(expectedObject);
+      expect(isOk(validator(expected))).toBe(true);
+    }
+    // A function is named by its type alone: its own toString never runs
+    ran = 0;
+    const fn = Object.assign(() => 1, { toString: trap });
+    expect(literal(fn)(1)).toEqual(expectedFunction);
+    expect(ran).toBe(0);
+  });
+
+  test('literal() of a class instance that names itself puts its name in the message', () => {
+    class Color {
+      constructor(readonly name: string) {}
+      toString(): string {
+        return this.name;
+      }
+    }
+    const red = new Color('RED');
+    expect(literal(red)('RED')).toEqual(err([{ path: [], message: "Value must be 'RED'" }]));
+    expect(isOk(literal(red)(red))).toBe(true);
+  });
+
+  test("literal() reads a record's name once, as the schema is built, and not with a message of its own", () => {
+    let reads = 0;
+    const red = {
+      toString: () => {
+        reads += 1;
+        return 'RED';
+      },
+    };
+    const validator = literal(red);
+    expect(reads).toBe(1);
+    validator('RED');
+    validator(red);
+    validator({});
+    expect(reads).toBe(1);
+    literal(red, 'Must be red')('RED');
+    expect(reads).toBe(1);
+  });
+
+  test('literal() names a record by the string String() gives it, Symbol.toPrimitive included', () => {
+    const red = { [Symbol.toPrimitive]: (hint: string) => (hint === 'string' ? 'RED' : 'other') };
+    expect(literal(red)('RED')).toEqual(err([{ path: [], message: "Value must be 'RED'" }]));
+    // String() asks for a string, so a record's toString() goes before its valueOf()
+    const five = { valueOf: () => 5, toString: () => 'FIVE' };
+    expect(literal(five)(5)).toEqual(err([{ path: [], message: "Value must be 'FIVE'" }]));
+  });
+
+  test('literal() of a record that gives no name of its own, or of a URL, says the expected object', () => {
+    expect(literal({ toString: () => '' })({})).toEqual(expectedObject);
+    expect(literal({ toString: () => '[object Thing]' })({})).toEqual(expectedObject);
+    expect(literal(new URL('https://a.example/'))({})).toEqual(expectedObject);
   });
 });

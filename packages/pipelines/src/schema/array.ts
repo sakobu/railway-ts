@@ -2,6 +2,7 @@ import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
 import { VALUE, mark, withParts } from './parts';
+import { namesInMessage } from './plain';
 import { string } from './string';
 import { chain } from './utils';
 
@@ -190,6 +191,11 @@ export function unique<T>(
 /**
  * Create a validator that ensures a value is one of the allowed values.
  *
+ * Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, a list
+ * or a function matches by reference. The default message names each allowed value as `literal()` does, without
+ * quotes, and a hole in the list as `undefined`: `Value must be one of: pending, approved`. Naming the values never
+ * throws, so `oneOf()` builds for any list of values.
+ *
  * @example
  * const validate = oneOf(['pending', 'approved', 'rejected']);
  * validate('approved'); // ok("approved")
@@ -198,14 +204,16 @@ export function unique<T>(
  * @param allowedValues - Array of acceptable values
  * @param message - Custom error message
  * @returns A validator that checks if a value is in the allowed list
+ * @throws {TypeError} When `allowedValues` is not a list
  */
-export function oneOf<T>(
-  allowedValues: T[],
-  message: string = `Value must be one of: ${allowedValues.join(', ')}`,
-): Validator<T> {
+export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
+  // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
+  // any substring of it
+  if (!Array.isArray(allowedValues)) throw new TypeError('oneOf() takes a list of the allowed values');
+  const failure = message === undefined ? `Value must be one of: ${namesInMessage(allowedValues)}` : message;
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {
-      return err([{ path, message }]);
+      return err([{ path, message: failure }]);
     }
     return ok(value);
   };

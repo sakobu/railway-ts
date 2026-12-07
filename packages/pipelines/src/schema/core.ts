@@ -2,7 +2,7 @@
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markSkipping } from './parts';
-import { isObjectRecord, isPlainObject, setKey, tagOf } from './plain';
+import { isObjectRecord, isPlainObject, nameInMessage, setKey, tagOf } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -398,6 +398,16 @@ export function emptyAsOptional<I, O>(
 /**
  * Create a validator that checks if a value exactly matches the expected literal.
  *
+ * Values compare as `includes` compares them in `oneOf()`: `NaN` matches `NaN`, and `0` and `-0` match each other.
+ * An object, a list or a function matches by reference, so only that very value passes.
+ *
+ * The default message names a primitive: `Value must be 'active'`. A record ({@link isObjectRecord}: a plain object,
+ * or an instance of a class that sets no type tag of its own) is named by the string `String` gives it, read once as
+ * the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record that `String`
+ * can't convert, or whose string is empty or a type tag such as `[object Object]`, any other object (a list, a `Date`,
+ * a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`. Naming
+ * a value never throws, so `literal()` builds for any value.
+ *
  * @example
  * const validate = literal('active');
  * validate('active');    // ok("active")
@@ -409,14 +419,16 @@ export function emptyAsOptional<I, O>(
  */
 export function literal<T>(
   expectedValue: T,
-  message: string = `Value must be '${String(expectedValue)}'`,
+  message: string = `Value must be ${nameInMessage(expectedValue, "'")}`,
 ): Validator<unknown, T> {
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
   const isReference =
     (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
+  // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
+  const isNaNLiteral = Number.isNaN(expectedValue);
   return mark(
     (value, path = []) => {
-      if (value !== expectedValue) {
+      if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
         return err([{ path, message }]);
       }
       return ok(expectedValue);

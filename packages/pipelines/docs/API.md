@@ -815,7 +815,7 @@ Treat an empty string, an empty array, an empty plain object ([`isPlainObject`](
 function literal<T>(expectedValue: T, message?: string): Validator<unknown, T>;
 ```
 
-Accept only an exact value match.
+Accept only an exact value match. Values compare as in [`oneOf`](#oneof): `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference, so only that very value passes. The default message names a primitive, as `Value must be 'active'`. A record ([`isObjectRecord`](#isobjectrecord): a plain object, or an instance of a class that sets no type tag of its own) is named by the string `String` gives it, read once as the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record that `String` can't convert, or whose string is empty or a type tag such as `[object Object]`, any other object (an array, a `Date`, a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`. Naming a value never throws, so `literal()` builds for any value.
 
 ```typescript
 const validate = literal('active');
@@ -883,7 +883,7 @@ Parse strings and numbers into numbers. `'25'` becomes `25`.
 function parseString(message?: string): Validator<unknown, string>;
 ```
 
-Coerce non-null/undefined values to strings. `12345` becomes `'12345'`.
+Coerce non-null/undefined values to strings. `12345` becomes `'12345'`. A value that `String` can't convert fails with the message instead of throwing: an object without a prototype, a `toString` that throws, or JSON such as `{"toString":1}`.
 
 #### `parseBool`
 
@@ -1243,7 +1243,7 @@ Validate against a TypeScript enum. Supports excluding specific values.
 function oneOf<T>(allowedValues: T[], message?: string): Validator<T>;
 ```
 
-Ensure a value is one of the allowed values.
+Ensure a value is one of the allowed values. Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference. The default message names each allowed value as [`literal`](#literal) does, without quotes, and a hole in the list as `undefined`: `Value must be one of: pending, approved`. Building it with anything but a list, such as a string, throws a `TypeError`. Naming the values never throws, so `oneOf()` builds for any list of values.
 
 ### Unions
 

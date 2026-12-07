@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
@@ -157,6 +158,118 @@ describe('array - oneOf validator', () => {
       const error = result.error[0] || { path: [], message: '' };
       expect(error.path).toEqual(['theme', 'color']);
     }
+  });
+
+  test('matches NaN with NaN, and 0 with -0, as includes does', () => {
+    expect(oneOf([NaN])(NaN)).toEqual(ok(NaN));
+    expect(isOk(oneOf([0])(-0))).toBe(true);
+    expect(isOk(oneOf([-0])(0))).toBe(true);
+  });
+
+  test('names its strings and numbers in its default message, as before', () => {
+    expect(oneOf(['admin', 'user'])('x')).toEqual(err([{ path: [], message: 'Value must be one of: admin, user' }]));
+    expect(oneOf([1, 2])(3)).toEqual(err([{ path: [], message: 'Value must be one of: 1, 2' }]));
+  });
+
+  test('names null, undefined and a symbol in its default message', () => {
+    expect(oneOf<unknown>([null, undefined])(0)).toEqual(
+      err([{ path: [], message: 'Value must be one of: null, undefined' }]),
+    );
+    const a = Symbol.for('a');
+    const validator = oneOf([a, Symbol.for('b')]);
+    expect(validator(Symbol.for('c'))).toEqual(
+      err([{ path: [], message: 'Value must be one of: Symbol(a), Symbol(b)' }]),
+    );
+    expect(validator(a)).toEqual(ok(a));
+  });
+
+  test('names a hole in its list as undefined, since it matches undefined there', () => {
+    const allowed: (number | undefined)[] = [1];
+    allowed[2] = 2;
+    const validator = oneOf(allowed);
+    expect(validator(0)).toEqual(err([{ path: [], message: 'Value must be one of: 1, undefined, 2' }]));
+    expect(isOk(validator(undefined))).toBe(true);
+  });
+
+  test("names a list, a function or an object String() can't convert as the expected one, and builds when its own code throws", () => {
+    const trap = (): never => {
+      throw new Error('the value’s own code ran');
+    };
+    const watched = new Proxy(
+      {},
+      { get: trap, getPrototypeOf: trap, has: trap, ownKeys: trap, getOwnPropertyDescriptor: trap },
+    );
+    const revocable = Proxy.revocable({}, {});
+    revocable.revoke();
+    const marker = Object.create(null);
+    const validator = oneOf<unknown>([
+      1,
+      marker,
+      [],
+      { toString: trap },
+      { [Symbol.toPrimitive]: trap },
+      watched,
+      revocable.proxy,
+      Object.assign(() => 1, { toString: trap }),
+    ]);
+    const expected = 'the expected object';
+    expect(validator(2)).toEqual(
+      err([
+        {
+          path: [],
+          message: `Value must be one of: 1, ${expected}, ${expected}, ${expected}, ${expected}, ${expected}, ${expected}, the expected function`,
+        },
+      ]),
+    );
+    expect(isOk(validator(marker))).toBe(true);
+  });
+
+  test('names a class instance that names itself by that name', () => {
+    class Color {
+      constructor(readonly name: string) {}
+      toString(): string {
+        return this.name;
+      }
+    }
+    const validator = oneOf([new Color('RED'), new Color('GREEN')]);
+    expect(validator(new Color('BLUE'))).toEqual(err([{ path: [], message: 'Value must be one of: RED, GREEN' }]));
+  });
+
+  test('names the values its list held when naming started, as join does, when naming one adds to the list', () => {
+    const allowed: unknown[] = ['a'];
+    const grows = {
+      toString: () => {
+        // Bounded, so a loop that reads the length each time ends, and the message shows it
+        if (allowed.length < 5) allowed.push(grows);
+        return 'grows';
+      },
+    };
+    allowed.push(grows);
+    expect(oneOf(allowed)('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, grows' }]));
+  });
+});
+
+describe('array - oneOf given no list', () => {
+  test('throws a TypeError when it is built with anything but a list, with either message', () => {
+    const notLists: unknown[] = ['admin', new Set(['a']), { length: 1, 0: 'a' }, null, undefined, 5];
+    for (const notList of notLists) {
+      const builds = [
+        // @ts-expect-error oneOf() takes a list; a JavaScript caller can pass anything
+        () => oneOf(notList),
+        // @ts-expect-error the same, with a message of its own
+        () => oneOf(notList, 'Pick one'),
+      ];
+      for (const build of builds) {
+        expect(build).toThrow(TypeError);
+        expect(build).toThrow('oneOf() takes a list of the allowed values');
+      }
+    }
+  });
+
+  test('builds for a list behind a Proxy or from another realm', () => {
+    expect(isOk(oneOf(new Proxy(['a'], {}))('a'))).toBe(true);
+    const foreign: unknown = runInNewContext("['a']");
+    expect(Array.isArray(foreign) && isOk(oneOf(foreign)('a'))).toBe(true);
   });
 });
 
