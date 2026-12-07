@@ -17,6 +17,24 @@ export const tagOf = (value: object): string => {
 };
 
 /**
+ * How a default message names a value that a schema was given. Its `typeof` alone decides, so naming it runs none of
+ * the value's code: no `toString`, no `Symbol.toPrimitive`, no `Symbol.toStringTag` getter and no Proxy trap. A
+ * primitive is named as `String` names it, between two `quote`s. An object, a list or a function matches by reference,
+ * so what it holds would mislead: it is named as the expected one, with no quotes.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The value the schema was given
+ * @param quote - What a primitive's name is put between
+ * @returns The value's name in a message
+ */
+export const nameInMessage = (value: unknown, quote = ''): string => {
+  if (typeof value === 'function') return 'the expected function';
+  if (typeof value === 'object' && value !== null) return 'the expected object';
+  return `${quote}${String(value)}${quote}`;
+};
+
+/**
  * Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is
  * `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an
  * `Object.create(null)`, an instance of a class that sets no type tag of its own, Node's `process.env` and an object

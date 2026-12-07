@@ -1081,4 +1081,67 @@ describe('core - literal validator', () => {
     expect(isOk(literal(0)(-0))).toBe(true);
     expect(isOk(literal(-0)(0))).toBe(true);
   });
+
+  test('literal() of an object, a list or a function says the value must be the expected one', () => {
+    const marker = Object.create(null);
+    const expectedObject = err([{ path: [], message: 'Value must be the expected object' }]);
+    expect(literal(marker)({})).toEqual(expectedObject);
+    expect(literal({ id: 1 })({ id: 1 })).toEqual(expectedObject);
+    expect(literal([])([])).toEqual(expectedObject);
+    expect(literal(new Date(0))(new Date(0))).toEqual(expectedObject);
+    expect(literal(() => 1)(1)).toEqual(err([{ path: [], message: 'Value must be the expected function' }]));
+    expect(isOk(literal(marker)(marker))).toBe(true);
+    // A boxed string is an object: it matches by reference, so the string it holds doesn't pass
+    expect(literal(new Object('a'))('a')).toEqual(expectedObject);
+    const foreignObject: unknown = runInNewContext('Object.create(null)');
+    const foreignFunction: unknown = runInNewContext('() => 1');
+    expect(literal(foreignObject)({})).toEqual(expectedObject);
+    expect(literal(foreignFunction)(1)).toEqual(err([{ path: [], message: 'Value must be the expected function' }]));
+  });
+
+  test('literal() of a primitive names it in its message, as before', () => {
+    const message = (expected: unknown) => {
+      const result = literal(expected)({ other: true });
+      return isErr(result) ? result.error[0]?.message : undefined;
+    };
+    expect(message('active')).toBe("Value must be 'active'");
+    expect(message(42)).toBe("Value must be '42'");
+    expect(message(-0)).toBe("Value must be '0'");
+    expect(message(false)).toBe("Value must be 'false'");
+    expect(message(null)).toBe("Value must be 'null'");
+    expect(message(undefined)).toBe("Value must be 'undefined'");
+    expect(message(1n)).toBe("Value must be '1'");
+    expect(message(Symbol('s'))).toBe("Value must be 'Symbol(s)'");
+  });
+
+  test('literal() builds for an object whose own code throws, and runs none of it', () => {
+    let ran = 0;
+    const trap = (): never => {
+      ran += 1;
+      throw new Error('the value’s own code ran');
+    };
+    const watched = new Proxy(
+      {},
+      { get: trap, getPrototypeOf: trap, has: trap, ownKeys: trap, getOwnPropertyDescriptor: trap },
+    );
+    const revocable = Proxy.revocable({}, {});
+    revocable.revoke();
+    const objects = [
+      Object.create(null),
+      { __proto__: null, id: 1 },
+      { toString: trap },
+      { [Symbol.toPrimitive]: trap },
+      Object.defineProperty({}, Symbol.toStringTag, { get: trap }),
+      watched,
+      revocable.proxy,
+    ];
+    for (const expected of objects) {
+      const validator = literal(expected);
+      expect(validator({})).toEqual(err([{ path: [], message: 'Value must be the expected object' }]));
+      expect(isOk(validator(expected))).toBe(true);
+    }
+    const fn = Object.assign(() => 1, { toString: trap });
+    expect(literal(fn)(1)).toEqual(err([{ path: [], message: 'Value must be the expected function' }]));
+    expect(ran).toBe(0);
+  });
 });
