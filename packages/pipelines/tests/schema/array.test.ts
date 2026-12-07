@@ -190,7 +190,7 @@ describe('array - oneOf validator', () => {
     expect(isOk(validator(undefined))).toBe(true);
   });
 
-  test('names an object, a list or a function as the expected one, and builds when its own code throws', () => {
+  test("names a list, a function or an object String() can't convert as the expected one, and builds when its own code throws", () => {
     const trap = (): never => {
       throw new Error('the value’s own code ran');
     };

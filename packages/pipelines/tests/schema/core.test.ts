@@ -1090,7 +1090,7 @@ describe('core - literal validator', () => {
     expect(isOk(negativeZero) && Object.is(negativeZero.value, -0)).toBe(true);
   });
 
-  test('literal() of an object, a list or a function says the value must be the expected one', () => {
+  test('literal() of a list, a function, a record with no name or any other object says the value must be the expected one', () => {
     const marker = Object.create(null);
     const expectedObject = err([{ path: [], message: 'Value must be the expected object' }]);
     expect(literal(marker)({})).toEqual(expectedObject);
