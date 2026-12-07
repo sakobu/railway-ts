@@ -127,8 +127,7 @@ const recordName = (value: object): string | undefined => {
  */
 export const nameInMessage = (value: unknown, quote = ''): string => {
   if (typeof value === 'function') return 'the expected function';
-  if (typeof value !== 'object' || value === null) return `${quote}${String(value)}${quote}`;
-  const name = recordName(value);
+  const name = typeof value === 'object' && value !== null ? recordName(value) : String(value);
   return name === undefined ? 'the expected object' : `${quote}${name}${quote}`;
 };
 
