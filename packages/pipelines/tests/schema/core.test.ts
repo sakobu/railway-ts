@@ -1170,6 +1170,29 @@ describe('core - literal validator', () => {
     expect(isOk(literal(red)(red))).toBe(true);
   });
 
+  test("literal() reads a record's name once, as the schema is built, and not with a message of its own", () => {
+    let reads = 0;
+    const red = {
+      toString: () => {
+        reads += 1;
+        return 'RED';
+      },
+    };
+    const validator = literal(red);
+    expect(reads).toBe(1);
+    validator('RED');
+    validator(red);
+    validator({});
+    expect(reads).toBe(1);
+    literal(red, 'Must be red')('RED');
+    expect(reads).toBe(1);
+  });
+
+  test('literal() names a record by the string String() gives it, Symbol.toPrimitive included', () => {
+    const red = { [Symbol.toPrimitive]: () => 'RED' };
+    expect(literal(red)('RED')).toEqual(err([{ path: [], message: "Value must be 'RED'" }]));
+  });
+
   test('literal() of a record that gives no name of its own, or of a URL, says the expected object', () => {
     const expectedObject = err([{ path: [], message: 'Value must be the expected object' }]);
     expect(literal({ toString: () => '' })({})).toEqual(expectedObject);
