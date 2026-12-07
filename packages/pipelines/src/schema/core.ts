@@ -403,9 +403,9 @@ export function emptyAsOptional<I, O>(
  *
  * The default message names a primitive: `Value must be 'active'`. A record ({@link isObjectRecord}: a plain object,
  * or an instance of a class that sets no type tag of its own) is named by the string `String` gives it, read once as
- * the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record whose string is
- * empty or a type tag such as `[object Object]`, any other object (a list, a `Date`, a `URL`, an `Error`, a `RegExp`)
- * and a function are named `the expected object` or `the expected function`. Naming a value never throws, so
+ * the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record that `String`
+ * can't convert, or whose string is empty or a type tag such as `[object Object]`, any other object (a list, a `Date`,
+ * a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`. Naming a value never throws, so
  * `literal()` builds for any value.
  *
  * @example

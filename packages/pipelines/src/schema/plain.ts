@@ -114,10 +114,10 @@ const recordName = (value: object): string | undefined => {
  * - A primitive, as `String` names it, between two `quote`s.
  * - A function, as `the expected function`, with no quotes. Its code never runs.
  * - A record ({@link isObjectRecord}: a plain object, or an instance of a class that sets no type tag of its own) by
- *   the string `String` gives it, read once, between two `quote`s, unless that string is empty or a type tag such as
- *   `[object Object]`.
- * - Any other object, such as a list, a `Date`, a `URL`, an `Error` or a boxed primitive, and a record whose string is
- *   no name, as `the expected object`, with no quotes.
+ *   the string `String` gives it, read once, between two `quote`s, unless `String` can't convert it or that string is
+ *   empty or a type tag such as `[object Object]`.
+ * - Any other object, such as a list, a `Date`, a `URL`, an `Error` or a boxed primitive, and a record with no name,
+ *   as `the expected object`, with no quotes.
  *
  * Not part of the package's API.
  *
