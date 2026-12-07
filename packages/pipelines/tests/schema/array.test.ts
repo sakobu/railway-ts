@@ -225,10 +225,7 @@ describe('array - oneOf validator', () => {
 
   test('names a class instance that names itself by that name', () => {
     class Color {
-      readonly name: string;
-      constructor(name: string) {
-        this.name = name;
-      }
+      constructor(readonly name: string) {}
       toString(): string {
         return this.name;
       }
