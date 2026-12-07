@@ -132,7 +132,8 @@ export const nameInMessage = (value: unknown, quote = ''): string => {
 
 /**
  * How a default message names the values of a list: each as {@link nameInMessage} names it, joined by `, `. It reads
- * the list by its indexes, so a hole is named `undefined`, the value `includes` matches there.
+ * the list by its indexes, so a hole is named `undefined`, the value `includes` matches there. The names are joined
+ * into one string, which the validator keeps as small as `join` makes it.
  *
  * Not part of the package's API.
  *
@@ -140,12 +141,12 @@ export const nameInMessage = (value: unknown, quote = ''): string => {
  * @returns The names in a message
  */
 export const namesInMessage = (values: readonly unknown[]): string => {
-  let names = '';
+  const names: string[] = [];
   for (let i = 0; i < values.length; i += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
-    names += (i === 0 ? '' : ', ') + nameInMessage(values[i]);
+    names.push(nameInMessage(values[i]));
   }
-  return names;
+  return names.join(', ');
 };
 
 /**
