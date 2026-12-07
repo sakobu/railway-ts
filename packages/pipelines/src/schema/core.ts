@@ -401,11 +401,12 @@ export function emptyAsOptional<I, O>(
  * Values compare as `includes` compares them in `oneOf()`: `NaN` matches `NaN`, and `0` and `-0` match each other.
  * An object, a list or a function matches by reference, so only that very value passes.
  *
- * The default message names a primitive: `Value must be 'active'`. A plain object or a class instance with a `toString`
- * of its own is named by it, read once as the schema is built: `Value must be 'RED'`. Any other object, a list or a
- * function is not named by what it holds, since another value holding the same still fails:
- * `Value must be the expected object`, or `the expected function`. Naming a value never throws, so `literal()` builds
- * for any value.
+ * The default message names a primitive: `Value must be 'active'`. A record ({@link isObjectRecord}: a plain object,
+ * or an instance of a class that sets no type tag of its own) is named by the string `String` gives it, read once as
+ * the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record whose string is
+ * empty or a type tag such as `[object Object]`, any other object (a list, a `Date`, a `URL`, an `Error`, a `RegExp`)
+ * and a function are named `the expected object` or `the expected function`. Naming a value never throws, so
+ * `literal()` builds for any value.
  *
  * @example
  * const validate = literal('active');

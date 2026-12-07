@@ -193,9 +193,9 @@ export function unique<T>(
  *
  * Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, a list
  * or a function matches by reference. The default message names each allowed value as `literal()` does, with no quotes:
- * a primitive as `String` names it, a hole as `undefined`, a plain object or a class instance by a `toString` of its
- * own, and any other object, a list or a function as `the expected object` or `the expected function`. Naming the
- * values never throws, so `oneOf()` builds for any list of values.
+ * a primitive as `String` names it, a hole as `undefined`, a record (`isObjectRecord`) by the string `String` gives it,
+ * and any other object or a function as `the expected object` or `the expected function`. Naming the values never
+ * throws, so `oneOf()` builds for any list of values.
  *
  * @example
  * const validate = oneOf(['pending', 'approved', 'rejected']);

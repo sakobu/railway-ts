@@ -815,7 +815,7 @@ Treat an empty string, an empty array, an empty plain object ([`isPlainObject`](
 function literal<T>(expectedValue: T, message?: string): Validator<unknown, T>;
 ```
 
-Accept only an exact value match. Values compare as in [`oneOf`](#oneof): `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference, so only that very value passes. The default message names a primitive, as `Value must be 'active'`. A plain object or a class instance with a `toString` of its own is named by it, read once as the schema is built: `Value must be 'RED'`. Any other object, an array or a function is not named by what it holds, since another value holding the same still fails: `Value must be the expected object`, or `the expected function`. Naming a value never throws, so `literal()` builds for any value.
+Accept only an exact value match. Values compare as in [`oneOf`](#oneof): `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference, so only that very value passes. The default message names a primitive, as `Value must be 'active'`. A record ([`isObjectRecord`](#isobjectrecord): a plain object, or an instance of a class that sets no type tag of its own) is named by the string `String` gives it, read once as the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record whose string is empty or a type tag such as `[object Object]`, any other object (an array, a `Date`, a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`. Naming a value never throws, so `literal()` builds for any value.
 
 ```typescript
 const validate = literal('active');
@@ -1243,7 +1243,7 @@ Validate against a TypeScript enum. Supports excluding specific values.
 function oneOf<T>(allowedValues: T[], message?: string): Validator<T>;
 ```
 
-Ensure a value is one of the allowed values. Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference. The default message names each allowed value as [`literal`](#literal) does, with no quotes: a primitive as `String` names it, as in `Value must be one of: pending, approved`, a hole as `undefined`, a plain object or a class instance by a `toString` of its own, and any other object, an array or a function as `the expected object` or `the expected function`. Naming the values never throws, so `oneOf()` builds for any list of values.
+Ensure a value is one of the allowed values. Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference. The default message names each allowed value as [`literal`](#literal) does, with no quotes: a primitive as `String` names it, as in `Value must be one of: pending, approved`, a hole as `undefined`, a record ([`isObjectRecord`](#isobjectrecord)) by the string `String` gives it, and any other object or a function as `the expected object` or `the expected function`. Naming the values never throws, so `oneOf()` builds for any list of values.
 
 ### Unions
 

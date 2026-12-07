@@ -113,11 +113,11 @@ const recordName = (value: object): string | undefined => {
  *
  * - A primitive, as `String` names it, between two `quote`s.
  * - A function, as `the expected function`, with no quotes. Its code never runs.
- * - A record ({@link isObjectRecord}), such as an instance of a class with a `toString` of its own, by the name that
- *   gives it, between two `quote`s.
- * - Any other object, and a record that gives no name of its own, as `the expected object`, with no quotes. A list, a
- *   `Date`, a `URL` or a boxed primitive is not named by what it holds: it matches by reference, so another value
- *   holding the same still fails.
+ * - A record ({@link isObjectRecord}: a plain object, or an instance of a class that sets no type tag of its own) by
+ *   the string `String` gives it, read once, between two `quote`s, unless that string is empty or a type tag such as
+ *   `[object Object]`.
+ * - Any other object, such as a list, a `Date`, a `URL`, an `Error` or a boxed primitive, and a record whose string is
+ *   no name, as `the expected object`, with no quotes.
  *
  * Not part of the package's API.
  *
