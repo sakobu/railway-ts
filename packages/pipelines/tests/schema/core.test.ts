@@ -1122,7 +1122,7 @@ describe('core - literal validator', () => {
     expect(message(Symbol('s'))).toBe("Value must be 'Symbol(s)'");
   });
 
-  test('literal() builds for an object whose own code throws, and runs none of it', () => {
+  test('literal() builds for an object whose own code throws, and names it the expected object', () => {
     let ran = 0;
     const trap = (): never => {
       ran += 1;
@@ -1148,8 +1148,32 @@ describe('core - literal validator', () => {
       expect(validator({})).toEqual(err([{ path: [], message: 'Value must be the expected object' }]));
       expect(isOk(validator(expected))).toBe(true);
     }
+    // A function is named by its type alone: its own toString never runs
+    ran = 0;
     const fn = Object.assign(() => 1, { toString: trap });
     expect(literal(fn)(1)).toEqual(err([{ path: [], message: 'Value must be the expected function' }]));
     expect(ran).toBe(0);
+  });
+
+  test('literal() of a class instance that names itself puts its name in the message', () => {
+    class Color {
+      readonly name: string;
+      constructor(name: string) {
+        this.name = name;
+      }
+      toString(): string {
+        return this.name;
+      }
+    }
+    const red = new Color('RED');
+    expect(literal(red)('RED')).toEqual(err([{ path: [], message: "Value must be 'RED'" }]));
+    expect(isOk(literal(red)(red))).toBe(true);
+  });
+
+  test('literal() of a record that gives no name of its own, or of a URL, says the expected object', () => {
+    const expectedObject = err([{ path: [], message: 'Value must be the expected object' }]);
+    expect(literal({ toString: () => '' })({})).toEqual(expectedObject);
+    expect(literal({ toString: () => '[object Thing]' })({})).toEqual(expectedObject);
+    expect(literal(new URL('https://a.example/'))({})).toEqual(expectedObject);
   });
 });

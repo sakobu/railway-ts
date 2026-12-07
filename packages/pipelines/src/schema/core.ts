@@ -401,9 +401,11 @@ export function emptyAsOptional<I, O>(
  * Values compare as `includes` compares them in `oneOf()`: `NaN` matches `NaN`, and `0` and `-0` match each other.
  * An object, a list or a function matches by reference, so only that very value passes.
  *
- * The default message names a primitive: `Value must be 'active'`. It names no object, list or function, since what one
- * holds doesn't say what passes: `Value must be the expected object`, or `the expected function`. Building it runs none
- * of the value's code, so `literal()` builds for any value.
+ * The default message names a primitive: `Value must be 'active'`. A plain object or a class instance with a `toString`
+ * of its own is named by it, read once as the schema is built: `Value must be 'RED'`. Any other object, a list or a
+ * function is not named by what it holds, since another value holding the same still fails:
+ * `Value must be the expected object`, or `the expected function`. Naming a value never throws, so `literal()` builds
+ * for any value.
  *
  * @example
  * const validate = literal('active');

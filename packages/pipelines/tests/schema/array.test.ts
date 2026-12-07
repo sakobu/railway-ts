@@ -190,10 +190,8 @@ describe('array - oneOf validator', () => {
     expect(isOk(validator(undefined))).toBe(true);
   });
 
-  test('names an object, a list or a function as the expected one, and runs none of its code', () => {
-    let ran = 0;
+  test('names an object, a list or a function as the expected one, and builds when its own code throws', () => {
     const trap = (): never => {
-      ran += 1;
       throw new Error('the value’s own code ran');
     };
     const watched = new Proxy(
@@ -223,7 +221,20 @@ describe('array - oneOf validator', () => {
       ]),
     );
     expect(isOk(validator(marker))).toBe(true);
-    expect(ran).toBe(0);
+  });
+
+  test('names a class instance that names itself by that name', () => {
+    class Color {
+      readonly name: string;
+      constructor(name: string) {
+        this.name = name;
+      }
+      toString(): string {
+        return this.name;
+      }
+    }
+    const validator = oneOf([new Color('RED'), new Color('GREEN')]);
+    expect(validator(new Color('BLUE'))).toEqual(err([{ path: [], message: 'Value must be one of: RED, GREEN' }]));
   });
 });
 

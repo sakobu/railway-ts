@@ -17,42 +17,6 @@ export const tagOf = (value: object): string => {
 };
 
 /**
- * How a default message names a value that a schema was given. Its `typeof` alone decides, so naming it runs none of
- * the value's code: no `toString`, no `Symbol.toPrimitive`, no `Symbol.toStringTag` getter and no Proxy trap. A
- * primitive is named as `String` names it, between two `quote`s. An object, a list or a function matches by reference,
- * so what it holds would mislead: it is named as the expected one, with no quotes.
- *
- * Not part of the package's API.
- *
- * @param value - The value the schema was given
- * @param quote - What a primitive's name is put between
- * @returns The value's name in a message
- */
-export const nameInMessage = (value: unknown, quote = ''): string => {
-  if (typeof value === 'function') return 'the expected function';
-  if (typeof value === 'object' && value !== null) return 'the expected object';
-  return `${quote}${String(value)}${quote}`;
-};
-
-/**
- * How a default message names the values of a list: each as {@link nameInMessage} names it, joined by `, `. It reads
- * the list by its indexes, so a hole is named `undefined`, the value `includes` matches there.
- *
- * Not part of the package's API.
- *
- * @param values - The list the schema was given
- * @returns The names in a message
- */
-export const namesInMessage = (values: readonly unknown[]): string => {
-  let names = '';
-  for (let i = 0; i < values.length; i += 1) {
-    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
-    names += (i === 0 ? '' : ', ') + nameInMessage(values[i]);
-  }
-  return names;
-};
-
-/**
  * Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is
  * `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an
  * `Object.create(null)`, an instance of a class that sets no type tag of its own, Node's `process.env` and an object
@@ -124,6 +88,66 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
   const proto: unknown = Object.getPrototypeOf(value);
   // This realm's Object.prototype first: the usual case, in one read
   return proto === Object.prototype || proto === null || Object.getPrototypeOf(proto) === null;
+};
+
+/**
+ * The name a record gives itself, as `String` reads it, once, as a schema is built. There is none for any other
+ * object, for an empty name or a type tag such as `[object Object]`, or where reading it throws: an object without a
+ * prototype, a `toString` that throws, a revoked Proxy.
+ *
+ * @param value - The object a schema was given
+ * @returns Its own name, or `undefined`
+ */
+const recordName = (value: object): string | undefined => {
+  try {
+    if (!isObjectRecord(value)) return undefined;
+    const name = String(value);
+    return name === '' || name.startsWith('[object ') ? undefined : name;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * How a default message names a value that a schema was given. It never throws.
+ *
+ * - A primitive, as `String` names it, between two `quote`s.
+ * - A function, as `the expected function`, with no quotes. Its code never runs.
+ * - A record ({@link isObjectRecord}), such as an instance of a class with a `toString` of its own, by the name that
+ *   gives it, between two `quote`s.
+ * - Any other object, and a record that gives no name of its own, as `the expected object`, with no quotes. A list, a
+ *   `Date`, a `URL` or a boxed primitive is not named by what it holds: it matches by reference, so another value
+ *   holding the same still fails.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The value the schema was given
+ * @param quote - What a name the value gives is put between
+ * @returns The value's name in a message
+ */
+export const nameInMessage = (value: unknown, quote = ''): string => {
+  if (typeof value === 'function') return 'the expected function';
+  if (typeof value !== 'object' || value === null) return `${quote}${String(value)}${quote}`;
+  const name = recordName(value);
+  return name === undefined ? 'the expected object' : `${quote}${name}${quote}`;
+};
+
+/**
+ * How a default message names the values of a list: each as {@link nameInMessage} names it, joined by `, `. It reads
+ * the list by its indexes, so a hole is named `undefined`, the value `includes` matches there.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list the schema was given
+ * @returns The names in a message
+ */
+export const namesInMessage = (values: readonly unknown[]): string => {
+  let names = '';
+  for (let i = 0; i < values.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    names += (i === 0 ? '' : ', ') + nameInMessage(values[i]);
+  }
+  return names;
 };
 
 /**
