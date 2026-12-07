@@ -204,14 +204,16 @@ export function unique<T>(
  * @param allowedValues - Array of acceptable values
  * @param message - Custom error message
  * @returns A validator that checks if a value is in the allowed list
+ * @throws {TypeError} When `allowedValues` is not a list
  */
-export function oneOf<T>(
-  allowedValues: T[],
-  message: string = `Value must be one of: ${namesInMessage(allowedValues)}`,
-): Validator<T> {
+export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
+  // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
+  // any substring of it
+  if (!Array.isArray(allowedValues)) throw new TypeError('oneOf() takes a list of the allowed values');
+  const failure = message === undefined ? `Value must be one of: ${namesInMessage(allowedValues)}` : message;
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {
-      return err([{ path, message }]);
+      return err([{ path, message: failure }]);
     }
     return ok(value);
   };

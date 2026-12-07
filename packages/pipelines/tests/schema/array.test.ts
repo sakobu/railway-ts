@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
@@ -245,6 +246,30 @@ describe('array - oneOf validator', () => {
     };
     allowed.push(grows);
     expect(oneOf(allowed)('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, grows' }]));
+  });
+});
+
+describe('array - oneOf given no list', () => {
+  test('throws a TypeError when it is built with anything but a list, with either message', () => {
+    const notLists: unknown[] = ['admin', new Set(['a']), { length: 1, 0: 'a' }, null, undefined, 5];
+    for (const notList of notLists) {
+      const builds = [
+        // @ts-expect-error oneOf() takes a list; a JavaScript caller can pass anything
+        () => oneOf(notList),
+        // @ts-expect-error the same, with a message of its own
+        () => oneOf(notList, 'Pick one'),
+      ];
+      for (const build of builds) {
+        expect(build).toThrow(TypeError);
+        expect(build).toThrow('oneOf() takes a list of the allowed values');
+      }
+    }
+  });
+
+  test('builds for a list behind a Proxy or from another realm', () => {
+    expect(isOk(oneOf(new Proxy(['a'], {}))('a'))).toBe(true);
+    const foreign: unknown = runInNewContext("['a']");
+    expect(Array.isArray(foreign) && isOk(oneOf(foreign)('a'))).toBe(true);
   });
 });
 
