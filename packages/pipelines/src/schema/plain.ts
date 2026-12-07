@@ -35,6 +35,24 @@ export const nameInMessage = (value: unknown, quote = ''): string => {
 };
 
 /**
+ * How a default message names the values of a list: each as {@link nameInMessage} names it, joined by `, `. It reads
+ * the list by its indexes, so a hole is named `undefined`, the value `includes` matches there.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list the schema was given
+ * @returns The names in a message
+ */
+export const namesInMessage = (values: readonly unknown[]): string => {
+  let names = '';
+  for (let i = 0; i < values.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    names += (i === 0 ? '' : ', ') + nameInMessage(values[i]);
+  }
+  return names;
+};
+
+/**
  * Whether a value is a record, an object read by its own keys: a non-null object that is no list, whose type tag is
  * `Object`, as `Object.prototype.toString` gives it. An object literal, what `JSON.parse` gives for `{…}`, an
  * `Object.create(null)`, an instance of a class that sets no type tag of its own, Node's `process.env` and an object

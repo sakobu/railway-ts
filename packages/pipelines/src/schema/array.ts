@@ -2,7 +2,7 @@ import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
 import { VALUE, mark, withParts } from './parts';
-import { nameInMessage } from './plain';
+import { namesInMessage } from './plain';
 import { string } from './string';
 import { chain } from './utils';
 
@@ -207,7 +207,7 @@ export function unique<T>(
  */
 export function oneOf<T>(
   allowedValues: T[],
-  message: string = `Value must be one of: ${allowedValues.map((value) => nameInMessage(value)).join(', ')}`,
+  message: string = `Value must be one of: ${namesInMessage(allowedValues)}`,
 ): Validator<T> {
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {

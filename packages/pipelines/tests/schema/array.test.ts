@@ -182,6 +182,14 @@ describe('array - oneOf validator', () => {
     expect(validator(a)).toEqual(ok(a));
   });
 
+  test('names a hole in its list as undefined, since it matches undefined there', () => {
+    const allowed: (number | undefined)[] = [1];
+    allowed[2] = 2;
+    const validator = oneOf(allowed);
+    expect(validator(0)).toEqual(err([{ path: [], message: 'Value must be one of: 1, undefined, 2' }]));
+    expect(isOk(validator(undefined))).toBe(true);
+  });
+
   test('names an object, a list or a function as the expected one, and runs none of its code', () => {
     let ran = 0;
     const trap = (): never => {
