@@ -33,32 +33,42 @@ export type SchemaFields = {
  */
 type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' | 'chain' }>;
 
+/** The most wrapper and chain hops {@link shapeOf} follows, far above any real nesting. */
+const MOST_HOPS = 100;
+
 /**
  * What a validator is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what they wrap,
  * and a chain what its first step is. Undefined when the validator doesn't say.
  *
- * A wrapper and a chain built by the package's combinators or by withParts only name validators that were there before
- * them, so this ends for those. A field or a variant written as a getter is read here, when it is asked: it says what
- * the getter gives now, which can lead back to the schema. The walk below still ends, since it takes one key for each
- * object or list it goes through. Parts set by hand under the key that name themselves are out of contract.
+ * A schema says what it is made of when it is asked, so what it names can come to name it after it is built: a field
+ * added to its record, a member pushed onto its list, or parts given to withParts that are changed later or that build
+ * a new wrapper each time they are read. The walk below ends through an object or a list, since it takes one key for
+ * each, and through a union, since a member met again at the same depth is walked once. Through wrappers and chains it
+ * takes no key, so this follows at most {@link MOST_HOPS} of them, and says nothing past that.
  */
 const shapeOf = (validator: unknown): Shape | undefined => {
-  const parts = partsOf(validator);
-  if (parts === undefined) return undefined;
-  switch (parts.kind) {
-    case 'required':
-    case 'optional':
-    case 'emptyAsOptional':
-    case 'wrapper': {
-      return shapeOf(parts.inner);
-    }
-    case 'chain': {
-      return shapeOf(parts.steps[0]);
-    }
-    default: {
-      return parts;
+  let next = validator;
+  for (let hops = 0; hops <= MOST_HOPS; hops += 1) {
+    const parts = partsOf(next);
+    if (parts === undefined) return undefined;
+    switch (parts.kind) {
+      case 'required':
+      case 'optional':
+      case 'emptyAsOptional':
+      case 'wrapper': {
+        next = parts.inner;
+        break;
+      }
+      case 'chain': {
+        next = parts.steps[0];
+        break;
+      }
+      default: {
+        return parts;
+      }
     }
   }
+  return undefined;
 };
 
 /**
@@ -133,11 +143,10 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
  * Takes `key` below a validator at `depth`, once per validator and depth (`met`), and returns what the validator holds.
  *
  * It is marked as met before it is walked, so one met again inside its own walk, at the same depth, isn't walked again.
- * That matters for a discriminated union whose variant, written as a getter, gives the union itself, and for parts set
- * by hand under the key that name themselves, which are out of contract. With the mark, the walk ends; without it, it
- * overflows the stack. The mark doesn't end the walk of a union whose variant getter builds a new union each time it
- * is read, with no object between: each is a validator not met before. Such a union overflows the stack as well when
- * it runs on a value of that variant.
+ * That matters for a union that is one of its own members, and a discriminated union whose variant, written as a
+ * getter, gives the union itself. With the mark, the walk ends; without it, it overflows the stack. The mark doesn't
+ * end the walk of a union whose variant getter builds a new union each time it is read, with no object between: each is
+ * a validator not met before. Such a union overflows the stack as well when it runs on a value of that variant.
  */
 const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
   const met = (walk.met[depth] ??= new Map<unknown, Holds>());

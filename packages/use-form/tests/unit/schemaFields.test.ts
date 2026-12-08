@@ -1211,3 +1211,72 @@ describe('a field or a variant that is a getter is read each time the form asks 
     expect(built).toBe(7);
   });
 });
+
+describe('a schema that comes to name itself after it is built: the walk ends', () => {
+  const text = S.string();
+
+  test('through an object: each step takes a key', () => {
+    const record: Record<string, S.Validator<unknown, unknown>> = { name: text };
+    const self = S.object(record);
+    record['self'] = S.optional(self);
+    const fields = schemaFieldsOf(self);
+
+    expect(knows(fields, 'self.self.name')).toBe('field');
+    expect(knows(fields, 'self.self.nmae')).toBe('none');
+  });
+
+  test('through a union: a member met again at the same depth is walked once', () => {
+    const members: S.Validator<unknown, unknown>[] = [S.object({ name: text })];
+    const either = S.union(members);
+    members.push(either);
+    const fields = schemaFieldsOf(either);
+
+    expect(knows(fields, 'name')).toBe('field');
+    expect(knows(fields, 'nmae')).toBe('none');
+  });
+
+  test('through a wrapper whose parts name it: nothing is said', () => {
+    const parts: { kind: 'wrapper'; inner: S.Validator<unknown, unknown> } = { kind: 'wrapper', inner: text };
+    const wrapped = S.withParts(text, parts);
+    parts.inner = wrapped;
+
+    expect(knows(schemaFieldsOf(wrapped), 'name')).toBe('unknown');
+  });
+
+  test('through a chain whose first step is the chain: nothing is said', () => {
+    const steps: S.Validator<unknown, unknown>[] = [text];
+    const chained = S.withParts(text, { kind: 'chain', steps });
+    steps[0] = chained;
+
+    expect(knows(schemaFieldsOf(chained), 'name')).toBe('unknown');
+  });
+
+  test('through a wrapper whose getter builds a new wrapper each time it is read: nothing is said', () => {
+    const parts = {
+      kind: 'wrapper' as const,
+      get inner(): S.Validator<unknown, unknown> {
+        return S.withParts(text, parts);
+      },
+    };
+
+    expect(knows(schemaFieldsOf(S.withParts(text, parts)), 'name')).toBe('unknown');
+  });
+
+  test('wrappers and chains are followed 100 deep, and no deeper', () => {
+    const wrappedIn = (count: number) => {
+      let schema: S.Validator<unknown, unknown> = S.object({ name: text });
+      for (let i = 0; i < count; i += 1)
+        schema =
+          i % 2 === 0
+            ? S.optional(schema)
+            : S.chain(
+                schema,
+                S.refine(() => true),
+              );
+      return schemaFieldsOf(schema);
+    };
+
+    expect(knows(wrappedIn(100), 'name')).toBe('field');
+    expect(knows(wrappedIn(101), 'name')).toBe('unknown');
+  });
+});
