@@ -74,19 +74,8 @@ type Walk = {
   readonly keys: readonly string[];
   /** Whether it stops at the first field it finds where the keys end, for a caller that needs no more. */
   readonly firstField: boolean;
-  /**
-   * For each depth, the validators met there and what each holds. A validator met again at a depth isn't walked again:
-   * the walk takes what it held when it was walked. So nested unions whose members are one validator are walked once
-   * each, not twice per union, and the walk is linear in the schema's size.
-   */
-  readonly met: Map<unknown, Holds>[];
-  /** For each depth, the budget every ask there spends ({@link ask}), {@link MOST_READS} at first. */
-  readonly budgets: PartsBudget[];
-  /**
-   * For each depth, what the validators the keys lead to there agree they hold. Below a union, every member that has a
-   * field there counts, whatever it says of the keys after it, and a member that has none is left out.
-   */
-  readonly held: Holds[];
+  /** What it keeps for each depth it has reached, at the depth's index ({@link depthOf}). */
+  readonly depths: Depth[];
   /**
    * The depth of the shallowest part that doesn't say what is below it: a validator that says nothing, or an object
    * that isn't strict, at a key it doesn't list. The number of keys when the walk met none. Nothing is said of a parent
@@ -95,6 +84,37 @@ type Walk = {
   silentFrom: number;
   /** Whether a validator is where the keys end: a field there, whatever the validator holds. */
   found: boolean;
+};
+
+/**
+ * What the walk keeps for one depth. It is the budget every ask there spends ({@link ask}), {@link MOST_READS} at first,
+ * so it holds what is left.
+ */
+type Depth = PartsBudget & {
+  /**
+   * The validators met there and what each holds. A validator met again at a depth isn't walked again: the walk takes
+   * what it held when it was walked. So nested unions whose members are one validator are walked once each, not twice
+   * per union, and the walk is linear in the schema's size.
+   */
+  readonly met: Map<unknown, Holds>;
+  /**
+   * What the validators the keys lead to there agree they hold. Below a union, every member that has a field there
+   * counts, whatever it says of the keys after it, and a member that has none is left out.
+   */
+  held: Holds;
+};
+
+/**
+ * What the walk keeps for `depth`, made the first time the walk reaches it. Depths are made in order, so the list has
+ * an entry at each index below its length, and `at` reads none past it: no read goes to a prototype, whatever has been
+ * planted on `Object.prototype`.
+ */
+const depthOf = (depth: number, walk: Walk): Depth => {
+  for (;;) {
+    const kept = walk.depths.at(depth);
+    if (kept !== undefined) return kept;
+    walk.depths.push({ left: MOST_READS, met: new Map<unknown, Holds>(), held: 'none' });
+  }
 };
 
 /** Whether the walk has its answer: it stops at the first field, and found one. */
@@ -106,12 +126,15 @@ const isDone = (walk: Walk): boolean => walk.firstField && walk.found;
  * validators at its depth hold.
  */
 const reach = (validator: unknown, depth: number, walk: Walk): void => {
-  const key = walk.keys[depth];
+  // `at` reads no index past the end, where a value planted on Object.prototype would be
+  const key = walk.keys.at(depth);
   if (key === undefined) {
     walk.found = true;
     return;
   }
-  walk.held[depth] = agree(walk.held[depth] ?? 'none', take(validator, key, depth, walk));
+  const held = take(validator, key, depth, walk);
+  const kept = depthOf(depth, walk);
+  kept.held = agree(kept.held, held);
 };
 
 /**
@@ -119,7 +142,7 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
  * {@link MOST_READS} there, nothing.
  */
 const ask = (validator: unknown, depth: number, walk: Walk): SchemaParts | undefined =>
-  partsOf(validator, (walk.budgets[depth] ??= { left: MOST_READS }));
+  partsOf(validator, depthOf(depth, walk));
 
 /**
  * What a validator at `depth` is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what
@@ -149,7 +172,7 @@ const shapeAt = (validator: unknown, depth: number, walk: Walk): Shape | undefin
 };
 
 /** The validators met at `depth`, and what each holds. */
-const metAt = (depth: number, walk: Walk): Map<unknown, Holds> => (walk.met[depth] ??= new Map<unknown, Holds>());
+const metAt = (depth: number, walk: Walk): Map<unknown, Holds> => depthOf(depth, walk).met;
 
 /**
  * A union or a discriminated union the walk is in, at one depth: it takes the key below its members, or its variants,
@@ -254,8 +277,10 @@ const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Wa
       return 'object';
     }
     case 'array': {
-      // A list that says a length has no field at or past it
-      if (INDEX.test(key) && (shape.length === undefined || Number(key) < shape.length)) {
+      // A list that says a length has no field at or past it. An answer holds what it says as its own, so a length
+      // planted on Object.prototype is none
+      const length = Object.hasOwn(shape, 'length') ? shape.length : undefined;
+      if (INDEX.test(key) && (length === undefined || Number(key) < length)) {
         reach(shape.item, depth + 1, walk);
       }
       return 'list';
@@ -279,7 +304,13 @@ const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Wa
  * @param firstField - Whether it stops at the first field it finds where the keys end
  */
 const walkFrom = (schema: unknown, keys: readonly string[], firstField: boolean): Walk => {
-  const walk: Walk = { keys, firstField, met: [], budgets: [], held: [], silentFrom: keys.length, found: false };
+  const walk: Walk = {
+    keys,
+    firstField,
+    depths: [],
+    silentFrom: keys.length,
+    found: false,
+  };
   reach(schema, 0, walk);
   return walk;
 };
@@ -301,7 +332,9 @@ export const schemaFieldsOf = (schema: unknown): SchemaFields => ({
     return {
       known: knownBy(walk),
       // The parent at key `i` is at depth `i + 1`, and nothing is said of it below a silent part
-      parents: keys.slice(0, -1).map((_, i) => (i < walk.silentFrom ? containerKindOf(walk.held[i + 1]) : undefined)),
+      parents: keys
+        .slice(0, -1)
+        .map((_, i) => (i < walk.silentFrom ? containerKindOf(walk.depths.at(i + 1)?.held) : undefined)),
     };
   },
 });

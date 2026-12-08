@@ -181,6 +181,35 @@ describe('what a schema says of a path', () => {
     expect(knows(odd, 'odd.0')).toBe('none');
   });
 
+  test.each<[string, unknown]>([
+    ['a key', 'zz'],
+    ['a list', 'list'],
+    ['a spent budget', { left: 0 }],
+    ['a Map', new Map()],
+  ])('a value planted on Object.prototype at an index, such as %s, changes nothing the walk says', (_, planted) => {
+    const route = schemaFieldsOf(S.object({ a: S.object({ b: S.string() }) }));
+    const said = route.forWrite(['a', 'b']);
+    try {
+      for (const index of [0, 1, 2, 3]) {
+        Reflect.defineProperty(Object.prototype, index, { value: planted, configurable: true, writable: true });
+      }
+      expect(route.forWrite(['a', 'b'])).toEqual(said);
+      expect(route.knowsKeys(['a', 'b'])).toBe('field');
+    } finally {
+      for (const index of [0, 1, 2, 3]) Reflect.deleteProperty(Object.prototype, index);
+    }
+  });
+
+  test('a length planted on Object.prototype is said by no array(): every index of it is a field', () => {
+    const route = schemaFieldsOf(S.object({ tags: S.array(S.string()) }));
+    try {
+      Reflect.defineProperty(Object.prototype, 'length', { value: 2, configurable: true, writable: true });
+      expect(knows(route, 'tags.5')).toBe('field');
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'length');
+    }
+  });
+
   test('an index past the end of a tuple is no item, whatever Object.prototype holds there', () => {
     const route = schemaFieldsOf(S.object({ pair: S.tuple([S.number(), S.number()] as const) }));
     try {

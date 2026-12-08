@@ -1514,6 +1514,29 @@ describe('withParts', () => {
       expect(S.partsOf(S.withParts(item, parts))).toEqual({ kind: 'array', item, length: 3 });
     });
 
+    test('a length planted on Object.prototype is said by no array: one its parts hold, inherit or have through a getter is', () => {
+      class Triple {
+        readonly kind = 'array';
+        readonly item = item;
+        get length() {
+          return 3;
+        }
+      }
+      try {
+        Reflect.defineProperty(Object.prototype, 'length', { value: 2, configurable: true, writable: true });
+
+        expect(S.partsOf(S.array(item))).toEqual({ kind: 'array', item });
+        expect(S.partsOf(S.withParts(item, { kind: 'array', item }))).toEqual({ kind: 'array', item });
+        expect(S.partsOf(S.tupleOf(item, 4))).toEqual({ kind: 'array', item, length: 4 });
+        expect(S.partsOf(S.withParts(item, new Triple()))).toEqual({ kind: 'array', item, length: 3 });
+        // Object.create is typed to return anything
+        const inherited: S.SchemaParts = Object.create({ kind: 'array', item, length: 5 });
+        expect(S.partsOf(S.withParts(item, inherited))).toEqual({ kind: 'array', item, length: 5 });
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'length');
+      }
+    });
+
     test('members an object inherits from its prototype are recorded', () => {
       const fields = { a: item };
       // Object.create is typed to return anything
