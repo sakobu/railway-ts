@@ -1313,6 +1313,15 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     },
   );
 
+  test('the 10,000 are shared by everything the walk reaches at one key, whichever member leads there', () => {
+    // 6,001 asks below `a` in one member, and 5,002 in the other, the object with the field last
+    const filler = S.object({ a: S.union(values(6_000)) });
+    const holder = S.object({ a: S.union([...values(5_000), S.object({ name: text })]) });
+
+    expect(knows(schemaFieldsOf(holder), 'a.name')).toBe('field');
+    expect(knows(schemaFieldsOf(S.union([filler, holder])), 'a.name')).toBe('unknown');
+  });
+
   test('a key taken starts the count again: 10,000 asks at one key, and 10,000 at the next, say the field', () => {
     const inner = S.union([...values(MOST_ASKS - 2), S.object({ name: text })]);
     const outer = S.union([...values(MOST_ASKS - 2), S.object({ inner })]);
