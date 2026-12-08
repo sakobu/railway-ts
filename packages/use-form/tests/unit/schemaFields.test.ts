@@ -1279,4 +1279,14 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(wrappedIn(100), 'name')).toBe('field');
     expect(knows(wrappedIn(101), 'name')).toBe('unknown');
   });
+
+  test('the 100 are counted in a row: an object between two rows of 100 starts the count again', () => {
+    const wrap = (schema: S.Validator<unknown, unknown>) => {
+      let wrapped = schema;
+      for (let i = 0; i < 100; i += 1) wrapped = S.optional(wrapped);
+      return wrapped;
+    };
+    const schema = wrap(S.object({ inner: wrap(S.object({ name: text })) }));
+    expect(knows(schemaFieldsOf(schema), 'inner.name')).toBe('field');
+  });
 });
