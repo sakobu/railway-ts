@@ -1,4 +1,4 @@
-import { partsOf, type SchemaParts } from '@railway-ts/pipelines/schema';
+import { partsOf, type PartsBudget, type SchemaParts } from '@railway-ts/pipelines/schema';
 
 import { INDEX } from './utils';
 
@@ -37,13 +37,13 @@ type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOpti
 type Leaf = Exclude<Shape, { kind: 'union' | 'discriminatedUnion' }>;
 
 /**
- * The most the walk spends at one key, far above any real schema: one for each validator it asks there, and one for
- * each validator the list or the record in that validator's parts holds, which the ask reads ({@link widthOf}). The
- * validators it asks there are each one the key is taken below, and each one reached from it without taking a key,
- * from a wrapper to what it wraps, from a chain to its first step, from a union to a member and from a discriminated
- * union to a variant.
+ * The most the walk reads at one key, far above any schema a person writes: one for each validator it asks there, and
+ * one for each entry of a list or a record an ask reads, kept or left out ({@link PartsBudget}). The validators it asks
+ * there are each one the key is taken below, and each one reached from it without taking a key, from a wrapper to what
+ * it wraps, from a chain to its first step, from a union to a member and from a discriminated union to a variant. A
+ * union of 900 objects of 99 fields is read whole at one key.
  */
-const MOST_SPENT = 10_000;
+const MOST_READS = 100_000;
 
 /**
  * What a validator holds, as the form reads it to create a parent a write needs: a list, an object, `none` when
@@ -80,8 +80,8 @@ type Walk = {
    * each, not twice per union, and the walk is linear in the schema's size.
    */
   readonly met: Map<unknown, Holds>[];
-  /** For each depth, what the walk spent there ({@link ask}): it asks nothing more there once it is {@link MOST_SPENT}. */
-  readonly spent: number[];
+  /** For each depth, the budget every ask there spends ({@link ask}), {@link MOST_READS} at first. */
+  readonly budgets: PartsBudget[];
   /**
    * For each depth, what the validators the keys lead to there agree they hold. Below a union, every member that has a
    * field there counts, whatever it says of the keys after it, and a member that has none is left out.
@@ -114,42 +114,12 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
   walk.held[depth] = agree(walk.held[depth] ?? 'none', take(validator, key, depth, walk));
 };
 
-/** How many validators the list or the record in a validator's parts holds: what an ask of it has read. */
-const widthOf = (parts: SchemaParts | undefined): number => {
-  switch (parts?.kind) {
-    case 'object': {
-      return Object.keys(parts.fields).length;
-    }
-    case 'discriminatedUnion': {
-      return Object.keys(parts.variants).length;
-    }
-    case 'tuple': {
-      return parts.items.length;
-    }
-    case 'union': {
-      return parts.members.length;
-    }
-    case 'chain': {
-      return parts.steps.length;
-    }
-    default: {
-      return 0;
-    }
-  }
-};
-
 /**
- * What a validator at `depth` says it is made of, while the walk has spent less than {@link MOST_SPENT} there; past
- * that, nothing. An ask spends one, and one for each validator its list or its record holds, so at one key the walk
- * reads no more than {@link MOST_SPENT} validators, and the list or the record of the last one it asks.
+ * What a validator at `depth` says it is made of, read on the budget of that depth: once the walk has read
+ * {@link MOST_READS} there, nothing.
  */
-const ask = (validator: unknown, depth: number, walk: Walk): SchemaParts | undefined => {
-  const spent = walk.spent[depth] ?? 0;
-  if (spent >= MOST_SPENT) return undefined;
-  const parts = partsOf(validator);
-  walk.spent[depth] = spent + 1 + widthOf(parts);
-  return parts;
-};
+const ask = (validator: unknown, depth: number, walk: Walk): SchemaParts | undefined =>
+  partsOf(validator, (walk.budgets[depth] ??= { left: MOST_READS }));
 
 /**
  * What a validator at `depth` is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what
@@ -233,9 +203,9 @@ const meet = (validator: unknown, key: string, depth: number, walk: Walk, open: 
  * A schema says what it is made of when it is asked, so what it names can come to name it after it is built: a field
  * added to its record, a member pushed onto its list, a getter in its list or record that builds a new schema each time
  * it is read, or parts given to withParts that are changed later. The walk ends through an object or a list, since it
- * takes one key for each, and through a validator met again at the same depth. At each depth it spends at most
- * {@link MOST_SPENT} on what it asks and reads ({@link ask}), so it ends for every other schema too, without reading a
- * list a getter builds anew more than that allows, and past it a part says nothing.
+ * takes one key for each, and through a validator met again at the same depth. At each depth it reads at most
+ * {@link MOST_READS} validators and entries ({@link ask}), however the schema reads, so it ends for every other schema
+ * too, and past them a part says nothing.
  */
 const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
   const met = metAt(depth, walk);
@@ -309,7 +279,7 @@ const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Wa
  * @param firstField - Whether it stops at the first field it finds where the keys end
  */
 const walkFrom = (schema: unknown, keys: readonly string[], firstField: boolean): Walk => {
-  const walk: Walk = { keys, firstField, met: [], spent: [], held: [], silentFrom: keys.length, found: false };
+  const walk: Walk = { keys, firstField, met: [], budgets: [], held: [], silentFrom: keys.length, found: false };
   reach(schema, 0, walk);
   return walk;
 };

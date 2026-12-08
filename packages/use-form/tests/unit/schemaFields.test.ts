@@ -1291,32 +1291,76 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
   });
 
   /**
-   * The most the walk spends at one key, as the form documents it: one for each validator it asks, and one for each
-   * validator a list or a record it asks holds.
+   * The most the walk reads at one key, as the form documents it: one for each validator it asks, and one for each
+   * entry of a list or a record an ask reads, kept or left out.
    */
-  const MOST = 10_000;
+  const MOST = 100_000;
 
   /** `count` validators that each check one value, none of them the same. */
   const values = (count: number): Check[] => Array.from({ length: count }, () => S.string());
 
-  test('at one key the walk spends at most 10,000, one for each validator it asks and one for each its lists hold, and past them what is left there says nothing', () => {
-    const named = S.object({ name: text });
-    // The union and its list, 1 + (before + 1); each value before the object, 1; the object is asked while the walk has
-    // spent less than 10,000: 2 * before + 2 < 10,000
-    const wide = (before: number) => S.union([...values(before), named]);
+  /** `count` validators that say nothing, none of them the same. */
+  const silent = (count: number): Check[] => Array.from({ length: count }, () => S.refine(() => true));
 
-    expect(knows(schemaFieldsOf(wide(4_998)), 'name')).toBe('field');
-    expect(knows(schemaFieldsOf(wide(4_999)), 'name')).toBe('unknown');
-  });
+  test.each<[string, (count: number) => Check[]]>([
+    ['validators that check one value', values],
+    ['validators that say nothing', silent],
+  ])(
+    'at one key the walk reads at most 100,000, one for each validator and one for each entry, and past them what is left there says nothing: %s cost one each',
+    (_, make) => {
+      const named = S.object({ name: text });
+      // The union and its list, 1 + (before + 1); each member before the object, 1; the object and its field, 2: the
+      // walk reads 2 * before + 4
+      const wide = (before: number) => S.union([...make(before), named]);
+
+      expect(knows(schemaFieldsOf(wide(49_998)), 'name')).toBe('field');
+      expect(knows(schemaFieldsOf(wide(49_999)), 'name')).toBe('unknown');
+    },
+  );
 
   test.each<[string, (count: number) => Check]>([
     ['the fields of an object()', (count) => S.object(Object.fromEntries(values(count).map((v, i) => [`f${i}`, v])))],
     ['the items of a tuple()', (count) => S.tuple(values(count) as never)],
-  ])('%s count where it is asked, though the walk takes no step to them there', (_, make) => {
+    [
+      'the falsy entries of an object() record, which it leaves out',
+      (count) => S.object(Object.fromEntries(Array.from({ length: count }, (_, i) => [`f${i}`, undefined])) as never),
+    ],
+    [
+      'the entries of a list read up to one that is no validator',
+      (count) => S.union([...values(count - 1), 5 as never]),
+    ],
+  ])('%s are read where it is asked, and count', (_, make) => {
     const named = S.object({ name: text });
-    // The union and its list, 3; the container and what it holds, 1 + count; then the object: 4 + count < 10,000
-    expect(knows(schemaFieldsOf(S.union([make(9_995), named])), 'name')).toBe('field');
-    expect(knows(schemaFieldsOf(S.union([make(9_996), named])), 'name')).toBe('unknown');
+    // The union and its list, 3; the container and what it reads, 1 + count; the object and its field, 2: 6 + count
+    expect(knows(schemaFieldsOf(S.union([make(99_994), named])), 'name')).toBe('field');
+    expect(knows(schemaFieldsOf(S.union([make(99_995), named])), 'name')).toBe('unknown');
+  });
+
+  test('each walk reads at most 100,000 at each key of its own: a route walked again says the same', () => {
+    // The union and its list, 1 + 49,999; each member before the object, 1; the object and its field, 2: 100,000
+    const route = schemaFieldsOf(S.union([...values(49_998), S.object({ name: text })]));
+
+    expect(knows(route, 'name')).toBe('field');
+    expect(knows(route, 'name')).toBe('field');
+    expect(route.knowsKeys(['name'])).toBe('field');
+  });
+
+  test('a union of 900 objects of 99 fields at one key is read whole, and one of 1,000 is not', () => {
+    /** `count` objects of 99 fields, the last of them with a field named `last`. */
+    const union = (count: number) =>
+      S.union(
+        Array.from({ length: count }, (_, at) =>
+          S.object(
+            Object.fromEntries(
+              Array.from({ length: 99 }, (_, i) => [at === count - 1 && i === 0 ? 'last' : `f${i}`, text]),
+            ),
+          ),
+        ),
+      );
+
+    // The union and its list, 1 + count; each object and its fields, 100
+    expect(knows(schemaFieldsOf(union(900)), 'last')).toBe('field');
+    expect(knows(schemaFieldsOf(union(1_000)), 'last')).toBe('unknown');
   });
 
   test.each<[string, number, (inner: Check) => Check]>([
@@ -1333,14 +1377,15 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     ['union()', 2, (inner) => S.union([inner])],
     ['discriminatedUnion()', 2, (inner) => S.discriminatedUnion('kind', { a: inner as never })],
   ])(
-    '%s nested in a row spends %i at each level: as many levels as fit in 10,000 say the field, and one more says nothing',
+    '%s nested in a row reads %i at each level: as many levels as fit in 100,000 say the field, and one more says nothing',
     (_, cost, make) => {
       const named = S.object({ kind: S.literal('a'), name: text });
-      // The object below the levels is asked while they have spent less than 10,000
-      const fit = Math.ceil(MOST / cost) - 1;
+      // The object below the levels and its two fields read 3, after the levels
+      const fit = Math.floor((MOST - 3) / cost);
+      const inner = nest(named, fit, make);
 
-      expect(knows(schemaFieldsOf(nest(named, fit, make)), 'name')).toBe('field');
-      expect(knows(schemaFieldsOf(nest(named, fit + 1, make)), 'name')).toBe('unknown');
+      expect(knows(schemaFieldsOf(inner), 'name')).toBe('field');
+      expect(knows(schemaFieldsOf(make(inner)), 'name')).toBe('unknown');
     },
   );
 
@@ -1369,19 +1414,19 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     }
   });
 
-  test('the 10,000 are shared by everything the walk reaches at one key, whichever member leads there', () => {
-    // Below `a`: 6,001 in one member, and 4,002 in the other, which asks the object with the field last
-    const filler = S.object({ a: S.union(values(3_000)) });
-    const holder = S.object({ a: S.union([...values(2_000), S.object({ name: text })]) });
+  test('the 100,000 are shared by everything the walk reaches at one key, whichever member leads there', () => {
+    // Below `a`: 60,001 in one member, and 40,000 in the other, whose object with the field is read last
+    const filler = S.object({ a: S.union(values(30_000)) });
+    const holder = S.object({ a: S.union([...values(19_998), S.object({ name: text })]) });
 
     expect(knows(schemaFieldsOf(holder), 'a.name')).toBe('field');
     expect(knows(schemaFieldsOf(S.union([filler, holder])), 'a.name')).toBe('unknown');
   });
 
-  test('a key taken starts the count again: 10,000 at one key, and 10,000 at the next, say the field', () => {
-    // At each key, 2 * 4,998 + 2 before the object is asked, as in the first test
-    const inner = S.union([...values(4_998), S.object({ name: text })]);
-    const outer = S.union([...values(4_998), S.object({ inner })]);
+  test('a key taken starts the count again: 100,000 at one key, and 100,000 at the next, say the field', () => {
+    // At each key, 2 * 49,998 + 4, as in the first test
+    const inner = S.union([...values(49_998), S.object({ name: text })]);
+    const outer = S.union([...values(49_998), S.object({ inner })]);
 
     expect(knows(schemaFieldsOf(outer), 'inner.name')).toBe('field');
   });
@@ -1405,26 +1450,53 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     return { members, count };
   };
 
-  test('a union whose list builds a new union of itself each time it is read: the walk ends, and says nothing past 10,000', () => {
+  test('a union whose list builds a new union of itself each time it is read: the walk ends, and says nothing past 100,000', () => {
     const { members, count } = selfBuilding(1, [S.object({ a: text })]);
 
     expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
-    // The first union spends 3 and the object 2, then each union 3 and one read of the list: the 3,332nd union after the
-    // first is asked at 9,998, and the next would be at 10,001
-    expect(count.reads).toBe(3_333);
+    // The first union reads 3 and the object 2, then each union 3, one of them its getter: the 33,331st union after the
+    // first ends at 99,998, and the next reads its object and stops before its getter
+    expect(count.reads).toBe(33_332);
   });
 
-  test.each([2, 100])(
-    'a union whose list builds %i new unions of itself each time it is read: the walk ends after 10,000 at most',
+  test.each([2, 100, 1_000])(
+    'a union whose list builds %i new unions of itself each time it is read: the walk reads 100,000 at most',
     (width) => {
       const { members, count } = selfBuilding(width);
 
       expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
-      // Each union asked spends 1 + width and reads all of its list: asks go on while less than 10,000 is spent
-      const asks = Math.ceil(MOST / (1 + width));
-      expect(count.reads).toBe(asks * width);
+      // Each union read whole costs 1 + width; with what is left, the next reads 1, then as many getters as it can pay
+      const asks = Math.floor(MOST / (1 + width));
+      const rest = MOST - asks * (1 + width);
+      expect(count.reads).toBe(asks * width + Math.max(0, rest - 1));
     },
   );
+
+  test('a record of falsy getters and one that builds a new discriminatedUnion of it each time it is read: the walk reads 100,000 at most', () => {
+    const count = { reads: 0 };
+    const variants: Record<string, Check> = {};
+    for (let index = 0; index < 1_000; index += 1) {
+      Object.defineProperty(variants, `k${index}`, {
+        enumerable: true,
+        get: () => {
+          count.reads += 1;
+          return undefined;
+        },
+      });
+    }
+    Object.defineProperty(variants, 'next', {
+      enumerable: true,
+      get: () => {
+        count.reads += 1;
+        return S.discriminatedUnion('type', variants as never);
+      },
+    });
+
+    expect(knows(schemaFieldsOf(S.discriminatedUnion('type', variants as never)), 'zz')).toBe('unknown');
+    // Each discriminated union read whole costs 1 + 1,001: 99 of them, and the next, with 802 left, reads none of its
+    // 1,001 keys
+    expect(count.reads).toBe(99 * 1_001);
+  });
 
   test('what a union says does not depend on the order of its members, however deep one is below another', () => {
     const named = S.optional(S.object({ name: text }));
