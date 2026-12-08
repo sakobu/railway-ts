@@ -1514,7 +1514,7 @@ describe('withParts', () => {
       expect(S.partsOf(S.withParts(item, parts))).toEqual({ kind: 'array', item, length: 3 });
     });
 
-    test('a length planted on Object.prototype is said by no array: one its parts hold, inherit or have through a getter is', () => {
+    test('while a length is planted on Object.prototype, an array says only a length its parts hold as their own, and with none planted, one they inherit too', () => {
       class Triple {
         readonly kind = 'array';
         readonly item = item;
@@ -1522,19 +1522,96 @@ describe('withParts', () => {
           return 3;
         }
       }
+      // Object.create is typed to return anything
+      const inherited: S.SchemaParts = Object.create({ kind: 'array', item, length: 5 });
+      const ownGetter: S.SchemaParts = {
+        kind: 'array',
+        item,
+        get length() {
+          return 6;
+        },
+      };
+      const said = () =>
+        [
+          S.array(item),
+          S.withParts(item, { kind: 'array', item }),
+          S.tupleOf(item, 4),
+          S.withParts(item, new Triple()),
+          S.withParts(item, inherited),
+          S.withParts(item, ownGetter),
+        ].map((validator) => S.partsOf(validator));
+      let planted: unknown;
       try {
         Reflect.defineProperty(Object.prototype, 'length', { value: 2, configurable: true, writable: true });
-
-        expect(S.partsOf(S.array(item))).toEqual({ kind: 'array', item });
-        expect(S.partsOf(S.withParts(item, { kind: 'array', item }))).toEqual({ kind: 'array', item });
-        expect(S.partsOf(S.tupleOf(item, 4))).toEqual({ kind: 'array', item, length: 4 });
-        expect(S.partsOf(S.withParts(item, new Triple()))).toEqual({ kind: 'array', item, length: 3 });
-        // Object.create is typed to return anything
-        const inherited: S.SchemaParts = Object.create({ kind: 'array', item, length: 5 });
-        expect(S.partsOf(S.withParts(item, inherited))).toEqual({ kind: 'array', item, length: 5 });
+        planted = said();
       } finally {
         Reflect.deleteProperty(Object.prototype, 'length');
       }
+
+      expect(planted).toEqual([
+        { kind: 'array', item },
+        { kind: 'array', item },
+        { kind: 'array', item, length: 4 },
+        { kind: 'array', item },
+        { kind: 'array', item },
+        { kind: 'array', item, length: 6 },
+      ]);
+      expect(said()).toEqual([
+        { kind: 'array', item },
+        { kind: 'array', item },
+        { kind: 'array', item, length: 4 },
+        { kind: 'array', item, length: 3 },
+        { kind: 'array', item, length: 5 },
+        { kind: 'array', item, length: 6 },
+      ]);
+    });
+
+    test('a length getter planted on Object.prototype never runs: an array says its parts, with no length', () => {
+      let runs = 0;
+      let said: unknown;
+      try {
+        Reflect.defineProperty(Object.prototype, 'length', {
+          get: () => {
+            runs += 1;
+            throw new Error('planted');
+          },
+          configurable: true,
+        });
+        said = S.partsOf(S.array(item));
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'length');
+      }
+
+      expect(said).toEqual({ kind: 'array', item });
+      expect(runs).toBe(0);
+    });
+
+    test('while a length is planted on Object.prototype, parts whose prototypes go on without end are read, and their prototypes are never looked at', () => {
+      let looked = 0;
+      /** A prototype whose own prototype is a new one, each time it is looked at. */
+      const endless = (): object =>
+        new Proxy(
+          {},
+          {
+            getPrototypeOf: () => {
+              looked += 1;
+              if (looked > 1000) throw new Error('endless');
+              return endless();
+            },
+          },
+        );
+      // Object.setPrototypeOf is typed to return anything
+      const parts: S.SchemaParts = Object.setPrototypeOf({ kind: 'array', item }, endless());
+      let said: unknown;
+      try {
+        Reflect.defineProperty(Object.prototype, 'length', { value: 2, configurable: true, writable: true });
+        said = S.partsOf(S.withParts(item, parts));
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'length');
+      }
+
+      expect(said).toEqual({ kind: 'array', item });
+      expect(looked).toBe(0);
     });
 
     test('members an object inherits from its prototype are recorded', () => {

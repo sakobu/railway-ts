@@ -210,6 +210,24 @@ describe('what a schema says of a path', () => {
     }
   });
 
+  test('a chain with no steps says nothing below it, whatever Object.prototype holds at index 0', () => {
+    const route = schemaFieldsOf(S.object({ a: S.withParts(S.string(), { kind: 'chain', steps: [] }) }));
+    let planted: unknown;
+    try {
+      Reflect.defineProperty(Object.prototype, 0, {
+        value: S.object({ x: S.string() }),
+        configurable: true,
+        writable: true,
+      });
+      planted = route.forWrite(['a', 'x']);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 0);
+    }
+
+    expect(planted).toEqual({ known: 'unknown', parents: [undefined] });
+    expect(route.forWrite(['a', 'x'])).toEqual({ known: 'unknown', parents: [undefined] });
+  });
+
   test('an index past the end of a tuple is no item, whatever Object.prototype holds there', () => {
     const route = schemaFieldsOf(S.object({ pair: S.tuple([S.number(), S.number()] as const) }));
     try {

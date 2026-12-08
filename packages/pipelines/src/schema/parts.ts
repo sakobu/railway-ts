@@ -272,24 +272,18 @@ const isKind = (kind: string): kind is SchemaParts['kind'] => Object.hasOwn(KIND
 const read = (body: object, key: string): unknown => Reflect.get(body, key);
 
 /**
- * What is under an optional member's key of a body: read once, wherever it lives, as {@link read} reads, but not on
- * `Object.prototype`, where a value planted would be the member of every body that lacks its own. Only when something
- * is read and `Object.prototype` holds the key are the body's prototypes looked at, up to `Object.prototype`, for one
- * that holds it.
+ * What is under an optional member's key of a body: read once, wherever it lives, as {@link read} reads, but while
+ * `Object.prototype` holds the key, only as the body's own. A value planted there would be the member of every body that
+ * lacks its own, so then nothing else is read: no prototype of the body is looked at, and a getter planted there never
+ * runs.
  */
-const readOptional = (body: object, key: string): unknown => {
-  const value = read(body, key);
-  if (value === undefined || !Object.hasOwn(Object.prototype, key)) return value;
-  for (let at: object | null = body; at !== null && at !== Object.prototype; at = Reflect.getPrototypeOf(at)) {
-    if (Object.hasOwn(at, key)) return value;
-  }
-  return undefined;
-};
+const readOptional = (body: object, key: string): unknown =>
+  Object.hasOwn(Object.prototype, key) && !Object.hasOwn(body, key) ? undefined : read(body, key);
 
 /**
  * The parts of `kind` a body says: the kind and that kind's members, each read once, wherever it lives on the body (an
- * inherited member or a getter counts, but an optional member only `Object.prototype` holds: {@link readOptional}),
- * and nothing else. False when a member isn't the container its kind's parts
+ * inherited member or a getter counts, but an optional member whose key `Object.prototype` holds counts only as the
+ * body's own: {@link readOptional}), and nothing else. False when a member isn't the container its kind's parts
  * must have. It doesn't read the entries of a list or a record: {@link answerOf} reads them. A kind added to or taken from
  * {@link SchemaParts} fails to compile here until its members are read.
  */

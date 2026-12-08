@@ -160,7 +160,8 @@ const shapeAt = (validator: unknown, walk: Walk): Shape | undefined => {
         break;
       }
       case 'chain': {
-        parts = ask(parts.steps[0], walk);
+        // `at` reads no index past the end, so a chain with no steps says nothing, whatever is planted on Object.prototype
+        parts = ask(parts.steps.at(0), walk);
         break;
       }
       default: {
