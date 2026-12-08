@@ -187,26 +187,39 @@ assert.equal(schema.isPlainObject(process.env), false);
 // object alive a while, where Node's collects what nothing holds.
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc');
-const heldBy = (said) => said.fields ?? said.members ?? said.items;
+setFlagsFromString('--no-expose-gc');
+const heldBy = (said) => said.fields ?? said.members ?? said.items ?? said.steps;
 {
   const text = schema.string();
-  const members = [text, schema.number()];
-  const fields = { a: text, b: schema.number() };
+  // A list or a record of its own for each validator, read again after collecting, so it is alive then and nothing
+  // another validator read keeps a copy
+  const given = {
+    union: [text, schema.number()],
+    tuple: [text, schema.number()],
+    object: { a: text, b: schema.number() },
+    withParts: [text, schema.number()],
+  };
   // Built and asked in a function of their own, so nothing here holds the validators
   const copies = (() =>
     [
-      schema.union(members),
-      schema.tuple(members),
-      schema.object(fields),
-      schema.withParts(text, { kind: 'union', members }),
+      schema.union(given.union),
+      schema.tuple(given.tuple),
+      schema.object(given.object),
+      schema.withParts(text, { kind: 'union', members: given.withParts }),
+      schema.chain(text, text),
+      schema.chainAsync(text, text),
     ].map((validator) => new WeakRef(heldBy(schema.partsOf(validator)))))();
   // A WeakRef keeps what it was made with alive until the job that made it ends
   await new Promise((resolve) => setTimeout(resolve, 0));
   collect();
   assert.deepStrictEqual(
     copies.map((copy) => copy.deref() === undefined),
-    [true, true, true, true],
+    [true, true, true, true, true, true],
     'a copy an ask kept outlives the validator that asked',
+  );
+  assert.deepStrictEqual(
+    Object.values(given).map((read) => Object.keys(read).length),
+    [2, 2, 2, 2],
   );
 }
 
