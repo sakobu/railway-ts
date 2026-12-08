@@ -446,11 +446,14 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * other entry that is no validator say nothing, and so does a validator whose parts throw as they are looked for or
  * read, such as a revoked Proxy, whatever throws.
  *
- * What `object()`, `discriminatedUnion()`, `union()`, `tuple()` and `withParts` say is read as it is asked, from what
- * they were given, so the answer can differ from one call to the next: a field added to the record after the schema
- * was built is said from then on, and a getter in the record runs at each call. Each call returns a new object, frozen,
- * but for a validator that checks one value, which says the one object {@link VALUE}. A list or a record in the answer
- * is one an earlier call said while what it holds is the same, kept no longer than the validator lives.
+ * What `object()`, `discriminatedUnion()`, `union()`, `tuple()`, `chain()`, `chainAsync()` and `withParts` say is read
+ * as it is asked, from what they were given, so the answer can differ from one call to the next: a field added to the
+ * record after the schema was built is said from then on, and a getter in the record runs at each call. Each call
+ * returns a new object, frozen, but for a validator that checks one value, which says the one object {@link VALUE}. A
+ * list or a record in the answer is one an earlier call said while what it holds is the same. A validator of this copy
+ * keeps that copy no longer than it lives itself, and parts it finds under the key as a value keep theirs no longer
+ * than the list or the record they hold; the last answer a validator of this copy built is also held until this copy's
+ * next call.
  *
  * @example
  * const user = object({ name: required(string()) });
