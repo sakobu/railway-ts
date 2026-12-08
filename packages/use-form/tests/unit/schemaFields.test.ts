@@ -1262,31 +1262,52 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(schemaFieldsOf(S.withParts(text, parts)), 'name')).toBe('unknown');
   });
 
-  test('wrappers and chains are followed 100 deep, and no deeper', () => {
-    const wrappedIn = (count: number) => {
-      let schema: S.Validator<unknown, unknown> = S.object({ name: text });
-      for (let i = 0; i < count; i += 1)
-        schema =
-          i % 2 === 0
-            ? S.optional(schema)
-            : S.chain(
-                schema,
-                S.refine(() => true),
-              );
-      return schemaFieldsOf(schema);
-    };
+  /** `pairs` pairs of steps that take no key around `schema`: an optional, then a chain whose first step it is. */
+  const wrappedIn = (schema: Check, pairs: number): Check =>
+    nest(schema, pairs, (inner) =>
+      S.chain(
+        S.optional(inner),
+        S.refine(() => true),
+      ),
+    );
 
-    expect(knows(wrappedIn(100), 'name')).toBe('field');
-    expect(knows(wrappedIn(101), 'name')).toBe('unknown');
+  test('steps that take no key are followed 100 in a row, and no more: wrappers and chains', () => {
+    const named = S.object({ name: text });
+
+    expect(knows(schemaFieldsOf(wrappedIn(named, 50)), 'name')).toBe('field');
+    expect(knows(schemaFieldsOf(S.optional(wrappedIn(named, 50))), 'name')).toBe('unknown');
+  });
+
+  test("a union's member and a discriminated union's variant are steps that take no key, counted with wrappers and chains", () => {
+    const named = S.object({ kind: S.literal('a'), name: text });
+    // One step into the union or to the variant, one optional, and 49 pairs: 100 steps
+    const below = (extra: number) => nest(S.optional(wrappedIn(named, 49)), extra, (inner) => S.optional(inner));
+
+    expect(knows(schemaFieldsOf(S.union([below(0)])), 'name')).toBe('field');
+    expect(knows(schemaFieldsOf(S.union([below(1)])), 'name')).toBe('unknown');
+    expect(knows(schemaFieldsOf(S.discriminatedUnion('kind', { a: below(0) as never })), 'name')).toBe('field');
+    expect(knows(schemaFieldsOf(S.discriminatedUnion('kind', { a: below(1) as never })), 'name')).toBe('unknown');
   });
 
   test('the 100 are counted in a row: an object between two rows of 100 starts the count again', () => {
-    const wrap = (schema: S.Validator<unknown, unknown>) => {
-      let wrapped = schema;
-      for (let i = 0; i < 100; i += 1) wrapped = S.optional(wrapped);
-      return wrapped;
-    };
-    const schema = wrap(S.object({ inner: wrap(S.object({ name: text })) }));
+    const schema = wrappedIn(S.object({ inner: wrappedIn(S.object({ name: text }), 50) }), 50);
+
     expect(knows(schemaFieldsOf(schema), 'inner.name')).toBe('field');
+  });
+
+  test('a union whose list builds a new union of itself each time it is read: the walk ends, and says nothing past 100 steps', () => {
+    let reads = 0;
+    const members: Check[] = [S.object({ a: text })];
+    Object.defineProperty(members, 1, {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return S.union(members);
+      },
+    });
+
+    expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
+    // The union asked first, and one for each of the 100 steps
+    expect(reads).toBe(101);
   });
 });
