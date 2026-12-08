@@ -62,27 +62,53 @@ const isObject = (value: unknown): value is object => typeof value === 'object' 
 /** Whether a member is a validator. What it returns is checked where it is called. */
 const isPart = (value: unknown): value is Part => typeof value === 'function';
 
-/** Whether a member is a list. Its entries are checked by {@link namesValidators}. */
+/** Whether a member is a list. Its entries are read by {@link listOf}. */
 const isListOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
 
-/** Whether a member is a record. Its entries are checked by {@link namesValidators}. */
+/** Whether a member is a record. Its entries are read by {@link recordOf}. */
 const isRecordOf = <T>(value: unknown): value is Record<string, T> => isObject(value);
+
+/**
+ * For each list read at an ask, the frozen copy that ask made of it. A WeakMap, so it holds nothing alive that the list
+ * doesn't.
+ */
+const listsSaid = new WeakMap<object, readonly unknown[]>();
 
 /**
  * A list of validators read as `union` reads it when it runs: the entry at each index from 0 up, each read once, and
  * the length before each. No method of the list is called, so a list with an iterator or an `entries` of its own is
  * read by its indexes. A frozen copy, or `false` when an entry is no validator, a hole included: no index after it is
  * read, and such a list says nothing, however long it is.
+ *
+ * When every entry read is the one the last ask read at its index, and the list is as long as it was, the copy that
+ * ask made is returned: freezing a list costs more than reading it on some engines. Otherwise the copy is a new one,
+ * and the entries that matched are taken from the last copy, so no entry is read twice. Copies are kept only when
+ * `remember` is set, at an ask: a combinator that reads its list as it is built keeps none.
  */
-const listOf = <T>(list: readonly T[]): readonly T[] | false => {
-  const copy: T[] = [];
-  for (let index = 0; index < list.length; index += 1) {
+const listOf = <T>(list: readonly T[], remember: boolean): readonly T[] | false => {
+  const said: unknown = listsSaid.get(list);
+  const last = isListOf<T>(said) ? said : undefined;
+  // Undefined while every entry read is the last copy's at its index
+  let copy: T[] | undefined;
+  let index = 0;
+  for (; index < list.length; index += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
     const entry = list[index];
     if (!isPart(entry)) return false;
+    if (copy === undefined) {
+      // eslint-disable-next-line security/detect-object-injection -- an index; past the last copy's end it reads undefined
+      if (last?.[index] === entry) continue;
+      copy = last?.slice(0, index) ?? [];
+    }
     copy.push(entry);
   }
-  return Object.freeze(copy);
+  if (copy === undefined) {
+    if (last?.length === index) return last;
+    copy = last?.slice(0, index) ?? [];
+  }
+  const fresh = Object.freeze(copy);
+  if (remember) listsSaid.set(list, fresh);
+  return fresh;
 };
 
 /**
@@ -96,23 +122,56 @@ const bareRecord = <T>(): Record<string, T> => {
   return isRecordOf<T>(bare) ? bare : {};
 };
 
+/** What a record gave at an ask: each key and its entry, in the order read, and the frozen copy made of them. */
+type RecordSaid = { readonly entries: readonly (readonly [string, unknown])[]; readonly copy: object };
+
+/** For each record read at an ask, what it gave then ({@link RecordSaid}). */
+const recordsSaid = new WeakMap<object, RecordSaid>();
+
 /**
  * A record of validators read as `object()` and `discriminatedUnion()` read it when they run: the keys `Object.keys`
  * gives, each entry read once with the record as its receiver, so a getter runs. An entry they skip, which is one that
  * is `undefined`, `null` or otherwise falsy, is left out. A frozen copy with no prototype ({@link bareRecord}), or
  * `false` when an entry is something else that is no validator.
+ *
+ * When the keys kept and their entries are the ones the last ask read, in the same order, the copy that ask made is
+ * returned, as {@link listOf} returns its last copy. They are compared with the entries that ask kept beside its copy,
+ * so the copy itself isn't read.
  */
-const recordOf = <T>(record: Readonly<Record<string, T>>): Readonly<Record<string, T>> | false => {
-  const copy = bareRecord<T>();
+const recordOf = <T>(record: Readonly<Record<string, T>>, remember: boolean): Readonly<Record<string, T>> | false => {
+  const said = recordsSaid.get(record);
+  const lastEntries = said !== undefined && isListOf<readonly [string, T]>(said.entries) ? said.entries : undefined;
+  const lastCopy = said !== undefined && isRecordOf<T>(said.copy) ? said.copy : undefined;
+  // Undefined while every key kept, and its entry, is the last ask's at its place
+  let entries: (readonly [string, T])[] | undefined;
+  let kept = 0;
   for (const key of Object.keys(record)) {
     // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives
     const entry = record[key];
     if (!entry) continue;
     if (!isPart(entry)) return false;
-    // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives, on a record with no prototype
-    copy[key] = entry;
+    if (entries === undefined) {
+      // eslint-disable-next-line security/detect-object-injection -- an index; past the last entries' end it reads undefined
+      const last = lastEntries?.[kept];
+      if (last?.[0] === key && last[1] === entry) {
+        kept += 1;
+        continue;
+      }
+      entries = lastEntries?.slice(0, kept) ?? [];
+    }
+    entries.push([key, entry]);
+    kept += 1;
   }
-  return Object.freeze(copy);
+  if (entries === undefined) {
+    if (lastCopy !== undefined && lastEntries?.length === kept) return lastCopy;
+    entries = lastEntries?.slice(0, kept) ?? [];
+  }
+  const copy = bareRecord<T>();
+  // eslint-disable-next-line security/detect-object-injection -- keys Object.keys gave, on a record with no prototype
+  for (const [key, entry] of entries) copy[key] = entry;
+  const fresh = Object.freeze(copy);
+  if (remember) recordsSaid.set(record, { entries, copy: fresh });
+  return fresh;
 };
 
 /**
@@ -140,8 +199,7 @@ const read = (body: object, key: string): unknown => Reflect.get(body, key);
 /**
  * The parts of `kind` a body says: the kind and that kind's members, each read once, wherever it lives on the body (an
  * inherited member or a getter counts), and nothing else. False when a member isn't the container its kind's parts
- * must have. It doesn't read the entries of a list or a record: {@link answerOf} reads them for an answer this copy
- * builds, and {@link namesValidators} checks them on what {@link partsOf} reads. A kind added to or taken from
+ * must have. It doesn't read the entries of a list or a record: {@link answerOf} reads them. A kind added to or taken from
  * {@link SchemaParts} fails to compile here until its members are read.
  */
 const bodyOf = (kind: SchemaParts['kind'], body: object): SchemaParts | false => {
@@ -187,59 +245,6 @@ const bodyOf = (kind: SchemaParts['kind'], body: object): SchemaParts | false =>
   }
 };
 
-/** Whether every entry of a list, read by index from 0 up to its length, is a validator. A hole is none. */
-const isPartAtEveryIndex = (list: readonly unknown[]): boolean => {
-  for (let index = 0; index < list.length; index += 1) {
-    if (!isPart(Reflect.get(list, index))) return false;
-  }
-  return true;
-};
-
-/**
- * Whether every entry under one of a record's own enumerable string keys is a validator: the entries `Object.values`
- * reads, each once. No other key is looked at: one the record inherits, one it doesn't enumerate, or a symbol.
- */
-const isPartUnderEveryKey = (record: Readonly<Record<string, unknown>>): boolean => {
-  for (const entry of Object.values(record)) {
-    if (!isPart(entry)) return false;
-  }
-  return true;
-};
-
-/**
- * Whether parts name validators only: every entry of the list or the record their kind holds (`fields`, `items`,
- * `members`, `variants`, `steps`) is a validator. Parts of the other kinds hold one validator or none, which
- * {@link bodyOf} has checked. A kind added to or taken from {@link SchemaParts} fails to compile here until it is
- * covered.
- */
-const namesValidators = (parts: SchemaParts): boolean => {
-  switch (parts.kind) {
-    case 'object': {
-      return isPartUnderEveryKey(parts.fields);
-    }
-    case 'tuple': {
-      return isPartAtEveryIndex(parts.items);
-    }
-    case 'union': {
-      return isPartAtEveryIndex(parts.members);
-    }
-    case 'discriminatedUnion': {
-      return isPartUnderEveryKey(parts.variants);
-    }
-    case 'chain': {
-      return isPartAtEveryIndex(parts.steps);
-    }
-    case 'array':
-    case 'required':
-    case 'optional':
-    case 'emptyAsOptional':
-    case 'wrapper':
-    case 'value': {
-      return true;
-    }
-  }
-};
-
 /**
  * The parts something says, when they are parts of a kind this copy knows, with the body that kind has ({@link bodyOf}):
  * the kind and its members, as read, and nothing else. Undefined otherwise.
@@ -252,40 +257,31 @@ const readParts = (value: unknown): SchemaParts | undefined => {
 };
 
 /**
- * Whether something is parts of a kind this copy knows, with the body that kind has, that name validators only. The
- * entries checked are those of the list or the record {@link readParts} read, so no member is read twice.
- */
-const isParts = (value: unknown): value is SchemaParts => {
-  const said = readParts(value);
-  return said !== undefined && namesValidators(said);
-};
-
-/**
  * The answer a validator gives for the parts {@link bodyOf} read: frozen, with each list in them read by
  * {@link listOf} and each record by {@link recordOf}. `value` is always {@link VALUE}. `false` when a list or a record
  * in them has an entry that is no validator. A kind added to or taken from {@link SchemaParts} fails to compile here
  * until it is covered.
  */
-const answerOf = (parts: SchemaParts): SchemaParts | false => {
+const answerOf = (parts: SchemaParts, remember: boolean): SchemaParts | false => {
   switch (parts.kind) {
     case 'object': {
-      const fields = recordOf(parts.fields);
+      const fields = recordOf(parts.fields, remember);
       return fields && Object.freeze({ kind: parts.kind, fields, strict: parts.strict });
     }
     case 'tuple': {
-      const items = listOf(parts.items);
+      const items = listOf(parts.items, remember);
       return items && Object.freeze({ kind: parts.kind, items });
     }
     case 'union': {
-      const members = listOf(parts.members);
+      const members = listOf(parts.members, remember);
       return members && Object.freeze({ kind: parts.kind, members });
     }
     case 'discriminatedUnion': {
-      const variants = recordOf(parts.variants);
+      const variants = recordOf(parts.variants, remember);
       return variants && Object.freeze({ kind: parts.kind, field: parts.field, variants });
     }
     case 'chain': {
-      const steps = listOf(parts.steps);
+      const steps = listOf(parts.steps, remember);
       return steps && Object.freeze({ kind: parts.kind, steps });
     }
     case 'array':
@@ -305,27 +301,31 @@ const answerOf = (parts: SchemaParts): SchemaParts | false => {
 /**
  * What parts say, read now: the kind and its members ({@link readParts}), then each list and record in them
  * ({@link answerOf}). Undefined when they aren't parts of a kind this copy knows with that kind's body, when a list or
- * a record in them holds something that is no validator, or when reading them throws. It throws nothing.
+ * a record in them holds something that is no validator, or when reading them throws. It throws nothing. With
+ * `remember`, at an ask, the copies it makes of a list or a record are kept for the next ask ({@link listOf}).
  */
-const answerNow = (parts: unknown): SchemaParts | undefined => {
+const answerNow = (parts: unknown, remember: boolean): SchemaParts | undefined => {
   try {
     const said = readParts(parts);
-    return (said && answerOf(said)) || undefined;
+    return (said && answerOf(said, remember)) || undefined;
   } catch {
     return undefined;
   }
 };
 
 /**
- * The answer this copy built at its last ask, which {@link partsOf} takes without checking it again when it is what the
- * validator it asked gave. `partsOf` clears it before it asks and after. A key read some other way, by another copy's
- * `partsOf` or directly, leaves the answer built then here until this copy's next ask, which clears it before it reads.
+ * The answer this copy's getter built at its last ask ({@link markAsked}), which {@link partsOf} takes without reading
+ * it again when it is what the validator it asked gave. It only ever holds an answer this copy built, which is frozen
+ * and was read by the rule, so taking it is right however old it is. `partsOf` clears it after it asks, so nothing is
+ * held between asks; a key read some other way, by another copy's `partsOf` or directly, leaves its answer here until
+ * this copy's next ask.
  */
 let lastAnswer: SchemaParts | undefined;
 
 /**
  * Records what a validator says about itself, on the validator, read as it is built: for a combinator of this package,
- * on the function it has just built, when nothing can change what it says afterwards. That is a validator that checks
+ * on the function it has just built, when nothing can change what it says afterwards. {@link partsOf} reads what it
+ * records again at each ask, as it reads any parts it finds. That is a validator that checks
  * one value, which says {@link VALUE}, and one whose parts hold the validators it was given and no list or record
  * another can change: `required()`, `optional()`, `emptyAsOptional()`, `array()` and `tupleOf()` hold the one validator
  * they run, and a chain holds its own list of steps. A combinator whose list or record its caller holds reads it when
@@ -346,7 +346,8 @@ let lastAnswer: SchemaParts | undefined;
  * @returns The same function
  */
 export const mark = <V extends object>(validator: V, parts: SchemaParts | undefined): V => {
-  const answer = parts === undefined ? undefined : answerNow(parts);
+  // VALUE is this copy's own answer, which reads back as itself
+  const answer = parts === VALUE ? VALUE : answerNow(parts, false);
   return answer === undefined ? validator : Object.defineProperty(validator, PARTS, { value: answer });
 };
 
@@ -364,7 +365,7 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts | undefi
  * @returns The same function
  */
 export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V =>
-  Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = answerNow(parts)) });
+  Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = answerNow(parts, true)) });
 
 /**
  * A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and
@@ -409,13 +410,16 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
 /**
  * What a validator says about itself, or undefined when it says nothing. It reads the parts only when the validator
  * holds them as its own: a function that inherits them, from its prototype or from `Function.prototype`, says nothing.
- * It returns parts of a kind this copy knows, with the body that kind has, that name validators only: parts whose list
- * or record has an entry that is no validator say nothing.
+ * Whatever set them, this copy of the package or another, they are read by one rule, the rule a schema runs by: parts
+ * of a kind this copy knows, with the body that kind has, whose list is read by index and whose record by the keys
+ * `Object.keys` gives, an entry that is `undefined`, `null` or otherwise falsy left out of a record. Parts with any
+ * other entry that is no validator say nothing, and so do parts that throw as they are read, whatever throws.
  *
  * What `object()`, `discriminatedUnion()`, `union()`, `tuple()` and `withParts` say is read as it is asked, from what
- * they were given, so each call returns a new object, and the answer can differ from one call to the next: a field
- * added to the record after the schema was built is said from then on, and a getter in the record runs at each call.
- * Every other validator says what it said when it was built, the same object at each call.
+ * they were given, so the answer can differ from one call to the next: a field added to the record after the schema
+ * was built is said from then on, and a getter in the record runs at each call. Each call returns a new object, frozen,
+ * but for a validator that checks one value, which says the one object {@link VALUE}. A list or a record in the answer
+ * is the one the last call said while what it holds is the same.
  *
  * @example
  * const user = object({ name: required(string()) });
@@ -428,11 +432,15 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  */
 export const partsOf = (validator: unknown): SchemaParts | undefined => {
   if (typeof validator !== 'function' || !Object.hasOwn(validator, PARTS)) return undefined;
-  lastAnswer = undefined;
-  const said: unknown = Reflect.get(validator, PARTS);
+  let said: unknown;
+  try {
+    said = Reflect.get(validator, PARTS);
+  } catch {
+    said = undefined;
+  }
   const built = lastAnswer;
   lastAnswer = undefined;
-  // An answer this copy built as the validator was read is its own, frozen, and was checked as it was built
+  // An answer this copy's getter built as the key was read was read by the rule as it was built
   if (built !== undefined && said === built) return built;
-  return isParts(said) ? said : undefined;
+  return answerNow(said, true);
 };
