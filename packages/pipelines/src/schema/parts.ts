@@ -89,8 +89,9 @@ type Keep = Memo | true;
  * How much {@link partsOf} may still read, for code that walks what a schema says and needs a bound on its work: a
  * schema says what it is made of when it is asked, so it can come to name itself, and a list or a record in it can build
  * new validators each time it is read. Pass the same budget to every call it should bound. Each call spends one for the
- * validator it is given, and one for each entry of a list or a record it reads: each index, and each key `Object.keys`
- * gives, whether its entry is kept, left out as falsy, or ends the read. A call that would spend more than is `left`
+ * validator it is given, one for each index of a list it reads, the one whose entry ends the read included, and one for
+ * each key `Object.keys` gives of a record, every key, before its first entry is read, whether an entry is kept, left
+ * out as falsy, or ends the read. A call that would spend more than is `left`
  * reads no further, sets `left` to 0 and returns undefined, so once it is spent every call says nothing. A record with
  * more keys than are left isn't read at all, so no getter in it runs. What a getter reads during a call, by `partsOf`
  * with the same budget or by reading a validator's key, is spent from it too. `partsOf` writes what is left to `left`,

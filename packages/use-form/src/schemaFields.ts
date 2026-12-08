@@ -37,8 +37,10 @@ type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOpti
 type Leaf = Exclude<Shape, { kind: 'union' | 'discriminatedUnion' }>;
 
 /**
- * The most the walk reads at one key, far above any schema a person writes: one for each validator it asks there, and
- * one for each entry of a list or a record an ask reads, kept or left out ({@link PartsBudget}). The validators it asks
+ * The most the walk reads at one key, far above any schema a person writes: one for each validator it asks there, one
+ * for each index of a list an ask reads, and one for each key of a record an ask reads, every key `Object.keys` gives
+ * ({@link PartsBudget}). A validator built by another copy of the package reads its own list or record by that copy's
+ * code, which the count doesn't reach. The validators it asks
  * there are each one the key is taken below, and each one reached from it without taking a key, from a wrapper to what
  * it wraps, from a chain to its first step, from a union to a member and from a discriminated union to a variant. A
  * union of 900 objects of 99 fields is read whole at one key.
