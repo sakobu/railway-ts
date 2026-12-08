@@ -20,6 +20,7 @@ import {
   type AsyncValidator,
   type InferSchemaType,
   type MaybeAsyncValidator,
+  type PartsBudget,
   type SchemaParts,
   type ValidationError,
   type Validator,
@@ -106,6 +107,11 @@ export const wrappedStaysMaybeAsync: Equal<typeof wrappedMaybe, MaybeAsyncValida
 export const notSync: Validator<unknown, string> = withParts(fetchName, { kind: 'value' });
 // @ts-expect-error no combinator has this kind
 export const badParts: SchemaParts = { kind: 'form' };
+// A budget is in the published declarations, and partsOf takes it after the validator
+const budget: PartsBudget = { left: 100_000 };
+export const saidWithin: SchemaParts | undefined = partsOf(user, budget);
+// @ts-expect-error a budget is an object holding what is left, not a number
+export const badBudget: SchemaParts | undefined = partsOf(user, 100_000);
 
 // isObjectRecord and isPlainObject are in the published declarations, and narrow a value to a record read by key.
 declare const parsed: unknown;

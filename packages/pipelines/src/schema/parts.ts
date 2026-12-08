@@ -86,6 +86,45 @@ type Memo = { list: readonly unknown[] | undefined; record: RecordSaid | undefin
 type Keep = Memo | boolean;
 
 /**
+ * How much {@link partsOf} may still read, for code that walks what a schema says and needs a bound on its work: a
+ * schema says what it is made of when it is asked, so it can come to name itself, and a list or a record in it can build
+ * new validators each time it is read. Pass the same budget to every call it should bound. Each call spends one for the
+ * validator it is given, and one for each entry of a list or a record it reads: each index, and each key `Object.keys`
+ * gives, whether its entry is kept, left out as falsy, or ends the read. A call that would spend more than is `left`
+ * reads no further, sets `left` to 0 and returns undefined, so once it is spent every call says nothing. A record with
+ * more keys than are left isn't read at all, so no getter in it runs. What a getter reads during a call, by `partsOf`
+ * with the same budget or by reading a validator's key, is spent from it too. `partsOf` writes what is left to `left`,
+ * so a budget it can't write, such as a frozen one, lets the `TypeError` out as the call starts.
+ *
+ * @example
+ * // At most 100,000 validators and entries, however the schema reads
+ * const budget: PartsBudget = { left: 100_000 };
+ * const parts = partsOf(schema, budget);
+ */
+export type PartsBudget = { left: number };
+
+/**
+ * Spends `cost` of a budget, or nothing when there is none: whether the read may go on. A budget that can't pay is
+ * spent whole, so no later read goes on either.
+ */
+const spend = (budget: PartsBudget | undefined, cost: number): boolean => {
+  if (budget === undefined) return true;
+  if (budget.left >= cost) {
+    budget.left -= cost;
+    return true;
+  }
+  budget.left = 0;
+  return false;
+};
+
+/**
+ * The budget of the {@link partsOf} call under way, for the getter it runs ({@link markAsked}) to read by. `partsOf`
+ * puts its own here as it reads the key and puts back what was here after, so a call made from a getter in a list
+ * reads by its own budget, and the call around it by its own again.
+ */
+let budgetNow: PartsBudget | undefined;
+
+/**
  * For each list read at an ask of parts found under the key as a value, the frozen copy that ask made of it. A
  * WeakMap, so a copy lives as long as its list does.
  */
@@ -95,14 +134,15 @@ const listsSaid = new WeakMap<object, readonly unknown[]>();
  * A list of validators read as `union` reads it when it runs: the entry at each index from 0 up, each read once, and
  * the length before each. No method of the list is called, so a list with an iterator or an `entries` of its own is
  * read by its indexes. A frozen copy, or `false` when an entry is no validator, a hole included: no index after it is
- * read, and such a list says nothing, however long it is.
+ * read, and such a list says nothing, however long it is. So it is `false` when the budget can't pay for the next
+ * index ({@link PartsBudget}).
  *
  * When every entry read is the one the last ask read at its index, and the list is as long as it was, the copy that
  * ask made is returned: freezing a list costs more than reading it on some engines. Otherwise the copy is a new one,
  * and the entries that matched are taken from the last copy, so no entry is read twice. The copy is kept where `keep`
  * says ({@link Keep}).
  */
-const listOf = <T>(list: readonly T[], keep: Keep): readonly T[] | false => {
+const listOf = <T>(list: readonly T[], keep: Keep, budget: PartsBudget | undefined): readonly T[] | false => {
   let said: unknown;
   if (keep === true) said = listsSaid.get(list);
   else if (keep !== false) said = keep.list;
@@ -111,6 +151,7 @@ const listOf = <T>(list: readonly T[], keep: Keep): readonly T[] | false => {
   let copy: T[] | undefined;
   let index = 0;
   for (; index < list.length; index += 1) {
+    if (!spend(budget, 1)) return false;
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
     const entry = list[index];
     if (!isPart(entry)) return false;
@@ -152,13 +193,18 @@ const recordsSaid = new WeakMap<object, RecordSaid>();
  * A record of validators read as `object()` and `discriminatedUnion()` read it when they run: the keys `Object.keys`
  * gives, each entry read once with the record as its receiver, so a getter runs. An entry they skip, which is one that
  * is `undefined`, `null` or otherwise falsy, is left out. A frozen copy with no prototype ({@link bareRecord}), or
- * `false` when an entry is something else that is no validator.
+ * `false` when an entry is something else that is no validator, or when the budget can't pay for every key
+ * ({@link PartsBudget}), and then no entry is read.
  *
  * When the keys kept and their entries are the ones the last ask read, in the same order, the copy that ask made is
  * returned, as {@link listOf} returns its last copy. They are compared with the entries that ask kept beside its copy,
  * so the copy itself isn't read. The copy is kept where `keep` says ({@link Keep}).
  */
-const recordOf = <T>(record: Readonly<Record<string, T>>, keep: Keep): Readonly<Record<string, T>> | false => {
+const recordOf = <T>(
+  record: Readonly<Record<string, T>>,
+  keep: Keep,
+  budget: PartsBudget | undefined,
+): Readonly<Record<string, T>> | false => {
   let said: RecordSaid | undefined;
   if (keep === true) said = recordsSaid.get(record);
   else if (keep !== false) said = keep.record;
@@ -167,7 +213,9 @@ const recordOf = <T>(record: Readonly<Record<string, T>>, keep: Keep): Readonly<
   // Undefined while every key kept, and its entry, is the last ask's at its place
   let entries: (readonly [string, T])[] | undefined;
   let kept = 0;
-  for (const key of Object.keys(record)) {
+  const keys = Object.keys(record);
+  if (!spend(budget, keys.length)) return false;
+  for (const key of keys) {
     // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives
     const entry = record[key];
     if (!entry) continue;
@@ -281,30 +329,30 @@ const readParts = (value: unknown): SchemaParts | undefined => {
 
 /**
  * The answer a validator gives for the parts {@link bodyOf} read: frozen, with each list in them read by
- * {@link listOf} and each record by {@link recordOf}, their copies kept where `keep` says. `value` is always
+ * {@link listOf} and each record by {@link recordOf}, their copies kept where `keep` says, each entry spent from `budget`. `value` is always
  * {@link VALUE}. `false` when a list or a record in them has an entry that is no validator. A kind added to or taken
  * from {@link SchemaParts} fails to compile here until it is covered.
  */
-const answerOf = (parts: SchemaParts, keep: Keep): SchemaParts | false => {
+const answerOf = (parts: SchemaParts, keep: Keep, budget: PartsBudget | undefined): SchemaParts | false => {
   switch (parts.kind) {
     case 'object': {
-      const fields = recordOf(parts.fields, keep);
+      const fields = recordOf(parts.fields, keep, budget);
       return fields && Object.freeze({ kind: parts.kind, fields, strict: parts.strict });
     }
     case 'tuple': {
-      const items = listOf(parts.items, keep);
+      const items = listOf(parts.items, keep, budget);
       return items && Object.freeze({ kind: parts.kind, items });
     }
     case 'union': {
-      const members = listOf(parts.members, keep);
+      const members = listOf(parts.members, keep, budget);
       return members && Object.freeze({ kind: parts.kind, members });
     }
     case 'discriminatedUnion': {
-      const variants = recordOf(parts.variants, keep);
+      const variants = recordOf(parts.variants, keep, budget);
       return variants && Object.freeze({ kind: parts.kind, field: parts.field, variants });
     }
     case 'chain': {
-      const steps = listOf(parts.steps, keep);
+      const steps = listOf(parts.steps, keep, budget);
       return steps && Object.freeze({ kind: parts.kind, steps });
     }
     case 'array':
@@ -324,13 +372,14 @@ const answerOf = (parts: SchemaParts, keep: Keep): SchemaParts | false => {
 /**
  * What parts say, read now: the kind and its members ({@link readParts}), then each list and record in them
  * ({@link answerOf}). Undefined when they aren't parts of a kind this copy knows with that kind's body, when a list or
- * a record in them holds something that is no validator, or when reading them throws. It throws nothing. The copies it
- * makes of a list or a record are kept where `keep` says ({@link Keep}).
+ * a record in them holds something that is no validator, when `budget` can't pay for reading them
+ * ({@link PartsBudget}), or when reading them throws. It throws nothing. The copies it makes of a list or a record are
+ * kept where `keep` says ({@link Keep}).
  */
-const answerNow = (parts: unknown, keep: Keep): SchemaParts | undefined => {
+const answerNow = (parts: unknown, keep: Keep, budget?: PartsBudget): SchemaParts | undefined => {
   try {
     const said = readParts(parts);
-    return (said && answerOf(said, keep)) || undefined;
+    return (said && answerOf(said, keep, budget)) || undefined;
   } catch {
     return undefined;
   }
@@ -393,7 +442,7 @@ export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V
   // Made at the first ask, so a validator never asked keeps nothing
   let memo: Memo | undefined;
   return Object.defineProperty(validator, PARTS, {
-    get: () => (lastAnswer = answerNow(parts, (memo ??= { list: undefined, record: undefined }))),
+    get: () => (lastAnswer = answerNow(parts, (memo ??= { list: undefined, record: undefined }), budgetNow)),
   });
 };
 
@@ -462,20 +511,25 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * if (parts?.kind === 'object') parts.fields['name']?.('Ada'); // ok('Ada')
  *
  * @param validator - Any validator
+ * @param budget - How much it may read ({@link PartsBudget}), shared with other calls; without one it reads all there is
  * @returns Its parts, or undefined
  */
-export const partsOf = (validator: unknown): SchemaParts | undefined => {
-  if (typeof validator !== 'function') return undefined;
+export const partsOf = (validator: unknown, budget?: PartsBudget): SchemaParts | undefined => {
+  if (!spend(budget, 1) || typeof validator !== 'function') return undefined;
+  const around = budgetNow;
+  budgetNow = budget;
   let said: unknown;
   try {
     if (!Object.hasOwn(validator, PARTS)) return undefined;
     said = Reflect.get(validator, PARTS);
   } catch {
     said = undefined;
+  } finally {
+    budgetNow = around;
   }
   const built = lastAnswer;
   lastAnswer = undefined;
   // An answer this copy's getter built as the key was read was read by the rule as it was built
   if (built !== undefined && said === built) return built;
-  return answerNow(said, true);
+  return answerNow(said, true, budget);
 };

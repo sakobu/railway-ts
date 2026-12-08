@@ -1623,7 +1623,9 @@ A validator built by a combinator says which combinator built it and the validat
 #### `partsOf`
 
 ```typescript
-function partsOf(validator: unknown): SchemaParts | undefined;
+function partsOf(validator: unknown, budget?: PartsBudget): SchemaParts | undefined;
+
+type PartsBudget = { left: number };
 ```
 
 What a validator says about itself, or `undefined` when it says nothing. It reads the parts only when the validator holds them as its own: a function that inherits them, from its prototype or from `Function.prototype`, says nothing.
@@ -1661,6 +1663,13 @@ The `fields` record of an `object` and the `variants` record of a `discriminated
 What a validator says is read when it is asked, by the rule it runs by. A combinator doesn't read the list or the record it is given as it is built: `partsOf` reads it each time it is asked, as the validator reads it each time it runs. So what a validator says is what it would run at that moment: a field added to the record after the schema is built is checked and said, and one replaced is run and said as it is then. Each ask returns a new answer, frozen, but for a validator that checks one value, which says the one frozen `{ kind: 'value' }`. A list or a record in the answer is one an earlier ask said, while what it holds is the same: `partsOf(user).fields` is the same record at each ask until a field of `user` changes. A validator keeps that copy no longer than it lives itself. When its key is read other than by the `partsOf` of the copy of the package that built it, such as by another copy's `partsOf`, the answer it built there, and the list or the record in it, is also held until the `partsOf` of the copy that built it is next called. Parts that `partsOf` finds some other way, such as parts another copy of the package set, keep theirs no longer than the list or the record they hold.
 
 The parts `partsOf` finds are read by this rule whatever set them, this copy of the package or another one in the same program: a falsy entry is left out of a record, a key that is a symbol is dropped, and while looking for them or reading them throws, the validator says nothing. So does a validator that is a revoked Proxy, or a Proxy whose traps throw.
+
+`budget` bounds what a call reads, for code that walks what a schema says (see the end of [`withParts`](#withparts)). Each call spends 1 for the validator it is given, and 1 for each entry of a list or a record it reads: each index, and each key `Object.keys` gives, whether its entry is kept, left out as falsy, or ends the read. A call that would spend more than `left` reads no further, sets `left` to 0 and returns `undefined`, so once a budget is spent every call given it says nothing. A record with more keys than are left isn't read at all, so no getter in it runs. All a budget doesn't bound is one `Object.keys` of a record, and what a getter's own code does. What a getter reads during a call, by `partsOf` with the same budget or by reading a validator's key, is spent from it too; a validator's key read once the call has returned spends nothing. Without a budget, or with a `left` of `Infinity`, `partsOf` reads all there is. It writes what is left to `left`, so a budget it can't write, such as a frozen one, lets the `TypeError` out as the call starts, before anything is read. A validator built by another copy of the package reads its own list or record as that copy's code runs, which no budget of this copy reaches; what this copy reads of the answer it gives is spent.
+
+```typescript
+const budget: PartsBudget = { left: 100_000 };
+partsOf(union([string(), number()]), budget); // budget.left is now 99_997
+```
 
 A record's fields, and a map's variants, are the keys `Object.keys` gives of it, each read once with the record as `this`, so a getter runs then:
 
@@ -1706,7 +1715,7 @@ A combinator of your own built from `chain`, `union` or the like returns a valid
 const slug = (): Validator<unknown, string> => withParts(chain(string(), pattern(/^[a-z-]+$/)), { kind: 'value' });
 ```
 
-What a validator says is read when it is asked, so it can name a validator built after it, and come to name itself: a schema that names itself through a getter, a union whose list was given itself as a member after it was built, or parts given to `withParts` that are changed later. So code that walks everything a schema says needs a bound of its own on how much it reads, such as a path to follow, and a limit at each key of it on how many validators it asks and reads from their lists and records. A depth alone isn't one: a union whose list builds two new unions of itself each time it is read doubles at each level. Nor is a limit on the validators asked alone: each ask reads the whole list or record it says, and a list can build as many new unions as it holds each time it is read. Noting the validators it has met ends the walk only where the same validator comes back, not where a getter builds a new one each time it is read.
+What a validator says is read when it is asked, so it can name a validator built after it, and come to name itself: a schema that names itself through a getter, a union whose list was given itself as a member after it was built, or parts given to `withParts` that are changed later. So code that walks everything a schema says needs a bound on how much it reads. A [`PartsBudget`](#partsof) is one: give the same budget to every `partsOf` call it should bound, such as every call at one key of a path, and once it is spent every call says nothing. A depth alone isn't one: a union whose list builds two new unions of itself each time it is read doubles at each level. Nor is a count of the validators asked: each ask reads the whole list or record, and a list can build as many new unions as it holds each time it is read. Noting the validators it has met ends the walk only where the same validator comes back, not where a getter builds a new one each time it is read.
 
 #### `SchemaParts`
 

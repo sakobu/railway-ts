@@ -2023,3 +2023,212 @@ describe('an ask returns the list or the record the last ask said, while what it
     expect(keysSaid()).toEqual([['a', text]]);
   });
 });
+
+describe('a budget bounds what partsOf reads', () => {
+  const text = S.string();
+  const count = S.number();
+  /** A budget with `left` to spend. */
+  const budget = (left: number): S.PartsBudget => ({ left });
+  /** A list of `size` getters, each giving `text` and counting its reads in `reads.count`. */
+  const gettersList = (size: number, reads: { count: number }): S.Validator<unknown, unknown>[] => {
+    const list: S.Validator<unknown, unknown>[] = [];
+    for (let index = 0; index < size; index += 1) {
+      Object.defineProperty(list, index, {
+        enumerable: true,
+        get: () => {
+          reads.count += 1;
+          return text;
+        },
+      });
+    }
+    return list;
+  };
+
+  test('a call spends one for the validator, and one for each entry of a list or a record it reads', () => {
+    const rows: [string, unknown, number][] = [
+      ['something that is no validator', 'text', 1],
+      ['a validator that checks one value', text, 1],
+      ['required(), whose one validator is no entry', S.required(text), 1],
+      ['a validator that says nothing', S.minLength(1), 1],
+      ['union() of 3', S.union([text, count, text]), 4],
+      ['tuple() of 2', S.tuple([text, count]), 3],
+      ['object() of 2 fields', S.object({ a: text, b: count }), 3],
+      ['discriminatedUnion() of 2 variants', S.discriminatedUnion('k', { a: S.object({}), b: S.object({}) }), 3],
+      ['chain() of 2 steps', S.chain(text, S.minLength(1)), 3],
+    ];
+    for (const [name, validator, cost] of rows) {
+      const given = budget(10);
+      const said = S.partsOf(validator, given);
+      expect([name, given.left, said]).toEqual([name, 10 - cost, S.partsOf(validator)]);
+    }
+  });
+
+  test('an entry read and left out costs as one kept: a falsy entry, and the entry that ends the read', () => {
+    const skipping = budget(10);
+    expect(S.partsOf(S.object({ a: text, b: undefined as never, c: null as never }), skipping)).toEqual({
+      kind: 'object',
+      fields: { a: text },
+      strict: true,
+    });
+    expect(skipping.left).toBe(6);
+
+    const ending = budget(10);
+    expect(S.partsOf(S.union([text, 5 as never, count]), ending)).toBeUndefined();
+    expect(ending.left).toBe(7);
+  });
+
+  test('a read that would spend more than is left stops there, says nothing, sets left to 0, and keeps no part of a copy', () => {
+    const reads = { count: 0 };
+    const members = gettersList(5, reads);
+    const either = S.union(members);
+    const short = budget(4);
+
+    expect(S.partsOf(either, short)).toBeUndefined();
+    expect(short.left).toBe(0);
+    expect(reads.count).toBe(3);
+    expect(S.partsOf(either, budget(6))).toEqual({ kind: 'union', members: [text, text, text, text, text] });
+  });
+
+  test('a record with more keys than are left is not read: no getter in it runs', () => {
+    const reads = { count: 0 };
+    const fields: Record<string, S.Validator<unknown, unknown>> = {};
+    for (const key of ['a', 'b', 'c']) {
+      Object.defineProperty(fields, key, {
+        enumerable: true,
+        get: () => {
+          reads.count += 1;
+          return text;
+        },
+      });
+    }
+    const short = budget(3);
+
+    expect(S.partsOf(S.object(fields), short)).toBeUndefined();
+    expect(short.left).toBe(0);
+    expect(reads.count).toBe(0);
+  });
+
+  test.each([0, -1, Number.NaN])('a call with %p left reads nothing, and says nothing', (left) => {
+    const reads = { count: 0 };
+    const given = budget(left);
+
+    expect(S.partsOf(S.union(gettersList(2, reads)), given)).toBeUndefined();
+    expect(S.partsOf(text, given)).toBeUndefined();
+    expect(reads.count).toBe(0);
+    expect(given.left).toBe(0);
+  });
+
+  test('the copy an earlier ask kept still costs what the ask reads to compare', () => {
+    const either = S.union([text, count]);
+    const first = budget(10);
+    const said = S.partsOf(either, first);
+    const again = budget(10);
+
+    expect(S.partsOf(either, again)).toEqual(said);
+    expect([first.left, again.left]).toEqual([7, 7]);
+  });
+
+  test('one budget is spent across the calls that share it', () => {
+    const shared = budget(7);
+
+    expect(S.partsOf(S.union([text, count]), shared)).toBeDefined();
+    expect(S.partsOf(S.tuple([text, count]), shared)).toBeDefined();
+    expect(shared.left).toBe(1);
+    expect(S.partsOf(S.union([text]), shared)).toBeUndefined();
+    expect(shared.left).toBe(0);
+  });
+
+  test('parts found under the key as a value are counted as they are read', () => {
+    const byHand = Object.defineProperty((input: unknown) => input, PARTS, {
+      value: { kind: 'union', members: [text, count, text] },
+    });
+    const given = budget(10);
+
+    expect(S.partsOf(byHand, given)).toEqual({ kind: 'union', members: [text, count, text] });
+    expect(given.left).toBe(6);
+  });
+
+  test('a partsOf called from a getter in a list reads with its own budget, and the outer call keeps its own', () => {
+    const inner = budget(100);
+    const members: S.Validator<unknown, unknown>[] = [text];
+    Object.defineProperty(members, 1, {
+      enumerable: true,
+      get: () => {
+        S.partsOf(S.union([text, count, text]), inner);
+        S.partsOf(S.union([text, count, text]));
+        return count;
+      },
+    });
+    const outer = budget(10);
+
+    expect(S.partsOf(S.union(members), outer)).toEqual({ kind: 'union', members: [text, count] });
+    expect([outer.left, inner.left]).toEqual([7, 96]);
+  });
+
+  test("a validator's key read directly spends the budget of the call under way, after a call the getter made too, and none once the call has returned", () => {
+    const nested = S.union([text, count, text]);
+    const members: S.Validator<unknown, unknown>[] = [text];
+    Object.defineProperty(members, 1, {
+      enumerable: true,
+      get: () => {
+        S.partsOf(S.union([text]));
+        Reflect.get(nested, PARTS);
+        return count;
+      },
+    });
+    const given = budget(10);
+
+    // The call, 1; its list, 2; the list of the union whose key the getter reads, 3. The call the getter makes first,
+    // with no budget, spends none of it
+    expect(S.partsOf(S.union(members), given)).toEqual({ kind: 'union', members: [text, count] });
+    expect(given.left).toBe(4);
+    expect(Reflect.get(nested, PARTS)).toEqual({ kind: 'union', members: [text, count, text] });
+    expect(given.left).toBe(4);
+  });
+
+  test('a call made from a getter with the budget its caller reads with spends from it, so together they read no more than was left', () => {
+    const nested = S.union([text, count, text]);
+    /** A union whose second member is a getter that asks `nested` on `shared`. */
+    const sharing = (shared: S.PartsBudget) => {
+      const members: S.Validator<unknown, unknown>[] = [text];
+      Object.defineProperty(members, 1, {
+        enumerable: true,
+        get: () => {
+          S.partsOf(nested, shared);
+          return count;
+        },
+      });
+      members.push(text);
+      return S.union(members);
+    };
+
+    // The call, 1; its list, 3; the call from the getter, 1, and its list, 3
+    const enough = budget(8);
+    expect(S.partsOf(sharing(enough), enough)).toEqual({ kind: 'union', members: [text, count, text] });
+    expect(enough.left).toBe(0);
+    const short = budget(7);
+    expect(S.partsOf(sharing(short), short)).toBeUndefined();
+    expect(short.left).toBe(0);
+  });
+
+  test('a budget partsOf cannot write lets the TypeError out as the call starts, before anything is read', () => {
+    const reads = { count: 0 };
+    const frozen = Object.freeze(budget(10));
+
+    expect(() => S.partsOf(S.union(gettersList(2, reads)), frozen)).toThrow(TypeError);
+    expect(reads.count).toBe(0);
+    expect(frozen.left).toBe(10);
+  });
+
+  test.each<[string, S.PartsBudget | undefined]>([
+    ['no budget', undefined],
+    ['a budget of Infinity', { left: Number.POSITIVE_INFINITY }],
+  ])('with %s, partsOf reads every entry, however many', (_, given) => {
+    const reads = { count: 0 };
+
+    const said = S.partsOf(S.union(gettersList(200_000, reads)), given);
+    expect(said?.kind === 'union' ? said.members.length : 0).toBe(200_000);
+    expect(reads.count).toBe(200_000);
+    expect(given?.left).toBe(given === undefined ? undefined : Number.POSITIVE_INFINITY);
+  });
+});
