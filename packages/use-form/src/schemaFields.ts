@@ -33,27 +33,15 @@ export type SchemaFields = {
  */
 type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' | 'chain' }>;
 
-/**
- * The most steps the walk takes in a row without taking a key, far above any real nesting: from a wrapper to what it
- * wraps, from a chain to its first step, from a union to a member, and from a discriminated union to a variant.
- */
-const MOST_STEPS = 100;
+/** A shape the walk takes the key below at once: any but a union and a discriminated union, whose members it takes. */
+type Leaf = Exclude<Shape, { kind: 'union' | 'discriminatedUnion' }>;
 
-/** Whether parts say what a value is made of ({@link Shape}), and don't lead to another validator. */
-const isShape = (parts: SchemaParts): parts is Shape => {
-  switch (parts.kind) {
-    case 'required':
-    case 'optional':
-    case 'emptyAsOptional':
-    case 'wrapper':
-    case 'chain': {
-      return false;
-    }
-    default: {
-      return true;
-    }
-  }
-};
+/**
+ * The most validators the walk asks at one key, far above any real schema: each one the key is taken below, and each
+ * one reached from it without taking a key, from a wrapper to what it wraps, from a chain to its first step, from a
+ * union to a member and from a discriminated union to a variant.
+ */
+const MOST_ASKS = 10_000;
 
 /**
  * What a validator holds, as the form reads it to create a parent a write needs: a list, an object, `none` when
@@ -85,12 +73,13 @@ type Walk = {
   /** Whether it stops at the first field it finds where the keys end, for a caller that needs no more. */
   readonly firstField: boolean;
   /**
-   * For each depth, the validators met there and what each holds. A validator met again at a depth is walked once: met
-   * again, it would find the fields it found and meet the parts it met, which add nothing to an answer, so the walk
-   * takes what it holds from here. So nested unions whose members are one validator are walked once each, not twice
-   * per union, and the walk is linear in the schema's size.
+   * For each depth, the validators met there and what each holds. A validator met again at a depth isn't walked again:
+   * the walk takes what it held when it was walked. So nested unions whose members are one validator are walked once
+   * each, not twice per union, and the walk is linear in the schema's size.
    */
   readonly met: Map<unknown, Holds>[];
+  /** For each depth, how many validators the walk asked there: at most {@link MOST_ASKS}. */
+  readonly asked: number[];
   /**
    * For each depth, what the validators the keys lead to there agree they hold. Below a union, every member that has a
    * field there counts, whatever it says of the keys after it, and a member that has none is left out.
@@ -120,44 +109,123 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
     walk.found = true;
     return;
   }
-  walk.held[depth] = agree(walk.held[depth] ?? 'none', take(validator, key, depth, walk, 0));
+  walk.held[depth] = agree(walk.held[depth] ?? 'none', take(validator, key, depth, walk));
+};
+
+/** What a validator at `depth` says it is made of, while the walk has asks left there; past them, nothing. */
+const ask = (validator: unknown, depth: number, walk: Walk): SchemaParts | undefined => {
+  const asked = walk.asked[depth] ?? 0;
+  if (asked === MOST_ASKS) return undefined;
+  walk.asked[depth] = asked + 1;
+  return partsOf(validator);
 };
 
 /**
- * Takes `key` below a validator at `depth`, once per validator and depth (`met`), and returns what the validator holds.
- * `inARow` is how many steps the walk took to reach it since it last took a key. Required(), optional(),
- * emptyAsOptional() and a wrapper of your own are what they wrap, and a chain what its first step is.
+ * What a validator at `depth` is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what
+ * they wrap, and a chain what its first step is.
+ */
+const shapeAt = (validator: unknown, depth: number, walk: Walk): Shape | undefined => {
+  let parts = ask(validator, depth, walk);
+  for (;;) {
+    if (parts === undefined) return undefined;
+    switch (parts.kind) {
+      case 'required':
+      case 'optional':
+      case 'emptyAsOptional':
+      case 'wrapper': {
+        parts = ask(parts.inner, depth, walk);
+        break;
+      }
+      case 'chain': {
+        parts = ask(parts.steps[0], depth, walk);
+        break;
+      }
+      default: {
+        return parts;
+      }
+    }
+  }
+};
+
+/** The validators met at `depth`, and what each holds. */
+const metAt = (depth: number, walk: Walk): Map<unknown, Holds> => (walk.met[depth] ??= new Map<unknown, Holds>());
+
+/**
+ * A union or a discriminated union the walk is in, at one depth: it takes the key below its members, or its variants,
+ * one at a time.
+ */
+type Open = {
+  readonly validator: unknown;
+  readonly members: readonly unknown[];
+  /** Whether it holds what its members agree on, as a union does, or an object whatever they hold. */
+  readonly agrees: boolean;
+  /** The index of the member it takes next. */
+  next: number;
+  /** What it holds, from the members taken so far. */
+  held: Holds;
+};
+
+/**
+ * Meets a validator at `depth`, and returns what it holds so far. A union or a discriminated union is opened, to take
+ * the key below its members in turn, and holds nothing yet; the key is taken below any other at once ({@link takeBelow}).
+ * The validator is marked as met before it is walked, so one met again inside its own walk isn't walked again.
+ */
+const meet = (validator: unknown, key: string, depth: number, walk: Walk, open: Open[]): Holds => {
+  const met = metAt(depth, walk);
+  met.set(validator, 'none');
+  const shape = shapeAt(validator, depth, walk);
+  if (shape?.kind === 'union') {
+    open.push({ validator, members: shape.members, agrees: true, next: 0, held: 'none' });
+    return 'none';
+  }
+  if (shape?.kind === 'discriminatedUnion') {
+    // Its variants are walked, so a field below one is found and the parents below them count, but what each one
+    // holds is dropped: the union holds an object whatever its variants say, since it picks one by a field of the
+    // object it is given
+    open.push({ validator, members: Object.values(shape.variants), agrees: false, next: 0, held: 'object' });
+    return 'none';
+  }
+  const held = takeBelow(shape, key, depth, walk);
+  met.set(validator, held);
+  return held;
+};
+
+/**
+ * Takes `key` below a validator at `depth`, and returns what it holds, as {@link meet} and {@link takeBelow} say. A union
+ * holds what its members agree on ({@link agree}), so `union([object(…), nullable()])` holds an object, and a
+ * discriminated union holds an object. Each validator is walked once per depth (`met`).
+ *
+ * The steps that take no key, from a wrapper to what it wraps, from a chain to its first step, from a union to a member
+ * and from a discriminated union to a variant, are taken on a list the walk keeps, `open`, not on the call stack, so no
+ * nesting of them runs the stack out. Each member is taken in turn, until the walk has its answer ({@link isDone}).
  *
  * A schema says what it is made of when it is asked, so what it names can come to name it after it is built: a field
  * added to its record, a member pushed onto its list, a getter in its list or record that builds a new schema each time
  * it is read, or parts given to withParts that are changed later. The walk ends through an object or a list, since it
- * takes one key for each. Every other step takes no key: to what a wrapper wraps, to a chain's first step, to a
- * union's member and to a discriminated union's variant. It takes at most {@link MOST_STEPS} of those in a row, and
- * past them the part says nothing.
- *
- * A validator is marked as met before it is walked, so one met again inside its own walk, at the same depth, isn't
- * walked again: a union that is one of its own members, or a discriminated union whose variant, written as a getter,
- * gives the union itself, ends there, without counting its way to the bound.
+ * takes one key for each, and through a validator met again at the same depth. At each depth it asks at most
+ * {@link MOST_ASKS} validators ({@link ask}), so it ends for every other schema too, and past them a part says nothing.
  */
-const take = (validator: unknown, key: string, depth: number, walk: Walk, inARow: number): Holds => {
-  if (inARow > MOST_STEPS) {
-    silentAt(depth, walk);
-    return 'unknown';
+const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
+  const met = metAt(depth, walk);
+  const open: Open[] = [];
+  let at = validator;
+  for (;;) {
+    let held = met.get(at) ?? meet(at, key, depth, walk, open);
+    // What `at` holds counts toward the union it is a member of. A union whose members are all taken, or whose walk has
+    // its answer, is closed, and what it holds counts toward the one it is a member of in turn
+    let top = open.at(-1);
+    while (top !== undefined) {
+      if (top.agrees) top.held = agree(top.held, held);
+      if (top.next < top.members.length && !isDone(walk)) break;
+      open.pop();
+      met.set(top.validator, top.held);
+      held = top.held;
+      top = open.at(-1);
+    }
+    if (top === undefined) return held;
+    at = top.members[top.next];
+    top.next += 1;
   }
-  const met = (walk.met[depth] ??= new Map<unknown, Holds>());
-  const known = met.get(validator);
-  if (known !== undefined) return known;
-  met.set(validator, 'none');
-  // Through wrappers and chains, each a step, to the parts that say what the value is made of
-  let steps = inARow;
-  let parts = partsOf(validator);
-  while (parts !== undefined && !isShape(parts)) {
-    steps += 1;
-    parts = steps > MOST_STEPS ? undefined : partsOf(parts.kind === 'chain' ? parts.steps[0] : parts.inner);
-  }
-  const held = takeBelow(parts, key, depth, walk, steps);
-  met.set(validator, held);
-  return held;
 };
 
 /** Marks a part that doesn't say what is below it at `depth`. */
@@ -166,12 +234,11 @@ const silentAt = (depth: number, walk: Walk): void => {
 };
 
 /**
- * Takes `key` below what a validator at `depth` is made of, and returns what it holds: a list for `array()`, `tupleOf()`
- * and `tuple()`, an object for `object()` and `discriminatedUnion()`, `none` for a validator that checks one value,
- * whatever the key. A union holds what its members agree on ({@link agree}), so `union([object(…), nullable()])` holds
- * an object. `inARow` is how many steps the walk took to reach the shape since it last took a key ({@link take}).
+ * Takes `key` below what a validator at `depth` is made of, other than a union or a discriminated union, and returns
+ * what it holds: a list for `array()`, `tupleOf()` and `tuple()`, an object for `object()`, `none` for a validator that
+ * checks one value, whatever the key, and `unknown` for one that says nothing.
  */
-const takeBelow = (shape: Shape | undefined, key: string, depth: number, walk: Walk, inARow: number): Holds => {
+const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Walk): Holds => {
   if (shape === undefined) {
     silentAt(depth, walk);
     return 'unknown';
@@ -196,25 +263,6 @@ const takeBelow = (shape: Shape | undefined, key: string, depth: number, walk: W
       if (item !== undefined) reach(item, depth + 1, walk);
       return 'list';
     }
-    case 'union': {
-      // Each member is walked in turn, at the union's depth, until the walk has its answer
-      let held: Holds = 'none';
-      for (const member of shape.members) {
-        if (isDone(walk)) break;
-        held = agree(held, take(member, key, depth, walk, inARow + 1));
-      }
-      return held;
-    }
-    case 'discriminatedUnion': {
-      // Its variants are walked, so a field below one is found and the parents below them count, but what each one
-      // holds is dropped: the union holds an object whatever its variants say, since it picks one by a field of the
-      // object it is given
-      for (const variant of Object.values(shape.variants)) {
-        if (isDone(walk)) break;
-        take(variant, key, depth, walk, inARow + 1);
-      }
-      return 'object';
-    }
     case 'value': {
       // A validator that checks one value has nothing below it
       return 'none';
@@ -228,7 +276,7 @@ const takeBelow = (shape: Shape | undefined, key: string, depth: number, walk: W
  * @param firstField - Whether it stops at the first field it finds where the keys end
  */
 const walkFrom = (schema: unknown, keys: readonly string[], firstField: boolean): Walk => {
-  const walk: Walk = { keys, firstField, met: [], held: [], silentFrom: keys.length, found: false };
+  const walk: Walk = { keys, firstField, met: [], asked: [], held: [], silentFrom: keys.length, found: false };
   reach(schema, 0, walk);
   return walk;
 };

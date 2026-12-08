@@ -605,6 +605,20 @@ describe('what a schema says a value is', () => {
       expect(holds(unions, ['nested'])).toBe('object');
       expect(holds(unions, ['nestedSilent'])).toBeUndefined();
     });
+
+    test('a discriminated union is an object, whatever its variants agree on', () => {
+      const variant = S.union([S.object({ kind: S.required(S.literal('a')) }), own]);
+      const tagged = S.discriminatedUnion('kind', { a: variant as never });
+
+      expect(holds(schemaFieldsOf(S.object({ tagged })), ['tagged'])).toBe('object');
+    });
+
+    test('a union met again at the same depth says what it said when it was walked, though a discriminated union above it dropped that', () => {
+      const variant = S.union([S.object({ kind: S.required(S.literal('a')) }), own]);
+      const tagged = S.discriminatedUnion('kind', { a: variant as never });
+
+      expect(holds(schemaFieldsOf(S.object({ either: S.union([tagged, variant]) })), ['either'])).toBeUndefined();
+    });
   });
 
   describe('below a union, the members with a field there say what it is', () => {
@@ -1262,40 +1276,51 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(schemaFieldsOf(S.withParts(text, parts)), 'name')).toBe('unknown');
   });
 
-  /** `pairs` pairs of steps that take no key around `schema`: an optional, then a chain whose first step it is. */
-  const wrappedIn = (schema: Check, pairs: number): Check =>
-    nest(schema, pairs, (inner) =>
-      S.chain(
-        S.optional(inner),
-        S.refine(() => true),
-      ),
-    );
+  /** The most validators the walk asks at one key, as the form documents it. */
+  const MOST_ASKS = 10_000;
 
-  test('steps that take no key are followed 100 in a row, and no more: wrappers and chains', () => {
+  /** `count` validators that each check one value, none of them the same. */
+  const values = (count: number): Check[] => Array.from({ length: count }, () => S.string());
+
+  test('at one key the walk asks at most 10,000 validators, and past them what is left there says nothing', () => {
     const named = S.object({ name: text });
+    // The union, the members before the object, and the object
+    const wide = (before: number) => S.union([...values(before), named]);
 
-    expect(knows(schemaFieldsOf(wrappedIn(named, 50)), 'name')).toBe('field');
-    expect(knows(schemaFieldsOf(S.optional(wrappedIn(named, 50))), 'name')).toBe('unknown');
+    expect(knows(schemaFieldsOf(wide(MOST_ASKS - 2)), 'name')).toBe('field');
+    expect(knows(schemaFieldsOf(wide(MOST_ASKS - 1)), 'name')).toBe('unknown');
   });
 
-  test("a union's member and a discriminated union's variant are steps that take no key, counted with wrappers and chains", () => {
-    const named = S.object({ kind: S.literal('a'), name: text });
-    // One step into the union or to the variant, one optional, and 49 pairs: 100 steps
-    const below = (extra: number) => nest(S.optional(wrappedIn(named, 49)), extra, (inner) => S.optional(inner));
+  test.each<[string, (inner: Check) => Check]>([
+    ['optional()', (inner) => S.optional(inner)],
+    [
+      'chain()',
+      (inner) =>
+        S.chain(
+          inner,
+          S.refine(() => true),
+        ),
+    ],
+    ['union()', (inner) => S.union([inner])],
+    ['discriminatedUnion()', (inner) => S.discriminatedUnion('kind', { a: inner as never })],
+  ])(
+    '%s nested in a row: each is one ask, and no nesting runs the stack out, so 10,000 asks say the field and one more says nothing',
+    (_, make) => {
+      const named = S.object({ kind: S.literal('a'), name: text });
 
-    expect(knows(schemaFieldsOf(S.union([below(0)])), 'name')).toBe('field');
-    expect(knows(schemaFieldsOf(S.union([below(1)])), 'name')).toBe('unknown');
-    expect(knows(schemaFieldsOf(S.discriminatedUnion('kind', { a: below(0) as never })), 'name')).toBe('field');
-    expect(knows(schemaFieldsOf(S.discriminatedUnion('kind', { a: below(1) as never })), 'name')).toBe('unknown');
+      expect(knows(schemaFieldsOf(nest(named, MOST_ASKS - 1, make)), 'name')).toBe('field');
+      expect(knows(schemaFieldsOf(nest(named, MOST_ASKS, make)), 'name')).toBe('unknown');
+    },
+  );
+
+  test('a key taken starts the count again: 10,000 asks at one key, and 10,000 at the next, say the field', () => {
+    const inner = S.union([...values(MOST_ASKS - 2), S.object({ name: text })]);
+    const outer = S.union([...values(MOST_ASKS - 2), S.object({ inner })]);
+
+    expect(knows(schemaFieldsOf(outer), 'inner.name')).toBe('field');
   });
 
-  test('the 100 are counted in a row: an object between two rows of 100 starts the count again', () => {
-    const schema = wrappedIn(S.object({ inner: wrappedIn(S.object({ name: text }), 50) }), 50);
-
-    expect(knows(schemaFieldsOf(schema), 'inner.name')).toBe('field');
-  });
-
-  test('a union whose list builds a new union of itself each time it is read: the walk ends, and says nothing past 100 steps', () => {
+  test('a union whose list builds a new union of itself each time it is read: the walk ends, and says nothing past 10,000 asks', () => {
     let reads = 0;
     const members: Check[] = [S.object({ a: text })];
     Object.defineProperty(members, 1, {
@@ -1307,7 +1332,36 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     });
 
     expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
-    // The union asked first, and one for each of the 100 steps
-    expect(reads).toBe(101);
+    // The object is asked once, and each union asked reads the list once: 9,999 unions in 10,000 asks
+    expect(reads).toBe(MOST_ASKS - 1);
+  });
+
+  test('a union whose list builds two new unions of itself each time it is read: the walk ends after 10,000 asks', () => {
+    let reads = 0;
+    const members: Check[] = [];
+    for (const index of [0, 1]) {
+      Object.defineProperty(members, index, {
+        enumerable: true,
+        get: () => {
+          reads += 1;
+          return S.union(members);
+        },
+      });
+    }
+
+    expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
+    // Each union asked reads its two members
+    expect(reads).toBe(2 * MOST_ASKS);
+  });
+
+  test('what a union says does not depend on the order of its members, however deep one is below another', () => {
+    const named = S.optional(S.object({ name: text }));
+    const deep = nest(S.union([named]), 98, (inner) => S.optional(inner));
+
+    for (const schema of [S.union([deep, named]), S.union([named, deep])]) {
+      expect(schemaFieldsOf(schema).knowsKeys(['name'])).toBe('field');
+      expect(knows(schemaFieldsOf(schema), 'name')).toBe('field');
+      expect(knows(schemaFieldsOf(schema), 'nmae')).toBe('none');
+    }
   });
 });
