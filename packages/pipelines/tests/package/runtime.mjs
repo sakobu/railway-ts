@@ -227,4 +227,37 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
   );
 }
 
+// What a validator's key read directly built is held until this copy's next call, and no longer: a call that returns
+// as it starts lets it go, and so does a call whose parts, found under the key as a value, hold a getter that reads a
+// key directly
+{
+  const PARTS = Symbol.for('@railway-ts/pipelines/parts');
+  const readDirectly = () => new WeakRef(Reflect.get(schema.union([schema.string(), schema.number()]), PARTS));
+  const calls = [
+    ['a call whose budget is spent', () => schema.partsOf(schema.string(), { left: 0 })],
+    ['a call given no function', () => schema.partsOf(5)],
+    ['a call to a function that says nothing', () => schema.partsOf(() => {})],
+  ];
+  for (const [call, ends] of calls) {
+    const directly = readDirectly();
+    ends();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    collect();
+    assert.equal(directly.deref(), undefined, `${call} holds what a key read directly built`);
+  }
+  let directly;
+  const members = [schema.string()];
+  Object.defineProperty(members, 1, {
+    enumerable: true,
+    get: () => {
+      directly = readDirectly();
+      return schema.number();
+    },
+  });
+  schema.partsOf(Object.defineProperty((input) => input, PARTS, { value: { kind: 'union', members } }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  collect();
+  assert.equal(directly.deref(), undefined, 'parts under the key as a value hold what a key read directly built');
+}
+
 console.log('package runtime checks passed');

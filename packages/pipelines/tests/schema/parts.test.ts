@@ -2209,6 +2209,32 @@ describe('a budget bounds what partsOf reads', () => {
     expect(given.left).toBe(4);
   });
 
+  test.each<[string, (members: S.Validator<unknown, unknown>[]) => unknown]>([
+    ['union()', (members) => S.union(members)],
+    [
+      'parts found under the key as a value',
+      (members) => Object.defineProperty((input: unknown) => input, PARTS, { value: { kind: 'union', members } }),
+    ],
+  ])(
+    "a validator's key read directly from a getter in the list of %s spends the budget of the call under way",
+    (_, asked) => {
+      const nested = S.union([text, count, text]);
+      const members: S.Validator<unknown, unknown>[] = [text];
+      Object.defineProperty(members, 1, {
+        enumerable: true,
+        get: () => {
+          Reflect.get(nested, PARTS);
+          return count;
+        },
+      });
+      const given = budget(10);
+
+      // The call, 1; its list, 2; the list of the union whose key the getter reads, 3
+      expect(S.partsOf(asked(members), given)).toEqual({ kind: 'union', members: [text, count] });
+      expect(given.left).toBe(4);
+    },
+  );
+
   test('a call made from a getter with the budget its caller reads with spends from it, so together they read no more than was left', () => {
     const nested = S.union([text, count, text]);
     /** A union whose second member is a getter that asks `nested` on `shared`. */

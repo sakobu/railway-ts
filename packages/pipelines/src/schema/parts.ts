@@ -119,8 +119,9 @@ const spend = (budget: PartsBudget | undefined, cost: number): boolean => {
 
 /**
  * The budget of the {@link partsOf} call under way, for the getter it runs ({@link markAsked}) to read by. `partsOf`
- * puts its own here as it reads the key and puts back what was here after, so a call made from a getter in a list
- * reads by its own budget, and the call around it by its own again.
+ * puts its own here for the whole call, as it reads the key and the parts it finds there, and puts back what was
+ * here as the call ends, so a call made from a getter in a list reads by its own budget, and the call around it by its
+ * own again.
  */
 let budgetNow: PartsBudget | undefined;
 
@@ -404,9 +405,9 @@ const answerNow = (parts: unknown, keep: Keep, budget?: PartsBudget): SchemaPart
 /**
  * The answer this copy's getter built at its last ask ({@link markAsked}), which {@link partsOf} takes without reading
  * it again when it is what the validator it asked gave. It only ever holds an answer this copy built, which is frozen
- * and was read by the rule, so taking it is right however old it is. `partsOf` clears it after it asks, so nothing is
- * held between asks; a key read some other way, by another copy's `partsOf` or directly, leaves its answer here until
- * this copy's next ask.
+ * and was read by the rule, so taking it is right however old it is. `partsOf` clears it as each call ends, whatever the
+ * call says, so nothing is held between calls; a key read some other way, by another copy's `partsOf` or directly,
+ * leaves its answer here until this copy's next call ends.
  */
 let lastAnswer: SchemaParts | undefined;
 
@@ -510,6 +511,24 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
 }
 
 /**
+ * What {@link partsOf} says of a function, once the budget has paid for the call: its parts, read as the rule reads them,
+ * with {@link budgetNow} the call's budget throughout.
+ */
+const asked = (validator: object, budget: PartsBudget | undefined): SchemaParts | undefined => {
+  let said: unknown;
+  try {
+    if (!Object.hasOwn(validator, PARTS)) return undefined;
+    said = Reflect.get(validator, PARTS);
+  } catch {
+    return undefined;
+  }
+  const built = lastAnswer;
+  // An answer this copy's getter built as the key was read was read by the rule as it was built
+  if (built !== undefined && said === built) return built;
+  return answerNow(said, true, budget);
+};
+
+/**
  * What a validator says about itself, or undefined when it says nothing. It reads the parts only when the validator
  * holds them as its own: a function that inherits them, from its prototype or from `Function.prototype`, says nothing.
  * Whatever set them, this copy of the package or another, they are read by one rule, the rule a schema runs by: parts
@@ -538,21 +557,12 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * @returns Its parts, or undefined
  */
 export const partsOf = (validator: unknown, budget?: PartsBudget): SchemaParts | undefined => {
-  if (!spend(budget, 1) || typeof validator !== 'function') return undefined;
   const around = budgetNow;
   budgetNow = budget;
-  let said: unknown;
   try {
-    if (!Object.hasOwn(validator, PARTS)) return undefined;
-    said = Reflect.get(validator, PARTS);
-  } catch {
-    said = undefined;
+    return spend(budget, 1) && typeof validator === 'function' ? asked(validator, budget) : undefined;
   } finally {
     budgetNow = around;
+    lastAnswer = undefined;
   }
-  const built = lastAnswer;
-  lastAnswer = undefined;
-  // An answer this copy's getter built as the key was read was read by the rule as it was built
-  if (built !== undefined && said === built) return built;
-  return answerNow(said, true, budget);
 };
