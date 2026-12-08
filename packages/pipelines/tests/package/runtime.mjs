@@ -40,7 +40,7 @@ for (const file of jsFiles) {
 // This is checked here and not in `bun test`: a validator comes to have a name by being assigned to a `const`, and
 // Bun's transpiler inlines a `const` that is used once where it can, so the name goes with it.
 // It is `name` that is read, which is what a log or a snapshot of a schema shows. What a stack trace calls a
-// validator's frame is the engine's own guess from where the function is written, `mark.kind` or `markSkipping.kind`
+// validator's frame is the engine's own guess from where the function is written, `mark.kind` or `markAsked.kind`
 // under V8 for a combinator, and is not checked.
 const text = () => schema.string();
 const holdsLater = () => Promise.resolve(true);
