@@ -1034,7 +1034,7 @@ describe('what a write asks: the field the keys lead to, and each parent on the 
   });
 });
 
-describe('a field or a variant that is a getter is asked when the form asks', () => {
+describe('a field or a variant that is a getter is read each time the form asks of its object, as it is when the schema runs', () => {
   type Node = { value: string; children: Node[] };
   type Tree = { kind: 'leaf'; value: string } | { kind: 'branch'; children: Tree[] };
   type Comment = { body: string; replies?: Comment[] | undefined };
@@ -1065,7 +1065,7 @@ describe('a field or a variant that is a getter is asked when the form asks', ()
     ]);
   });
 
-  test('a getter that gives a schema assigned later: nothing is said below it until then, and everything after', () => {
+  test('a getter that gives a schema assigned later: no field until then, as the schema runs without it, and that schema after', () => {
     const later: { address?: typeof city } = {};
     const user = S.object({
       name: S.required(S.string()),
@@ -1076,19 +1076,19 @@ describe('a field or a variant that is a getter is asked when the form asks', ()
     });
     const fields = schemaFieldsOf(user);
 
-    expect(knows(fields, 'address')).toBe('field');
-    expect(knows(fields, 'address.city')).toBe('unknown');
-    expect(holds(fields, ['address'])).toBeUndefined();
+    expect(knows(fields, 'address')).toBe('none');
+    expect(knows(fields, 'address.city')).toBe('none');
     expect(knows(fields, 'nmae')).toBe('none');
 
     later.address = city;
 
+    expect(knows(fields, 'address')).toBe('field');
     expect(knows(fields, 'address.city')).toBe('field');
     expect(knows(fields, 'address.cty')).toBe('none');
     expect(holds(fields, ['address'])).toBe('object');
   });
 
-  test('a getter that throws when the form asks: nothing is said below it, and nothing is thrown', () => {
+  test('a getter that throws when the form asks: nothing is said of its object, which can’t run either, and nothing is thrown', () => {
     const user = S.object({
       name: S.required(S.string()),
       get address(): typeof city {
@@ -1097,12 +1097,13 @@ describe('a field or a variant that is a getter is asked when the form asks', ()
     });
     const fields = schemaFieldsOf(user);
 
-    expect(knows(fields, 'address')).toBe('field');
+    expect(() => user({ name: 'Ada' })).toThrow('boom');
+    expect(knows(fields, 'name')).toBe('unknown');
     expect(knows(fields, 'address.city')).toBe('unknown');
-    expect(knows(fields, 'nmae')).toBe('none');
+    expect(knows(fields, 'nmae')).toBe('unknown');
   });
 
-  test('a getter is read only when the form asks below its key, once each time', () => {
+  test('a getter is read once each time the form asks of its object, whichever key the write goes through', () => {
     let reads = 0;
     const user = S.object({
       name: S.required(S.string()),
@@ -1115,13 +1116,11 @@ describe('a field or a variant that is a getter is asked when the form asks', ()
     expect(reads).toBe(0);
 
     expect(knows(fields, 'name')).toBe('field');
-    expect(knows(fields, 'address')).toBe('field');
-    expect(reads).toBe(0);
-
-    expect(knows(fields, 'address.city')).toBe('field');
     expect(reads).toBe(1);
-    expect(knows(fields, 'address.cty')).toBe('none');
+    expect(knows(fields, 'address.city')).toBe('field');
     expect(reads).toBe(2);
+    expect(knows(fields, 'address.cty')).toBe('none');
+    expect(reads).toBe(3);
   });
 
   test('a record whose keys are all getters, as a bundler makes of a namespace import, is asked as the plain record is', () => {
@@ -1189,7 +1188,7 @@ describe('a field or a variant that is a getter is asked when the form asks', ()
     expect(holds(fields, ['value'])).toBeUndefined();
   });
 
-  test('a schema built anew each time its getter is read is known too, at one build for each step through the getter', () => {
+  test('a schema built anew each time its getter is read is known too, at one build each time the form asks of an object with the getter', () => {
     let built = 0;
     const comment = (): S.Validator<unknown, Comment> => {
       built += 1;
@@ -1203,11 +1202,12 @@ describe('a field or a variant that is a getter is asked when the form asks', ()
     const fields = schemaFieldsOf(comment());
     expect(built).toBe(1);
 
+    // Three objects on the way, each asked once
     expect(knows(fields, 'replies.0.replies.0.body')).toBe('field');
-    expect(built).toBe(3);
+    expect(built).toBe(4);
     expect(knows(fields, 'replies.0.nmae')).toBe('none');
-    expect(built).toBe(4);
+    expect(built).toBe(6);
     expect(knows(fields, 'body')).toBe('field');
-    expect(built).toBe(4);
+    expect(built).toBe(7);
   });
 });

@@ -1,7 +1,7 @@
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
-import { mark } from './parts';
+import { mark, markAsked } from './parts';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
@@ -32,7 +32,8 @@ type TupleType<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>> =
  * Validate a heterogeneous tuple where each position has its own validator.
  *
  * The array is read by its indexes, as `array` reads it: no method of the array is called. The list of validators is
- * read the same way, as `union` reads its list.
+ * read the same way, as `union` reads its list: each time the tuple runs, and each time it is asked what it is made of
+ * (`partsOf`), never as it is built.
  *
  * @example
  * const validate = tuple([string(), number(), boolean()]);
@@ -51,7 +52,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
   validators: V,
 ): MaybeAsyncValidator<unknown, TupleType<V>> {
-  return mark(
+  return markAsked(
     (value, parentPath = []) => {
       if (!Array.isArray(value)) {
         return err([{ path: parentPath, message: 'Expected an array' }]);

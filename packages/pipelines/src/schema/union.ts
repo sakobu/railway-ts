@@ -1,6 +1,6 @@
 import { err, isOk, type Result } from '../result';
 
-import { mark, markSkipping } from './parts';
+import { markAsked } from './parts';
 import { isObjectRecord, isOwnField } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
@@ -17,6 +17,10 @@ export type UnionOptions = {
  * Create a validator that checks if a value matches any of the provided validators.
  * Returns the result of the first validator that accepts the value. If none does, returns every
  * validator's errors, or only the first validator's with `collectAllErrors: false`.
+ *
+ * The list is read by its indexes, from 0 while the index is below its length, which is read again before each index:
+ * no method of the list is called. It is read each time the union runs, and each time it is asked what it is made of
+ * (`partsOf`), never as it is built.
  *
  * @example
  * const validate = union([string(), number()]);
@@ -102,7 +106,7 @@ export function union<I, O>(
     );
   };
 
-  return mark(
+  return markAsked(
     (value, parentPath = []) => {
       if (validators.length === 0) {
         return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
@@ -152,12 +156,10 @@ export function union<I, O>(
  * with a type tag of its own fail with `Expected an object`.
  *
  * Its variants are the keys `Object.keys` gives of the map, as an object's fields are: a value whose discriminant is
- * any other key fails with `fallbackMessage`. The map is read as `object` reads its record: once as the union is
- * built, and again each time it runs. A getter in
- * the map is read only when the union is used, never as it is built, so a variant can name the union through one. A
- * key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with
- * `fallbackMessage`, and it is not among the variants the union says it has (`partsOf`), unless the key is a getter,
- * which is always said.
+ * any other key fails with `fallbackMessage`. The map is read as `object` reads its record: each time the union runs,
+ * and each time it is asked what it is made of (`partsOf`), never as it is built, so a variant can name the union
+ * through a getter. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value
+ * fails with `fallbackMessage`, and it is not among the variants the union says it has.
  *
  * @example
  * const validate = discriminatedUnion('type', {
@@ -187,7 +189,7 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   validatorMap: M,
   fallbackMessage: string = `Invalid discriminant value for '${discriminantField}'`,
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
-  return markSkipping(
+  return markAsked(
     (value, parentPath = []) => {
       // Ensure value is a record, as object() does
       if (!isObjectRecord(value)) {

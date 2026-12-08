@@ -262,6 +262,39 @@ describe('a write to a field the schema doesn’t have', () => {
     expect(consoleError.mock.calls).toEqual([[refused('nmae')]]);
   });
 
+  test('a field added to the record of a schema after it was built is written, as the schema runs it', () => {
+    const record: Record<string, S.Validator<unknown, unknown>> = { name: S.required(S.string()) };
+    const user = S.object(record);
+    record['email'] = S.optional(S.string());
+    const { result } = renderHook(() => useForm(user, { initialValues: { name: 'Ada' } }));
+
+    act(() => result.current.setFieldValue('email', 'ada@example.com', false));
+
+    expect(result.current.values).toEqual({ name: 'Ada', email: 'ada@example.com' });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('a field whose getter gives nothing is refused, as the schema skips it when it runs', () => {
+    const later: { nickname?: S.Validator<unknown, string | undefined> } = {};
+    const user = S.object({
+      name: S.required(S.string()),
+      get nickname(): S.Validator<unknown, string | undefined> {
+        // Typed as the validator it will be: until it is assigned, it is undefined
+        return later.nickname as never;
+      },
+    });
+    const { result } = renderHook(() => useForm(user, { initialValues: { name: 'Ada' } }));
+    const before = result.current.values;
+
+    act(() => result.current.setFieldValue('nickname', 'A', false));
+    expect(result.current.values).toBe(before);
+    expect(consoleError.mock.calls).toEqual([[refused('nickname')]]);
+
+    later.nickname = S.optional(S.string());
+    act(() => result.current.setFieldValue('nickname', 'A', false));
+    expect(result.current.values).toEqual({ name: 'Ada', nickname: 'A' });
+  });
+
   test('a line logged stays logged through resetForm()', () => {
     const { result } = renderForm();
 
