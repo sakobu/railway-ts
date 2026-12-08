@@ -37,13 +37,13 @@ type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOpti
 type Leaf = Exclude<Shape, { kind: 'union' | 'discriminatedUnion' }>;
 
 /**
- * The most the walk reads at one key, far above any schema a person writes: one for each validator it asks there, one
- * for each index of a list an ask reads, and one for each key of a record an ask reads, every key `Object.keys` gives
- * ({@link PartsBudget}). A validator built by another copy of the package reads its own list or record by that copy's
- * code, which the count doesn't reach. The validators it asks
- * there are each one the key is taken below, and each one reached from it without taking a key, from a wrapper to what
- * it wraps, from a chain to its first step, from a union to a member and from a discriminated union to a variant. A
- * union of 900 objects of 99 fields is read whole at one key.
+ * The most the walk reads for a path, far above any schema a person writes: one for each validator it asks, one for
+ * each index of a list an ask reads, and one for each key of a record an ask reads, every key `Object.keys` gives
+ * ({@link PartsBudget}). The validators it asks at a key are each one the key is taken below, and each one reached from
+ * it without taking a key, from a wrapper to what it wraps, from a chain to its first step, from a union to a member and
+ * from a discriminated union to a variant. A union of 900 objects of 99 fields is read whole at a key when the rest of
+ * the path reads little. A validator built by another copy of the package reads its own list or record by that copy's
+ * code, which the count doesn't reach.
  */
 const MOST_READS = 100_000;
 
@@ -76,8 +76,12 @@ type Walk = {
   readonly keys: readonly string[];
   /** Whether it stops at the first field it finds where the keys end, for a caller that needs no more. */
   readonly firstField: boolean;
+  /** What it may still read, {@link MOST_READS} at first: every ask spends from it ({@link ask}). */
+  readonly budget: PartsBudget;
   /** What it keeps for each depth it has reached, at the depth's index ({@link depthOf}). */
   readonly depths: Depth[];
+  /** The validators the keys lead to at the next depth, which the walk reaches once this one is walked whole. */
+  next: unknown[];
   /**
    * The depth of the shallowest part that doesn't say what is below it: a validator that says nothing, or an object
    * that isn't strict, at a key it doesn't list. The number of keys when the walk met none. Nothing is said of a parent
@@ -88,11 +92,8 @@ type Walk = {
   found: boolean;
 };
 
-/**
- * What the walk keeps for one depth. It is the budget every ask there spends ({@link ask}), {@link MOST_READS} at first,
- * so it holds what is left.
- */
-type Depth = PartsBudget & {
+/** What the walk keeps for one depth. */
+type Depth = {
   /**
    * The validators met there and what each holds. A validator met again at a depth isn't walked again: the walk takes
    * what it held when it was walked. So nested unions whose members are one validator are walked once each, not twice
@@ -115,7 +116,7 @@ const depthOf = (depth: number, walk: Walk): Depth => {
   for (;;) {
     const kept = walk.depths.at(depth);
     if (kept !== undefined) return kept;
-    walk.depths.push({ left: MOST_READS, met: new Map<unknown, Holds>(), held: 'none' });
+    walk.depths.push({ met: new Map<unknown, Holds>(), held: 'none' });
   }
 };
 
@@ -124,8 +125,8 @@ const isDone = (walk: Walk): boolean => walk.firstField && walk.found;
 
 /**
  * The walk reaches a validator the first `depth` keys lead to. Where the keys end, it is a field there, whatever it
- * holds, and its parts aren't read. Otherwise the next key is taken below it, and what it holds counts toward what the
- * validators at its depth hold.
+ * holds, and its parts aren't read: that is the schema itself, when there are no keys ({@link leadTo} finds the others).
+ * Otherwise the next key is taken below it, and what it holds counts toward what the validators at its depth hold.
  */
 const reach = (validator: unknown, depth: number, walk: Walk): void => {
   // `at` reads no index past the end, where a value planted on Object.prototype would be
@@ -139,19 +140,15 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
   kept.held = agree(kept.held, held);
 };
 
-/**
- * What a validator at `depth` says it is made of, read on the budget of that depth: once the walk has read
- * {@link MOST_READS} there, nothing.
- */
-const ask = (validator: unknown, depth: number, walk: Walk): SchemaParts | undefined =>
-  partsOf(validator, depthOf(depth, walk));
+/** What a validator says it is made of, read on the walk's budget: once the walk has read {@link MOST_READS}, nothing. */
+const ask = (validator: unknown, walk: Walk): SchemaParts | undefined => partsOf(validator, walk.budget);
 
 /**
  * What a validator at `depth` is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what
  * they wrap, and a chain what its first step is.
  */
-const shapeAt = (validator: unknown, depth: number, walk: Walk): Shape | undefined => {
-  let parts = ask(validator, depth, walk);
+const shapeAt = (validator: unknown, walk: Walk): Shape | undefined => {
+  let parts = ask(validator, walk);
   for (;;) {
     if (parts === undefined) return undefined;
     switch (parts.kind) {
@@ -159,11 +156,11 @@ const shapeAt = (validator: unknown, depth: number, walk: Walk): Shape | undefin
       case 'optional':
       case 'emptyAsOptional':
       case 'wrapper': {
-        parts = ask(parts.inner, depth, walk);
+        parts = ask(parts.inner, walk);
         break;
       }
       case 'chain': {
-        parts = ask(parts.steps[0], depth, walk);
+        parts = ask(parts.steps[0], walk);
         break;
       }
       default: {
@@ -199,7 +196,7 @@ type Open = {
 const meet = (validator: unknown, key: string, depth: number, walk: Walk, open: Open[]): Holds => {
   const met = metAt(depth, walk);
   met.set(validator, 'none');
-  const shape = shapeAt(validator, depth, walk);
+  const shape = shapeAt(validator, walk);
   if (shape?.kind === 'union') {
     open.push({ validator, members: shape.members, agrees: true, next: 0, held: 'none' });
     return 'none';
@@ -228,8 +225,8 @@ const meet = (validator: unknown, key: string, depth: number, walk: Walk, open: 
  * A schema says what it is made of when it is asked, so what it names can come to name it after it is built: a field
  * added to its record, a member pushed onto its list, a getter in its list or record that builds a new schema each time
  * it is read, or parts given to withParts that are changed later. The walk ends through an object or a list, since it
- * takes one key for each, and through a validator met again at the same depth. At each depth it reads at most
- * {@link MOST_READS} validators and entries ({@link ask}), however the schema reads, so it ends for every other schema
+ * takes one key for each, and through a validator met again at the same depth. It reads at most {@link MOST_READS}
+ * validators and entries for the whole path ({@link ask}), however the schema reads, so it ends for every other schema
  * too, and past them a part says nothing.
  */
 const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
@@ -255,6 +252,16 @@ const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds
   }
 };
 
+/**
+ * The key below a validator at `depth` leads to `validator`: a field, when the keys end there, whatever it holds, so the
+ * walk can have its answer at once ({@link isDone}); otherwise a validator the walk reaches at the next depth, once this
+ * one is walked whole ({@link walkFrom}).
+ */
+const leadTo = (validator: unknown, depth: number, walk: Walk): void => {
+  if (depth + 1 === walk.keys.length) walk.found = true;
+  else walk.next.push(validator);
+};
+
 /** Marks a part that doesn't say what is below it at `depth`. */
 const silentAt = (depth: number, walk: Walk): void => {
   walk.silentFrom = Math.min(walk.silentFrom, depth);
@@ -274,7 +281,7 @@ const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Wa
     case 'object': {
       // A key the object doesn't list is no field of it. A strict object rejects the key, or drops it where the
       // schema's record has it with an entry the schema skips. One that isn't strict lets the key through
-      if (Object.hasOwn(shape.fields, key)) reach(shape.fields[key], depth + 1, walk);
+      if (Object.hasOwn(shape.fields, key)) leadTo(shape.fields[key], depth, walk);
       else if (!shape.strict) silentAt(depth, walk);
       return 'object';
     }
@@ -283,14 +290,14 @@ const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Wa
       // planted on Object.prototype is none
       const length = Object.hasOwn(shape, 'length') ? shape.length : undefined;
       if (INDEX.test(key) && (length === undefined || Number(key) < length)) {
-        reach(shape.item, depth + 1, walk);
+        leadTo(shape.item, depth, walk);
       }
       return 'list';
     }
     case 'tuple': {
       // An index past the list's end is no item, whatever a prototype holds there
       const item = INDEX.test(key) && Number(key) < shape.items.length ? shape.items[Number(key)] : undefined;
-      if (item !== undefined) reach(item, depth + 1, walk);
+      if (item !== undefined) leadTo(item, depth, walk);
       return 'list';
     }
     case 'value': {
@@ -301,7 +308,9 @@ const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Wa
 };
 
 /**
- * Walks the keys from a schema, once. Every answer about a path comes from this one walk.
+ * Walks the keys from a schema, once, key by key: every validator the keys lead to at one depth is reached before any at
+ * the next. So when the walk has read {@link MOST_READS} at a depth, every depth before it was walked whole and says
+ * what it holds, and a long path takes no call frame for each key. Every answer about a path comes from this one walk.
  *
  * @param firstField - Whether it stops at the first field it finds where the keys end
  */
@@ -309,11 +318,17 @@ const walkFrom = (schema: unknown, keys: readonly string[], firstField: boolean)
   const walk: Walk = {
     keys,
     firstField,
+    budget: { left: MOST_READS },
     depths: [],
+    next: [schema],
     silentFrom: keys.length,
     found: false,
   };
-  reach(schema, 0, walk);
+  for (let depth = 0; walk.next.length > 0; depth += 1) {
+    const reached = walk.next;
+    walk.next = [];
+    for (let index = 0; index < reached.length && !isDone(walk); index += 1) reach(reached[index], depth, walk);
+  }
   return walk;
 };
 

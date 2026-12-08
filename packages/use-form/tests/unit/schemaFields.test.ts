@@ -1320,8 +1320,8 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
   });
 
   /**
-   * The most the walk reads at one key, as the form documents it: one for each validator it asks, and one for each
-   * entry of a list or a record an ask reads, kept or left out.
+   * The most the walk reads for a path, as the form documents it: one for each validator it asks, one for each index of
+   * a list an ask reads, and one for each key of a record an ask reads.
    */
   const MOST = 100_000;
 
@@ -1365,7 +1365,7 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(schemaFieldsOf(S.union([make(99_995), named])), 'name')).toBe('unknown');
   });
 
-  test('each walk reads at most 100,000 at each key of its own: a route walked again says the same', () => {
+  test('each walk reads at most 100,000 of its own: a route walked again says the same', () => {
     // The union and its list, 1 + 49,999; each member before the object, 1; the object and its field, 2: 100,000
     const route = schemaFieldsOf(S.union([...values(49_998), S.object({ name: text })]));
 
@@ -1452,12 +1452,89 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(schemaFieldsOf(S.union([filler, holder])), 'a.name')).toBe('unknown');
   });
 
-  test('a key taken starts the count again: 100,000 at one key, and 100,000 at the next, say the field', () => {
-    // At each key, 2 * 49,998 + 4, as in the first test
-    const inner = S.union([...values(49_998), S.object({ name: text })]);
-    const outer = S.union([...values(49_998), S.object({ inner })]);
+  test('the 100,000 are for the whole path: what the walk reads at one key is not there for the next', () => {
+    // At each key, 2 * before + 4, as in the first test: 50,000 at the first, and 50,000 or 50,002 at the second
+    const outer = (before: number) =>
+      S.union([...values(24_998), S.object({ inner: S.union([...values(before), S.object({ name: text })]) })]);
 
-    expect(knows(schemaFieldsOf(outer), 'inner.name')).toBe('field');
+    expect(knows(schemaFieldsOf(outer(24_998)), 'inner.name')).toBe('field');
+    expect(knows(schemaFieldsOf(outer(24_999)), 'inner.name')).toBe('unknown');
+  });
+
+  test('the walk takes each key without the call stack: it is as deep at the 1,000th key as at the first', () => {
+    /** How many frames the stack holds as the getter `levels` objects down is read. */
+    const framesAt = (levels: number): number => {
+      let frames = 0;
+      const leaf = Object.defineProperty({}, 'name', {
+        enumerable: true,
+        get: () => {
+          frames = new Error('where').stack?.split('\n').length ?? 0;
+          return text;
+        },
+      });
+      knows(
+        schemaFieldsOf(nest(S.object(leaf), levels, (inner) => S.object({ a: inner }))),
+        `${'a.'.repeat(levels)}name`,
+      );
+      return frames;
+    };
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = Infinity;
+    try {
+      expect(framesAt(1)).toBeGreaterThan(5);
+      expect(framesAt(1_000)).toBe(framesAt(1));
+    } finally {
+      Error.stackTraceLimit = limit;
+    }
+  });
+
+  test('a path of 10,001 keys through a schema that names itself says the field, as one of 11 does', () => {
+    const node: Check = S.object({
+      value: S.string(),
+      get children() {
+        return S.required(S.array(node));
+      },
+    });
+    /** `levels` times `children.0`, then `value`. */
+    const path = (levels: number) => [...Array.from({ length: levels }, () => ['children', '0']).flat(), 'value'];
+
+    expect(schemaFieldsOf(node).knowsKeys(path(5))).toBe('field');
+    expect(schemaFieldsOf(node).knowsKeys(path(5_000))).toBe('field');
+  });
+
+  test('a recursive schema written as a function, whose getters build a new one each time they are read: the walk reads 100,000 for the whole path, and every key before the one it runs out at says its parent', () => {
+    const reads = { count: 0 };
+    /** Two of its variants name `left`, so the validators the path leads to double at each key. */
+    const expr = (): Check =>
+      S.discriminatedUnion('op', {
+        lit: S.object({ op: S.literal('lit'), value: S.number() }),
+        add: S.object({
+          op: S.literal('add'),
+          get left() {
+            reads.count += 1;
+            return expr();
+          },
+        }),
+        mul: S.object({
+          op: S.literal('mul'),
+          get left() {
+            reads.count += 1;
+            return expr();
+          },
+        }),
+      });
+
+    const said = schemaFieldsOf(expr()).forWrite(Array.from({ length: 30 }, () => 'left'));
+    // Each discriminated union and its variants read 1 + 3, 1 + 2, 1 + 2 and 1 + 2: 13. The 2 ** d at key d read
+    // 13 * (2 ** (d + 1) - 1) up to it: 106,483 by key 12, so it is the first key the walk can't read whole
+    expect(said).toEqual({
+      known: 'unknown',
+      parents: [
+        ...Array.from({ length: 11 }, (): ContainerKind => 'object'),
+        ...Array.from({ length: 18 }, () => undefined),
+      ],
+    });
+    expect(reads.count).toBeLessThan(MOST);
   });
 
   /**
