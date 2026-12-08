@@ -413,7 +413,8 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * Whatever set them, this copy of the package or another, they are read by one rule, the rule a schema runs by: parts
  * of a kind this copy knows, with the body that kind has, whose list is read by index and whose record by the keys
  * `Object.keys` gives, an entry that is `undefined`, `null` or otherwise falsy left out of a record. Parts with any
- * other entry that is no validator say nothing, and so do parts that throw as they are read, whatever throws.
+ * other entry that is no validator say nothing, and so does a validator whose parts throw as they are looked for or
+ * read, such as a revoked Proxy, whatever throws.
  *
  * What `object()`, `discriminatedUnion()`, `union()`, `tuple()` and `withParts` say is read as it is asked, from what
  * they were given, so the answer can differ from one call to the next: a field added to the record after the schema
@@ -431,9 +432,10 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * @returns Its parts, or undefined
  */
 export const partsOf = (validator: unknown): SchemaParts | undefined => {
-  if (typeof validator !== 'function' || !Object.hasOwn(validator, PARTS)) return undefined;
+  if (typeof validator !== 'function') return undefined;
   let said: unknown;
   try {
+    if (!Object.hasOwn(validator, PARTS)) return undefined;
     said = Reflect.get(validator, PARTS);
   } catch {
     said = undefined;

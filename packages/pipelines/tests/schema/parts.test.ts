@@ -744,6 +744,34 @@ describe('partsOf checks the body of what it reads', () => {
     expect(said).toBeUndefined();
   });
 
+  test.each([
+    [
+      'a revoked Proxy',
+      () => {
+        const { proxy, revoke } = Proxy.revocable(S.string(), {});
+        revoke();
+        return proxy;
+      },
+    ],
+    [
+      'a Proxy whose own-key check throws',
+      () =>
+        new Proxy(S.string(), {
+          getOwnPropertyDescriptor: () => {
+            throw new Error('not there yet');
+          },
+        }),
+    ],
+  ])('a validator that is %s: partsOf says nothing, and throws nothing', (_, make) => {
+    const validator = make();
+    let said: unknown = 'not asked';
+
+    expect(() => {
+      said = S.partsOf(validator);
+    }).not.toThrow();
+    expect(said).toBeUndefined();
+  });
+
   test('partsOf checks parts set by hand each time it is asked: a list that gains an entry that is no validator says nothing, until the entry is gone', () => {
     const text = S.string();
     const members: unknown[] = [text];

@@ -1660,7 +1660,7 @@ The `fields` record of an `object` and the `variants` record of a `discriminated
 
 What a validator says is read when it is asked, by the rule it runs by. A combinator doesn't read the list or the record it is given as it is built: `partsOf` reads it each time it is asked, as the validator reads it each time it runs. So what a validator says is what it would run at that moment: a field added to the record after the schema is built is checked and said, and one replaced is run and said as it is then. Each ask returns a new answer, frozen, but for a validator that checks one value, which says the one frozen `{ kind: 'value' }`. A list or a record in the answer is the one the last ask said while what it holds is the same: `partsOf(user).fields` is the same record at each ask until a field of `user` changes.
 
-The parts `partsOf` finds are read by this rule whatever set them, this copy of the package or another one in the same program: a falsy entry is left out of a record, a key that is a symbol is dropped, and while reading them throws, the validator says nothing.
+The parts `partsOf` finds are read by this rule whatever set them, this copy of the package or another one in the same program: a falsy entry is left out of a record, a key that is a symbol is dropped, and while looking for them or reading them throws, the validator says nothing. So does a validator that is a revoked Proxy, or a Proxy whose traps throw.
 
 A record's fields, and a map's variants, are the keys `Object.keys` gives of it, each read once with the record as `this`, so a getter runs then:
 
