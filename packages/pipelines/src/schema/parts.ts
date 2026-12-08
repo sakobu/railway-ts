@@ -68,9 +68,25 @@ const isListOf = <T>(value: unknown): value is readonly T[] => Array.isArray(val
 /** Whether a member is a record. Its entries are read by {@link recordOf}. */
 const isRecordOf = <T>(value: unknown): value is Record<string, T> => isObject(value);
 
+/** What a record gave at an ask: each key and its entry, in the order read, and the frozen copy made of them. */
+type RecordSaid = { readonly entries: readonly (readonly [string, unknown])[]; readonly copy: object };
+
 /**
- * For each list read at an ask, the frozen copy that ask made of it. A WeakMap, so it holds nothing alive that the list
- * doesn't.
+ * What a validator's last ask said of its list or its record, kept for its next ask ({@link markAsked}). It lives as
+ * long as the validator does, and holds the entries that ask read until the next one.
+ */
+type Memo = { list?: readonly unknown[]; record?: RecordSaid };
+
+/**
+ * Where an ask keeps the copy it makes of a list or a record, for the next ask to return while what it reads there is
+ * the same: in the memo of the validator that asked ({@link Memo}); by the list or the record read (`true`), for parts
+ * found under the key as a value, which have no memo of their own; or nowhere (`false`), as a combinator is built.
+ */
+type Keep = Memo | boolean;
+
+/**
+ * For each list read at an ask of parts found under the key as a value, the frozen copy that ask made of it. A
+ * WeakMap, so a copy lives as long as its list does.
  */
 const listsSaid = new WeakMap<object, readonly unknown[]>();
 
@@ -82,11 +98,11 @@ const listsSaid = new WeakMap<object, readonly unknown[]>();
  *
  * When every entry read is the one the last ask read at its index, and the list is as long as it was, the copy that
  * ask made is returned: freezing a list costs more than reading it on some engines. Otherwise the copy is a new one,
- * and the entries that matched are taken from the last copy, so no entry is read twice. Copies are kept only when
- * `remember` is set, at an ask: a combinator that reads its list as it is built keeps none.
+ * and the entries that matched are taken from the last copy, so no entry is read twice. The copy is kept where `keep`
+ * says ({@link Keep}).
  */
-const listOf = <T>(list: readonly T[], remember: boolean): readonly T[] | false => {
-  const said: unknown = listsSaid.get(list);
+const listOf = <T>(list: readonly T[], keep: Keep): readonly T[] | false => {
+  const said: unknown = keep === true ? listsSaid.get(list) : keep === false ? undefined : keep.list;
   const last = isListOf<T>(said) ? said : undefined;
   // Undefined while every entry read is the last copy's at its index
   let copy: T[] | undefined;
@@ -107,7 +123,8 @@ const listOf = <T>(list: readonly T[], remember: boolean): readonly T[] | false 
     copy = last?.slice(0, index) ?? [];
   }
   const fresh = Object.freeze(copy);
-  if (remember) listsSaid.set(list, fresh);
+  if (keep === true) listsSaid.set(list, fresh);
+  else if (keep !== false) keep.list = fresh;
   return fresh;
 };
 
@@ -122,10 +139,10 @@ const bareRecord = <T>(): Record<string, T> => {
   return isRecordOf<T>(bare) ? bare : {};
 };
 
-/** What a record gave at an ask: each key and its entry, in the order read, and the frozen copy made of them. */
-type RecordSaid = { readonly entries: readonly (readonly [string, unknown])[]; readonly copy: object };
-
-/** For each record read at an ask, what it gave then ({@link RecordSaid}). */
+/**
+ * For each record read at an ask of parts found under the key as a value, what it gave then ({@link RecordSaid}), as
+ * {@link listsSaid} keeps a list's copy.
+ */
 const recordsSaid = new WeakMap<object, RecordSaid>();
 
 /**
@@ -136,10 +153,10 @@ const recordsSaid = new WeakMap<object, RecordSaid>();
  *
  * When the keys kept and their entries are the ones the last ask read, in the same order, the copy that ask made is
  * returned, as {@link listOf} returns its last copy. They are compared with the entries that ask kept beside its copy,
- * so the copy itself isn't read.
+ * so the copy itself isn't read. The copy is kept where `keep` says ({@link Keep}).
  */
-const recordOf = <T>(record: Readonly<Record<string, T>>, remember: boolean): Readonly<Record<string, T>> | false => {
-  const said = recordsSaid.get(record);
+const recordOf = <T>(record: Readonly<Record<string, T>>, keep: Keep): Readonly<Record<string, T>> | false => {
+  const said = keep === true ? recordsSaid.get(record) : keep === false ? undefined : keep.record;
   const lastEntries = said !== undefined && isListOf<readonly [string, T]>(said.entries) ? said.entries : undefined;
   const lastCopy = said !== undefined && isRecordOf<T>(said.copy) ? said.copy : undefined;
   // Undefined while every key kept, and its entry, is the last ask's at its place
@@ -170,7 +187,8 @@ const recordOf = <T>(record: Readonly<Record<string, T>>, remember: boolean): Re
   // eslint-disable-next-line security/detect-object-injection -- keys Object.keys gave, on a record with no prototype
   for (const [key, entry] of entries) copy[key] = entry;
   const fresh = Object.freeze(copy);
-  if (remember) recordsSaid.set(record, { entries, copy: fresh });
+  if (keep === true) recordsSaid.set(record, { entries, copy: fresh });
+  else if (keep !== false) keep.record = { entries, copy: fresh };
   return fresh;
 };
 
@@ -258,30 +276,30 @@ const readParts = (value: unknown): SchemaParts | undefined => {
 
 /**
  * The answer a validator gives for the parts {@link bodyOf} read: frozen, with each list in them read by
- * {@link listOf} and each record by {@link recordOf}. `value` is always {@link VALUE}. `false` when a list or a record
- * in them has an entry that is no validator. A kind added to or taken from {@link SchemaParts} fails to compile here
- * until it is covered.
+ * {@link listOf} and each record by {@link recordOf}, their copies kept where `keep` says. `value` is always
+ * {@link VALUE}. `false` when a list or a record in them has an entry that is no validator. A kind added to or taken
+ * from {@link SchemaParts} fails to compile here until it is covered.
  */
-const answerOf = (parts: SchemaParts, remember: boolean): SchemaParts | false => {
+const answerOf = (parts: SchemaParts, keep: Keep): SchemaParts | false => {
   switch (parts.kind) {
     case 'object': {
-      const fields = recordOf(parts.fields, remember);
+      const fields = recordOf(parts.fields, keep);
       return fields && Object.freeze({ kind: parts.kind, fields, strict: parts.strict });
     }
     case 'tuple': {
-      const items = listOf(parts.items, remember);
+      const items = listOf(parts.items, keep);
       return items && Object.freeze({ kind: parts.kind, items });
     }
     case 'union': {
-      const members = listOf(parts.members, remember);
+      const members = listOf(parts.members, keep);
       return members && Object.freeze({ kind: parts.kind, members });
     }
     case 'discriminatedUnion': {
-      const variants = recordOf(parts.variants, remember);
+      const variants = recordOf(parts.variants, keep);
       return variants && Object.freeze({ kind: parts.kind, field: parts.field, variants });
     }
     case 'chain': {
-      const steps = listOf(parts.steps, remember);
+      const steps = listOf(parts.steps, keep);
       return steps && Object.freeze({ kind: parts.kind, steps });
     }
     case 'array':
@@ -301,13 +319,13 @@ const answerOf = (parts: SchemaParts, remember: boolean): SchemaParts | false =>
 /**
  * What parts say, read now: the kind and its members ({@link readParts}), then each list and record in them
  * ({@link answerOf}). Undefined when they aren't parts of a kind this copy knows with that kind's body, when a list or
- * a record in them holds something that is no validator, or when reading them throws. It throws nothing. With
- * `remember`, at an ask, the copies it makes of a list or a record are kept for the next ask ({@link listOf}).
+ * a record in them holds something that is no validator, or when reading them throws. It throws nothing. The copies it
+ * makes of a list or a record are kept where `keep` says ({@link Keep}).
  */
-const answerNow = (parts: unknown, remember: boolean): SchemaParts | undefined => {
+const answerNow = (parts: unknown, keep: Keep): SchemaParts | undefined => {
   try {
     const said = readParts(parts);
-    return (said && answerOf(said, remember)) || undefined;
+    return (said && answerOf(said, keep)) || undefined;
   } catch {
     return undefined;
   }
@@ -324,12 +342,12 @@ let lastAnswer: SchemaParts | undefined;
 
 /**
  * Records what a validator says about itself, on the validator, read as it is built: for a combinator of this package,
- * on the function it has just built, when nothing can change what it says afterwards. {@link partsOf} reads what it
- * records again at each ask, as it reads any parts it finds. That is a validator that checks
+ * on the function it has just built, when nothing can change what it says afterwards. That is a validator that checks
  * one value, which says {@link VALUE}, and one whose parts hold the validators it was given and no list or record
  * another can change: `required()`, `optional()`, `emptyAsOptional()`, `array()` and `tupleOf()` hold the one validator
  * they run, and a chain holds its own list of steps. A combinator whose list or record its caller holds reads it when
- * asked ({@link markAsked}).
+ * asked ({@link markAsked}). {@link partsOf} reads what `mark` records again at each ask, as it reads any parts it
+ * finds under the key as a value.
  *
  * Given parts that can't be read, or whose list has an entry that is no validator, which the types reject, the
  * validator says nothing. Given `undefined`, it records nothing: that is for a combinator that says something for some
@@ -357,6 +375,8 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts | undefi
  * again each time they run, and for {@link withParts}. Each time the validator is asked ({@link partsOf}), the parts
  * are read again, as {@link answerNow} reads them, so what it says is what it runs then: a list or a record changed
  * afterwards is said as it is then, a getter in it runs then, and while reading throws, the validator says nothing.
+ * The validator keeps what its last ask said of its list or its record ({@link Memo}), for its next ask to return
+ * while what it reads there is the same.
  *
  * Not part of the package's API: {@link withParts} is.
  *
@@ -364,8 +384,11 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts | undefi
  * @param parts - What it says, its list or its record as the combinator was given it
  * @returns The same function
  */
-export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V =>
-  Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = answerNow(parts, true)) });
+export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V => {
+  // Made at the first ask, so a validator never asked keeps nothing
+  let memo: Memo | undefined;
+  return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = answerNow(parts, (memo ??= {}))) });
+};
 
 /**
  * A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and
@@ -420,7 +443,7 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * they were given, so the answer can differ from one call to the next: a field added to the record after the schema
  * was built is said from then on, and a getter in the record runs at each call. Each call returns a new object, frozen,
  * but for a validator that checks one value, which says the one object {@link VALUE}. A list or a record in the answer
- * is the one the last call said while what it holds is the same.
+ * is one an earlier call said while what it holds is the same, kept no longer than the validator lives.
  *
  * @example
  * const user = object({ name: required(string()) });

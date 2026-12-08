@@ -1852,6 +1852,27 @@ describe('an ask returns the list or the record the last ask said, while what it
     expect(heldBy(second)).toBe(heldBy(first));
   });
 
+  test('what an ask said belongs to the validator that asked: two built over one list, or over one record, each say a copy of their own', () => {
+    const members: S.Validator<unknown, unknown>[] = [text, count];
+    const fields: Record<string, S.Validator<unknown, unknown>> = { a: text, b: count };
+    const pairs: [unknown, unknown][] = [
+      [S.union(members), S.union(members)],
+      [S.union(members), S.tuple(members)],
+      [S.object(fields), S.object(fields)],
+      [S.object(fields), S.discriminatedUnion('k', fields as never)],
+    ];
+
+    for (const [one, other] of pairs) {
+      const said = heldBy(S.partsOf(one));
+      const otherSaid = heldBy(S.partsOf(other));
+
+      expect(otherSaid).not.toBe(said);
+      expect(otherSaid).toEqual(said);
+      expect(heldBy(S.partsOf(one))).toBe(said);
+      expect(heldBy(S.partsOf(other))).toBe(otherSaid);
+    }
+  });
+
   test('a validator that checks one value says the one object at each ask, and one that wraps another a new answer, equal to the last', () => {
     const wrapped = S.required(text);
 

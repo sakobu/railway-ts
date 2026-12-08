@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
 import * as option from '@railway-ts/pipelines/option';
@@ -180,5 +181,33 @@ for (const isIt of [schema.isObjectRecord, schema.isPlainObject]) {
 // instance is. Under Bun it is plain, so only this run sees the difference.
 assert.equal(schema.isObjectRecord(process.env), true);
 assert.equal(schema.isPlainObject(process.env), false);
+
+// A copy an ask kept of a list or a record lives no longer than the validator that asked: the list or the record it
+// read keeps none. Checked here and not in `bun test`: Bun's collector reads the stack as it is, so it can keep any
+// object alive a while, where Node's collects what nothing holds.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc');
+{
+  const text = schema.string();
+  const members = [text, schema.number()];
+  const fields = { a: text, b: schema.number() };
+  const heldBy = (said) => said.fields ?? said.members ?? said.items;
+  // Built and asked in a function of their own, so nothing here holds the validators
+  const copies = (() =>
+    [
+      schema.union(members),
+      schema.tuple(members),
+      schema.object(fields),
+      schema.withParts(text, { kind: 'union', members }),
+    ].map((validator) => new WeakRef(heldBy(schema.partsOf(validator)))))();
+  // A WeakRef keeps what it was made with alive until the job that made it ends
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  collect();
+  assert.deepStrictEqual(
+    copies.map((copy) => copy.deref() === undefined),
+    [true, true, true, true],
+    'a copy an ask kept outlives the validator that asked',
+  );
+}
 
 console.log('package runtime checks passed');
