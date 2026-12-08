@@ -1686,6 +1686,27 @@ describe('an ask that runs other code while it reads', () => {
     expect(S.object(changing())({ a: 1, b: 'x' })).toEqual(ok({ a: 1 }));
   });
 
+  test("a getter that deletes a later key its record's prototype also holds: the ask and the run each read that key through the prototype", () => {
+    const count = S.number();
+    const inherited = S.number();
+    const changing = (): Record<string, S.Validator<unknown, unknown>> => {
+      const record: Record<string, S.Validator<unknown, unknown>> = Object.create({ b: inherited });
+      Object.defineProperty(record, 'a', {
+        enumerable: true,
+        get: () => {
+          Reflect.deleteProperty(record, 'b');
+          return count;
+        },
+      });
+      record['b'] = S.string();
+      return record;
+    };
+    const said = S.partsOf(S.object(changing()));
+    expect(said?.kind === 'object' ? { ...said.fields } : undefined).toEqual({ a: count, b: inherited });
+    expect(S.object(changing())({ a: 1, b: 2 })).toEqual(ok({ a: 1, b: 2 }));
+    expect(S.object(changing())({ a: 1, b: 'x' })).toEqual(err([{ path: ['b'], message: 'Must be a number' }]));
+  });
+
   test('a getter that throws in a record nested in another: the outer schema says its fields, and only the inner one says nothing', () => {
     const inner = S.object({
       get x(): S.Validator<unknown, unknown> {

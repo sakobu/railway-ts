@@ -408,9 +408,10 @@ describe('core - object validator', () => {
       expect(schema({ name: 'Ada', hidden: 1, inherited: 1 })).toEqual(ok({ name: 'Ada' }));
     });
 
-    test('are read on every run: given null in place of its record, it lets the TypeError out, whatever the value', () => {
+    test('are read on every run: given null in place of its record, it lets the TypeError out for every object it validates', () => {
       expect(() => object(null as never)({})).toThrow(TypeError);
       expect(() => object(null as never)({ a: 1 })).toThrow(TypeError);
+      expect(object(null as never)(5)).toEqual(err([{ path: [], message: 'Expected an object' }]));
     });
   });
 });

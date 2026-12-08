@@ -185,6 +185,16 @@ describe('tuple - heterogeneous tuple validator', () => {
     );
   });
 
+  test("its list's length is read again before each index as it runs: a validator that shortens the list ends the run there", () => {
+    const list: Validator<unknown, unknown>[] = [];
+    const first: Validator<unknown, string> = (value) => {
+      list.length = 1;
+      return string()(value);
+    };
+    list.push(first, number());
+    expect(tuple(list)(['a', 1])).toEqual(ok(['a', undefined]));
+  });
+
   test('should infer correct types', () => {
     const schema = tuple([string(), number(), boolean()]);
     type Inferred = InferSchemaType<typeof schema>;

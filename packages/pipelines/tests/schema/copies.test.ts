@@ -21,6 +21,11 @@ const lengthOf = (said: S.SchemaParts | Old.SchemaParts | undefined) => {
 /** What one copy says, read as a value: the two copies' types differ, since each brands its results with its own symbol. */
 const seen = (value: unknown): unknown => value;
 
+test('the two are separate copies of the package', () => {
+  expect(seen(Old.partsOf)).not.toBe(seen(S.partsOf));
+  expect(seen(Old.object)).not.toBe(seen(S.object));
+});
+
 describe('the published 0.8.1 reads what this copy says, as it is when asked', () => {
   test('object() and discriminatedUnion(): a key added to the record after the schema was built is said', () => {
     const fields: Record<string, S.Validator<unknown, unknown>> = { name: S.string() };
