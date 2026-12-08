@@ -55,7 +55,7 @@ export type SchemaParts =
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 
 /** What every validator that checks one value says: this one frozen object. */
-export const VALUE: SchemaParts = Object.freeze({ kind: 'value' });
+export const VALUE: Extract<SchemaParts, { kind: 'value' }> = Object.freeze({ kind: 'value' });
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
@@ -80,10 +80,10 @@ type Memo = { list: readonly unknown[] | undefined; record: RecordSaid | undefin
 
 /**
  * Where an ask keeps the copy it makes of a list or a record, for the next ask to return while what it reads there is
- * the same: in the memo of the validator that asked ({@link Memo}); by the list or the record read (`true`), for parts
- * found under the key as a value, which have no memo of their own; or nowhere (`false`), as a combinator is built.
+ * the same: in the memo of the validator that asked ({@link Memo}), or by the list or the record read (`true`), for
+ * parts found under the key as a value, which have no memo of their own.
  */
-type Keep = Memo | boolean;
+type Keep = Memo | true;
 
 /**
  * How much {@link partsOf} may still read, for code that walks what a schema says and needs a bound on its work: a
@@ -145,7 +145,7 @@ const listsSaid = new WeakMap<object, readonly unknown[]>();
 const listOf = <T>(list: readonly T[], keep: Keep, budget: PartsBudget | undefined): readonly T[] | false => {
   let said: unknown;
   if (keep === true) said = listsSaid.get(list);
-  else if (keep !== false) said = keep.list;
+  else said = keep.list;
   const last = isListOf<T>(said) ? said : undefined;
   // Undefined while every entry read is the last copy's at its index
   let copy: T[] | undefined;
@@ -168,7 +168,7 @@ const listOf = <T>(list: readonly T[], keep: Keep, budget: PartsBudget | undefin
   }
   const fresh = Object.freeze(copy);
   if (keep === true) listsSaid.set(list, fresh);
-  else if (keep !== false) keep.list = fresh;
+  else keep.list = fresh;
   return fresh;
 };
 
@@ -207,7 +207,7 @@ const recordOf = <T>(
 ): Readonly<Record<string, T>> | false => {
   let said: RecordSaid | undefined;
   if (keep === true) said = recordsSaid.get(record);
-  else if (keep !== false) said = keep.record;
+  else said = keep.record;
   const lastEntries = said !== undefined && isListOf<readonly [string, T]>(said.entries) ? said.entries : undefined;
   const lastCopy = said !== undefined && isRecordOf<T>(said.copy) ? said.copy : undefined;
   // Undefined while every key kept, and its entry, is the last ask's at its place
@@ -241,7 +241,7 @@ const recordOf = <T>(
   for (const [key, entry] of entries) copy[key] = entry;
   const fresh = Object.freeze(copy);
   if (keep === true) recordsSaid.set(record, { entries, copy: fresh });
-  else if (keep !== false) keep.record = { entries, copy: fresh };
+  else keep.record = { entries, copy: fresh };
   return fresh;
 };
 
@@ -411,6 +411,12 @@ const answerNow = (parts: unknown, keep: Keep, budget?: PartsBudget): SchemaPart
 let lastAnswer: SchemaParts | undefined;
 
 /**
+ * Parts that hold no list or record, the parts {@link mark} records: what nothing can change after the combinator is
+ * built.
+ */
+type PartsWithNoList = Exclude<SchemaParts, { kind: 'object' | 'tuple' | 'union' | 'discriminatedUnion' | 'chain' }>;
+
+/**
  * Records what a validator says about itself, on the validator, read as it is built: for a combinator of this package,
  * on the function it has just built, when its parts hold no list or record. That is a validator that checks one value,
  * which says {@link VALUE}, and one whose parts hold the one validator it runs: `required()`, `optional()`,
@@ -432,9 +438,10 @@ let lastAnswer: SchemaParts | undefined;
  * @param parts - What it says, or `undefined` when it says nothing
  * @returns The same function
  */
-export const mark = <V extends object>(validator: V, parts: SchemaParts | undefined): V => {
-  // VALUE is this copy's own answer, which reads back as itself
-  const answer = parts === VALUE ? VALUE : answerNow(parts, false);
+export const mark = <V extends object>(validator: V, parts: PartsWithNoList | undefined): V => {
+  // VALUE is this copy's own answer, which reads back as itself. Other parts hold no list or record, so no copy is made
+  // to keep, wherever `keep` says
+  const answer = parts === VALUE ? VALUE : answerNow(parts, true);
   return answer === undefined ? validator : Object.defineProperty(validator, PARTS, { value: answer });
 };
 
@@ -516,9 +523,9 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
  * record after the schema was built is said from then on, and a getter in the record runs at each call. Each call
  * returns a new object, frozen, but for a validator that checks one value, which says the one object {@link VALUE}. A
  * list or a record in the answer is one an earlier call said while what it holds is the same. A validator of this copy
- * keeps that copy no longer than it lives itself, and parts it finds under the key as a value keep theirs no longer
- * than the list or the record they hold; the last answer a validator of this copy built is also held until this copy's
- * next call.
+ * keeps that copy no longer than it lives itself, and parts `partsOf` finds under the key as a value keep theirs no
+ * longer than the list or the record they hold. When a validator's key is read some other way, by another copy's
+ * `partsOf` or directly, the answer it built then is also held until this copy's next call.
  *
  * @example
  * const user = object({ name: required(string()) });
