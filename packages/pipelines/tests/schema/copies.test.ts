@@ -87,12 +87,26 @@ describe('the published 0.8.1 reads what this copy says, as it is when asked', (
     expect(Old.partsOf(text)).toEqual({ kind: 'value' });
     expect(seen(Old.partsOf(S.optional(text)))).toEqual({ kind: 'optional', inner: text });
   });
+
+  test('chain() and chainAsync(), which read their steps when asked: their steps', () => {
+    const text = S.string();
+    const short = S.minLength(1);
+    expect(seen(Old.partsOf(S.chain(text, short)))).toEqual({ kind: 'chain', steps: [text, short] });
+    expect(seen(Old.partsOf(S.chainAsync(text, short)))).toEqual({ kind: 'chain', steps: [text, short] });
+  });
 });
 
 describe('this copy reads what the published 0.8.1 says', () => {
   test('object() and union(): their fields and members', () => {
     expect(fieldsOf(S.partsOf(Old.object({ name: Old.string(), age: Old.number() })))).toEqual(['name', 'age']);
     expect(lengthOf(S.partsOf(Old.union([Old.string(), Old.number()])))).toBe(2);
+  });
+
+  test('chain() and chainAsync(): their steps', () => {
+    const text = Old.string();
+    const short = Old.minLength(1);
+    expect(seen(S.partsOf(Old.chain(text, short)))).toEqual({ kind: 'chain', steps: [text, short] });
+    expect(seen(S.partsOf(Old.chainAsync(text, short)))).toEqual({ kind: 'chain', steps: [text, short] });
   });
 
   test('a getter in the record: the validator 0.8.1 said for its key says what the getter gives', () => {

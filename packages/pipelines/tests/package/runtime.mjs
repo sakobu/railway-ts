@@ -188,7 +188,7 @@ assert.equal(schema.isPlainObject(process.env), false);
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc');
 setFlagsFromString('--no-expose-gc');
-const heldBy = (said) => said.fields ?? said.members ?? said.items ?? said.steps;
+const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.items ?? said.steps;
 {
   const text = schema.string();
   // A list or a record of its own for each validator, read again after collecting, so it is alive then and nothing
@@ -197,6 +197,7 @@ const heldBy = (said) => said.fields ?? said.members ?? said.items ?? said.steps
     union: [text, schema.number()],
     tuple: [text, schema.number()],
     object: { a: text, b: schema.number() },
+    discriminatedUnion: { a: schema.object({}), b: schema.object({}) },
     withParts: [text, schema.number()],
   };
   // Built and asked in a function of their own, so nothing here holds the validators
@@ -205,7 +206,10 @@ const heldBy = (said) => said.fields ?? said.members ?? said.items ?? said.steps
       schema.union(given.union),
       schema.tuple(given.tuple),
       schema.object(given.object),
+      schema.discriminatedUnion('k', given.discriminatedUnion),
       schema.withParts(text, { kind: 'union', members: given.withParts }),
+      // A chain's list of steps is its own, so these two show only that nothing else holds a chain's copy: they can't
+      // tell a copy kept in the validator from one kept by its list
       schema.chain(text, text),
       schema.chainAsync(text, text),
     ].map((validator) => new WeakRef(heldBy(schema.partsOf(validator)))))();
@@ -214,12 +218,12 @@ const heldBy = (said) => said.fields ?? said.members ?? said.items ?? said.steps
   collect();
   assert.deepStrictEqual(
     copies.map((copy) => copy.deref() === undefined),
-    [true, true, true, true, true, true],
+    [true, true, true, true, true, true, true],
     'a copy an ask kept outlives the validator that asked',
   );
   assert.deepStrictEqual(
     Object.values(given).map((read) => Object.keys(read).length),
-    [2, 2, 2, 2],
+    [2, 2, 2, 2, 2],
   );
 }
 
