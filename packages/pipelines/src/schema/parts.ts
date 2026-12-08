@@ -346,14 +346,13 @@ let lastAnswer: SchemaParts | undefined;
 
 /**
  * Records what a validator says about itself, on the validator, read as it is built: for a combinator of this package,
- * on the function it has just built, when nothing can change what it says afterwards. That is a validator that checks
- * one value, which says {@link VALUE}, and one whose parts hold the validators it was given and no list or record
- * another can change: `required()`, `optional()`, `emptyAsOptional()`, `array()` and `tupleOf()` hold the one validator
- * they run, and a chain holds its own list of steps. A combinator whose list or record its caller holds reads it when
+ * on the function it has just built, when its parts hold no list or record. That is a validator that checks one value,
+ * which says {@link VALUE}, and one whose parts hold the one validator it runs: `required()`, `optional()`,
+ * `emptyAsOptional()`, `array()` and `tupleOf()`. A combinator whose parts hold a list or a record reads them when
  * asked ({@link markAsked}). {@link partsOf} reads what `mark` records again at each ask, as it reads any parts it
  * finds under the key as a value.
  *
- * Given parts that can't be read, or whose list has an entry that is no validator, which the types reject, the
+ * Given parts that can't be read, such as a wrapper of something that is no validator, which the types reject, the
  * validator says nothing. Given `undefined`, it records nothing: that is for a combinator that says something for some
  * of its arguments and nothing for others, as `literal()` says nothing for an object. One that never says anything
  * returns its function unmarked.
@@ -374,9 +373,10 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts | undefi
 };
 
 /**
- * Records where a validator reads what it says, on the validator, and reads nothing as it is built. For
- * `object()`, `discriminatedUnion()`, `union()` and `tuple()`, which read the record or the list their caller holds
- * again each time they run, and for {@link withParts}. Each time the validator is asked ({@link partsOf}), the parts
+ * Records where a validator reads what it says, on the validator, and reads nothing as it is built. For a combinator
+ * whose parts hold a list or a record: `object()`, `discriminatedUnion()`, `union()` and `tuple()`, which read the
+ * record or the list their caller holds again each time they run, `chain()` and `chainAsync()`, whose list of steps
+ * is their own, so it is copied once, at the first ask, and never as they are built, and {@link withParts}. Each time the validator is asked ({@link partsOf}), the parts
  * are read again, as {@link answerNow} reads them, so what it says is what it runs then: a list or a record changed
  * afterwards is said as it is then, a getter in it runs then, and while reading throws, the validator says nothing.
  * The validator keeps what its last ask said of its list or its record ({@link Memo}), for its next ask to return

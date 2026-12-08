@@ -847,6 +847,7 @@ describe('a combinator given what the types reject builds and says nothing', () 
     ['union([text, undefined])', () => S.union([text, undefined as never])],
     ['tuple([text, undefined])', () => S.tuple([text, undefined as never])],
     ['chain(text, undefined)', () => S.chain(text, undefined as never)],
+    ['chain(text, 5)', () => S.chain(text, 5 as never)],
     ["discriminatedUnion('k', { a: 5 })", () => S.discriminatedUnion('k', { a: 5 as never })],
     ["discriminatedUnion('k', { a: text, b: 5 })", () => S.discriminatedUnion('k', { a: text, b: 5 as never })],
   ])('%s builds and says nothing', (_name, build) => {
@@ -862,7 +863,6 @@ describe('a combinator given what the types reject builds and says nothing', () 
     ['array(5)', () => S.array(5 as never)],
     ['tupleOf(5, 2)', () => S.tupleOf(5 as never, 2)],
     ['required(5)', () => S.required(5 as never)],
-    ['chain(text, 5)', () => S.chain(text, 5 as never)],
   ])('%s, which reads what it was given as it is built, holds no key of its own that is a symbol', (_name, build) => {
     const built = build();
 
@@ -1851,6 +1851,23 @@ describe('an ask returns the list or the record the last ask said, while what it
     expect(second).toEqual(first);
     expect(heldBy(second)).toBe(heldBy(first));
   });
+
+  test.each<[string, () => unknown]>([
+    ['union()', () => S.union([text])],
+    ['tuple()', () => S.tuple([text])],
+    ['object()', () => S.object({ a: text })],
+    ['discriminatedUnion()', () => S.discriminatedUnion('k', { a: S.object({ k: S.literal('a') }) })],
+    ['chain()', () => S.chain(text)],
+    ['chainAsync()', () => S.chainAsync(text)],
+    ['withParts()', () => S.withParts(text, { kind: 'union', members: [text] })],
+  ])(
+    '%s, whose parts hold a list or a record, reads them each time it is asked: its key holds a getter',
+    (_name, build) => {
+      const built = build();
+
+      expect(typeof Object.getOwnPropertyDescriptor(built, PARTS)?.get).toBe('function');
+    },
+  );
 
   test('what an ask said belongs to the validator that asked: two built over one list, or over one record, each say a copy of their own', () => {
     const members: S.Validator<unknown, unknown>[] = [text, count];
