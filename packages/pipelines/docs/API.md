@@ -1658,7 +1658,7 @@ partsOf(minLength(3)); // undefined
 
 The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen records with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other. The two records hold the validators the schema runs: an entry that is `undefined`, `null` or otherwise falsy, which `object()` and `discriminatedUnion()` skip when they run, is left out, so `object({ name, nickname: undefined })` says the one field `name`.
 
-What a validator says is read when it is asked, by the rule it runs by. A combinator doesn't read the list or the record it is given as it is built: `partsOf` reads it each time it is asked, as the validator reads it each time it runs. So what a validator says is what it would run at that moment: a field added to the record after the schema is built is checked and said, and one replaced is run and said as it is then. Each ask builds a new answer, frozen, but for the validators that check one value, which all say the same object.
+What a validator says is read when it is asked, by the rule it runs by. A combinator doesn't read the list or the record it is given as it is built: `partsOf` reads it each time it is asked, as the validator reads it each time it runs. So what a validator says is what it would run at that moment: a field added to the record after the schema is built is checked and said, and one replaced is run and said as it is then. Asking a `union`, a `tuple`, an `object`, a `discriminatedUnion` or a validator `withParts` built returns a new answer each time, frozen; every other validator says the same object each time.
 
 A record's fields, and a map's variants, are the keys `Object.keys` gives of it, each read once with the record as `this`, so a getter runs then:
 
@@ -1667,6 +1667,8 @@ A record's fields, and a map's variants, are the keys `Object.keys` gives of it,
 - A getter that gives anything else: the validator says nothing, as it throws when it runs.
 
 A getter is never run as the schema is built, so it may name a schema that isn't there yet (see [`object`](#object)). A list's entries are read the same way: index by index from 0, while the index is below the list's length, which is read again before each index. No method of the list is called, and a getter at an index runs when the list is read.
+
+A list or a record that is a Proxy is read through its traps. One whose traps disagree with each other, or answer differently from one read to the next, is outside what a schema promises: what it says and what it runs can differ.
 
 When reading the list or the record throws (a getter that throws, a Proxy whose trap throws, a module namespace read in a cycle of modules before its bindings are there), the validator says nothing at that moment, and asking throws nothing. It says what it is made of once reading no longer throws. Run, it lets the error out.
 

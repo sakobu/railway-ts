@@ -318,7 +318,8 @@ const answerNow = (parts: unknown): SchemaParts | undefined => {
 
 /**
  * The answer this copy built at its last ask, which {@link partsOf} takes without checking it again when it is what the
- * validator it asked gave. `partsOf` clears it before it asks and after, so it holds nothing between asks.
+ * validator it asked gave. `partsOf` clears it before it asks and after. A key read some other way, by another copy's
+ * `partsOf` or directly, leaves the answer built then here until this copy's next ask, which clears it before it reads.
  */
 let lastAnswer: SchemaParts | undefined;
 
