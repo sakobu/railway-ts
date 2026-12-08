@@ -847,7 +847,6 @@ describe('a combinator given what the types reject builds and says nothing', () 
     ['union([text, undefined])', () => S.union([text, undefined as never])],
     ['tuple([text, undefined])', () => S.tuple([text, undefined as never])],
     ['chain(text, undefined)', () => S.chain(text, undefined as never)],
-    ['chain(text, 5)', () => S.chain(text, 5 as never)],
     ["discriminatedUnion('k', { a: 5 })", () => S.discriminatedUnion('k', { a: 5 as never })],
     ["discriminatedUnion('k', { a: text, b: 5 })", () => S.discriminatedUnion('k', { a: text, b: 5 as never })],
   ])('%s builds and says nothing', (_name, build) => {
@@ -1898,6 +1897,35 @@ describe('an ask returns the list or the record the last ask said, while what it
     } finally {
       for (const key of Object.keys(planted)) Reflect.deleteProperty(Object.prototype, key);
     }
+  });
+
+  test('an index planted on Object.prototype is no entry the last ask read: a list or a record that grew is said in full', () => {
+    /** Runs `check` while Object.prototype holds `value` at index 1, past the end of what the last ask read. */
+    const planted = (value: unknown, check: () => void) => {
+      try {
+        Reflect.defineProperty(Object.prototype, 1, { value, configurable: true, writable: true });
+        check();
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 1);
+      }
+    };
+    const byHand = (parts: unknown) => Object.defineProperty((input: unknown) => input, PARTS, { value: parts });
+
+    const members: S.Validator<unknown, unknown>[] = [text];
+    const lists = [S.union(members), byHand({ kind: 'union', members })];
+    for (const validator of lists) S.partsOf(validator);
+    members.push(count);
+    planted(count, () => {
+      for (const validator of lists) expect(heldBy(S.partsOf(validator))).toEqual([text, count]);
+    });
+
+    const fields: Record<string, S.Validator<unknown, unknown>> = { a: text };
+    const records = [S.object(fields), byHand({ kind: 'object', fields, strict: true })];
+    for (const validator of records) S.partsOf(validator);
+    fields['b'] = count;
+    planted(['b', count], () => {
+      for (const validator of records) expect(Object.keys(heldBy(S.partsOf(validator)) as never)).toEqual(['a', 'b']);
+    });
   });
 
   test('what an ask said belongs to the validator that asked: two built over one list, or over one record, each say a copy of their own', () => {

@@ -15,15 +15,15 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * They all say the same frozen object. A validator that {@link withParts} built around a function of your own, such as
  * one that debounces a schema, says what you gave it: `wrapper` for a function that runs another validator.
  *
- * What `object()`, `discriminatedUnion()`, `union()` and `tuple()` say is read from the record or the list they were
- * given each time they are asked, as they read it each time they run, so it is what they run then: a field added to
- * the record after the schema was built is said from then on. The `fields` of an `object` and the `variants` of a
- * `discriminatedUnion` are records with no prototype, so `fields[key]` and `key in fields` answer for the schema's own
- * fields only: `fields['constructor']` is undefined unless the schema has a field named so. They hold the keys
- * `Object.keys` gives of the record, each entry read once as it is asked, so a getter runs then, as it does each time
- * the schema runs. An entry that is `undefined`, `null` or otherwise falsy, which the schema skips when it runs, is left
- * out, and so is the key of a getter while it gives one. A schema that names itself through a getter says parts that
- * lead back to it: a walk over everything it says needs a bound of its own.
+ * What `object()`, `discriminatedUnion()`, `union()`, `tuple()`, `chain()` and `chainAsync()` say is read from the
+ * record or the list they were given each time they are asked, as they read it each time they run, so it is what they
+ * run then: a field added to the record after the schema was built is said from then on. The `fields` of an `object`
+ * and the `variants` of a `discriminatedUnion` are records with no prototype, so `fields[key]` and `key in fields`
+ * answer for the schema's own fields only: `fields['constructor']` is undefined unless the schema has a field named so.
+ * They hold the keys `Object.keys` gives of the record, each entry read once as it is asked, so a getter runs then, as
+ * it does each time the schema runs. An entry that is `undefined`, `null` or otherwise falsy, which the schema skips
+ * when it runs, is left out, and so is the key of a getter while it gives one. A schema that names itself through a
+ * getter says parts that lead back to it: a walk over everything it says needs a bound of its own.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
  * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
@@ -115,8 +115,8 @@ const listOf = <T>(list: readonly T[], keep: Keep): readonly T[] | false => {
     const entry = list[index];
     if (!isPart(entry)) return false;
     if (copy === undefined) {
-      // eslint-disable-next-line security/detect-object-injection -- an index; past the last copy's end it reads undefined
-      if (last?.[index] === entry) continue;
+      // eslint-disable-next-line security/detect-object-injection -- an index the last copy holds, so no prototype is read
+      if (last !== undefined && index < last.length && last[index] === entry) continue;
       copy = last?.slice(0, index) ?? [];
     }
     copy.push(entry);
@@ -173,8 +173,8 @@ const recordOf = <T>(record: Readonly<Record<string, T>>, keep: Keep): Readonly<
     if (!entry) continue;
     if (!isPart(entry)) return false;
     if (entries === undefined) {
-      // eslint-disable-next-line security/detect-object-injection -- an index; past the last entries' end it reads undefined
-      const last = lastEntries?.[kept];
+      // eslint-disable-next-line security/detect-object-injection -- an index the last entries hold, so no prototype is read
+      const last = lastEntries !== undefined && kept < lastEntries.length ? lastEntries[kept] : undefined;
       if (last?.[0] === key && last[1] === entry) {
         kept += 1;
         continue;
@@ -377,11 +377,11 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts | undefi
  * Records where a validator reads what it says, on the validator, and reads nothing as it is built. For a combinator
  * whose parts hold a list or a record: `object()`, `discriminatedUnion()`, `union()` and `tuple()`, which read the
  * record or the list their caller holds again each time they run, `chain()` and `chainAsync()`, whose list of steps
- * is their own, so it is copied once, at the first ask, and never as they are built, and {@link withParts}. Each time the validator is asked ({@link partsOf}), the parts
- * are read again, as {@link answerNow} reads them, so what it says is what it runs then: a list or a record changed
- * afterwards is said as it is then, a getter in it runs then, and while reading throws, the validator says nothing.
- * The validator keeps what its last ask said of its list or its record ({@link Memo}), for its next ask to return
- * while what it reads there is the same.
+ * is their own, so it is copied once, at the first ask, and never as they are built, and {@link withParts}. Each time
+ * the validator is asked ({@link partsOf}), the parts are read again, as {@link answerNow} reads them, so what it says
+ * is what it runs then: a list or a record changed afterwards is said as it is then, a getter in it runs then, and
+ * while reading throws, the validator says nothing. The validator keeps what its last ask said of its list or its
+ * record ({@link Memo}), for its next ask to return while what it reads there is the same.
  *
  * Not part of the package's API: {@link withParts} is.
  *
