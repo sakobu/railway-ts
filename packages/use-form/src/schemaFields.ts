@@ -145,8 +145,9 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
  * It is marked as met before it is walked, so one met again inside its own walk, at the same depth, isn't walked again.
  * That matters for a union that is one of its own members, and a discriminated union whose variant, written as a
  * getter, gives the union itself. With the mark, the walk ends; without it, it overflows the stack. The mark doesn't
- * end the walk of a union whose variant getter builds a new union each time it is read, with no object between: each is
- * a validator not met before. Such a union overflows the stack as well when it runs on a value of that variant.
+ * end the walk of a union whose variant getter, or a getter at an index of whose list, builds a new union each time it
+ * is read, alone or in a new wrapper, with no object between: each is a validator not met before. Such a union
+ * overflows the stack as well when it runs on a value that reaches that getter.
  */
 const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds => {
   const met = (walk.met[depth] ??= new Map<unknown, Holds>());
