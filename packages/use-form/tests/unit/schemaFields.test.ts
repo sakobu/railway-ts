@@ -181,6 +181,20 @@ describe('what a schema says of a path', () => {
     expect(knows(odd, 'odd.0')).toBe('none');
   });
 
+  test('an index past the end of a tuple is no item, whatever Object.prototype holds there', () => {
+    const route = schemaFieldsOf(S.object({ pair: S.tuple([S.number(), S.number()] as const) }));
+    try {
+      Reflect.defineProperty(Object.prototype, 2, {
+        value: S.object({ name: S.string() }),
+        configurable: true,
+        writable: true,
+      });
+      expect(knows(route, 'pair.2.name')).toBe('none');
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 2);
+    }
+  });
+
   test('a field is one the schema has when any shape of a union has it', () => {
     const circle = S.object({ kind: S.required(S.literal('circle')), radius: S.required(S.parseNumber()) });
     const square = S.object({ kind: S.required(S.literal('square')), side: S.required(S.parseNumber()) });

@@ -291,7 +291,8 @@ const takeBelow = (shape: Leaf | undefined, key: string, depth: number, walk: Wa
       return 'list';
     }
     case 'tuple': {
-      const item = INDEX.test(key) ? shape.items[Number(key)] : undefined;
+      // An index past the list's end is no item, whatever a prototype holds there
+      const item = INDEX.test(key) && Number(key) < shape.items.length ? shape.items[Number(key)] : undefined;
       if (item !== undefined) reach(item, depth + 1, walk);
       return 'list';
     }
