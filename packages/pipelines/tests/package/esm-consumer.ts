@@ -112,6 +112,10 @@ const budget: PartsBudget = { left: 100_000 };
 export const saidWithin: SchemaParts | undefined = partsOf(user, budget);
 // @ts-expect-error a budget is an object holding what is left, not a number
 export const badBudget: SchemaParts | undefined = partsOf(user, 100_000);
+// @ts-expect-error an array method passes its index where the budget goes
+export const pointFree = [user].map(partsOf);
+// Through a function of one argument, it compiles
+export const mapped: (SchemaParts | undefined)[] = [user].map((member) => partsOf(member));
 
 // isObjectRecord and isPlainObject are in the published declarations, and narrow a value to a record read by key.
 declare const parsed: unknown;
