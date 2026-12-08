@@ -1906,4 +1906,23 @@ describe('an ask returns the list or the record the last ask said, while what it
       ['b', count],
     ]);
   });
+  test('a record that loses its last key between asks says the keys left, whether the key is gone or its entry is falsy', () => {
+    const fields: Record<string, S.Validator<unknown, unknown>> = { a: text, b: count };
+    const user = S.object(fields);
+    const keysSaid = () => {
+      const said = heldBy(S.partsOf(user));
+      return typeof said === 'object' && said !== null ? Object.entries(said) : undefined;
+    };
+    keysSaid();
+
+    Reflect.deleteProperty(fields, 'b');
+    expect(keysSaid()).toEqual([['a', text]]);
+    fields['b'] = count;
+    expect(keysSaid()).toEqual([
+      ['a', text],
+      ['b', count],
+    ]);
+    Reflect.set(fields, 'b', undefined);
+    expect(keysSaid()).toEqual([['a', text]]);
+  });
 });
