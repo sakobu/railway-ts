@@ -92,7 +92,9 @@ type Keep = Memo | true;
  * validator it is given, one for each index of a list it reads, the one whose entry ends the read included, and one for
  * each key `Object.keys` gives of a record, every key, before its first entry is read, whether an entry is kept, left
  * out as falsy, or ends the read. A call that would spend more than is `left`
- * reads no further, sets `left` to 0 and returns undefined, so once it is spent every call says nothing. A record with
+ * reads no further, sets `left` to 0 and returns undefined. So every call made once it is spent says nothing, and so
+ * does a call under way whose getter spends it while the call has more of its own to read; one with nothing more to read
+ * says what it read. A record with
  * more keys than are left isn't read at all, so no getter in it runs. What a getter reads during a call, by `partsOf`
  * with the same budget or by reading a validator's key, is spent from it too. `partsOf` writes what is left to `left`,
  * so a budget it can't write, such as a frozen one, lets the `TypeError` out as the call starts.

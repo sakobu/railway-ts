@@ -2260,6 +2260,41 @@ describe('a budget bounds what partsOf reads', () => {
     expect(short.left).toBe(0);
   });
 
+  test("a call's budget is put back as the call ends: a validator's key read afterwards spends none of it, whether the call said its parts, said nothing, or threw", () => {
+    const given = budget(10);
+    const frozen = Object.freeze(budget(10));
+    const later = S.union([text, count]);
+
+    expect(S.partsOf(S.union([text, count]), given)).toEqual({ kind: 'union', members: [text, count] });
+    expect(S.partsOf(() => undefined, given)).toBeUndefined();
+    expect(() => S.partsOf(S.union([text]), frozen)).toThrow(TypeError);
+    expect(given.left).toBe(6);
+    expect(Reflect.get(later, PARTS)).toEqual({ kind: 'union', members: [text, count] });
+    expect(given.left).toBe(6);
+  });
+
+  test.each<[string, (spending: PropertyDescriptor) => unknown, boolean]>([
+    ['at the last index of its list', (spending) => S.union(Object.defineProperty([text], 1, spending)), true],
+    ['in its record', (spending) => S.object(Object.defineProperty({ a: text }, 'b', spending)), true],
+    ['before an index of its list', (spending) => S.union(Object.defineProperty([text, text], 0, spending)), false],
+  ])(
+    'a call whose getter spends the budget it shares %s says what it read only when it has nothing more of its own to pay for',
+    (_, asked, says) => {
+      const shared = budget(4);
+      const validator = asked({
+        enumerable: true,
+        get: () => {
+          S.partsOf(S.union([text, count, text]), shared);
+          return count;
+        },
+      });
+
+      // The call, 1; its two entries, 2; the call from the getter, 1, which can't pay for its list and spends the rest
+      expect(S.partsOf(validator, shared) !== undefined).toBe(says);
+      expect(shared.left).toBe(0);
+    },
+  );
+
   test('a budget partsOf cannot write lets the TypeError out as the call starts, before anything is read', () => {
     const reads = { count: 0 };
     const frozen = Object.freeze(budget(10));
