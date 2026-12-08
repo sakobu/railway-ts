@@ -1837,9 +1837,16 @@ describe('an ask returns the list or the record the last ask said, while what it
     ['discriminatedUnion()', () => S.discriminatedUnion('k', { a: S.object({ k: S.literal('a') }) })],
     ['withParts()', () => S.withParts(text, { kind: 'union', members: [text, count] })],
     [
-      'parts set by hand',
+      'parts set by hand, with a list',
       () =>
         Object.defineProperty((input: unknown) => input, PARTS, { value: { kind: 'union', members: [text, count] } }),
+    ],
+    [
+      'parts set by hand, with a record',
+      () =>
+        Object.defineProperty((input: unknown) => input, PARTS, {
+          value: { kind: 'object', fields: { a: text, b: count }, strict: true },
+        }),
     ],
   ])('%s: each ask returns a new answer, which holds the list or the record the last ask said', (_name, build) => {
     const validator = build();
@@ -1868,6 +1875,30 @@ describe('an ask returns the list or the record the last ask said, while what it
       expect(typeof Object.getOwnPropertyDescriptor(built, PARTS)?.get).toBe('function');
     },
   );
+
+  test('keys planted on Object.prototype are no copy a validator kept: an empty list or record is said as it is, frozen', () => {
+    const planted = { list: [], record: { entries: [], copy: { planted: text } } };
+    try {
+      for (const [key, value] of Object.entries(planted)) {
+        Reflect.defineProperty(Object.prototype, key, { value, configurable: true, writable: true });
+      }
+      for (const validator of [S.union([]), S.tuple([])]) {
+        const said = heldBy(S.partsOf(validator));
+        expect(said).toEqual([]);
+        expect(said).not.toBe(planted.list);
+        expect(Object.isFrozen(said)).toBe(true);
+      }
+      for (const validator of [S.object({}), S.object({ a: undefined as never })]) {
+        const said = heldBy(S.partsOf(validator));
+        expect(said).not.toBe(planted.record.copy);
+        expect(Object.keys(said as never)).toEqual([]);
+        expect(Object.getPrototypeOf(said)).toBeNull();
+        expect(Object.isFrozen(said)).toBe(true);
+      }
+    } finally {
+      for (const key of Object.keys(planted)) Reflect.deleteProperty(Object.prototype, key);
+    }
+  });
 
   test('what an ask said belongs to the validator that asked: two built over one list, or over one record, each say a copy of their own', () => {
     const members: S.Validator<unknown, unknown>[] = [text, count];

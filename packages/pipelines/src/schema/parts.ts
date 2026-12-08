@@ -73,9 +73,10 @@ type RecordSaid = { readonly entries: readonly (readonly [string, unknown])[]; r
 
 /**
  * What a validator's last ask said of its list or its record, kept for its next ask ({@link markAsked}). It lives as
- * long as the validator does, and holds the entries that ask read until the next one.
+ * long as the validator does, and holds the entries that ask read until the next one. Both members are its own from
+ * the start, so neither is read from `Object.prototype`, whatever has been set there.
  */
-type Memo = { list?: readonly unknown[]; record?: RecordSaid };
+type Memo = { list: readonly unknown[] | undefined; record: RecordSaid | undefined };
 
 /**
  * Where an ask keeps the copy it makes of a list or a record, for the next ask to return while what it reads there is
@@ -391,7 +392,9 @@ export const mark = <V extends object>(validator: V, parts: SchemaParts | undefi
 export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V => {
   // Made at the first ask, so a validator never asked keeps nothing
   let memo: Memo | undefined;
-  return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = answerNow(parts, (memo ??= {}))) });
+  return Object.defineProperty(validator, PARTS, {
+    get: () => (lastAnswer = answerNow(parts, (memo ??= { list: undefined, record: undefined }))),
+  });
 };
 
 /**
