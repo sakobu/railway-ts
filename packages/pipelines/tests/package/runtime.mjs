@@ -187,11 +187,11 @@ assert.equal(schema.isPlainObject(process.env), false);
 // object alive a while, where Node's collects what nothing holds.
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc');
+const heldBy = (said) => said.fields ?? said.members ?? said.items;
 {
   const text = schema.string();
   const members = [text, schema.number()];
   const fields = { a: text, b: schema.number() };
-  const heldBy = (said) => said.fields ?? said.members ?? said.items;
   // Built and asked in a function of their own, so nothing here holds the validators
   const copies = (() =>
     [

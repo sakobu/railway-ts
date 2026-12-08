@@ -102,7 +102,9 @@ const listsSaid = new WeakMap<object, readonly unknown[]>();
  * says ({@link Keep}).
  */
 const listOf = <T>(list: readonly T[], keep: Keep): readonly T[] | false => {
-  const said: unknown = keep === true ? listsSaid.get(list) : keep === false ? undefined : keep.list;
+  let said: unknown;
+  if (keep === true) said = listsSaid.get(list);
+  else if (keep !== false) said = keep.list;
   const last = isListOf<T>(said) ? said : undefined;
   // Undefined while every entry read is the last copy's at its index
   let copy: T[] | undefined;
@@ -156,7 +158,9 @@ const recordsSaid = new WeakMap<object, RecordSaid>();
  * so the copy itself isn't read. The copy is kept where `keep` says ({@link Keep}).
  */
 const recordOf = <T>(record: Readonly<Record<string, T>>, keep: Keep): Readonly<Record<string, T>> | false => {
-  const said = keep === true ? recordsSaid.get(record) : keep === false ? undefined : keep.record;
+  let said: RecordSaid | undefined;
+  if (keep === true) said = recordsSaid.get(record);
+  else if (keep !== false) said = keep.record;
   const lastEntries = said !== undefined && isListOf<readonly [string, T]>(said.entries) ? said.entries : undefined;
   const lastCopy = said !== undefined && isRecordOf<T>(said.copy) ? said.copy : undefined;
   // Undefined while every key kept, and its entry, is the last ask's at its place
