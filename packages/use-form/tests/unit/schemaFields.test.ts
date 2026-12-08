@@ -1276,92 +1276,141 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(schemaFieldsOf(S.withParts(text, parts)), 'name')).toBe('unknown');
   });
 
-  /** The most validators the walk asks at one key, as the form documents it. */
-  const MOST_ASKS = 10_000;
+  /**
+   * The most the walk spends at one key, as the form documents it: one for each validator it asks, and one for each
+   * validator a list or a record it asks holds.
+   */
+  const MOST = 10_000;
 
   /** `count` validators that each check one value, none of them the same. */
   const values = (count: number): Check[] => Array.from({ length: count }, () => S.string());
 
-  test('at one key the walk asks at most 10,000 validators, and past them what is left there says nothing', () => {
+  test('at one key the walk spends at most 10,000, one for each validator it asks and one for each its lists hold, and past them what is left there says nothing', () => {
     const named = S.object({ name: text });
-    // The union, the members before the object, and the object
+    // The union and its list, 1 + (before + 1); each value before the object, 1; the object is asked while the walk has
+    // spent less than 10,000: 2 * before + 2 < 10,000
     const wide = (before: number) => S.union([...values(before), named]);
 
-    expect(knows(schemaFieldsOf(wide(MOST_ASKS - 2)), 'name')).toBe('field');
-    expect(knows(schemaFieldsOf(wide(MOST_ASKS - 1)), 'name')).toBe('unknown');
+    expect(knows(schemaFieldsOf(wide(4_998)), 'name')).toBe('field');
+    expect(knows(schemaFieldsOf(wide(4_999)), 'name')).toBe('unknown');
   });
 
-  test.each<[string, (inner: Check) => Check]>([
-    ['optional()', (inner) => S.optional(inner)],
+  test.each<[string, (count: number) => Check]>([
+    ['the fields of an object()', (count) => S.object(Object.fromEntries(values(count).map((v, i) => [`f${i}`, v])))],
+    ['the items of a tuple()', (count) => S.tuple(values(count) as never)],
+  ])('%s count where it is asked, though the walk takes no step to them there', (_, make) => {
+    const named = S.object({ name: text });
+    // The union and its list, 3; the container and what it holds, 1 + count; then the object: 4 + count < 10,000
+    expect(knows(schemaFieldsOf(S.union([make(9_995), named])), 'name')).toBe('field');
+    expect(knows(schemaFieldsOf(S.union([make(9_996), named])), 'name')).toBe('unknown');
+  });
+
+  test.each<[string, number, (inner: Check) => Check]>([
+    ['optional()', 1, (inner) => S.optional(inner)],
     [
-      'chain()',
+      'a chain() of two steps',
+      3,
       (inner) =>
         S.chain(
           inner,
           S.refine(() => true),
         ),
     ],
-    ['union()', (inner) => S.union([inner])],
-    ['discriminatedUnion()', (inner) => S.discriminatedUnion('kind', { a: inner as never })],
+    ['union()', 2, (inner) => S.union([inner])],
+    ['discriminatedUnion()', 2, (inner) => S.discriminatedUnion('kind', { a: inner as never })],
   ])(
-    '%s nested in a row: each is one ask, and no nesting runs the stack out, so 10,000 asks say the field and one more says nothing',
-    (_, make) => {
+    '%s nested in a row spends %i at each level: as many levels as fit in 10,000 say the field, and one more says nothing',
+    (_, cost, make) => {
       const named = S.object({ kind: S.literal('a'), name: text });
+      // The object below the levels is asked while they have spent less than 10,000
+      const fit = Math.ceil(MOST / cost) - 1;
 
-      expect(knows(schemaFieldsOf(nest(named, MOST_ASKS - 1, make)), 'name')).toBe('field');
-      expect(knows(schemaFieldsOf(nest(named, MOST_ASKS, make)), 'name')).toBe('unknown');
+      expect(knows(schemaFieldsOf(nest(named, fit, make)), 'name')).toBe('field');
+      expect(knows(schemaFieldsOf(nest(named, fit + 1, make)), 'name')).toBe('unknown');
     },
   );
 
+  test('the walk takes steps that take no key without the call stack: it is as deep at the 1,000th nested union as at the first', () => {
+    /** How many frames the stack holds as the innermost union of `nesting` is asked. */
+    const framesAt = (nesting: number): number => {
+      let frames = 0;
+      const members: Check[] = [];
+      Object.defineProperty(members, 0, {
+        enumerable: true,
+        get: () => {
+          frames = new Error('where').stack?.split('\n').length ?? 0;
+          return S.object({ name: text });
+        },
+      });
+      knows(schemaFieldsOf(nest(S.union(members), nesting, (inner) => S.union([inner]))), 'name');
+      return frames;
+    };
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = Infinity;
+    try {
+      expect(framesAt(1)).toBeGreaterThan(5);
+      expect(framesAt(1_000)).toBe(framesAt(1));
+    } finally {
+      Error.stackTraceLimit = limit;
+    }
+  });
+
   test('the 10,000 are shared by everything the walk reaches at one key, whichever member leads there', () => {
-    // 6,001 asks below `a` in one member, and 5,002 in the other, the object with the field last
-    const filler = S.object({ a: S.union(values(6_000)) });
-    const holder = S.object({ a: S.union([...values(5_000), S.object({ name: text })]) });
+    // Below `a`: 6,001 in one member, and 4,002 in the other, which asks the object with the field last
+    const filler = S.object({ a: S.union(values(3_000)) });
+    const holder = S.object({ a: S.union([...values(2_000), S.object({ name: text })]) });
 
     expect(knows(schemaFieldsOf(holder), 'a.name')).toBe('field');
     expect(knows(schemaFieldsOf(S.union([filler, holder])), 'a.name')).toBe('unknown');
   });
 
-  test('a key taken starts the count again: 10,000 asks at one key, and 10,000 at the next, say the field', () => {
-    const inner = S.union([...values(MOST_ASKS - 2), S.object({ name: text })]);
-    const outer = S.union([...values(MOST_ASKS - 2), S.object({ inner })]);
+  test('a key taken starts the count again: 10,000 at one key, and 10,000 at the next, say the field', () => {
+    // At each key, 2 * 4,998 + 2 before the object is asked, as in the first test
+    const inner = S.union([...values(4_998), S.object({ name: text })]);
+    const outer = S.union([...values(4_998), S.object({ inner })]);
 
     expect(knows(schemaFieldsOf(outer), 'inner.name')).toBe('field');
   });
 
-  test('a union whose list builds a new union of itself each time it is read: the walk ends, and says nothing past 10,000 asks', () => {
-    let reads = 0;
-    const members: Check[] = [S.object({ a: text })];
-    Object.defineProperty(members, 1, {
-      enumerable: true,
-      get: () => {
-        reads += 1;
-        return S.union(members);
-      },
-    });
-
-    expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
-    // The object is asked once, and each union asked reads the list once: 9,999 unions in 10,000 asks
-    expect(reads).toBe(MOST_ASKS - 1);
-  });
-
-  test('a union whose list builds two new unions of itself each time it is read: the walk ends after 10,000 asks', () => {
-    let reads = 0;
-    const members: Check[] = [];
-    for (const index of [0, 1]) {
+  /**
+   * A list of `first`, then `width` entries that are each a getter that counts its reads and builds a new union of the
+   * list.
+   */
+  const selfBuilding = (width: number, first: readonly Check[] = []) => {
+    const count = { reads: 0 };
+    const members: Check[] = [...first];
+    for (let index = first.length; index < first.length + width; index += 1) {
       Object.defineProperty(members, index, {
         enumerable: true,
         get: () => {
-          reads += 1;
+          count.reads += 1;
           return S.union(members);
         },
       });
     }
+    return { members, count };
+  };
+
+  test('a union whose list builds a new union of itself each time it is read: the walk ends, and says nothing past 10,000', () => {
+    const { members, count } = selfBuilding(1, [S.object({ a: text })]);
 
     expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
-    // Each union asked reads its two members
-    expect(reads).toBe(2 * MOST_ASKS);
+    // The first union spends 3 and the object 2, then each union 3 and one read of the list: the 3,332nd union after the
+    // first is asked at 9,998, and the next would be at 10,001
+    expect(count.reads).toBe(3_333);
   });
+
+  test.each([2, 100])(
+    'a union whose list builds %i new unions of itself each time it is read: the walk ends after 10,000 at most',
+    (width) => {
+      const { members, count } = selfBuilding(width);
+
+      expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
+      // Each union asked spends 1 + width and reads all of its list: asks go on while less than 10,000 is spent
+      const asks = Math.ceil(MOST / (1 + width));
+      expect(count.reads).toBe(asks * width);
+    },
+  );
 
   test('what a union says does not depend on the order of its members, however deep one is below another', () => {
     const named = S.optional(S.object({ name: text }));
