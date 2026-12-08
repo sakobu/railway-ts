@@ -49,8 +49,16 @@ const nest = (leaf: Check, depth: number, make: (member: Check) => Check): Check
   return nested;
 };
 
-/** What a schema says of a path in dot or bracket notation: what it says of a write there. */
-const knows = (fields: SchemaFields, path: string): Known => fields.forWrite(pathSegments(path)).known;
+/**
+ * What a schema says of a path in dot or bracket notation: what it says of a write there. setValues's check of each key
+ * (`knowsKeys`) walks the schema its own way, depth first, and must say the same: so each call asks both questions.
+ */
+const knows = (fields: SchemaFields, path: string): Known => {
+  const keys = pathSegments(path);
+  const known = fields.forWrite(keys).known;
+  expect([path, fields.knowsKeys(keys)]).toEqual([path, known]);
+  return known;
+};
 
 /** What a schema says the value at these keys is: what it says of that parent to a write one key below it. */
 const holds = (fields: SchemaFields, keys: readonly string[]): ContainerKind | undefined =>
@@ -337,6 +345,26 @@ describe('what a schema says of a path', () => {
     }
   });
 
+  test('the question that stops at the first field goes depth first: a member that leads to it below a key is followed before the members after it are read', () => {
+    const below = S.object({ details: S.object({ x: S.string() }) });
+    const unions = [
+      (first: Check, second: Check): Check => S.union([first, second]),
+      (first: Check, second: Check): Check => S.discriminatedUnion('kind', { first, second }),
+    ];
+
+    for (const make of unions) {
+      const after = counted({ kind: 'object', fields: { details: S.object({ x: S.string() }) }, strict: true });
+      const fields = schemaFieldsOf(S.object({ event: make(below, after.validator) }));
+
+      expect(fields.knowsKeys(['event', 'details', 'x'])).toBe('field');
+      // The first member leads to `x` below `details`, so the member after it is never read
+      expect(after.count.reads).toBe(0);
+      // A write's walk takes every member at each key, so it reads the one after too
+      expect(fields.forWrite(['event', 'details', 'x']).known).toBe('field');
+      expect(after.count.reads).toBeGreaterThan(0);
+    }
+  });
+
   test('a validator met again with a different part of the path left is walked again', () => {
     const v = S.object({ a: S.optional(S.string()), q: S.optional(S.number()) });
     const fields = schemaFieldsOf(S.object({ p: S.optional(S.union([v, S.object({ q: v })])) }));
@@ -353,8 +381,9 @@ describe('what a schema says of a path', () => {
 
       expect(knows(schemaFieldsOf(nest(leaf.validator, 12, make)), 'zz')).toBe('none');
       // Every member is asked, since none has the field, but the second member of each union is the first one, met
-      // already with as much of the path left: one visit to the leaf. Without that, it is visited 2 ** 12 times.
-      expect(leaf.count.reads).toBe(1);
+      // already with as much of the path left: one visit to the leaf by each question. Without that, it is visited
+      // 2 ** 12 times.
+      expect(leaf.count.reads).toBe(2);
     }
   });
 
@@ -1190,12 +1219,13 @@ describe('a field or a variant that is a getter is read each time the form asks 
     const fields = schemaFieldsOf(user);
     expect(reads).toBe(0);
 
+    // Once by each question
     expect(knows(fields, 'name')).toBe('field');
-    expect(reads).toBe(1);
-    expect(knows(fields, 'address.city')).toBe('field');
     expect(reads).toBe(2);
+    expect(knows(fields, 'address.city')).toBe('field');
+    expect(reads).toBe(4);
     expect(knows(fields, 'address.cty')).toBe('none');
-    expect(reads).toBe(3);
+    expect(reads).toBe(6);
   });
 
   test('a record whose keys are all getters, as a bundler makes of a namespace import, is asked as the plain record is', () => {
@@ -1277,13 +1307,13 @@ describe('a field or a variant that is a getter is read each time the form asks 
     const fields = schemaFieldsOf(comment());
     expect(built).toBe(1);
 
-    // Three objects on the way, each asked once
+    // Three objects on the way, each asked once by each question
     expect(knows(fields, 'replies.0.replies.0.body')).toBe('field');
-    expect(built).toBe(4);
+    expect(built).toBe(1 + 2 * 3);
     expect(knows(fields, 'replies.0.nmae')).toBe('none');
-    expect(built).toBe(6);
+    expect(built).toBe(7 + 2 * 2);
     expect(knows(fields, 'body')).toBe('field');
-    expect(built).toBe(7);
+    expect(built).toBe(11 + 2 * 1);
   });
 });
 
@@ -1579,8 +1609,9 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
 
     expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
     // The first union reads 3 and the object 2, then each union 3, one of them its getter: the 33,331st union after the
-    // first ends at 99,998, and the next reads its object and stops before its getter
-    expect(count.reads).toBe(33_332);
+    // first ends at 99,998, and the next reads its object and stops before its getter. So each question reads its getter
+    // 33,332 times
+    expect(count.reads).toBe(2 * 33_332);
   });
 
   test.each([2, 100, 1_000])(
@@ -1589,10 +1620,11 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
       const { members, count } = selfBuilding(width);
 
       expect(knows(schemaFieldsOf(S.union(members)), 'zz')).toBe('unknown');
-      // Each union read whole costs 1 + width; with what is left, the next reads 1, then as many getters as it can pay
+      // Each union read whole costs 1 + width; with what is left, the next reads 1, then as many getters as it can pay.
+      // Each question reads so
       const asks = Math.floor(MOST / (1 + width));
       const rest = MOST - asks * (1 + width);
-      expect(count.reads).toBe(asks * width + Math.max(0, rest - 1));
+      expect(count.reads).toBe(2 * (asks * width + Math.max(0, rest - 1)));
     },
   );
 
@@ -1618,8 +1650,8 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
 
     expect(knows(schemaFieldsOf(S.discriminatedUnion('type', variants as never)), 'zz')).toBe('unknown');
     // Each discriminated union read whole costs 1 + 1,001: 99 of them, and the next, with 802 left, reads none of its
-    // 1,001 keys
-    expect(count.reads).toBe(99 * 1_001);
+    // 1,001 keys. Each question reads so
+    expect(count.reads).toBe(2 * 99 * 1_001);
   });
 
   test('what a union says does not depend on the order of its members, however deep one is below another', () => {
