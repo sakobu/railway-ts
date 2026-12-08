@@ -715,6 +715,21 @@ describe('partsOf checks the body of what it reads', () => {
     expect(said?.kind === 'object' ? Object.getPrototypeOf(said.fields) : undefined).toBeNull();
   });
 
+  test('parts set by hand whose list throws as it is read: partsOf says nothing, and throws nothing', () => {
+    const held = carrying({
+      kind: 'union',
+      get members(): never {
+        throw new Error('not there yet');
+      },
+    });
+    let said: unknown = 'not asked';
+
+    expect(() => {
+      said = S.partsOf(held);
+    }).not.toThrow();
+    expect(said).toBeUndefined();
+  });
+
   test('a getter under the key that throws: partsOf says nothing, and throws nothing', () => {
     const held = Object.defineProperty((input: unknown) => input, PARTS, {
       get: () => {

@@ -68,6 +68,20 @@ describe('the published 0.8.1 reads what this copy says, as it is when asked', (
     expect(seen(said?.kind === 'object' ? said.fields['count'] : undefined)).toBe(count);
   });
 
+  test('a getter in the record that throws: 0.8.1 reads that the schema says nothing, and nothing is thrown', () => {
+    const user = S.object({
+      get name(): S.Validator<unknown, unknown> {
+        throw new Error('not there yet');
+      },
+    });
+    let said: unknown = 'not asked';
+
+    expect(() => {
+      said = Old.partsOf(seen(user));
+    }).not.toThrow();
+    expect(said).toBeUndefined();
+  });
+
   test('what a leaf and a wrapper say', () => {
     const text = S.string();
     expect(Old.partsOf(text)).toEqual({ kind: 'value' });
