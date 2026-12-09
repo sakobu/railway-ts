@@ -296,6 +296,32 @@ describe('parsers', () => {
       });
     });
 
+    describe('with keys that read as numbers, and numeric members that are no integers', () => {
+      enum Opacity {
+        Clear = 0,
+        Half = 0.5,
+        Solid = 1,
+      }
+      enum Padded {
+        '01' = 'January',
+        '02' = 'February',
+      }
+      const Http = { 200: 'OK', 404: 'Not Found' } as const;
+
+      test("a numeric member's name gives its value, a member that is no integer included", () => {
+        expect(parseEnum(Opacity)('Half')).toEqual(ok(0.5));
+        expect(parseEnum(Opacity)('half')).toEqual(ok(0.5));
+        expect(parseEnum(Opacity)('0.5')).toEqual(ok(0.5));
+      });
+
+      test('a member whose name reads as a number is a member, found by its name or its value', () => {
+        expect(parseEnum(Padded)('January')).toEqual(ok(Padded['01']));
+        expect(parseEnum(Padded)('01')).toEqual(ok(Padded['01']));
+        expect(parseEnum(Http)('OK')).toEqual(ok('OK'));
+        expect(parseEnum(Http)('200')).toEqual(ok('OK'));
+      });
+    });
+
     describe('with numeric enums', () => {
       test('should parse numeric values', () => {
         const parser = parseEnum(NumericEnum);

@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { enumMembers } from './enum-members';
+import { enumValues } from './enum-members';
 import { VALUE, markValue } from './parts';
 
 import type { Validator } from './core';
@@ -8,7 +8,8 @@ import type { Validator } from './core';
 /**
  * Create a validator for TypeScript enum values.
  * Works with both string and numeric enums. Of a numeric enum it takes the values only: a name, such as `'Low'` of
- * `enum Level { Low }`, fails, as `parseEnum` reads the enum.
+ * `enum Level { Low }`, fails, as `parseEnum` reads the enum. Every member counts, whatever its name, such as `'01'`
+ * or `200`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
@@ -32,10 +33,10 @@ export function enumValue<T extends Record<string, string | number>>(
   excludedValues?: T[keyof T][],
 ): Validator<unknown, T[keyof T]> {
   return markValue((value, path = []) => {
-    const enumValues = enumMembers(enumObject).map(([, member]) => member);
+    const values = enumValues(enumObject);
 
-    if (!enumValues.includes(value as T[keyof T])) {
-      const defaultMessage = `Value must be one of: ${enumValues.join(', ')}`;
+    if (!values.includes(value as T[keyof T])) {
+      const defaultMessage = `Value must be one of: ${values.join(', ')}`;
       return err([{ path, message: message || defaultMessage }]);
     }
 

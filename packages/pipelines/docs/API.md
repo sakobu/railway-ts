@@ -955,7 +955,7 @@ function parseEnum<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Parse input into TypeScript enum values. Supports case-insensitive key matching.
+Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. Supports case-insensitive key matching. Every member counts, whatever its name: a member named `'01'` or `200` is found by its name or its value, and the name of a numeric member such as `Half = 0.5` gives `0.5`.
 
 ```typescript
 enum Status {
@@ -1248,7 +1248,7 @@ function enumValue<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Supports excluding specific values.
+Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. Supports excluding specific values.
 
 #### `oneOf`
 

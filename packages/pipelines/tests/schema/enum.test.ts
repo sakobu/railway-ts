@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { err, isErr, isOk } from '@/result';
+import { err, isErr, isOk, ok } from '@/result';
 import { enumValue } from '@/schema/enum';
 
 describe('enum validators', () => {
@@ -402,6 +402,52 @@ describe('enum validators', () => {
         const result = validator(input);
         expect(isErr(result)).toBe(true);
       }
+    });
+  });
+  describe('enumValue() and the keys an enum compiles to', () => {
+    enum Opacity {
+      Clear = 0,
+      Half = 0.5,
+      Solid = 1,
+    }
+    enum Small {
+      Tiny = 1e-7,
+      Below = -1,
+    }
+    enum Padded {
+      '01' = 'January',
+      '02' = 'February',
+    }
+    enum FiveByName {
+      '01' = 5,
+    }
+    enum Twice {
+      // eslint-disable-next-line @typescript-eslint/no-duplicate-enum-values -- two names for one value is the case under test
+      A = 1,
+      B = 1,
+    }
+    const Http = { 200: 'OK', 404: 'Not Found' } as const;
+
+    test('a numeric member that is no integer has its name fail too, and the default message lists the values only', () => {
+      expect(enumValue(Opacity)('Half')).toEqual(err([{ path: [], message: 'Value must be one of: 0, 0.5, 1' }]));
+      expect(enumValue(Opacity)(Opacity.Half)).toEqual(ok(0.5));
+      expect(enumValue(Small)('Tiny')).toEqual(err([{ path: [], message: 'Value must be one of: 1e-7, -1' }]));
+      expect(enumValue(Small)(Small.Tiny)).toEqual(ok(1e-7));
+    });
+
+    test('a member whose name reads as a number is a member: its value passes, as it did in 0.9.0', () => {
+      expect(enumValue(Padded)('January')).toEqual(ok(Padded['01']));
+      expect(enumValue(Padded)('01')).toEqual(err([{ path: [], message: 'Value must be one of: January, February' }]));
+      expect(enumValue(Http)('OK')).toEqual(ok('OK'));
+      expect(enumValue({ '': 'none', x: 'some' })('none')).toEqual(ok('none'));
+      expect(enumValue(FiveByName)(5)).toEqual(ok(5));
+      expect(enumValue(FiveByName)('01')).toEqual(err([{ path: [], message: 'Value must be one of: 5' }]));
+    });
+
+    test('two names for one value both fail, and the value passes', () => {
+      expect(enumValue(Twice)('A')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 1' }]));
+      expect(enumValue(Twice)('B')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 1' }]));
+      expect(enumValue(Twice)(1)).toEqual(ok(1));
     });
   });
 });
