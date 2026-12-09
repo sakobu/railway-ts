@@ -160,7 +160,7 @@ const listOf = <T>(list: readonly T[], keep: Keep, budget: PartsBudget | undefin
     const entry = list[index];
     if (!isPart(entry)) return false;
     if (copy === undefined) {
-      // eslint-disable-next-line security/detect-object-injection -- an index the last copy holds, so no prototype is read
+      // eslint-disable-next-line security/detect-object-injection -- an index the last copy holds: no prototype is read
       if (last !== undefined && index < last.length && last[index] === entry) continue;
       copy = last?.slice(0, index) ?? [];
     }
@@ -225,7 +225,7 @@ const recordOf = <T>(
     if (!entry) continue;
     if (!isPart(entry)) return false;
     if (entries === undefined) {
-      // eslint-disable-next-line security/detect-object-injection -- an index the last entries hold, so no prototype is read
+      // eslint-disable-next-line security/detect-object-injection -- an index lastEntries holds: no prototype is read
       const last = lastEntries !== undefined && kept < lastEntries.length ? lastEntries[kept] : undefined;
       if (last?.[0] === key && last[1] === entry) {
         kept += 1;
@@ -283,8 +283,8 @@ const readOptional = (body: object, key: string): unknown =>
 /**
  * The parts of `kind` a body says: the kind and that kind's members, each read once, wherever it lives on the body (an
  * inherited member or a getter counts, but an optional member whose key `Object.prototype` holds counts only as the
- * body's own: {@link readOptional}), and nothing else. False when a member isn't the container its kind's parts
- * must have. It doesn't read the entries of a list or a record: {@link answerOf} reads them. A kind added to or taken from
+ * body's own: {@link readOptional}), and nothing else. False when a member isn't the container its kind's parts must
+ * have. It doesn't read the entries of a list or a record: {@link answerOf} reads them. A kind added to or taken from
  * {@link SchemaParts} fails to compile here until its members are read.
  */
 const bodyOf = (kind: SchemaParts['kind'], body: object): SchemaParts | false => {
@@ -342,10 +342,10 @@ const readParts = (value: unknown): SchemaParts | undefined => {
 };
 
 /**
- * The answer a validator gives for the parts {@link bodyOf} read: frozen, with each list in them read by
- * {@link listOf} and each record by {@link recordOf}, their copies kept where `keep` says, each entry spent from `budget`. `value` is always
- * {@link VALUE}. `false` when a list or a record in them has an entry that is no validator. A kind added to or taken
- * from {@link SchemaParts} fails to compile here until it is covered.
+ * The answer a validator gives for the parts {@link bodyOf} read: frozen, with each list in them read by {@link listOf}
+ * and each record by {@link recordOf}, their copies kept where `keep` says, each entry spent from `budget`. `value` is
+ * always {@link VALUE}. `false` when a list or a record in them has an entry that is no validator. A kind added to or
+ * taken from {@link SchemaParts} fails to compile here until it is covered.
  */
 const answerOf = (parts: SchemaParts, keep: Keep, budget: PartsBudget | undefined): SchemaParts | false => {
   switch (parts.kind) {
@@ -402,17 +402,21 @@ const answerNow = (parts: unknown, keep: Keep, budget?: PartsBudget): SchemaPart
 /**
  * The answer this copy's getter built at its last ask ({@link markAsked}), which {@link partsOf} takes without reading
  * it again when it is what the validator it asked gave. It only ever holds an answer this copy built, which is frozen
- * and was read by the rule, so taking it is right however old it is. `partsOf` clears it as each call ends, whatever the
- * call says, so nothing is held between calls; a key read some other way, by another copy's `partsOf` or directly,
+ * and was read by the rule, so taking it is right however old it is. `partsOf` clears it as each call ends, whatever
+ * the call says, so nothing is held between calls; a key read some other way, by another copy's `partsOf` or directly,
  * leaves its answer here until this copy's next call ends.
  */
 let lastAnswer: SchemaParts | undefined;
 
 /**
  * Parts that hold no list or record, the parts {@link mark} records: what nothing can change after the combinator is
- * built.
+ * built. The kinds are named one by one, so a kind added to {@link SchemaParts} isn't one of them until it is added
+ * here, and a combinator that says it with `mark` fails to compile until then.
  */
-type PartsWithNoList = Exclude<SchemaParts, { kind: 'object' | 'tuple' | 'union' | 'discriminatedUnion' | 'chain' }>;
+type PartsWithNoList = Extract<
+  SchemaParts,
+  { kind: 'value' | 'array' | 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' }
+>;
 
 /**
  * Records what a validator says about itself, on the validator, read as it is built: for a combinator of this package,
@@ -508,8 +512,8 @@ export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: Sch
 }
 
 /**
- * What {@link partsOf} says of a function, once the budget has paid for the call: its parts, read as the rule reads them,
- * with {@link budgetNow} the call's budget throughout.
+ * What {@link partsOf} says of a function, once the budget has paid for the call: its parts, read as the rule reads
+ * them, with {@link budgetNow} the call's budget throughout.
  */
 const asked = (validator: object, budget: PartsBudget | undefined): SchemaParts | undefined => {
   let said: unknown;
@@ -550,7 +554,7 @@ const asked = (validator: object, budget: PartsBudget | undefined): SchemaParts 
  * if (parts?.kind === 'object') parts.fields['name']?.('Ada'); // ok('Ada')
  *
  * @param validator - Any validator
- * @param budget - How much it may read ({@link PartsBudget}), shared with other calls; without one it reads all there is
+ * @param budget - How much it may read ({@link PartsBudget}), shared with other calls; with none, all there is
  * @returns Its parts, or undefined
  */
 export const partsOf = (validator: unknown, budget?: PartsBudget): SchemaParts | undefined => {
