@@ -3,7 +3,7 @@ import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { err, isOk } from '@/result';
 import { date, futureDate, pastDate } from '@/schema/date';
-import { RealmDate, isDate, realmDateOf, timeOf } from '@/schema/dates';
+import { RealmDate, isDate, realmDateOf, timeOf, timeReadWith, valueOfDates } from '@/schema/dates';
 import { parseDate, parseISODate } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
@@ -62,6 +62,34 @@ describe("the realm's own Date", () => {
         throw new Error('no clock');
       }),
     ).toBeUndefined();
+  });
+
+  test('passes over a getTime set on Object.prototype: a root object is no date’s prototype', () => {
+    Object.defineProperty(Object.prototype, 'getTime', { value: () => 0, configurable: true, writable: true });
+    try {
+      expect(realmDateOf(() => new Date(0))).toBe(Date);
+      expect(realmDateOf(() => ({}))).toBeUndefined();
+      expect(realmDateOf(() => Object.create(null))).toBeUndefined();
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'getTime');
+    }
+  });
+
+  test('where no date was found, a Date with no prototype reads no time, and a valueOf that gives no number reads none', () => {
+    // A clock fake written as an arrow function has no prototype; one that makes no date inherits Object.prototype's
+    const arrowFake = valueOfDates((() => ({})) as never);
+    const noDateFake = valueOfDates(function FakeDate() {
+      return {};
+    } as never);
+    const real = new Date(5);
+
+    expect(() => arrowFake.call(real)).toThrow(TypeError);
+    expect(timeReadWith(arrowFake, real)).toBeUndefined();
+    expect(noDateFake).toBe(Object.prototype.valueOf);
+    expect(timeReadWith(noDateFake, {})).toBeUndefined();
+    expect(timeReadWith(noDateFake, real)).toBeUndefined();
+    expect(timeReadWith(valueOfDates(Date), real)).toBe(5);
+    expect(timeReadWith(valueOfDates(Date), {})).toBeUndefined();
   });
 
   test('is this realm’s Date when no clock fake was installed as the module loaded', () => {
