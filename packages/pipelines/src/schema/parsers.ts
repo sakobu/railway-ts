@@ -1,6 +1,6 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { RealmDate, isDate } from './dates';
+import { RealmDate, isDate, timeOf } from './dates';
 import { enumMembers } from './enum-members';
 import { markValue } from './parts';
 
@@ -176,7 +176,7 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
       return err([{ path, message }]);
     }
 
-    if (Number.isNaN(dateValue.getTime())) {
+    if (Number.isNaN(timeOf(dateValue))) {
       return err([{ path, message }]);
     }
 
@@ -312,7 +312,7 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
     }
 
     const date = new RealmDate(value);
-    if (Number.isNaN(date.getTime())) {
+    if (Number.isNaN(timeOf(date))) {
       return err([{ path, message }]);
     }
 

@@ -42,15 +42,16 @@ const isConstructorOf = (value: unknown, prototype: object): value is DateConstr
  */
 export const RealmDate: DateConstructor = /* @__PURE__ */ realmDateOf(() => new Date(0)) ?? Date;
 
-/** The `getTime` the prototype of a `Date` holds. */
-const getTimeOf = (DateOfRealm: DateConstructor): Date['getTime'] => DateOfRealm.prototype.getTime;
+/** The `valueOf` the prototype of a `Date` holds: a date's time, as `getTime` gives it, with the same check. */
+const valueOfDates = (DateOfRealm: DateConstructor): Date['valueOf'] => DateOfRealm.prototype.valueOf;
 
 /**
- * The `getTime` of {@link RealmDate}, taken as this module loads. Every time the schema module reads, now's included,
- * is read with it, so a spy or a mock set on `Date.prototype.getTime` after that changes none. One set before is the
- * `getTime` taken.
+ * The `valueOf` of {@link RealmDate}, taken as this module loads. Every time the schema module reads, now's included,
+ * is read with it: `valueOf`, and not `getTime`, so a spy or a mock on `Date.prototype.getTime` changes none, whenever
+ * it is set. A mock on `Date.prototype.valueOf` set after this module loads changes none either; one set before is the
+ * `valueOf` taken.
  */
-const realmGetTime = /* @__PURE__ */ getTimeOf(RealmDate);
+const realmValueOf = /* @__PURE__ */ valueOfDates(RealmDate);
 
 /**
  * Whether a value is a `Date`, valid or not, one from another realm included, such as an iframe or `node:vm` makes.
@@ -67,8 +68,10 @@ const realmGetTime = /* @__PURE__ */ getTimeOf(RealmDate);
  * @returns Whether the value is a `Date`
  */
 export const isDate = (value: unknown): value is Date => {
+  // A date is an object: anything else is told apart without a throw
+  if (typeof value !== 'object' || value === null) return false;
   try {
-    realmGetTime.call(value);
+    realmValueOf.call(value);
     return true;
   } catch {
     return false;
@@ -89,8 +92,9 @@ export const isDate = (value: unknown): value is Date => {
  * @returns The date's time in milliseconds since the epoch, or `NaN`
  */
 export const timeOf = (value: unknown): number => {
+  if (typeof value !== 'object' || value === null) return Number.NaN;
   try {
-    return realmGetTime.call(value);
+    return realmValueOf.call(value);
   } catch {
     return Number.NaN;
   }

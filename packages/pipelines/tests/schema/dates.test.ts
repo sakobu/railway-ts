@@ -88,7 +88,7 @@ describe("the realm's own Date", () => {
     expect(timeOf('1970-01-01')).toBeNaN();
   });
 
-  test('reads every time, now’s included, with the getTime it took as the module loaded, so a mock set on Date.prototype.getTime afterwards changes nothing', () => {
+  test('reads no time with Date.prototype.getTime, so a mock set on it changes nothing', () => {
     const { getTime } = Date.prototype;
     const real = new Date('2023-06-15T00:00:00.000Z');
     const aYearAhead = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
@@ -103,8 +103,40 @@ describe("the realm's own Date", () => {
       // Were now read through the mock, it would be 2100, and a year ahead would be past
       expect(isOk(futureDate()(aYearAhead))).toBe(true);
       expect(isOk(pastDate()(aYearAhead))).toBe(false);
+      // The dates the parsers and the ISO checks make are read with it too: through the mock, an invalid one reads valid
+      expect(parseDate()('nope')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+      expect(parseISODate()('2021-13-45')).toEqual(err([{ path: [], message: 'Must be a valid ISO date string' }]));
+      expect(isoDate()('2021-13-45')).toEqual(err([{ path: [], message: 'Invalid ISO date format' }]));
+      expect(isoDateTime()('2021-13-45T10:00:00Z')).toEqual(
+        err([{ path: [], message: 'Invalid ISO datetime format' }]),
+      );
     } finally {
       Date.prototype.getTime = getTime;
+    }
+  });
+
+  test('reads every time, now’s included, with the valueOf it took as the module loaded, so a mock set on Date.prototype.valueOf afterwards changes nothing', () => {
+    const { valueOf } = Date.prototype;
+    const real = new Date('2023-06-15T00:00:00.000Z');
+    const aYearAhead = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    const frozen = Date.UTC(2100, 0, 1);
+    Date.prototype.valueOf = () => frozen;
+    try {
+      expect(isDate({})).toBe(false);
+      expect(timeOf(real)).toBe(valueOf.call(real));
+      expect(date()({})).toEqual(err([{ path: [], message: 'Must be a Date object' }]));
+      expect(isOk(futureDate()(aYearAhead))).toBe(true);
+      expect(isOk(pastDate()(aYearAhead))).toBe(false);
+      expect(parseDate()('nope')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+    } finally {
+      Date.prototype.valueOf = valueOf;
+    }
+  });
+
+  test('tells a primitive from a Date without reading it', () => {
+    for (const value of [undefined, null, 0, Number.NaN, '2023-06-15', 1n, true, Symbol('d')]) {
+      expect(isDate(value)).toBe(false);
+      expect(timeOf(value)).toBeNaN();
     }
   });
 });
