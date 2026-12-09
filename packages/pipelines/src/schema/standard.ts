@@ -51,7 +51,24 @@ function mapErrors(errors: ValidationError[]): StandardSchemaV1.Issue[] {
 }
 
 /**
+ * The message of the issue for what a validator threw or rejected with: an `Error`'s `message`, or the value as
+ * `String` gives it. It never throws: when making it throws, as for an object with no prototype, a revoked `Proxy` or
+ * a `message` getter that throws, it is a fixed message.
+ */
+const thrownMessage = (error: unknown): string => {
+  try {
+    return error instanceof Error ? error.message : String(error);
+  } catch {
+    return "Validator threw a value that can't be made a string";
+  }
+};
+
+/**
  * Wrap a validator as a Standard Schema v1 object.
+ *
+ * Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a
+ * rejection of the validator becomes one issue, whose message is the `Error`'s `message`, or the value as `String`
+ * gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
  *
  * The returned object satisfies the `StandardSchemaV1` interface, making
  * it compatible with tRPC, TanStack Form/Router, React Hook Form, Hono,
@@ -82,13 +99,11 @@ export function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>):
           if (result instanceof Promise) {
             return result
               .then((r) => (isOk(r) ? { value: r.value } : { issues: mapErrors(r.error) }))
-              .catch((error: unknown) => ({
-                issues: [{ message: error instanceof Error ? error.message : String(error) }],
-              }));
+              .catch((error: unknown) => ({ issues: [{ message: thrownMessage(error) }] }));
           }
           return isOk(result) ? { value: result.value } : { issues: mapErrors(result.error) };
         } catch (error) {
-          return { issues: [{ message: error instanceof Error ? error.message : String(error) }] };
+          return { issues: [{ message: thrownMessage(error) }] };
         }
       },
       types: undefined as unknown as StandardSchemaV1.Types<unknown, O>,

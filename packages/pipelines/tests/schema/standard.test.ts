@@ -180,6 +180,58 @@ describe('Standard Schema', () => {
       });
     });
 
+    // What a validator throws, for each value whose message can't be made without a throw of its own
+    const unnamed = "Validator threw a value that can't be made a string";
+    const revoked = () => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      return proxy;
+    };
+    const cantBeNamed: ReadonlyArray<readonly [string, () => unknown]> = [
+      ['an object with no prototype', () => Object.create(null)],
+      [
+        'an object whose toString throws',
+        () => ({
+          toString() {
+            throw new Error('inner');
+          },
+        }),
+      ],
+      [
+        'an Error whose message throws as it is read',
+        () =>
+          Object.defineProperty(new Error('hidden'), 'message', {
+            get() {
+              throw new Error('inner');
+            },
+          }),
+      ],
+      ['a revoked Proxy', revoked],
+    ];
+
+    test('a sync validator that throws a value whose message would throw gives one issue with a fixed message', () => {
+      for (const [label, make] of cantBeNamed) {
+        const schema = toStandardSchema(() => {
+          throw make();
+        });
+
+        expect([label, schema['~standard'].validate('anything')]).toEqual([label, { issues: [{ message: unnamed }] }]);
+      }
+    });
+
+    test('an async validator that rejects with a value whose message would throw resolves to one issue with a fixed message', async () => {
+      for (const [label, make] of cantBeNamed) {
+        const schema = toStandardSchema(async () => {
+          throw make();
+        });
+
+        expect([label, await schema['~standard'].validate('anything')]).toEqual([
+          label,
+          { issues: [{ message: unnamed }] },
+        ]);
+      }
+    });
+
     test('type inference: InferInput resolves to unknown', () => {
       const schema = toStandardSchema(string());
 
