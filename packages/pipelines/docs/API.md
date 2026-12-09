@@ -702,7 +702,7 @@ function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
 ): MaybeAsyncValidator<unknown, TupleType<V>>;
 ```
 
-Validate a heterogeneous tuple where each position has its own validator. The list of validators is read by index, as [`union`](#union) reads its list: no method of the list, such as an `entries()` of its own, is called. It is read each time the tuple runs, and each time it is asked what it is made of, never as it is built. A run reads the list's length once, as it starts, and checks the array against it, so it is ok only when it checked every item: an entry a validator adds to the list as the tuple runs is no item of that run, and one it takes out before the run reaches it throws a `TypeError`, as a hole in the list does.
+Validate a heterogeneous tuple where each position has its own validator. The list of validators is read by index, as [`union`](#union) reads its list: no method of the list, such as an `entries()` of its own, is called. It is read each time the tuple runs, and each time it is asked what it is made of, never as it is built. Its length is read once, as a run given an array or an ask starts. The run checks the array against it, so it is ok only when it checked every item: an entry a validator adds to the list as the tuple runs is no item of that run, and one it takes out before the run reaches it throws a `TypeError`, as a hole in the list does. An ask says the items a run checks, by the same rule.
 
 ```typescript
 const validate = tuple([string(), number(), boolean()]);
@@ -1679,7 +1679,7 @@ A record's fields, and a map's variants, are the keys `Object.keys` gives of it,
 - A getter that gives `undefined`, `null` or anything else falsy: its key is no field, as the schema skips it when it runs.
 - A getter that gives anything else: the validator says nothing, as it throws when it runs.
 
-A getter is never run as the schema is built, so it may name a schema that isn't there yet (see [`object`](#object)). A list's entries are read the same way: index by index from 0, while the index is below the list's length, which is read again before each index. No method of the list is called, and a getter at an index runs when the list is read.
+A getter is never run as the schema is built, so it may name a schema that isn't there yet (see [`object`](#object)). A list's entries are read the same way: index by index from 0, while the index is below the list's length, which `union()` and `chain()` read again before each index, and `tuple()` once, as each run or ask starts. No method of the list is called, and a getter at an index runs when the list is read.
 
 A list or a record that is a Proxy is read through its traps. One whose traps disagree with each other, or answer differently from one read to the next, is outside what a schema promises: what it says and what it runs can differ.
 

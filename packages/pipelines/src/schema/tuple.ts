@@ -32,10 +32,11 @@ type TupleType<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>> =
  * Validate a heterogeneous tuple where each position has its own validator.
  *
  * The array is read by its indexes, as `array` reads it: no method of the array is called. The list of validators is
- * read the same way, as `union` reads its list: each time the tuple runs, and each time it is asked what it is made of
- * (`partsOf`), never as it is built. A run reads the list's length once, as it starts, and checks the array against
- * it, so an entry a validator adds to the list as the tuple runs is no item of that run, and one it takes out before
- * the run reaches it throws a `TypeError`, as a hole in the list does.
+ * read by its indexes too, as `union` reads its list: each time the tuple runs, and each time it is asked what it is
+ * made of (`partsOf`), never as it is built. Its length is read once, as a run given an array or an ask starts. The
+ * run checks the array against it, so an entry a validator adds to the list as the tuple runs is no item of that run,
+ * and one it takes out before the run reaches it throws a `TypeError`, as a hole in the list does. An ask says the
+ * items a run checks, by the same rule.
  *
  * @example
  * const validate = tuple([string(), number(), boolean()]);

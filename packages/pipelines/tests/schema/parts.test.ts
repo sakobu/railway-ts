@@ -1064,6 +1064,44 @@ describe('a list is said by its indexes, and no method of it is called', () => {
     expect(membersOf(S.union(growing))).toEqual([text, count, text]);
   });
 
+  test("a tuple's list is read as tuple runs it: its length once as the ask starts, then each index once from 0 up, at each ask", () => {
+    const { noted, read } = noting(both());
+
+    const pair = S.tuple(noted);
+    expect(read).toEqual([]);
+
+    expect(S.partsOf(pair)).toEqual({ kind: 'tuple', items: [text, count] });
+    expect(read).toEqual(['length', '0', '1']);
+    expect(S.partsOf(pair)).toEqual({ kind: 'tuple', items: [text, count] });
+    expect(read).toEqual(['length', '0', '1', 'length', '0', '1']);
+  });
+
+  test('a tuple whose list grows as an index of it is read says the items it had as the ask started, as a run checks them', () => {
+    const grown = () =>
+      new Proxy(both(), {
+        get(target, key, receiver) {
+          if (key === '0' && target.length === 2) target.push(text);
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+
+    expect(S.partsOf(S.tuple(grown()))).toEqual({ kind: 'tuple', items: [text, count] });
+    expect(S.tuple(grown())(['a', 1]).ok).toBe(true);
+  });
+
+  test('a tuple whose list loses an entry before the ask reaches it says nothing, as a run throws there', () => {
+    const shrunk = () =>
+      new Proxy(both(), {
+        get(target, key, receiver) {
+          if (key === '0') target.length = 1;
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+
+    expect(S.partsOf(S.tuple(shrunk()))).toBeUndefined();
+    expect(() => S.tuple(shrunk())(['a', 1])).toThrow(TypeError);
+  });
+
   test('the copy stops at the first entry that is no validator: no index after it is read, and the list says nothing', () => {
     const { noted, read } = noting<unknown>([text, 5, count]);
 
@@ -1078,10 +1116,10 @@ describe('a list is said by its indexes, and no method of it is called', () => {
     expect(noticed.read).toEqual(['length', '0']);
   });
 
-  test('the items of a tuple and the steps of a chain are read the same way: up to that entry, and no index twice', () => {
+  test('the items of a tuple, their length read once, and the steps of a chain, their length read before each index, are read up to that entry, and no index twice', () => {
     const items = noting<unknown>([text, 5, count]);
     expect(S.partsOf(S.tuple(items.noted as never))).toBeUndefined();
-    expect(items.read).toEqual(['length', '0', 'length', '1']);
+    expect(items.read).toEqual(['length', '0', '1']);
 
     // chain() makes a list of its own, so the steps are given through withParts
     const steps = noting<unknown>([text, 5, count]);

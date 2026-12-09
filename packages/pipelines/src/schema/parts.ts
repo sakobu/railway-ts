@@ -135,27 +135,40 @@ let budgetNow: PartsBudget | undefined;
 const listsSaid = new WeakMap<object, readonly unknown[]>();
 
 /**
- * A list of validators read as `union` reads it when it runs: the entry at each index from 0 up, each read once, and
- * the length before each. No method of the list is called, so a list with an iterator or an `entries` of its own is
- * read by its indexes. A frozen copy, or `false` when an entry is no validator, a hole included: no index after it is
- * read, and such a list says nothing, however long it is. So it is `false` when the budget can't pay for the next
- * index ({@link PartsBudget}).
+ * When a combinator's run reads the length of its list: before each index, as `union` and `chain` do, or once as it
+ * starts, as `tuple` does. Its parts are read by the same rule ({@link listOf}).
+ */
+type LengthRead = 'each' | 'once';
+
+/**
+ * A list of validators read as its combinator reads it when it runs: the entry at each index from 0 up, each read
+ * once, and the length as `lengthRead` says. No method of the list is called, so a list with an iterator or an
+ * `entries` of its own is read by its indexes. A frozen copy, or `false` when an entry is no validator, a hole
+ * included: no index after it is read, and such a list says nothing, however long it is. So it is `false` when the
+ * budget can't pay for the next index ({@link PartsBudget}).
  *
  * When every entry read is the one the last ask read at its index, and the list is as long as it was, the copy that
  * ask made is returned: freezing a list costs more than reading it on some engines. Otherwise the copy is a new one,
  * and the entries that matched are taken from the last copy, so no entry is read twice. The copy is kept where `keep`
  * says ({@link Keep}).
  */
-const listOf = <T>(list: readonly T[], keep: Keep, budget: PartsBudget | undefined): readonly T[] | false => {
+const listOf = <T>(
+  list: readonly T[],
+  lengthRead: LengthRead,
+  keep: Keep,
+  budget: PartsBudget | undefined,
+): readonly T[] | false => {
   let said: unknown;
   if (keep === true) said = listsSaid.get(list);
   else said = keep.list;
   const last = isListOf<T>(said) ? said : undefined;
+  const lengthAtStart = lengthRead === 'once' ? list.length : undefined;
   // Undefined while every entry read is the last copy's at its index
   let copy: T[] | undefined;
   let index = 0;
-  for (; index < list.length; index += 1) {
+  for (; index < (lengthAtStart ?? list.length); index += 1) {
     if (!spend(budget, 1)) return false;
+    // An entry taken out of a list read once is undefined here, and no validator
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
     const entry = list[index];
     if (!isPart(entry)) return false;
@@ -355,11 +368,11 @@ const answerOf = (parts: SchemaParts, keep: Keep, budget: PartsBudget | undefine
       return fields && Object.freeze({ kind: parts.kind, fields, strict: parts.strict });
     }
     case 'tuple': {
-      const items = listOf(parts.items, keep, budget);
+      const items = listOf(parts.items, 'once', keep, budget);
       return items && Object.freeze({ kind: parts.kind, items });
     }
     case 'union': {
-      const members = listOf(parts.members, keep, budget);
+      const members = listOf(parts.members, 'each', keep, budget);
       return members && Object.freeze({ kind: parts.kind, members });
     }
     case 'discriminatedUnion': {
@@ -367,7 +380,7 @@ const answerOf = (parts: SchemaParts, keep: Keep, budget: PartsBudget | undefine
       return variants && Object.freeze({ kind: parts.kind, field: parts.field, variants });
     }
     case 'chain': {
-      const steps = listOf(parts.steps, keep, budget);
+      const steps = listOf(parts.steps, 'each', keep, budget);
       return steps && Object.freeze({ kind: parts.kind, steps });
     }
     case 'array':
