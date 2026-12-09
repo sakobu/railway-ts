@@ -1154,7 +1154,7 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 function dateRange(min: Date, max: Date, message?: string): Validator<Date>;
 ```
 
-Ensure a Date is within a range (inclusive). An invalid date fails. Each bound must be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and one made invalid fails every date.
+Ensure a Date is within a range (inclusive). An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each bound must be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and one made invalid fails every date.
 
 #### `pastDate`
 
@@ -1162,7 +1162,7 @@ Ensure a Date is within a range (inclusive). An invalid date fails. Each bound m
 function pastDate(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is in the past. An invalid date fails.
+Ensure a Date is in the past. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 #### `futureDate`
 
@@ -1170,7 +1170,7 @@ Ensure a Date is in the past. An invalid date fails.
 function futureDate(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is in the future. An invalid date fails.
+Ensure a Date is in the future. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 #### `todayOrFuture`
 
@@ -1178,7 +1178,7 @@ Ensure a Date is in the future. An invalid date fails.
 function todayOrFuture(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is today or in the future (calendar date comparison). Today starts at local midnight, read at each run, so a validator built before midnight takes only the new day after it. An invalid date fails.
+Ensure a Date is today or in the future (calendar date comparison). Today starts at local midnight, read at each run, so a validator built before midnight takes only the new day after it. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 ### Boolean Constraints
 

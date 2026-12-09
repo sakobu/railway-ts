@@ -77,9 +77,10 @@ const now = (): number => new Date().getTime();
 /**
  * Create a validator that ensures a Date is within a specified range.
  *
- * An invalid date fails. Each bound must be a valid `Date`: building it with one that isn't, such as
- * `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a bound
- * changed afterwards is the range then, and one made invalid fails every date.
+ * An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each bound must
+ * be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`, with a message
+ * given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and one made invalid
+ * fails every date.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
@@ -114,7 +115,8 @@ export function dateRange(
 }
 
 /**
- * Create a validator that ensures a Date is in the past. An invalid date fails.
+ * Create a validator that ensures a Date is in the past. An invalid date fails, and so does a value that is no `Date`,
+ * such as a timestamp or a date string.
  *
  * @example
  * const validate = pastDate();
@@ -133,7 +135,8 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
 }
 
 /**
- * Create a validator that ensures a Date is in the future. An invalid date fails.
+ * Create a validator that ensures a Date is in the future. An invalid date fails, and so does a value that is no
+ * `Date`, such as a timestamp or a date string.
  *
  * @example
  * const validate = futureDate();
@@ -156,7 +159,8 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
 /**
  * Create a validator that ensures a Date is today or in the future.
  * Uses calendar date comparison (ignoring time portions): today starts at local midnight, read at each run, so a
- * validator built before midnight takes only the new day after it. An invalid date fails.
+ * validator built before midnight takes only the new day after it. An invalid date fails, and so does a value that is
+ * no `Date`, such as a timestamp or a date string.
  *
  * @example
  * const validate = todayOrFuture();
