@@ -468,6 +468,7 @@ describe('enum validators', () => {
       expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: b, c' }]));
       expect(validator('a')).toEqual(err([{ path: [], message: 'Selected value is excluded from valid enum values' }]));
       expect(enumValue({ A: 'a' }, 'Pick one', ['a'])('z')).toEqual(err([{ path: [], message: 'Pick one' }]));
+      expect(enumValue({ A: 'a' }, undefined, ['a'])('z')).toEqual(err([{ path: [], message: 'No value is allowed' }]));
     });
   });
 });
