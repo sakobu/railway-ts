@@ -2,17 +2,27 @@ import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { err, isOk } from '@/result';
-import { date, dateRange, futureDate, pastDate } from '@/schema/date';
-import { RealmDate, dayOf, dayOfTime, isDate, realmDateOf, timeOf, timeReadWith, valueOfDates } from '@/schema/dates';
+import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
+import {
+  dateConstructorOf,
+  dayOf,
+  dayOfTime,
+  isDate,
+  makeDate,
+  nowTime,
+  startOfLocalDay,
+  timeOf,
+  timeReadWith,
+  valueOfDates,
+} from '@/schema/dates';
 import { parseDate, parseISODate } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
-/** Runs `check` with `Date` replaced by a plain function that gives `given`, as a hand-written clock fake does. */
-const underPlainFake = (given: Date, check: () => void): void => {
-  const RealDate = Date;
-  globalThis.Date = function FakeDate() {
-    return given;
-  } as never;
+const RealDate = Date;
+
+/** Runs `check` with the global `Date` replaced by `Replacement`, and puts the real one back. */
+const underDate = (Replacement: unknown, check: () => void): void => {
+  globalThis.Date = Replacement as DateConstructor;
   try {
     check();
   } finally {
@@ -20,8 +30,52 @@ const underPlainFake = (given: Date, check: () => void): void => {
   }
 };
 
-describe("the realm's own Date", () => {
-  test('is found through a date Date makes: a plain one, a subclass fake’s, or the real date a plain-function fake gives', () => {
+/** Runs `check` with `Date` replaced by a plain function that gives `given`, as a hand-written clock fake does. */
+const underPlainFake = (given: Date, check: () => void): void => {
+  underDate(function FakeDate() {
+    return given;
+  }, check);
+};
+
+/** The real date a {@link WrappedDate} method runs on: its own, or the date it is called on, as timezone-mock does. */
+const wrappedOf = (self: unknown): Date => {
+  if (self instanceof WrappedDate) return self.d;
+  if (self instanceof RealDate) return self;
+  throw new TypeError('Unexpected object type');
+};
+
+/**
+ * A replacement for `Date` shaped as timezone-mock's: no subclass of `Date`, it wraps a real date, its methods pass
+ * through to it, and it throws for a string it can't read, as timezone-mock's assertion does.
+ */
+class WrappedDate {
+  readonly d: Date;
+  constructor(...given: [] | [string | number]) {
+    this.d = given.length === 0 ? new RealDate() : new RealDate(given[0]);
+    if (typeof given[0] === 'string' && Number.isNaN(this.d.getTime())) throw new TypeError('Unhandled date format');
+  }
+  getTime(): number {
+    return wrappedOf(this).getTime();
+  }
+  valueOf(): number {
+    return wrappedOf(this).valueOf();
+  }
+  setHours(...hours: [number, number, number, number]): number {
+    return wrappedOf(this).setHours(...hours);
+  }
+  toISOString(): string {
+    return wrappedOf(this).toISOString();
+  }
+  getUTCMonth(): number {
+    return wrappedOf(this).getUTCMonth();
+  }
+  getUTCDate(): number {
+    return wrappedOf(this).getUTCDate();
+  }
+}
+
+describe('the constructor of the dates a Date makes', () => {
+  test('is found through a date it makes: a plain one, a subclass fake’s, the real date a plain-function fake gives, or a wrapper’s own', () => {
     class ClockDate extends Date {}
     // A fake that freezes time by its own getTime, which runs no check of what it is called on
     class FrozenDate extends Date {
@@ -32,11 +86,12 @@ describe("the realm's own Date", () => {
     const frozen = new Date(0);
     const anotherRealm = createContext();
 
-    expect(realmDateOf(() => new Date(0))).toBe(Date);
-    expect(realmDateOf(() => new ClockDate(0))).toBe(Date);
-    expect(realmDateOf(() => new FrozenDate(0))).toBe(Date);
-    expect(realmDateOf(() => frozen)).toBe(Date);
-    expect(realmDateOf(() => runInContext('new Date(0)', anotherRealm))).toBe(runInContext('Date', anotherRealm));
+    expect(dateConstructorOf(() => new Date(0))).toBe(Date);
+    expect(dateConstructorOf(() => new ClockDate(0))).toBe(Date);
+    expect(dateConstructorOf(() => new FrozenDate(0))).toBe(Date);
+    expect(dateConstructorOf(() => frozen)).toBe(Date);
+    expect(dateConstructorOf(() => runInContext('new Date(0)', anotherRealm))).toBe(runInContext('Date', anotherRealm));
+    expect(dateConstructorOf(() => new WrappedDate(0))).toBe(WrappedDate as never);
   });
 
   test('is nothing when what is made is no date, or making it throws', () => {
@@ -55,10 +110,10 @@ describe("the realm's own Date", () => {
     ];
 
     for (const [label, value] of made) {
-      expect([label, realmDateOf(() => value)]).toEqual([label, undefined]);
+      expect([label, dateConstructorOf(() => value)]).toEqual([label, undefined]);
     }
     expect(
-      realmDateOf(() => {
+      dateConstructorOf(() => {
         throw new Error('no clock');
       }),
     ).toBeUndefined();
@@ -67,15 +122,15 @@ describe("the realm's own Date", () => {
   test('passes over a getTime set on Object.prototype: a root object is no date’s prototype', () => {
     Object.defineProperty(Object.prototype, 'getTime', { value: () => 0, configurable: true, writable: true });
     try {
-      expect(realmDateOf(() => new Date(0))).toBe(Date);
-      expect(realmDateOf(() => ({}))).toBeUndefined();
-      expect(realmDateOf(() => Object.create(null))).toBeUndefined();
+      expect(dateConstructorOf(() => new Date(0))).toBe(Date);
+      expect(dateConstructorOf(() => ({}))).toBeUndefined();
+      expect(dateConstructorOf(() => Object.create(null))).toBeUndefined();
     } finally {
       Reflect.deleteProperty(Object.prototype, 'getTime');
     }
   });
 
-  test('where no date was found, a Date with no prototype reads no time, and a valueOf that gives no number reads none', () => {
+  test('where a Date makes no date, one with no prototype reads no time, and a valueOf that gives no number reads none', () => {
     // A clock fake written as an arrow function has no prototype; one that makes no date inherits Object.prototype's
     const arrowFake = valueOfDates((() => ({})) as never);
     const noDateFake = valueOfDates(function FakeDate() {
@@ -83,20 +138,16 @@ describe("the realm's own Date", () => {
     } as never);
     const real = new Date(5);
 
-    expect(() => arrowFake.call(real)).toThrow('No Date was found as the schema module loaded');
+    expect(() => arrowFake.call(real)).toThrow('The Date in effect makes no date');
     // A prototype whose valueOf is no method reads no time either
     const notAMethod = valueOfDates({ prototype: { valueOf: 5 } } as never);
-    expect(() => notAMethod.call(real)).toThrow('No Date was found as the schema module loaded');
+    expect(() => notAMethod.call(real)).toThrow('The Date in effect makes no date');
     expect(timeReadWith(arrowFake, real)).toBeUndefined();
     expect(noDateFake).toBe(Object.prototype.valueOf);
     expect(timeReadWith(noDateFake, {})).toBeUndefined();
     expect(timeReadWith(noDateFake, real)).toBeUndefined();
     expect(timeReadWith(valueOfDates(Date), real)).toBe(5);
     expect(timeReadWith(valueOfDates(Date), {})).toBeUndefined();
-  });
-
-  test('is this realm’s Date when no clock fake was installed as the module loaded', () => {
-    expect(RealmDate).toBe(Date);
   });
 
   test('tells a Date of any realm, valid or not, from anything else, and reads its time without running its code', () => {
@@ -146,22 +197,23 @@ describe("the realm's own Date", () => {
     }
   });
 
-  test('reads every time, now’s included, with the valueOf it took as the module loaded, so a mock set on Date.prototype.valueOf afterwards changes nothing', () => {
+  test('reads every time with Date.prototype.valueOf as it is at each check: a mock reads every date while it is set, and none once removed', () => {
     const { valueOf } = Date.prototype;
     const real = new Date('2023-06-15T00:00:00.000Z');
-    const aYearAhead = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
     const frozen = Date.UTC(2100, 0, 1);
     Date.prototype.valueOf = () => frozen;
     try {
-      expect(isDate({})).toBe(false);
-      expect(timeOf(real)).toBe(valueOf.call(real));
-      expect(date()({})).toEqual(err([{ path: [], message: 'Must be a Date object' }]));
-      expect(isOk(futureDate()(aYearAhead))).toBe(true);
-      expect(isOk(pastDate()(aYearAhead))).toBe(false);
-      expect(parseDate()('nope')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+      expect(timeOf(real)).toBe(frozen);
+      // The mock gives a time for any object, so any object reads as a date while it is set
+      expect(isDate({})).toBe(true);
+      // Now reads 2100 too, so the date is no longer past
+      expect(isOk(pastDate()(real))).toBe(false);
     } finally {
       Date.prototype.valueOf = valueOf;
     }
+    expect(timeOf(real)).toBe(1_686_787_200_000);
+    expect(isDate({})).toBe(false);
+    expect(isOk(pastDate()(real))).toBe(true);
   });
 
   test('tells a primitive from a Date without reading it', () => {
@@ -169,6 +221,125 @@ describe("the realm's own Date", () => {
       expect(isDate(value)).toBe(false);
       expect(timeOf(value)).toBeNaN();
     }
+  });
+});
+
+describe('the Date in effect', () => {
+  test('a double that wraps a date of its own, as timezone-mock does, makes what is a date while it is in effect, and stops counting once removed', () => {
+    const before = new Date('2023-06-15T00:00:00.000Z');
+    const may15 = 1_621_036_800_000;
+    let made: Date | undefined;
+    let parsed: unknown;
+
+    underDate(WrappedDate, () => {
+      made = new Date('2021-05-15T00:00:00.000Z');
+      const later = new Date('2999-01-01T00:00:00.000Z');
+      const parsing = parseDate()('2021-05-15T00:00:00.000Z');
+      parsed = isOk(parsing) ? parsing.value : undefined;
+
+      expect(made).toBeInstanceOf(WrappedDate);
+      expect([isDate(made), timeOf(made), dayOf(made)]).toEqual([true, may15, '2021-05-15']);
+      // Its valueOf passes through to a real date it is called on, as timezone-mock's does
+      expect(isDate(before)).toBe(true);
+      expect(isDate(Object.create(RealDate.prototype))).toBe(false);
+      expect(isOk(date()(made))).toBe(true);
+      expect(isOk(pastDate()(made))).toBe(true);
+      expect(isOk(futureDate()(later))).toBe(true);
+      expect(isOk(todayOrFuture()(later))).toBe(true);
+      expect(isOk(todayOrFuture()(made))).toBe(false);
+      expect(isOk(dateRange(new Date('2020-01-01'), new Date('2030-01-01'))(made))).toBe(true);
+      expect(parsed).toBeInstanceOf(WrappedDate);
+      // A string it throws for gives no date
+      expect(parseDate()('nope')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+      expect(isOk(parseISODate()('2021-05-15'))).toBe(true);
+      expect(isOk(isoDate()('2021-02-30'))).toBe(false);
+      expect(isOk(isoDateTime()('2021-05-15T10:00:00Z'))).toBe(true);
+    });
+
+    expect([isDate(made), isDate(parsed)]).toEqual([false, false]);
+    expect(isOk(date()(before))).toBe(true);
+    expect(isOk(pastDate()(before))).toBe(true);
+  });
+
+  test('a double that makes no date, or is no constructor, leaves nothing a date and makes none, without a throw, until it is removed', () => {
+    const real = new Date('2999-01-01T00:00:00.000Z');
+    const doubles: ReadonlyArray<readonly [string, unknown]> = [
+      [
+        'a function that gives {}',
+        function NoDate() {
+          return {};
+        },
+      ],
+      ['an arrow function', () => ({})],
+    ];
+
+    for (const [label, double] of doubles) {
+      underDate(double, () => {
+        expect([label, isDate(real), timeOf(real), nowTime(), makeDate(0)]).toEqual([
+          label,
+          false,
+          Number.NaN,
+          Number.NaN,
+          undefined,
+        ]);
+        expect([label, parseDate()('2021-05-15')]).toEqual([
+          label,
+          err([{ path: [], message: 'Must be a valid date' }]),
+        ]);
+        expect([label, parseISODate()('2021-05-15')]).toEqual([
+          label,
+          err([{ path: [], message: 'Must be a valid ISO date string' }]),
+        ]);
+        expect([label, isoDate()('2021-05-15')]).toEqual([
+          label,
+          err([{ path: [], message: 'Invalid ISO date format' }]),
+        ]);
+        expect([label, isoDateTime()('2021-05-15T10:00:00Z')]).toEqual([
+          label,
+          err([{ path: [], message: 'Invalid ISO datetime format' }]),
+        ]);
+        expect([label, isOk(todayOrFuture()(real))]).toEqual([label, false]);
+      });
+      expect([label, isDate(real), isOk(parseDate()('2021-05-15'))]).toEqual([label, true, true]);
+    }
+  });
+
+  test('a double whose dates set no hours leaves todayOrFuture() failing every date, without a throw', () => {
+    /** A replacement whose dates hold a time and have no setHours */
+    class TimeOnly {
+      readonly time: number;
+      constructor(...given: [] | [number]) {
+        this.time = given.length === 0 ? RealDate.now() : given[0];
+      }
+      getTime(): number {
+        return this.time;
+      }
+      valueOf(): number {
+        return this.time;
+      }
+    }
+
+    underDate(TimeOnly, () => {
+      const later = new Date(RealDate.now() + 86_400_000);
+      expect(isDate(later)).toBe(true);
+      expect(startOfLocalDay(RealDate.now())).toBeNaN();
+      expect(todayOrFuture()(later)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
+    });
+  });
+
+  test('now is the date the Date in effect makes when given nothing, and local midnight is set on a date its dates’ constructor makes', () => {
+    const frozen = new Date('2030-01-01T12:00:00.000Z');
+    const time = Date.UTC(2023, 5, 15, 13, 45);
+
+    underPlainFake(frozen, () => {
+      expect(nowTime()).toBe(frozen.getTime());
+      // The plain fake gives the same date whatever it is given: the date is made by the real Date it leads to
+      expect(timeOf(makeDate(time))).toBe(time);
+      expect(startOfLocalDay(time)).toBe(new RealDate(time).setHours(0, 0, 0, 0));
+    });
+    expect(startOfLocalDay(time)).toBe(new Date(time).setHours(0, 0, 0, 0));
+    expect(startOfLocalDay(Number.NaN)).toBeNaN();
+    expect(Math.abs(nowTime() - Date.now())).toBeLessThan(1000);
   });
 });
 

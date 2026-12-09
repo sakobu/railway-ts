@@ -1,7 +1,8 @@
 // The date test and the time read of the built package under Node, with doubles set before the package loads, as a
 // test runner's setup file sets them: a mock of Date.prototype.getTime, and a clock fake that replaces Date with a
 // plain function. Neither changes what is a date, and the getTime mock changes no time. Then copies of the module
-// loaded where no real date can be found as it loads: nothing reads as a date there.
+// loaded under a double that makes dates of its own, or none: the Date in effect decides what a date is while it is
+// installed, and once it is removed the real Date does again.
 import assert from 'node:assert/strict';
 
 const RealDate = Date;
@@ -30,16 +31,12 @@ try {
   globalThis.Date = RealDate;
 }
 
-// A copy of the schema module of its own, loaded with `install` set up and undone once it has loaded: the query makes
-// it a module apart, so the realm's Date is found again
+// A copy of the schema module of its own, loaded with `install` set up: the query makes it a module apart, so the
+// Date in effect as it loads is found again
 const schemaModule = import.meta.resolve('@railway-ts/pipelines/schema');
-const loadedUnder = async (name, install, undo) => {
+const loadedUnder = async (name, install) => {
   install();
-  try {
-    return await import(`${schemaModule}?${name}`);
-  } finally {
-    undo();
-  }
+  return await import(`${schemaModule}?${name}`);
 };
 const restoreDate = () => {
   globalThis.Date = RealDate;
@@ -50,49 +47,83 @@ function NoDateFake() {
   return {};
 }
 
-// Where no real date is found as the module loads, nothing reads as a date, a real one included, and the module still
-// loads: a fake that makes no date, and a fake written as an arrow function, which has no prototype
-const fallbacks = [
+// A Date replacement shaped as timezone-mock's: no subclass of Date, it wraps a real date, and its methods pass through
+function WrappedDate(...given) {
+  this.d = given.length === 0 ? new RealDate() : new RealDate(given[0]);
+}
+for (const name of ['getTime', 'valueOf', 'setHours', 'toISOString', 'getUTCMonth', 'getUTCDate']) {
+  WrappedDate.prototype[name] = function (...args) {
+    return (this instanceof WrappedDate ? this.d : this)[name](...args);
+  };
+}
+
+const real = new RealDate(86_400_000);
+
+// Installed before the module loads, a double that makes no date leaves nothing a date while it is in effect, and the
+// module still loads: a fake that makes no date, and a fake written as an arrow function, which has no prototype
+const noDates = [
   [
     'no-date-made',
     () => {
       globalThis.Date = NoDateFake;
     },
-    restoreDate,
   ],
   [
     'arrow-fake',
     () => {
       globalThis.Date = () => ({});
     },
-    restoreDate,
   ],
 ];
-for (const [name, install, undo] of fallbacks) {
-  const loaded = await loadedUnder(name, install, undo);
-  const real = new RealDate(86_400_000);
-  assert.equal(loaded.isDate(real), false, name);
-  assert.ok(Number.isNaN(loaded.timeOf(real)), name);
-  assert.equal(loaded.date()(real).ok, false, name);
-  assert.equal(loaded.isDate({}), false, name);
-  assert.ok(Number.isNaN(loaded.timeOf({ a: 1 })), name);
-  assert.equal(loaded.date()({}).ok, false, name);
+for (const [name, install] of noDates) {
+  try {
+    const loaded = await loadedUnder(name, install);
+    assert.equal(loaded.isDate(real), false, name);
+    assert.ok(Number.isNaN(loaded.timeOf(real)), name);
+    assert.equal(loaded.date()(real).ok, false, name);
+    assert.equal(loaded.parseDate()('1970-01-02T00:00:00.000Z').ok, false, name);
+    assert.equal(loaded.todayOrFuture()(real).ok, false, name);
+    restoreDate();
+    // Once it is removed, the real Date decides again
+    assert.equal(loaded.isDate(real), true, name);
+    assert.equal(loaded.timeOf(loaded.parseDate()('1970-01-02T00:00:00.000Z').value), 86_400_000, name);
+    assert.equal(loaded.isDate({}), false, name);
+  } finally {
+    restoreDate();
+  }
 }
 
-// With a getTime on Object.prototype, the real Date is still found, past it
-{
-  const loaded = await loadedUnder(
-    'object-prototype-get-time-dates',
-    () => {
-      Object.defineProperty(Object.prototype, 'getTime', { value: () => 0, configurable: true, writable: true });
-    },
-    () => {
-      Reflect.deleteProperty(Object.prototype, 'getTime');
-    },
-  );
-  assert.equal(loaded.isDate(new RealDate(86_400_000)), true);
-  assert.equal(loaded.timeOf(new RealDate(86_400_000)), 86_400_000);
+// Installed before the module loads, a double that wraps a date of its own makes what is a date while it is in
+// effect; once it is removed, what it made is none, and a real date is one
+try {
+  const loaded = await loadedUnder('wrapped-date', () => {
+    globalThis.Date = WrappedDate;
+  });
+  const made = new Date('1970-01-02T00:00:00.000Z');
+  assert.ok(made instanceof WrappedDate);
+  assert.equal(loaded.isDate(made), true);
+  assert.equal(loaded.timeOf(made), 86_400_000);
+  assert.equal(loaded.date()(made).ok, true);
+  assert.ok(loaded.parseDate()('1970-01-02T00:00:00.000Z').value instanceof WrappedDate);
+  restoreDate();
+  assert.equal(loaded.isDate(made), false);
+  assert.equal(loaded.isDate(real), true);
+  assert.equal(loaded.date()(real).ok, true);
+} finally {
+  restoreDate();
+}
+
+// With a getTime on Object.prototype as the module loads, the real Date is still found, past it
+try {
+  const loaded = await loadedUnder('object-prototype-get-time-dates', () => {
+    Object.defineProperty(Object.prototype, 'getTime', { value: () => 0, configurable: true, writable: true });
+  });
+  assert.equal(loaded.isDate(real), true);
+  assert.equal(loaded.timeOf(real), 86_400_000);
   assert.equal(loaded.timeOf(loaded.parseDate()('1970-01-02T00:00:00.000Z').value), 86_400_000);
+  assert.equal(loaded.isDate({}), false);
+} finally {
+  Reflect.deleteProperty(Object.prototype, 'getTime');
 }
 
 console.log('package date mock checks passed');

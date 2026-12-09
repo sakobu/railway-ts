@@ -1,16 +1,17 @@
 /**
- * The `Date` of the realm a date belongs to, found through the date `make` gives: the constructor of the last
- * prototype on its chain that holds a `getTime` of its own, when that constructor's prototype is that prototype. So a
- * subclass of `Date` leads to `Date`, one that overrides `getTime` included, and so does the real date a clock fake
- * written as a plain function gives. A root object, one whose own prototype is `null`, such as `Object.prototype`, is
- * no date's prototype, so a `getTime` set on it leads nowhere. `undefined` when `make` throws, or gives anything else.
+ * The constructor of the dates `make` gives, found through the date it gives: the constructor of the last prototype on
+ * its chain that holds a `getTime` of its own, when that constructor's prototype is that prototype. So a subclass of
+ * `Date` leads to `Date`, one that overrides `getTime` included, and so does the real date a clock fake written as a
+ * plain function gives; a replacement that wraps a date, as timezone-mock's does, leads to itself. A root object, one
+ * whose own prototype is `null`, such as `Object.prototype`, is no date's prototype, so a `getTime` set on it leads
+ * nowhere. `undefined` when `make` throws, or gives anything else.
  *
  * Not part of the package's API.
  *
  * @param make - Makes a date, as `() => new Date(0)` does
- * @returns The `Date` the date was made by, or `undefined`
+ * @returns The constructor of the date it made, or `undefined`
  */
-export const realmDateOf = (make: () => unknown): DateConstructor | undefined => {
+export const dateConstructorOf = (make: () => unknown): DateConstructor | undefined => {
   try {
     const made = make();
     if (typeof made !== 'object' || made === null) return undefined;
@@ -35,58 +36,78 @@ export const realmDateOf = (make: () => unknown): DateConstructor | undefined =>
 const isConstructorOf = (value: unknown, prototype: object): value is DateConstructor =>
   typeof value === 'function' && Reflect.get(value, 'prototype') === prototype;
 
-/**
- * This realm's own `Date`, found as this module loads through a date `Date` makes ({@link realmDateOf}). The schema
- * module checks and makes every date through it, so a clock fake that replaces `Date`, before this module loads or
- * after, as a subclass or as a plain function that gives a date, changes none of them: only now is read through `Date`
- * as it is at each check. `Date` itself when no date is found.
- *
- * Not part of the package's API.
- */
-export const RealmDate: DateConstructor = /* @__PURE__ */ realmDateOf(() => new Date(0)) ?? Date;
-
 /** A method that reads a time, called on any value: a date's `valueOf` gives its time, and throws for what is no date. */
 type ReadsTime = (this: unknown) => unknown;
 
 /** Whether a value can be called as a method. */
 const isMethod = (value: unknown): value is ReadsTime => typeof value === 'function';
 
-/** What reads time where no `valueOf` was found: it throws for anything, as a date's does for what is no date. */
+/** What reads time where the `Date` in effect makes no date: it throws for anything, as a date's does for what is none. */
 const readsNoTime: ReadsTime = () => {
-  throw new TypeError('No Date was found as the schema module loaded');
+  throw new TypeError('The Date in effect makes no date');
 };
 
 /**
- * The `valueOf` the prototype of a `Date` holds: a date's time, as `getTime` gives it, with the same check. When no
- * date was found as the module loaded, and `Date` has no prototype with a `valueOf`, as a clock fake written as an
- * arrow function has none, it is one that throws for anything, so the module still loads and nothing is a date.
+ * The `valueOf` the prototype of a `Date` holds: a date's time, as `getTime` gives it, with the same check. One that
+ * throws for anything when that prototype holds no `valueOf`.
  *
  * Not part of the package's API.
  *
- * @param DateOfRealm - The `Date` whose prototype holds it
+ * @param DateOfDates - The `Date` whose prototype holds it
  * @returns Its `valueOf`
  */
-export const valueOfDates = (DateOfRealm: DateConstructor): ReadsTime => {
+export const valueOfDates = (DateOfDates: DateConstructor): ReadsTime => {
   try {
-    const valueOf: unknown = Reflect.get(DateOfRealm.prototype, 'valueOf');
+    const valueOf: unknown = Reflect.get(DateOfDates.prototype, 'valueOf');
     return isMethod(valueOf) ? valueOf : readsNoTime;
   } catch {
     return readsNoTime;
   }
 };
 
+/** The `Date` in effect, and the constructor of the dates it makes. */
+interface Dates {
+  /** The `Date` in effect: the global `Date` as it was when its dates were found. */
+  readonly inEffect: unknown;
+  /** The constructor of the dates it makes ({@link dateConstructorOf}), or `undefined` when it makes none. */
+  readonly Make: DateConstructor | undefined;
+}
+
+/** The dates `inEffect` makes, as the global `Date`: found through a date it makes. */
+const datesFor = (inEffect: unknown): Dates => ({
+  inEffect,
+  Make: dateConstructorOf(() => (typeof inEffect === 'function' ? Reflect.construct(inEffect, [0]) : undefined)),
+});
+
+/** The {@link Dates} of the `Date` in effect last seen, found first as this module loads. */
+let lastSeen: Dates = /* @__PURE__ */ datesFor(Date);
+
 /**
- * The `valueOf` of {@link RealmDate}, taken as this module loads. Every time the schema module reads, now's included,
- * is read with it: `valueOf`, and not `getTime`, so a spy or a mock on `Date.prototype.getTime` changes none, whenever
- * it is set. A mock on `Date.prototype.valueOf` set after this module loads changes none either; one set before is the
- * `valueOf` taken.
+ * The dates of the global `Date` as it is at this call, found again through a date it makes each time it is another
+ * than the last seen. So the `Date` in effect decides what a date is, by what it makes. With `Date` as the realm gives
+ * it, a `Date` of any realm is one, read with `Date.prototype.valueOf`, which runs none of a value's own code. A test
+ * double that replaces `Date` and makes real dates, a subclass as Jest's, Vitest's and Sinon's clock fakes are, or a
+ * plain function that gives one, leads to the same `Date`. One that makes a date of its own, such as timezone-mock's,
+ * makes what is a date while it is in effect, read with its own `valueOf`. Installed before this module loads or
+ * after, a double stops counting once it is removed.
+ *
+ * Not part of the package's API.
  */
-const realmValueOf = /* @__PURE__ */ valueOfDates(RealmDate);
+const datesInEffect = (): Dates => (lastSeen.inEffect === Date ? lastSeen : (lastSeen = datesFor(Date)));
+
+/**
+ * The `valueOf` that reads the time of the dates the `Date` in effect makes, as their prototype holds it at this call
+ * ({@link valueOfDates}), or one that throws for anything when it makes none. So a mock of `Date.prototype.valueOf`
+ * reads every date while it is set, and stops once it is removed.
+ */
+const readsTimeInEffect = (): ReadsTime => {
+  const { Make } = datesInEffect();
+  return Make === undefined ? readsNoTime : valueOfDates(Make);
+};
 
 /**
  * The time `valueOf` gives a value, or `undefined` when it gives none: for what is no object, for what it throws for,
- * and for what it gives anything other than a number for, as `Object.prototype.valueOf` does, which is the `valueOf`
- * found where a clock fake that makes no date replaced `Date` as the module loaded.
+ * and for what it gives anything other than a number for.
  *
  * Not part of the package's API.
  *
@@ -106,10 +127,12 @@ export const timeReadWith = (valueOf: ReadsTime, value: unknown): number | undef
 };
 
 /**
- * Whether a value is a `Date`, valid or not, one from another realm included, such as an iframe or `node:vm` makes.
- * It runs none of the value's own code, and a clock fake that replaces `Date` doesn't change it. A value that only
- * inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. `date()` and `parseDate()` tell a
- * `Date` with it, and so does `@railway-ts/use-form`.
+ * Whether a value is a `Date`, valid or not, as the `Date` in effect makes them. With `Date` as the realm gives it,
+ * that is a `Date` of any realm, such as an iframe or `node:vm` makes, told without running the value's own code; a
+ * value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. Under a test double
+ * that replaces `Date`, it is what the double makes: a real date for a clock fake that makes them, as Jest's, Vitest's
+ * and Sinon's do, and the double's own date for one that wraps a date, as timezone-mock does, told with that date's
+ * `valueOf`. `date()` and `parseDate()` tell a `Date` with it, and so does `@railway-ts/use-form`.
  *
  * @example
  * isDate(new Date());             // true
@@ -119,12 +142,14 @@ export const timeReadWith = (valueOf: ReadsTime, value: unknown): number | undef
  * @param value - The value to check
  * @returns Whether the value is a `Date`
  */
-export const isDate = (value: unknown): value is Date => timeReadWith(realmValueOf, value) !== undefined;
+export const isDate = (value: unknown): value is Date => timeReadWith(readsTimeInEffect(), value) !== undefined;
 
 /**
- * The time of a `Date`, one from another realm included, as its `getTime()` gives it, or `NaN` for an invalid date and
- * for anything that is no `Date` ({@link isDate}). It runs none of the value's own code, so a subclass whose `getTime`
- * says another time is read by the time it holds. The date validators read every time with it.
+ * The time of a `Date` ({@link isDate}), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that
+ * is no `Date`. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which
+ * runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds, and
+ * a mock of `Date.prototype.getTime` changes nothing. A mock of `Date.prototype.valueOf` reads every date while it is
+ * set. The date validators read every time with it.
  *
  * @example
  * timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
@@ -134,7 +159,67 @@ export const isDate = (value: unknown): value is Date => timeReadWith(realmValue
  * @param value - The value to read
  * @returns The date's time in milliseconds since the epoch, or `NaN`
  */
-export const timeOf = (value: unknown): number => timeReadWith(realmValueOf, value) ?? Number.NaN;
+export const timeOf = (value: unknown): number => timeReadWith(readsTimeInEffect(), value) ?? Number.NaN;
+
+/**
+ * A date made from a string or a time by the constructor of the dates the `Date` in effect makes, or `undefined` when
+ * it makes none or throws. So a clock fake written as a plain function, which gives the same date whatever it is
+ * given, doesn't set the date a parser makes, and a double that makes dates of its own makes them here too.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - What `new Date(value)` reads
+ * @returns The date, or `undefined`
+ */
+export const makeDate = (value: string | number): Date | undefined => {
+  const { Make } = datesInEffect();
+  if (Make === undefined) return undefined;
+  try {
+    return new Make(value);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Now, as a time: that of the date the `Date` in effect makes when given nothing, as `new Date()` makes it, read as
+ * every time is ({@link timeOf}), or `NaN` when it makes no date. So a clock fake that replaces `Date` sets it, and a
+ * mock of `Date.now` or of `Date.prototype.getTime` doesn't.
+ *
+ * Not part of the package's API.
+ *
+ * @returns Now's time, or `NaN`
+ */
+export const nowTime = (): number => {
+  const { inEffect } = datesInEffect();
+  if (typeof inEffect !== 'function') return Number.NaN;
+  try {
+    return timeOf(Reflect.construct(inEffect, []));
+  } catch {
+    return Number.NaN;
+  }
+};
+
+/**
+ * The time local midnight starts the day of `time` at, as `setHours(0, 0, 0, 0)` sets it on a date made of it
+ * ({@link makeDate}), so a double that makes dates of its own, such as timezone-mock's, sets its own time zone's
+ * midnight. `NaN` when no date can be made, or when setting the hours throws.
+ *
+ * Not part of the package's API.
+ *
+ * @param time - A time in milliseconds since the epoch
+ * @returns The time of that day's local midnight, or `NaN`
+ */
+export const startOfLocalDay = (time: number): number => {
+  const day = makeDate(time);
+  if (day === undefined) return Number.NaN;
+  try {
+    day.setHours(0, 0, 0, 0);
+  } catch {
+    return Number.NaN;
+  }
+  return timeOf(day);
+};
 
 /** Milliseconds in a day. */
 const MS_PER_DAY = 86_400_000;
@@ -174,7 +259,7 @@ export const dayOfTime = (time: number): string => {
  * The UTC day of a `Date` ({@link isDate}) as `YYYY-MM-DD`, as its `toISOString()` gives it up to the `T`, or
  * `undefined` for an invalid date and for anything that is no `Date`. It reads the time as {@link timeOf} does and works
  * the day out from it: it runs none of the value's own code and makes no `Date`, so a `Date` with no prototype, a
- * subclass that overrides `toISOString`, a mock of `toISOString` and a clock fake that replaces `Date` don't change it.
+ * subclass that overrides `toISOString` and a mock of `toISOString` don't change it.
  * `dateRange()`'s default message names its bounds' days with it, and `@railway-ts/use-form` gives a date input its
  * value with it.
  *

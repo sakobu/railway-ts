@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { RealmDate, timeOf } from './dates';
+import { makeDate, timeOf } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -209,8 +209,8 @@ export function isoDate(message: string = 'Invalid ISO date format'): Validator<
     if (!isoDateRegex.test(value)) {
       return err([{ path, message }]);
     }
-    const date = new RealmDate(value + 'T00:00:00Z');
-    if (Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== value) {
+    const date = makeDate(value + 'T00:00:00Z');
+    if (date === undefined || Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== value) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -279,8 +279,8 @@ export function isoDateTime(message: string = 'Invalid ISO datetime format'): Va
     }
     // Validate date via round-trip
     const datePart = match[1]!;
-    const date = new RealmDate(datePart + 'T00:00:00Z');
-    if (Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== datePart) {
+    const date = makeDate(datePart + 'T00:00:00Z');
+    if (date === undefined || Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== datePart) {
       return err([{ path, message }]);
     }
     // Validate time bounds

@@ -781,7 +781,7 @@ isPlainObject(new (class User {})()); // false
 function isDate(value: unknown): value is Date;
 ```
 
-Whether a value is a `Date`, valid or not. A `Date` from another realm, such as an iframe or `node:vm` makes, is one. It runs none of the value's own code, and a clock fake that replaces `Date` doesn't change it (see [Date Constraints](#date-constraints)). A value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. [`date`](#date) and [`parseDate`](#parsedate) tell a `Date` with it, and so does `@railway-ts/use-form`, for a date input's value and for `isDirty`.
+Whether a value is a `Date`, valid or not, as the `Date` in effect makes them (see [Date Constraints](#date-constraints)). With `Date` as the realm gives it, a `Date` from another realm, such as an iframe or `node:vm` makes, is one, told without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. [`date`](#date) and [`parseDate`](#parsedate) tell a `Date` with it, and so does `@railway-ts/use-form`, for a date input's value and for `isDirty`.
 
 ```typescript
 isDate(new Date()); // true
@@ -795,7 +795,7 @@ isDate('2023-06-15'); // false
 function timeOf(value: unknown): number;
 ```
 
-The time of a `Date` ([`isDate`](#isdate)), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that is no `Date`. It runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds. The date validators read every time with it.
+The time of a `Date` ([`isDate`](#isdate)), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that is no `Date`. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds. The date validators read every time with it.
 
 ```typescript
 timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
@@ -809,7 +809,7 @@ timeOf(1686787200000); // NaN: a number is no Date
 function dayOf(value: unknown): string | undefined;
 ```
 
-The UTC day of a `Date` ([`isDate`](#isdate)) as `YYYY-MM-DD`, as its `toISOString()` gives it up to the `T`, or `undefined` for an invalid date and for anything that is no `Date`. A year outside 0 to 9999 has its sign and six digits, as in `toISOString()`. It reads the time as [`timeOf`](#timeof) does and works the day out from it with calendar arithmetic: it runs none of the value's own code and makes no `Date`, so a `Date` with no prototype, a subclass that overrides `toISOString`, a mock of `toISOString` and a clock fake that replaces `Date` don't change it. [`dateRange`](#daterange)'s default message names its bounds' days with it, and `@railway-ts/use-form` gives a date input its value with it.
+The UTC day of a `Date` ([`isDate`](#isdate)) as `YYYY-MM-DD`, as its `toISOString()` gives it up to the `T`, or `undefined` for an invalid date and for anything that is no `Date`. A year outside 0 to 9999 has its sign and six digits, as in `toISOString()`. It reads the time as [`timeOf`](#timeof) does and works the day out from it with calendar arithmetic: it runs none of the value's own code and makes no `Date`, so a `Date` with no prototype, a subclass that overrides `toISOString` and a mock of `toISOString` don't change it. [`dateRange`](#daterange)'s default message names its bounds' days with it, and `@railway-ts/use-form` gives a date input its value with it.
 
 ```typescript
 dayOf(new Date('2023-06-15T22:30:00Z')); // '2023-06-15'
@@ -1190,7 +1190,7 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
 
-Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()`, `isoDate()` and `isoDateTime()`, does it through the realm's own `Date`, found when the schema module loads, and reads every time, now's included, with `Date.prototype.valueOf` as it was then, which gives a date's time as `getTime` does ([`timeOf`](#timeof)). Now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, is the date `new Date()` makes at each run. So a clock fake in a test that replaces `Date`, a subclass as Jest's, Vitest's and Sinon's are or a plain function that returns a date, installed before the import or after, sets now and changes nothing else. A mock of `Date.now` or of `Date.prototype.getTime`, whenever it is set, changes nothing, and so does one of `Date.prototype.valueOf` set after the schema module loads. One of `valueOf` set before it loads is the `valueOf` it reads with: every date then reads as the mock says, and [`isDate`](#isdate) is true for any object the mock gives a time for, so `date()` and `parseDate()` take it, and so does `@railway-ts/use-form` for a date. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before.
+The `Date` in effect at each check decides what a date is, by what it makes. Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()`, `isoDate()` and `isoDateTime()`, finds the constructor of its dates through a date `new Date(0)` makes, again each time the global `Date` is another, and reads every time, now's included, with the `valueOf` their prototype holds at that check ([`timeOf`](#timeof)), which gives a date's time as `getTime` does. With `Date` as the realm gives it, a `Date` of any realm is a date, read without running its own code. Now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, is the date `new Date()` makes at each run. So a test double that replaces `Date`, installed before the import or after, works with the validators as it does for the code under test, and stops counting once it is removed. A clock fake that makes real dates, a subclass as Jest's, Vitest's and Sinon's are or a plain function that returns a date, sets now and changes nothing else: a string or a timestamp still parses to the date it names. A replacement that wraps a date of its own, as timezone-mock's does, makes what is a date while it is installed, read with its own `valueOf`, and the parsers make its dates. One that makes no date leaves nothing a date while it is installed: every date check fails, and none throws. A mock of `Date.now` or of `Date.prototype.getTime` changes nothing. A mock of `Date.prototype.valueOf` reads every date while it is set: every date then reads as the mock says, and [`isDate`](#isdate) is true for any object the mock gives a time for, so `date()` and `parseDate()` take it, and so does `@railway-ts/use-form` for a date. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before.
 
 #### `dateRange`
 

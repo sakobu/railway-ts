@@ -1,6 +1,6 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { RealmDate, isDate, timeOf } from './dates';
+import { isDate, makeDate, timeOf } from './dates';
 import { enumMembers } from './enum-members';
 import { markValue } from './parts';
 
@@ -151,7 +151,8 @@ export function parseEnum<T extends Record<string, string | number>>(
 /**
  * Create a validator that parses input into a Date object.
  * Accepts Date objects, date strings, and numeric timestamps. A `Date`, one from another realm included, passes as it
- * is. A clock fake that replaces `Date` doesn't change the date a string or a timestamp gives.
+ * is. A clock fake written as a plain function, which gives the same date whatever it is given, doesn't change the
+ * date a string or a timestamp gives.
  *
  * @example
  * const validate = parseDate();
@@ -168,15 +169,8 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
       return ok(value);
     }
 
-    let dateValue: Date;
-
-    if (typeof value === 'string' || typeof value === 'number') {
-      dateValue = new RealmDate(value);
-    } else {
-      return err([{ path, message }]);
-    }
-
-    if (Number.isNaN(timeOf(dateValue))) {
+    const dateValue = typeof value === 'string' || typeof value === 'number' ? makeDate(value) : undefined;
+    if (dateValue === undefined || Number.isNaN(timeOf(dateValue))) {
       return err([{ path, message }]);
     }
 
@@ -311,8 +305,8 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
       return err([{ path, message }]);
     }
 
-    const date = new RealmDate(value);
-    if (Number.isNaN(timeOf(date))) {
+    const date = makeDate(value);
+    if (date === undefined || Number.isNaN(timeOf(date))) {
       return err([{ path, message }]);
     }
 
