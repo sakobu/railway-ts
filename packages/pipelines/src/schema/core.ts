@@ -130,8 +130,8 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * the default, every other key of the value fails with `Unexpected field`.
  *
  * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
- * output doesn't, and it is not among the fields the schema says it has (`partsOf`). The types reject such an entry, but
- * for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
+ * output doesn't, and it is not among the fields the schema says it has (`partsOf`). The types reject such an entry,
+ * but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
  *
  * The record is never read as the schema is built. The schema reads it each time it runs, and each time it is asked
  * what it is made of (`partsOf`), by the same rule, so a field added to the record afterwards is both checked and said.
