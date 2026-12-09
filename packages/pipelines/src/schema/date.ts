@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { VALUE, markValue } from './parts';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -32,7 +32,7 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
     }
 
     return ok(value);
-  }, VALUE);
+  });
 }
 
 /**

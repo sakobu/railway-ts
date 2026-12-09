@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { VALUE, markValue } from './parts';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -21,7 +21,7 @@ export function string(message: string = 'Must be a string'): Validator<unknown,
       return err([{ path, message }]);
     }
     return ok(value);
-  }, VALUE);
+  });
 }
 
 /**

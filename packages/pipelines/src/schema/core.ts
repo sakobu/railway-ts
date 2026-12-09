@@ -1,7 +1,7 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
 import { err, isOk, ok, type Result } from '../result';
 
-import { VALUE, mark, markAsked, markValue } from './parts';
+import { mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
@@ -340,7 +340,7 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
     }
     // eslint-disable-next-line unicorn/no-null
     return ok(null);
-  }, VALUE);
+  });
 }
 
 /**
@@ -436,15 +436,21 @@ export function literal<T>(
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
   const isReference =
     (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
+  const check = literalCheck(expectedValue, message);
+  return isReference ? check : markValue(check);
+}
+
+/**
+ * The validator `literal()` builds, made apart so that `literal()` marks it for a primitive only. The function is
+ * returned where it is written, so it takes no name.
+ */
+const literalCheck = <T>(expectedValue: T, message: string): Validator<unknown, T> => {
   // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
   const isNaNLiteral = Number.isNaN(expectedValue);
-  return markValue(
-    (value, path = []) => {
-      if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
-        return err([{ path, message }]);
-      }
-      return ok(expectedValue);
-    },
-    isReference ? undefined : VALUE,
-  );
-}
+  return (value, path = []) => {
+    if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
+      return err([{ path, message }]);
+    }
+    return ok(expectedValue);
+  };
+};

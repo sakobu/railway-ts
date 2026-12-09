@@ -58,22 +58,20 @@ const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 export const VALUE: Extract<SchemaParts, { kind: 'value' }> = /* @__PURE__ */ Object.freeze({ kind: 'value' });
 
 /**
- * Records on a validator that checks one value, as it is built, that it says {@link VALUE}. Given `undefined`, it
- * records nothing: that is for `literal()`, which says nothing for an object. It reaches nothing else of this module, so
- * a bundle that imports only such validators leaves out what reads parts. Other parts are recorded by {@link mark} and
- * {@link markAsked}.
+ * Records on a validator that checks one value, as it is built, that it says {@link VALUE}. It reaches nothing else of
+ * this module, so a bundle that imports only such validators leaves out what reads parts. Other parts are recorded by
+ * {@link mark} and {@link markAsked}; a validator that says nothing, such as `literal()` of an object, isn't marked.
  *
- * The function is written where it is passed, never assigned to a name first: a function assigned to a `const` takes
- * that name, and a validator has none.
+ * The function is never written as the value of a `const`: a function written so takes the `const`'s name, and a
+ * validator has none.
  *
  * Not part of the package's API: {@link withParts} is.
  *
  * @param validator - The function the combinator just built
- * @param parts - {@link VALUE}, or `undefined` when it says nothing
  * @returns The same function
  */
-export const markValue = <V extends object>(validator: V, parts: typeof VALUE | undefined): V =>
-  parts === undefined ? validator : Object.defineProperty(validator, PARTS, { value: parts });
+export const markValue = <V extends object>(validator: V): V =>
+  Object.defineProperty(validator, PARTS, { value: VALUE });
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
@@ -460,7 +458,7 @@ type PartsWithNoList = Extract<
  * finds under the key as a value.
  *
  * Given parts that can't be read, such as a wrapper of something that is no validator, which the types reject, the
- * validator says nothing. One that never says anything returns its function unmarked.
+ * validator says nothing. A combinator that never says anything returns its function unmarked.
  *
  * The function is written where it is passed, never assigned to a name first: a function assigned to a `const` takes
  * that name, and a validator has none.

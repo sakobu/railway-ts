@@ -1,7 +1,7 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
 import { enumMembers } from './enum-members';
-import { VALUE, markValue } from './parts';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -37,7 +37,7 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
     }
 
     return err([{ path, message }]);
-  }, VALUE);
+  });
 }
 
 /**
@@ -81,7 +81,7 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
     }
 
     return err([{ path, message }]);
-  }, VALUE);
+  });
 }
 
 /**
@@ -142,7 +142,7 @@ export function parseEnum<T extends Record<string, string | number>>(
         message,
       },
     ]);
-  }, VALUE);
+  });
 }
 
 /**
@@ -177,7 +177,7 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
     }
 
     return ok(dateValue);
-  }, VALUE);
+  });
 }
 
 /**
@@ -216,7 +216,7 @@ export function parseBool(message: string = 'Must be a valid boolean value'): Va
     }
 
     return err([{ path, message }]);
-  }, VALUE);
+  });
 }
 
 /**
@@ -322,7 +322,7 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
     }
 
     return ok(date);
-  }, VALUE);
+  });
 }
 
 /**
@@ -347,5 +347,5 @@ export function parseURL(message: string = 'Must be a valid URL'): Validator<unk
     } catch {
       return err([{ path, message }]);
     }
-  }, VALUE);
+  });
 }

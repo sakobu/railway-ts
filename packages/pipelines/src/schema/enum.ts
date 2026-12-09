@@ -1,7 +1,7 @@
 import { err, ok } from '../result';
 
 import { enumValues } from './enum-members';
-import { VALUE, markValue } from './parts';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -46,5 +46,5 @@ export function enumValue<T extends Record<string, string | number>>(
     }
 
     return ok(value as T[keyof T]);
-  }, VALUE);
+  });
 }
