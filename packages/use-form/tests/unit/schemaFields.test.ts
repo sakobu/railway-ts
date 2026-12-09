@@ -51,7 +51,9 @@ const nest = (leaf: Check, depth: number, make: (member: Check) => Check): Check
 
 /**
  * What a schema says of a path in dot or bracket notation: what it says of a write there. setValues's check of each key
- * (`knowsKeys`) walks the schema its own way, depth first, and must say the same: so each call asks both questions.
+ * (`knowsKeys`) walks the schema its own way, depth first, and says the same wherever the write's walk reads all it
+ * needs: so each call asks both questions. Where the write's walk runs out of its 100,000 first, the check can still
+ * find a field below an early member, as a test below shows.
  */
 const knows = (fields: SchemaFields, path: string): Known => {
   const keys = pathSegments(path);
@@ -1383,7 +1385,7 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     ['validators that check one value', values],
     ['validators that say nothing', silent],
   ])(
-    'at one key the walk reads at most 100,000, one for each validator and one for each entry, and past them what is left there says nothing: %s cost one each',
+    'the walk reads at most 100,000, one for each validator and one for each entry, and past them what is left says nothing: %s cost one each, here all at one key',
     (_, make) => {
       const named = S.object({ name: text });
       // The union and its list, 1 + (before + 1); each member before the object, 1; the object and its field, 2: the
@@ -1466,30 +1468,41 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     },
   );
 
-  test('the walk takes steps that take no key without the call stack: it is as deep at the 1,000th nested union as at the first', () => {
-    /** How many frames the stack holds as the innermost union of `nesting` is asked. */
-    const framesAt = (nesting: number): number => {
-      let frames = 0;
-      const members: Check[] = [];
-      Object.defineProperty(members, 0, {
-        enumerable: true,
-        get: () => {
-          frames = new Error('where').stack?.split('\n').length ?? 0;
-          return S.object({ name: text });
-        },
-      });
-      knows(schemaFieldsOf(nest(S.union(members), nesting, (inner) => S.union([inner]))), 'name');
-      return frames;
-    };
-    const limit = Error.stackTraceLimit;
-    Error.stackTraceLimit = Infinity;
-    try {
-      expect(framesAt(1)).toBeGreaterThan(5);
-      expect(framesAt(1_000)).toBe(framesAt(1));
-    } finally {
-      Error.stackTraceLimit = limit;
-    }
-  });
+  /** Each question by itself: the two walk the schema each its own way, so each is measured alone. */
+  const questions: [string, (fields: SchemaFields, keys: readonly string[]) => Known][] = [
+    ['a write', (fields, keys) => fields.forWrite(keys).known],
+    ['the check of a key setValues is given', (fields, keys) => fields.knowsKeys(keys)],
+  ];
+
+  test.each(questions)(
+    'the walk for %s takes steps that take no key without the call stack: it is as deep at the 1,000th nested union as at the first',
+    (_, ask) => {
+      /** How many frames the stack holds as the innermost union of `nesting` is asked. */
+      const framesAt = (nesting: number): number => {
+        let frames = 0;
+        const members: Check[] = [];
+        Object.defineProperty(members, 0, {
+          enumerable: true,
+          get: () => {
+            frames = new Error('where').stack?.split('\n').length ?? 0;
+            return S.object({ name: text });
+          },
+        });
+        expect(ask(schemaFieldsOf(nest(S.union(members), nesting, (inner) => S.union([inner]))), ['name'])).toBe(
+          'field',
+        );
+        return frames;
+      };
+      const limit = Error.stackTraceLimit;
+      Error.stackTraceLimit = Infinity;
+      try {
+        expect(framesAt(1)).toBeGreaterThan(5);
+        expect(framesAt(1_000)).toBe(framesAt(1));
+      } finally {
+        Error.stackTraceLimit = limit;
+      }
+    },
+  );
 
   test('the 100,000 are shared by everything the walk reaches at one key, whichever member leads there', () => {
     // Below `a`: 60,001 in one member, and 40,000 in the other, whose object with the field is read last
@@ -1509,32 +1522,35 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(schemaFieldsOf(outer(24_999)), 'inner.name')).toBe('unknown');
   });
 
-  test('the walk takes each key without the call stack: it is as deep at the 1,000th key as at the first', () => {
-    /** How many frames the stack holds as the getter `levels` objects down is read. */
-    const framesAt = (levels: number): number => {
-      let frames = 0;
-      const leaf = Object.defineProperty({}, 'name', {
-        enumerable: true,
-        get: () => {
-          frames = new Error('where').stack?.split('\n').length ?? 0;
-          return text;
-        },
-      });
-      knows(
-        schemaFieldsOf(nest(S.object(leaf), levels, (inner) => S.object({ a: inner }))),
-        `${'a.'.repeat(levels)}name`,
-      );
-      return frames;
-    };
-    const limit = Error.stackTraceLimit;
-    Error.stackTraceLimit = Infinity;
-    try {
-      expect(framesAt(1)).toBeGreaterThan(5);
-      expect(framesAt(1_000)).toBe(framesAt(1));
-    } finally {
-      Error.stackTraceLimit = limit;
-    }
-  });
+  test.each(questions)(
+    'the walk for %s takes each key without the call stack: it is as deep at the 1,000th key as at the first',
+    (_, ask) => {
+      /** How many frames the stack holds as the getter `levels` objects down is read. */
+      const framesAt = (levels: number): number => {
+        let frames = 0;
+        const leaf = Object.defineProperty({}, 'name', {
+          enumerable: true,
+          get: () => {
+            frames = new Error('where').stack?.split('\n').length ?? 0;
+            return text;
+          },
+        });
+        const keys = [...Array.from({ length: levels }, () => 'a'), 'name'];
+        expect(ask(schemaFieldsOf(nest(S.object(leaf), levels, (inner) => S.object({ a: inner }))), keys)).toBe(
+          'field',
+        );
+        return frames;
+      };
+      const limit = Error.stackTraceLimit;
+      Error.stackTraceLimit = Infinity;
+      try {
+        expect(framesAt(1)).toBeGreaterThan(5);
+        expect(framesAt(1_000)).toBe(framesAt(1));
+      } finally {
+        Error.stackTraceLimit = limit;
+      }
+    },
+  );
 
   test('a path of 10,001 keys through a schema that names itself says the field, as one of 11 does', () => {
     const node: Check = S.object({
@@ -1546,8 +1562,21 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     /** `levels` times `children.0`, then `value`. */
     const path = (levels: number) => [...Array.from({ length: levels }, () => ['children', '0']).flat(), 'value'];
 
-    expect(schemaFieldsOf(node).knowsKeys(path(5))).toBe('field');
-    expect(schemaFieldsOf(node).knowsKeys(path(5_000))).toBe('field');
+    expect(knows(schemaFieldsOf(node), path(5).join('.'))).toBe('field');
+    expect(knows(schemaFieldsOf(node), path(5_000).join('.'))).toBe('field');
+  });
+
+  test("the check of a key setValues is given goes depth first, so it can find a field below an early member where the write's walk, which reads every member at a key first, runs out of its 100,000", () => {
+    // The union and its list, 1 + (before + 1); the object with `a`, 2; the object below it, 2. The write's walk then
+    // reads each member after the first, 1 each, before the key below: 2 * before + 6 in all, and the check before + 6
+    const early = (before: number) =>
+      schemaFieldsOf(S.union([S.object({ a: S.object({ name: text }) }), ...values(before)]));
+
+    expect(knows(early(49_997), 'a.name')).toBe('field');
+    expect(early(49_998).forWrite(['a', 'name']).known).toBe('unknown');
+    expect(early(49_998).knowsKeys(['a', 'name'])).toBe('field');
+    expect(early(99_994).knowsKeys(['a', 'name'])).toBe('field');
+    expect(early(99_995).knowsKeys(['a', 'name'])).toBe('unknown');
   });
 
   test('a recursive schema written as a function, whose getters build a new one each time they are read: the walk reads 100,000 for the whole path, and every key before the one it runs out at says its parent', () => {
