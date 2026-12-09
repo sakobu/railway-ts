@@ -505,6 +505,22 @@ describe('date - validators', () => {
     });
   });
 
+  test("a value that is no Date fails all four, though it would pass as a time: a timestamp, a date string, or an object whose valueOf() gives a time, as a date library's value does", () => {
+    const past = Date.parse('2000-01-01T00:00:00.000Z');
+    const future = Date.parse('2999-01-01T00:00:00.000Z');
+    const forms = (time: number) => [time, new Date(time).toISOString(), { valueOf: () => time }];
+    const range = dateRange(new Date('1999-01-01'), new Date('2001-01-01'));
+
+    for (const value of forms(past)) {
+      expect(range(value as never)).toEqual(err([{ path: [], message: 'Must be between 1999-01-01 and 2001-01-01' }]));
+      expect(pastDate()(value as never)).toEqual(err([{ path: [], message: 'Must be a date in the past' }]));
+    }
+    for (const value of forms(future)) {
+      expect(futureDate()(value as never)).toEqual(err([{ path: [], message: 'Must be a date in the future' }]));
+      expect(todayOrFuture()(value as never)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
+    }
+  });
+
   test('pastDate(), futureDate() and todayOrFuture() read now through the Date constructor, so a test that replaces Date and not Date.now() sets the clock of all three', () => {
     const RealDate = Date;
     const now = RealDate.parse('2030-01-01T12:00:00.000Z');
