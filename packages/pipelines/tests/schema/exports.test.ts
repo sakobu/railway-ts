@@ -23,6 +23,8 @@ type OtherExports =
   | 'withParts'
   | 'isObjectRecord'
   | 'isPlainObject'
+  | 'isDate'
+  | 'timeOf'
   | 'ROOT_ERROR_KEY'
   | '_getAbortEarly'
   | '_withAbortEarly';
@@ -113,6 +115,8 @@ const SAYS: Record<keyof typeof S, Says> = {
   withParts: 'other',
   isObjectRecord: 'other',
   isPlainObject: 'other',
+  isDate: 'other',
+  timeOf: 'other',
   ROOT_ERROR_KEY: 'other',
   _getAbortEarly: 'other',
   _withAbortEarly: 'other',

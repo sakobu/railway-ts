@@ -38,9 +38,18 @@ const isConstructorOf = (value: unknown, prototype: object): value is DateConstr
 export const RealmDate: DateConstructor = /* @__PURE__ */ realmDateOf(() => new Date(0)) ?? Date;
 
 /**
- * Whether `value` is a `Date`, valid or not, one from another realm included. It runs none of the value's own code.
+ * Whether a value is a `Date`, valid or not, one from another realm included, such as an iframe or `node:vm` makes.
+ * It runs none of the value's own code, and a clock fake that replaces `Date` doesn't change it. A value that only
+ * inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. `date()` and `parseDate()` tell a
+ * `Date` with it, and so does `@railway-ts/use-form`.
  *
- * Not part of the package's API.
+ * @example
+ * isDate(new Date());             // true
+ * isDate(new Date('nope'));       // true: an invalid date is a Date
+ * isDate('2023-06-15');           // false
+ *
+ * @param value - The value to check
+ * @returns Whether the value is a `Date`
  */
 export const isDate = (value: unknown): value is Date => {
   try {
@@ -52,10 +61,17 @@ export const isDate = (value: unknown): value is Date => {
 };
 
 /**
- * The time of a `Date`, one from another realm included, or `NaN` for an invalid date and for anything that is no
- * `Date`. It runs none of the value's own code.
+ * The time of a `Date`, one from another realm included, as its `getTime()` gives it, or `NaN` for an invalid date and
+ * for anything that is no `Date` ({@link isDate}). It runs none of the value's own code, so a subclass whose `getTime`
+ * says another time is read by the time it holds. The date validators read every time with it.
  *
- * Not part of the package's API.
+ * @example
+ * timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
+ * timeOf(new Date('nope'));                 // NaN
+ * timeOf(1686787200000);                    // NaN: a number is no Date
+ *
+ * @param value - The value to read
+ * @returns The date's time in milliseconds since the epoch, or `NaN`
  */
 export const timeOf = (value: unknown): number => {
   try {

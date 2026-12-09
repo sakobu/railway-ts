@@ -775,6 +775,34 @@ isPlainObject(new Date()); // false
 isPlainObject(new (class User {})()); // false
 ```
 
+#### `isDate`
+
+```typescript
+function isDate(value: unknown): value is Date;
+```
+
+Whether a value is a `Date`, valid or not. A `Date` from another realm, such as an iframe or `node:vm` makes, is one. It runs none of the value's own code, and a clock fake that replaces `Date` doesn't change it (see [Date Constraints](#date-constraints)). A value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. [`date`](#date) and [`parseDate`](#parsedate) tell a `Date` with it, and so does `@railway-ts/use-form`, for a date input's value and for `isDirty`.
+
+```typescript
+isDate(new Date()); // true
+isDate(new Date('nope')); // true: an invalid date is a Date
+isDate('2023-06-15'); // false
+```
+
+#### `timeOf`
+
+```typescript
+function timeOf(value: unknown): number;
+```
+
+The time of a `Date` ([`isDate`](#isdate)), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that is no `Date`. It runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds. The date validators read every time with it.
+
+```typescript
+timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
+timeOf(new Date('nope')); // NaN
+timeOf(1686787200000); // NaN: a number is no Date
+```
+
 ### Field Modifiers
 
 #### `required`
