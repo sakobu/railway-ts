@@ -90,6 +90,11 @@ describe('fieldPropsFactory', () => {
           throw new Error('boom');
         }
       }
+      class NoISOString extends Date {
+        override toISOString(): string {
+          throw new Error('boom');
+        }
+      }
       const noop = mock(() => {});
       const fromAnotherRealm: unknown = runInNewContext("new Date('2024-03-15T10:30:00.000Z')");
       const real = new Date('2024-03-15T10:30:00.000Z');
@@ -98,6 +103,13 @@ describe('fieldPropsFactory', () => {
       expect(createNativeFieldProps('birthDate', { birthDate: fromAnotherRealm }, noop, noop).value).toBe('2024-03-15');
       expect(
         createNativeFieldProps('birthDate', { birthDate: new Odd('2024-03-15T10:30:00.000Z') }, noop, noop).value,
+      ).toBe('2024-03-15');
+      // Its day is read without its own code: a Date with no prototype, and one whose toISOString throws
+      const noPrototype: unknown = Object.setPrototypeOf(new Date('2024-03-15T10:30:00.000Z'), null);
+      expect(createNativeFieldProps('birthDate', { birthDate: noPrototype }, noop, noop).value).toBe('2024-03-15');
+      expect(
+        createNativeFieldProps('birthDate', { birthDate: new NoISOString('2024-03-15T10:30:00.000Z') }, noop, noop)
+          .value,
       ).toBe('2024-03-15');
       expect(
         createNativeFieldProps('birthDate', { birthDate: runInNewContext("new Date('nope')") }, noop, noop).value,
