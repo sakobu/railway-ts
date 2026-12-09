@@ -66,7 +66,7 @@ export const valueOfDates = (DateOfDates: DateConstructor): ReadsTime => {
 };
 
 /** The `Date` in effect, the constructor of the dates it makes, and the `valueOf` that reads them. */
-interface Dates {
+export interface Dates {
   /** The `Date` in effect: the global `Date` as it was when its dates were found. */
   readonly inEffect: unknown;
   /** The constructor of the dates it makes ({@link dateConstructorOf}), or `undefined` when none is known. */
@@ -100,23 +100,26 @@ const datesOf = (inEffect: unknown, Make: DateConstructor | undefined): Dates =>
 const globalDate = (): unknown => (typeof Date === 'undefined' ? undefined : Date);
 
 /**
- * The {@link Dates} of the `Date` in effect as this module loads: found through its prototype, or, when that holds
- * none, as under a clock fake written as a plain function and installed before, through the date it makes, the one
- * call this module makes to learn what a `Date` is. Its `valueOf` is taken now, so a mock of `Date.prototype.valueOf`
- * set after this module loads changes nothing; one set before is the `valueOf` taken. In a realm with no `Date`, the
- * module still loads, and nothing is a date.
+ * The {@link Dates} of `inEffect`, the `Date` in effect as this module loads: found through its prototype, or, when
+ * that holds none, as under a clock fake written as a plain function and installed before, through the date it makes,
+ * the one call this module makes to learn what a `Date` is. Its `valueOf` is taken now, so a mock of
+ * `Date.prototype.valueOf` set after this module loads changes nothing; one set before is the `valueOf` taken. In a
+ * realm with no `Date`, the module still loads, and nothing is a date.
+ *
+ * Not part of the package's API.
+ *
+ * @param inEffect - The global `Date` as the module loads, or `undefined` where there is none
+ * @returns Its dates
  */
-const atLoad = (): Dates => {
-  const inEffect = globalDate();
-  return datesOf(
+export const datesAtLoad = (inEffect: unknown): Dates =>
+  datesOf(
     inEffect,
     throughPrototype(inEffect) ??
       dateConstructorOf(() => (typeof inEffect === 'function' ? Reflect.construct(inEffect, [0]) : undefined)),
   );
-};
 
 /** The {@link Dates} of the `Date` in effect as this module loaded. */
-const loaded: Dates = /* @__PURE__ */ atLoad();
+const loaded: Dates = /* @__PURE__ */ datesAtLoad(globalDate());
 
 /** The {@link Dates} of the `Date` in effect last seen. */
 let lastSeen: Dates = loaded;

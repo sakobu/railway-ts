@@ -5,6 +5,7 @@ import { err, isOk } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
 import {
   dateConstructorOf,
+  datesAtLoad,
   dayOf,
   dayOfTime,
   isDate,
@@ -297,6 +298,23 @@ describe('the Date in effect', () => {
       });
       expect([label, isOk(futureDate()(real))]).toEqual([label, true]);
     }
+  });
+
+  test('as the module loads, a Date whose prototype holds no date is asked once for a date, and one that gives none, or none at all, leaves nothing a date', () => {
+    let calls = 0;
+    function FakeDate(): Date {
+      calls += 1;
+      return new RealDate(0);
+    }
+    class ClockDate extends RealDate {}
+
+    expect(datesAtLoad(FakeDate).Make).toBe(RealDate);
+    expect(calls).toBe(1);
+    expect(datesAtLoad(ClockDate).Make).toBe(RealDate);
+    expect(datesAtLoad(RealDate).Make).toBe(RealDate);
+    expect(datesAtLoad(() => ({})).Make).toBeUndefined();
+    expect(datesAtLoad(undefined).Make).toBeUndefined();
+    expect(timeReadWith(datesAtLoad(undefined).read, new RealDate(0))).toBeUndefined();
   });
 
   test('a spy that replaces Date is not called by a check that reads no now: a one-shot implementation is left to the code under test, and one given late counts at once', () => {
