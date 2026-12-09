@@ -185,14 +185,27 @@ describe('tuple - heterogeneous tuple validator', () => {
     );
   });
 
-  test("its list's length is read again before each index as it runs: a validator that shortens the list ends the run there", () => {
+  test("its list's length is read once as it runs, for the length check, the output and each index: an entry a validator takes out of the list before the run reaches it throws, as a hole in the list does", () => {
     const list: Validator<unknown, unknown>[] = [];
     const first: Validator<unknown, string> = (value) => {
       list.length = 1;
       return string()(value);
     };
     list.push(first, number());
-    expect(tuple(list)(['a', 1])).toEqual(ok(['a', undefined]));
+    expect(() => tuple(list)(['a', 1])).toThrow(TypeError);
+    // eslint-disable-next-line no-sparse-arrays -- a hole in the list
+    expect(() => tuple([string(), , number()] as never)(['a', 'b', 1])).toThrow(TypeError);
+  });
+
+  test("an entry a validator adds to the list as the tuple runs is no index of that run: the run checks the array's items and no more", () => {
+    const list: Validator<unknown, unknown>[] = [];
+    const first: Validator<unknown, string> = (value) => {
+      list.push(number());
+      return string()(value);
+    };
+    list.push(first, number());
+    expect(tuple(list)(['a', 1])).toEqual(ok(['a', 1]));
+    expect(list).toHaveLength(3);
   });
 
   test('should infer correct types', () => {

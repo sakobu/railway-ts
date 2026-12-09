@@ -33,7 +33,9 @@ type TupleType<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>> =
  *
  * The array is read by its indexes, as `array` reads it: no method of the array is called. The list of validators is
  * read the same way, as `union` reads its list: each time the tuple runs, and each time it is asked what it is made of
- * (`partsOf`), never as it is built.
+ * (`partsOf`), never as it is built. A run reads the list's length once, as it starts, and checks the array against
+ * it, so an entry a validator adds to the list as the tuple runs is no item of that run, and one it takes out before
+ * the run reaches it throws a `TypeError`, as a hole in the list does.
  *
  * @example
  * const validate = tuple([string(), number(), boolean()]);
@@ -58,25 +60,29 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
         return err([{ path: parentPath, message: 'Expected an array' }]);
       }
 
-      if (value.length !== validators.length) {
+      // The list's length is read once as the run starts, and the length check, the output and the loop all go by it,
+      // so the run is ok only when it checked every item. Each entry is read by index as the loop reaches it
+      const { length } = validators;
+      if (value.length !== length) {
         return err([
           {
             path: parentPath,
-            message: `Expected tuple of length ${validators.length}, got ${value.length}`,
+            message: `Expected tuple of length ${length}, got ${value.length}`,
           },
         ]);
       }
 
       const abortEarly = _getAbortEarly();
       const allErrors: ValidationError[] = [];
-      const validatedItems: unknown[] = Array.from({ length: validators.length });
+      const validatedItems: unknown[] = Array.from({ length });
       const pendingResults: Promise<void>[] = [];
 
       // By index, as union() reads its list: no method of the list is called
-      for (let i = 0; i < validators.length; i += 1) {
+      for (let i = 0; i < length; i += 1) {
         if (abortEarly && allErrors.length > 0) break;
 
-        // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+        // An entry taken out of the list since the run started is undefined here, and calling it throws, as a hole does
+        // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
         const validator = validators[i]!;
 
         const itemPath = [...parentPath, i.toString()];
@@ -90,7 +96,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
           pendingResults.push(
             result.then((r) => {
               if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+                // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
                 validatedItems[index] = r.value;
               } else {
                 allErrors.push(...r.error);
@@ -98,7 +104,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
             }),
           );
         } else if (isOk(result)) {
-          // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+          // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
           validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);

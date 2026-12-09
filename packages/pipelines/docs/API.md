@@ -702,7 +702,7 @@ function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
 ): MaybeAsyncValidator<unknown, TupleType<V>>;
 ```
 
-Validate a heterogeneous tuple where each position has its own validator. The list of validators is read by index, as [`union`](#union) reads its list: no method of the list, such as an `entries()` of its own, is called. It is read each time the tuple runs, and each time it is asked what it is made of, never as it is built.
+Validate a heterogeneous tuple where each position has its own validator. The list of validators is read by index, as [`union`](#union) reads its list: no method of the list, such as an `entries()` of its own, is called. It is read each time the tuple runs, and each time it is asked what it is made of, never as it is built. A run reads the list's length once, as it starts, and checks the array against it, so it is ok only when it checked every item: an entry a validator adds to the list as the tuple runs is no item of that run, and one it takes out before the run reaches it throws a `TypeError`, as a hole in the list does.
 
 ```typescript
 const validate = tuple([string(), number(), boolean()]);
