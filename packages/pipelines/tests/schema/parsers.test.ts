@@ -320,6 +320,19 @@ describe('parsers', () => {
         expect(parseEnum(Http)('OK')).toEqual(ok('OK'));
         expect(parseEnum(Http)('200')).toEqual(ok('OK'));
       });
+
+      test('a name that reads as a number gives its own member, though another member has that number as its value', () => {
+        enum Shadowed {
+          One = 1,
+          '01' = 2,
+        }
+        const Status = { 200: 'OK', Success: 200 } as const;
+
+        expect(parseEnum(Shadowed)('01')).toEqual(ok(Shadowed['01']));
+        expect(parseEnum(Shadowed)('1')).toEqual(ok(Shadowed.One));
+        expect(parseEnum(Status)('200')).toEqual(ok('OK'));
+        expect(parseEnum(Status)(200)).toEqual(ok(200));
+      });
     });
 
     describe('with numeric enums', () => {

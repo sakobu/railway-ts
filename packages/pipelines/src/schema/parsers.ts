@@ -118,16 +118,17 @@ export function parseEnum<T extends Record<string, string | number>>(
 
     // For strings
     if (typeof value === 'string') {
-      // Try parsing as a number first for numeric enums
-      const parsed = Number(value);
-      if (!Number.isNaN(parsed) && enumValues.includes(parsed as T[keyof T])) {
-        return ok(parsed as T[keyof T]);
-      }
-
-      // Try exact key match
+      // Try exact key match, before the number the string reads as: a member named '01' is found by its name, though
+      // another member's value is 1
       const exactEntry = enumEntries.find(([key]) => key === value);
       if (exactEntry) {
         return ok(exactEntry[1] as T[keyof T]);
+      }
+
+      // Try parsing as a number for numeric enums
+      const parsed = Number(value);
+      if (!Number.isNaN(parsed) && enumValues.includes(parsed as T[keyof T])) {
+        return ok(parsed as T[keyof T]);
       }
 
       // Try case-insensitive key match
