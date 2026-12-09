@@ -679,14 +679,18 @@ const walkDifferences = (
   found: (path: FieldPath, before: unknown, after: unknown) => boolean,
 ): boolean => {
   if (Object.is(a, b)) return true;
-  // Two dates compare by time, read as the schema reads it: one from another realm, or made under a clock fake, too
-  if (isDate(a) && isDate(b)) return Object.is(timeOf(a), timeOf(b)) || found(path, a, b);
   if (a instanceof RegExp && b instanceof RegExp) return a.toString() === b.toString() || found(path, a, b);
   // The form's edits keep an array an array
   if (isBranch(a)) {
     return isBranch(b) && Array.isArray(a) === Array.isArray(b)
       ? walkInside(a, b, path, running, found)
       : found(path, a, b);
+  }
+  // Two dates compare by time, read as the schema reads it: one from another realm, or made under a clock fake, too.
+  // Asked after the branches, as a date is none: isDate throws and catches for an object that is no date, which costs
+  // far more than the rest of the walk
+  if (isDate(a) && isDate(b)) {
+    return Object.is(timeOf(a), timeOf(b)) || found(path, a, b);
   }
   // One the form doesn't look inside that holds its contents in fields of its own compares by them with one of its
   // own class, so one built anew on every render is no new version. It parts whole, at its own path.
