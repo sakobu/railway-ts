@@ -368,7 +368,7 @@ describe('partsOf', () => {
     },
   );
 
-  test('each validator that checks one value says the one shared value part as it is built, and literal() of a reference says nothing', () => {
+  test('every validator that checks one value says one shared frozen object, and literal() of a reference says nothing', () => {
     const value = S.partsOf(S.string());
     const checksOne: ReadonlyArray<readonly [string, unknown]> = [
       ['number', S.number()],
@@ -377,6 +377,7 @@ describe('partsOf', () => {
       ['date', S.date()],
       ['nullable', S.nullable()],
       ['enumValue', S.enumValue({ A: 'a' })],
+      ['stringEnum', S.stringEnum(['a'])],
       ['parseNumber', S.parseNumber()],
       ['parseBigInt', S.parseBigInt()],
       ['parseEnum', S.parseEnum({ A: 'a' })],
@@ -386,26 +387,16 @@ describe('partsOf', () => {
       ['parseURL', S.parseURL()],
       ['literal of a string', S.literal('a')],
       ['literal of NaN', S.literal(Number.NaN)],
+      ['withParts of a value part', S.withParts(S.string(), { kind: 'value' })],
     ];
 
     expect(value).toEqual({ kind: 'value' });
+    expect(Object.isFrozen(value)).toBe(true);
     for (const [name, validator] of checksOne) {
-      expect([name, S.partsOf(validator)]).toEqual([name, value]);
       expect([name, S.partsOf(validator) === value]).toEqual([name, true]);
     }
     expect(S.partsOf(S.literal({}))).toBeUndefined();
     expect(S.partsOf(S.literal(() => 1))).toBeUndefined();
-  });
-
-  test('every validator that says value says one shared frozen object', () => {
-    const value = S.partsOf(S.string());
-
-    expect(value).toEqual({ kind: 'value' });
-    expect(Object.isFrozen(value)).toBe(true);
-    expect(S.partsOf(S.number())).toBe(value);
-    expect(S.partsOf(S.literal('a'))).toBe(value);
-    expect(S.partsOf(S.stringEnum(['a']))).toBe(value);
-    expect(S.partsOf(S.withParts(S.string(), { kind: 'value' }))).toBe(value);
   });
 
   test('what is under the key but isn’t parts this copy knows says nothing', () => {
