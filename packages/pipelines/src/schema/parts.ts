@@ -273,12 +273,13 @@ const read = (body: object, key: string): unknown => Reflect.get(body, key);
 
 /**
  * What is under an optional member's key of a body: read once, wherever it lives, as {@link read} reads, but while
- * `Object.prototype` holds the key, only as the body's own. A value planted there would be the member of every body that
- * lacks its own, so then nothing else is read: no prototype of the body is looked at, and a getter planted there never
- * runs.
+ * `Object.prototype` holds the key, only as the body's own. A value planted there would be the member of every body
+ * that lacks its own, so then nothing else is read: no prototype of the body is looked at, and a getter planted there
+ * never runs. `Object.prototype` has no prototype and can't be given one, so `in` there asks only for its own keys, and
+ * runs no getter.
  */
 const readOptional = (body: object, key: string): unknown =>
-  Object.hasOwn(Object.prototype, key) && !Object.hasOwn(body, key) ? undefined : read(body, key);
+  key in Object.prototype && !Object.hasOwn(body, key) ? undefined : read(body, key);
 
 /**
  * The parts of `kind` a body says: the kind and that kind's members, each read once, wherever it lives on the body (an
