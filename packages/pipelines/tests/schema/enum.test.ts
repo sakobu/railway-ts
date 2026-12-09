@@ -453,10 +453,13 @@ describe('enum validators', () => {
       expect(enumValue(Alias)('B')).toEqual(err([{ path: [], message: 'Value must be one of: 1, A' }]));
     });
 
-    test('two names for one value both fail, and the value passes', () => {
-      expect(enumValue(Twice)('A')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 1' }]));
-      expect(enumValue(Twice)('B')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 1' }]));
+    test('two names for one value both fail, the value passes, and the default message lists it once', () => {
+      expect(enumValue(Twice)('A')).toEqual(err([{ path: [], message: 'Value must be one of: 1' }]));
+      expect(enumValue(Twice)('B')).toEqual(err([{ path: [], message: 'Value must be one of: 1' }]));
       expect(enumValue(Twice)(1)).toEqual(ok(1));
+      expect(enumValue({ A: 'x', B: 'x', C: 'y' })('z')).toEqual(
+        err([{ path: [], message: 'Value must be one of: x, y' }]),
+      );
     });
   });
 });

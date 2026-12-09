@@ -36,7 +36,8 @@ export function enumValue<T extends Record<string, string | number>>(
     const values = enumValues(enumObject);
 
     if (!values.includes(value as T[keyof T])) {
-      const defaultMessage = `Value must be one of: ${values.join(', ')}`;
+      // Two members can share a value: the message names it once
+      const defaultMessage = `Value must be one of: ${[...new Set(values)].join(', ')}`;
       return err([{ path, message: message || defaultMessage }]);
     }
 
