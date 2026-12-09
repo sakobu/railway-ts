@@ -368,6 +368,35 @@ describe('partsOf', () => {
     },
   );
 
+  test('each validator that checks one value says the one shared value part as it is built, and literal() of a reference says nothing', () => {
+    const value = S.partsOf(S.string());
+    const checksOne: ReadonlyArray<readonly [string, unknown]> = [
+      ['number', S.number()],
+      ['boolean', S.boolean()],
+      ['bigint', S.bigint()],
+      ['date', S.date()],
+      ['nullable', S.nullable()],
+      ['enumValue', S.enumValue({ A: 'a' })],
+      ['parseNumber', S.parseNumber()],
+      ['parseBigInt', S.parseBigInt()],
+      ['parseEnum', S.parseEnum({ A: 'a' })],
+      ['parseDate', S.parseDate()],
+      ['parseBool', S.parseBool()],
+      ['parseISODate', S.parseISODate()],
+      ['parseURL', S.parseURL()],
+      ['literal of a string', S.literal('a')],
+      ['literal of NaN', S.literal(Number.NaN)],
+    ];
+
+    expect(value).toEqual({ kind: 'value' });
+    for (const [name, validator] of checksOne) {
+      expect([name, S.partsOf(validator)]).toEqual([name, value]);
+      expect([name, S.partsOf(validator) === value]).toEqual([name, true]);
+    }
+    expect(S.partsOf(S.literal({}))).toBeUndefined();
+    expect(S.partsOf(S.literal(() => 1))).toBeUndefined();
+  });
+
   test('every validator that says value says one shared frozen object', () => {
     const value = S.partsOf(S.string());
 

@@ -1,7 +1,7 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
 import { err, isOk, ok, type Result } from '../result';
 
-import { VALUE, mark, markAsked } from './parts';
+import { VALUE, mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
@@ -334,7 +334,7 @@ export function optional<I, O>(
  * @returns A validator that ensures the value is exactly null
  */
 export function nullable(message: string = 'Must be null'): Validator<unknown, null> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (value !== null) {
       return err([{ path, message }]);
     }
@@ -438,7 +438,7 @@ export function literal<T>(
     (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
   // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
   const isNaNLiteral = Number.isNaN(expectedValue);
-  return mark(
+  return markValue(
     (value, path = []) => {
       if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
         return err([{ path, message }]);

@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { VALUE, mark } from './parts';
+import { VALUE, markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -16,7 +16,7 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a boolean
  */
 export function boolean(message: string = 'Must be a boolean'): Validator<unknown, boolean> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value !== 'boolean') {
       return err([{ path, message }]);
     }

@@ -1,7 +1,7 @@
 import { err, ok } from '../result';
 
 import { enumMembers } from './enum-members';
-import { VALUE, mark } from './parts';
+import { VALUE, markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -31,7 +31,7 @@ export function enumValue<T extends Record<string, string | number>>(
   message?: string,
   excludedValues?: T[keyof T][],
 ): Validator<unknown, T[keyof T]> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     const enumValues = enumMembers(enumObject).map(([, member]) => member);
 
     if (!enumValues.includes(value as T[keyof T])) {

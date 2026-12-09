@@ -1,7 +1,7 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
 import { enumMembers } from './enum-members';
-import { VALUE, mark } from './parts';
+import { VALUE, markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -19,7 +19,7 @@ import type { Validator } from './core';
  * @returns A validator that parses and validates numbers
  */
 export function parseNumber(message: string = 'Must be a valid number'): Validator<unknown, number> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value === 'number') {
       return ok(value);
     }
@@ -54,7 +54,7 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
  * @returns A validator that parses and validates BigInt values
  */
 export function parseBigInt(message: string = 'Must be a valid BigInt'): Validator<unknown, bigint> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     // Already a BigInt
     if (typeof value === 'bigint') {
       return ok(value);
@@ -102,7 +102,7 @@ export function parseEnum<T extends Record<string, string | number>>(
   enumObject: T,
   message: string = `Must be a valid enum value`,
 ): Validator<unknown, T[keyof T]> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     // The enum's members, without the reverse entries of a numeric enum
     const enumEntries = enumMembers(enumObject);
     // eslint-disable-next-line unicorn/prefer-set-has
@@ -158,7 +158,7 @@ export function parseEnum<T extends Record<string, string | number>>(
  * @returns A validator that parses and validates dates
  */
 export function parseDate(message: string = 'Must be a valid date'): Validator<unknown, Date> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (value instanceof Date) {
       return ok(value);
     }
@@ -194,7 +194,7 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
  * @returns A validator that parses and validates booleans
  */
 export function parseBool(message: string = 'Must be a valid boolean value'): Validator<unknown, boolean> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value === 'boolean') {
       return ok(value);
     }
@@ -297,7 +297,7 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
  * @returns A validator that parses and validates ISO date strings
  */
 export function parseISODate(message: string = 'Must be a valid ISO date string'): Validator<unknown, Date> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message }]);
     }
@@ -336,7 +336,7 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
  * @returns A validator that parses and validates URLs
  */
 export function parseURL(message: string = 'Must be a valid URL'): Validator<unknown, URL> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message }]);
     }
