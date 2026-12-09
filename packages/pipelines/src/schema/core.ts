@@ -1,8 +1,8 @@
-/* eslint-disable security/detect-object-injection -- keys from Object.entries() on schema-defined fields, always safe */
+/* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
 import { err, isOk, ok, type Result } from '../result';
 
-import { VALUE, mark, markSkipping } from './parts';
-import { isObjectRecord, isPlainObject, nameInMessage, setKey, tagOf } from './plain';
+import { VALUE, mark, markAsked } from './parts';
+import { isObjectRecord, isPlainObject, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -126,16 +126,19 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * `{}`, and `{ age: null }` gives `{ age: undefined }`. A key the input inherits, like `toString`, is missing. A field
  * named `__proto__` is a key of the output like any other.
  *
- * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
- * output doesn't, and it is not among the fields the schema says it has (`partsOf`), unless the key is a getter, which
- * is always said. The types reject such an entry, but for an `undefined` one under an optional key when
- * `exactOptionalPropertyTypes` is off.
+ * The schema's fields are the keys `Object.keys` gives of the record: its own enumerable string keys. With `strict`,
+ * the default, every other key of the value fails with `Unexpected field`.
  *
- * The record is read once as the schema is built, to record what it holds (`partsOf`), and again each time the schema
- * runs. A getter in the record is read only when the schema is used: each time it runs, and each time its key is asked
- * what it says. It is never run as the schema is built, so a schema can name itself through a getter, or through a
- * field that is a function of your own. Either way the schema says it has that field. Below a getter it says what the
- * getter gives when it is asked; below a function of your own, nothing.
+ * A key of the record whose entry is `undefined`, `null` or otherwise falsy is skipped: the input may have it, the
+ * output doesn't, and it is not among the fields the schema says it has (`partsOf`). The types reject such an entry,
+ * but for an `undefined` one under an optional key when `exactOptionalPropertyTypes` is off.
+ *
+ * The record is never read as the schema is built. The schema reads it each time it runs, and each time it is asked
+ * what it is made of (`partsOf`), by the same rule, so a field added to the record afterwards is both checked and said.
+ * A getter in the record is read then too, so a schema can name itself through a getter, or through a field that is a
+ * function of your own. Either way the schema says it has that field. Through a getter it says what the getter gives
+ * when it is asked; below a function of your own, nothing. A getter that keeps what it built builds it once, so the
+ * schema checks faster than with one that builds it each time it is read.
  *
  * @example
  * const userSchema = object({
@@ -150,6 +153,16 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  *   name: required(string()),
  *   get children(): Validator<unknown, Category[]> {
  *     return required(array(category));
+ *   },
+ * });
+ *
+ * @example
+ * // The same, with a getter that keeps what it built
+ * let children: Validator<unknown, Category[]> | undefined;
+ * const category: Validator<unknown, Category> = object({
+ *   name: required(string()),
+ *   get children(): Validator<unknown, Category[]> {
+ *     return (children ??= required(array(category)));
  *   },
  * });
  *
@@ -169,7 +182,7 @@ export function object<T extends Record<string, unknown>>(
   schema: Schema<T>,
   { strict = true }: { strict?: boolean | undefined } = {},
 ): MaybeAsyncValidator<unknown, T> {
-  return markSkipping(
+  return markAsked(
     (obj, parentPath = []) => {
       if (!isObjectRecord(obj)) {
         return err([{ path: parentPath, message: 'Expected an object' }]);
@@ -178,9 +191,10 @@ export function object<T extends Record<string, unknown>>(
       const abortEarly = _getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedObj: Record<string, unknown> = {};
+      const fields = Object.keys(schema);
 
       if (strict !== false) {
-        const extraKeys = Object.keys(obj).filter((key) => !Object.hasOwn(schema, key));
+        const extraKeys = keysNotFieldsOf(obj, schema, fields);
 
         if (extraKeys.length > 0) {
           if (abortEarly) {
@@ -199,9 +213,7 @@ export function object<T extends Record<string, unknown>>(
 
       const pendingResults: Promise<void>[] = [];
 
-      for (const key in schema) {
-        if (!Object.hasOwn(schema, key)) continue;
-
+      for (const key of fields) {
         const validator = schema[key];
         if (!validator) continue;
 

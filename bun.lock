@@ -25,6 +25,9 @@
     "packages/pipelines": {
       "name": "@railway-ts/pipelines",
       "version": "0.8.1",
+      "devDependencies": {
+        "pipelines-0.8.1": "https://registry.npmjs.org/@railway-ts/pipelines/-/pipelines-0.8.1.tgz",
+      },
       "peerDependencies": {
         "typescript": ">=6.0",
       },
@@ -51,7 +54,7 @@
         "zod": "^4.6.7",
       },
       "peerDependencies": {
-        "@railway-ts/pipelines": "^0.8.0",
+        "@railway-ts/pipelines": "^0.9.0",
         "react": "^19.0.0",
         "typescript": ">=6.0",
       },
@@ -576,6 +579,8 @@
     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
 
     "picomatch": ["picomatch@4.0.7", "", {}, "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=="],
+
+    "pipelines-0.8.1": ["@railway-ts/pipelines@https://registry.npmjs.org/@railway-ts/pipelines/-/pipelines-0.8.1.tgz", { "peerDependencies": { "typescript": ">=6.0" }, "optionalPeers": ["typescript"] }, "sha512-Pk0cbyKZF+gjsvYkIGeYZ1e9GOf/UZYlLy6ZgzKbxa6cbphd4sPR79eITWU8YAhmWeDq/a4sweF4p3s71CLO/A=="],
 
     "prelude-ls": ["prelude-ls@1.2.1", "", {}, "sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g=="],
 

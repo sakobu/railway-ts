@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
 import * as option from '@railway-ts/pipelines/option';
@@ -40,7 +41,7 @@ for (const file of jsFiles) {
 // This is checked here and not in `bun test`: a validator comes to have a name by being assigned to a `const`, and
 // Bun's transpiler inlines a `const` that is used once where it can, so the name goes with it.
 // It is `name` that is read, which is what a log or a snapshot of a schema shows. What a stack trace calls a
-// validator's frame is the engine's own guess from where the function is written, `mark.kind` or `markSkipping.kind`
+// validator's frame is the engine's own guess from where the function is written, `mark.kind` or `markAsked.kind`
 // under V8 for a combinator, and is not checked.
 const text = () => schema.string();
 const holdsLater = () => Promise.resolve(true);
@@ -180,5 +181,83 @@ for (const isIt of [schema.isObjectRecord, schema.isPlainObject]) {
 // instance is. Under Bun it is plain, so only this run sees the difference.
 assert.equal(schema.isObjectRecord(process.env), true);
 assert.equal(schema.isPlainObject(process.env), false);
+
+// A copy an ask kept of a list or a record lives no longer than the validator that asked: the list or the record it
+// read keeps none. Checked here and not in `bun test`: Bun's collector reads the stack as it is, so it can keep any
+// object alive a while, where Node's collects what nothing holds.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc');
+setFlagsFromString('--no-expose-gc');
+const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.items ?? said.steps;
+{
+  const text = schema.string();
+  // A list or a record of its own for each validator, read again after collecting, so it is alive then and nothing
+  // another validator read keeps a copy
+  const given = {
+    union: [text, schema.number()],
+    tuple: [text, schema.number()],
+    object: { a: text, b: schema.number() },
+    discriminatedUnion: { a: schema.object({}), b: schema.object({}) },
+    withParts: [text, schema.number()],
+  };
+  // Built and asked in a function of their own, so nothing here holds the validators
+  const copies = (() =>
+    [
+      schema.union(given.union),
+      schema.tuple(given.tuple),
+      schema.object(given.object),
+      schema.discriminatedUnion('k', given.discriminatedUnion),
+      schema.withParts(text, { kind: 'union', members: given.withParts }),
+      // A chain's list of steps is its own, so these two show only that nothing else holds a chain's copy: they can't
+      // tell a copy kept in the validator from one kept by its list
+      schema.chain(text, text),
+      schema.chainAsync(text, text),
+    ].map((validator) => new WeakRef(heldBy(schema.partsOf(validator)))))();
+  // A WeakRef keeps what it was made with alive until the job that made it ends
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  collect();
+  assert.deepStrictEqual(
+    copies.map((copy) => copy.deref() === undefined),
+    [true, true, true, true, true, true, true],
+    'a copy an ask kept outlives the validator that asked',
+  );
+  assert.deepStrictEqual(
+    Object.values(given).map((read) => Object.keys(read).length),
+    [2, 2, 2, 2, 2],
+  );
+}
+
+// What a validator's key read directly built is held until this copy's next call, and no longer: a call that returns
+// as it starts lets it go, and so does a call whose parts, found under the key as a value, hold a getter that reads a
+// key directly
+{
+  const PARTS = Symbol.for('@railway-ts/pipelines/parts');
+  const readDirectly = () => new WeakRef(Reflect.get(schema.union([schema.string(), schema.number()]), PARTS));
+  const calls = [
+    ['a call whose budget is spent', () => schema.partsOf(schema.string(), { left: 0 })],
+    ['a call given no function', () => schema.partsOf(5)],
+    ['a call to a function that says nothing', () => schema.partsOf(() => {})],
+  ];
+  for (const [call, ends] of calls) {
+    const directly = readDirectly();
+    ends();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    collect();
+    assert.equal(directly.deref(), undefined, `${call} holds what a key read directly built`);
+  }
+  let directly;
+  const members = [schema.string()];
+  Object.defineProperty(members, 1, {
+    enumerable: true,
+    get: () => {
+      directly = readDirectly();
+      return schema.number();
+    },
+  });
+  schema.partsOf(Object.defineProperty((input) => input, PARTS, { value: { kind: 'union', members } }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  collect();
+  assert.equal(directly.deref(), undefined, 'parts under the key as a value hold what a key read directly built');
+}
 
 console.log('package runtime checks passed');

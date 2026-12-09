@@ -78,5 +78,8 @@
     "typescript": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "pipelines-0.8.1": "https://registry.npmjs.org/@railway-ts/pipelines/-/pipelines-0.8.1.tgz"
   }
 }

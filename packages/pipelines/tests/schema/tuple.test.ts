@@ -166,6 +166,66 @@ describe('tuple - heterogeneous tuple validator', () => {
     }
   });
 
+  test('its list is read by index, as union() reads it: no method of the list is called', () => {
+    const list = [string(), number()];
+    // An entries() of the list's own that gives the validators the other way round
+    Object.defineProperty(list, 'entries', {
+      value: () =>
+        [
+          [0, number()],
+          [1, string()],
+        ][Symbol.iterator](),
+    });
+    expect(tuple(list)(['a', 1])).toEqual(ok(['a', 1]));
+    expect(tuple(list)([1, 'a'])).toEqual(
+      err([
+        { path: ['0'], message: 'Must be a string' },
+        { path: ['1'], message: 'Must be a number' },
+      ]),
+    );
+  });
+
+  test("its list's length is read once as it runs, for the length check, the output and each index: an entry a validator takes out of the list before the run reaches it throws, as a hole in the list does", () => {
+    const list: Validator<unknown, unknown>[] = [];
+    const first: Validator<unknown, string> = (value) => {
+      list.length = 1;
+      return string()(value);
+    };
+    list.push(first, number());
+    expect(() => tuple(list)(['a', 1])).toThrow(TypeError);
+    // eslint-disable-next-line no-sparse-arrays -- a hole in the list
+    expect(() => tuple([string(), , number()] as never)(['a', 'b', 1])).toThrow(TypeError);
+  });
+
+  test("a run given an array reads its list's length once, for the length check, the output and each index, and a run given no array reads it not at all", () => {
+    let reads = 0;
+    const list = new Proxy([string(), number()], {
+      get(target, key, receiver) {
+        if (key === 'length') reads += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    const pair = tuple(list);
+
+    expect(pair(['a', 1])).toEqual(ok(['a', 1]));
+    expect(reads).toBe(1);
+    expect(pair(['a']).ok).toBe(false);
+    expect(reads).toBe(2);
+    expect(pair('a').ok).toBe(false);
+    expect(reads).toBe(2);
+  });
+
+  test("an entry a validator adds to the list as the tuple runs is no index of that run: the run checks the array's items and no more", () => {
+    const list: Validator<unknown, unknown>[] = [];
+    const first: Validator<unknown, string> = (value) => {
+      list.push(number());
+      return string()(value);
+    };
+    list.push(first, number());
+    expect(tuple(list)(['a', 1])).toEqual(ok(['a', 1]));
+    expect(list).toHaveLength(3);
+  });
+
   test('should infer correct types', () => {
     const schema = tuple([string(), number(), boolean()]);
     type Inferred = InferSchemaType<typeof schema>;

@@ -2,7 +2,7 @@
 import { isErr, ok, err, type Result, match } from '../result';
 
 import { _withAbortEarly } from './core';
-import { mark } from './parts';
+import { markAsked } from './parts';
 
 import type { AsyncValidator, MaybeAsyncValidator, ValidationError, ValidationResult, Validator } from './core';
 
@@ -100,7 +100,7 @@ export function chain<A, B, C, D, E, F, G, H, I, J, K>(
  * @returns A combined validator that applies all validators in sequence
  */
 export function chain(...validators: Validator<unknown, unknown>[]): Validator<unknown, unknown> {
-  return mark(
+  return markAsked(
     (value, path = []) => {
       let result: Result<unknown, ValidationError[]> = ok(value);
 
@@ -204,7 +204,7 @@ export function chainAsync<A, B, C, D, E, F, G, H, I, J, K>(
   v10: MaybeAsyncValidator<J, K>,
 ): AsyncValidator<A, K>;
 export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[]): AsyncValidator<unknown, unknown> {
-  return mark(
+  return markAsked(
     async (value, path = []) => {
       let current = value;
       for (const validator of validators) {

@@ -56,30 +56,41 @@ const notValidators: ReadonlyArray<readonly [string, unknown]> = [
   ['an object', {}],
 ];
 // Parts of each kind whose list or record holds, after its one validator, an entry that is no validator, or, in a
-// list, a hole; and those whose list holds such an entry before its one validator
-const withNoValidator = eachContainer.flatMap(([label, key, make]) => [
-  ...notValidators.map(
-    ([name, entry]) =>
-      [
-        `${name} in the ${key} of ${label}`,
-        changedAt(make, key, (container) => Reflect.set(container, after(container), entry)),
-      ] as const,
-  ),
-  ...(Array.isArray(Reflect.get(make(), key))
-    ? notValidators.map(
-        ([name, entry]) =>
+// list, a hole; and those whose list holds such an entry before its one validator. The third is whether the entry is
+// one a record is read without, as object() and discriminatedUnion() skip it when they run: `null` or `undefined` in a
+// record
+const withNoValidator = eachContainer.flatMap(([label, key, make]) => {
+  const isList = Array.isArray(Reflect.get(make(), key));
+  return [
+    ...notValidators.map(
+      ([name, entry]) =>
+        [
+          `${name} in the ${key} of ${label}`,
+          changedAt(make, key, (container) => Reflect.set(container, after(container), entry)),
+          !isList && !entry,
+        ] as const,
+    ),
+    ...(isList
+      ? [
+          ...notValidators.map(
+            ([name, entry]) =>
+              [
+                `${name} first in the ${key} of ${label}`,
+                changedAt(make, key, (list) => {
+                  if (Array.isArray(list)) list.unshift(entry);
+                }),
+                false,
+              ] as const,
+          ),
           [
-            `${name} first in the ${key} of ${label}`,
-            changedAt(make, key, (list) => {
-              if (Array.isArray(list)) list.unshift(entry);
-            }),
+            `a hole in the ${key} of ${label}`,
+            changedAt(make, key, (list) => Reflect.set(list, 'length', 2)),
+            false,
           ] as const,
-      )
-    : []),
-  ...(Array.isArray(Reflect.get(make(), key))
-    ? [[`a hole in the ${key} of ${label}`, changedAt(make, key, (list) => Reflect.set(list, 'length', 2))] as const]
-    : []),
-]);
+        ]
+      : []),
+  ];
+});
 // Parts of each kind whose list or record holds a second validator after its first
 const withTwoValidators = eachContainer.map(
   ([label, key, make]) =>
@@ -123,13 +134,16 @@ describe('partsOf', () => {
     expect(loose?.kind === 'object' ? loose.strict : undefined).toBe(false);
   });
 
-  test('an object’s fields are a frozen copy: what the schema says does not change when the map is changed later', () => {
+  test('an object’s fields are read when it is asked, as it runs them: a field added to the map later is said from then on', () => {
     const map: Record<string, S.Validator<unknown, unknown>> = { name: S.string() };
     const user = S.object(map);
+    const before = S.partsOf(user);
     map['extra'] = S.string();
 
     const parts = S.partsOf(user);
-    expect(parts?.kind === 'object' ? Object.keys(parts.fields) : []).toEqual(['name']);
+    expect(before?.kind === 'object' ? Object.keys(before.fields) : []).toEqual(['name']);
+    expect(parts?.kind === 'object' ? Object.keys(parts.fields) : []).toEqual(['name', 'extra']);
+    expect(user({ name: 'a', extra: 1 })).toEqual(err([{ path: ['extra'], message: 'Must be a string' }]));
     expect(Object.isFrozen(parts)).toBe(true);
     expect(parts?.kind === 'object' ? Object.isFrozen(parts.fields) : false).toBe(true);
   });
@@ -232,10 +246,10 @@ describe('partsOf', () => {
     expect(Object.getOwnPropertySymbols({ ...user })).toEqual([]);
   });
 
-  test('what a validator says never changes: its parts can’t be set again', () => {
+  test('what a validator says can’t be set by hand: the key it answers under can’t be defined again', () => {
     const user = S.object({ name: S.required(S.string()) });
 
-    expect(Reflect.get(user, PARTS)).toBe(S.partsOf(user));
+    expect(Reflect.get(user, PARTS)).toEqual(S.partsOf(user));
     expect(Reflect.defineProperty(user, PARTS, { value: { kind: 'value' } })).toBe(false);
     expect(Reflect.set(user, PARTS, { kind: 'value' })).toBe(false);
     expect(S.partsOf(user)?.kind).toBe('object');
@@ -673,14 +687,89 @@ describe('partsOf checks the body of what it reads', () => {
     expect(S.partsOf(carrying(parts))).toBeUndefined();
   });
 
-  test.each(withNoValidator)('parts set by hand with %s say nothing', (_name, make) => {
-    expect(S.partsOf(carrying(make()))).toBeUndefined();
+  test.each(withNoValidator)('parts set by hand with %s are read as withParts reads them', (_name, make, leftOut) => {
+    const said = S.partsOf(carrying(make()));
+
+    expect(said).toEqual(S.partsOf(S.withParts(item, make())));
+    // An entry a record is read without is left out, and the rest is said; any other says nothing
+    expect(said !== undefined).toBe(leftOut);
   });
 
-  test.each(withTwoValidators)('%s, set by hand, are returned as the object stored', (_name, make) => {
-    const parts = make();
+  test.each(withTwoValidators)(
+    '%s, set by hand, are read by the rule: a new frozen answer equal to them',
+    (_name, make) => {
+      const parts = make();
+      const said = S.partsOf(carrying(parts));
 
-    expect(S.partsOf(carrying(parts))).toBe(parts);
+      expect(said).not.toBe(parts);
+      expect(said).toEqual(parts);
+      expect(Object.isFrozen(said)).toBe(true);
+    },
+  );
+
+  test('a record set by hand is read as object() reads it: a symbol key is no field, and the record said has no prototype', () => {
+    const said = S.partsOf(carrying({ kind: 'object', fields: { a: item, [Symbol('symbol')]: 5 }, strict: true }));
+
+    expect(said).toEqual({ kind: 'object', fields: { a: item }, strict: true });
+    expect(said?.kind === 'object' ? Object.getOwnPropertySymbols(said.fields) : undefined).toEqual([]);
+    expect(said?.kind === 'object' ? Object.getPrototypeOf(said.fields) : undefined).toBeNull();
+  });
+
+  test('parts set by hand whose list throws as it is read: partsOf says nothing, and throws nothing', () => {
+    const held = carrying({
+      kind: 'union',
+      get members(): never {
+        throw new Error('not there yet');
+      },
+    });
+    let said: unknown = 'not asked';
+
+    expect(() => {
+      said = S.partsOf(held);
+    }).not.toThrow();
+    expect(said).toBeUndefined();
+  });
+
+  test('a getter under the key that throws: partsOf says nothing, and throws nothing', () => {
+    const held = Object.defineProperty((input: unknown) => input, PARTS, {
+      get: () => {
+        throw new Error('not there yet');
+      },
+    });
+    let said: unknown = 'not asked';
+
+    expect(() => {
+      said = S.partsOf(held);
+    }).not.toThrow();
+    expect(said).toBeUndefined();
+  });
+
+  test.each([
+    [
+      'a revoked Proxy',
+      () => {
+        const { proxy, revoke } = Proxy.revocable(S.string(), {});
+        revoke();
+        return proxy;
+      },
+    ],
+    [
+      'a Proxy whose own-key check throws',
+      () =>
+        new Proxy(S.string(), {
+          getOwnPropertyDescriptor: () => {
+            throw new Error('not there yet');
+          },
+        }),
+    ],
+  ])('a validator that is %s: partsOf says nothing, and throws nothing', (_, make) => {
+    const validator = make();
+    let said: unknown = 'not asked';
+
+    expect(() => {
+      said = S.partsOf(validator);
+    }).not.toThrow();
+    expect(said).toBeUndefined();
   });
 
   test('partsOf checks parts set by hand each time it is asked: a list that gains an entry that is no validator says nothing, until the entry is gone', () => {
@@ -760,13 +849,22 @@ describe('a combinator given what the types reject builds and says nothing', () 
     ['chain(text, undefined)', () => S.chain(text, undefined as never)],
     ["discriminatedUnion('k', { a: 5 })", () => S.discriminatedUnion('k', { a: 5 as never })],
     ["discriminatedUnion('k', { a: text, b: 5 })", () => S.discriminatedUnion('k', { a: text, b: 5 as never })],
-  ])('%s builds, says nothing and has no key of its own that is a symbol', (_name, build) => {
+  ])('%s builds and says nothing', (_name, build) => {
     let built: unknown;
     expect(() => {
       built = build();
     }).not.toThrow();
 
     expect(S.partsOf(built)).toBeUndefined();
+  });
+
+  test.each<[string, () => unknown]>([
+    ['array(5)', () => S.array(5 as never)],
+    ['tupleOf(5, 2)', () => S.tupleOf(5 as never, 2)],
+    ['required(5)', () => S.required(5 as never)],
+  ])('%s, which reads what it was given as it is built, holds no key of its own that is a symbol', (_name, build) => {
+    const built = build();
+
     expect(typeof built === 'function' ? Object.getOwnPropertySymbols(built) : undefined).toEqual([]);
   });
 
@@ -863,12 +961,12 @@ describe('an entry that object() and discriminatedUnion() skip when they run is 
     expect(Object.isFrozen(record)).toBe(false);
   });
 
-  test('withParts given a record with such an entry says nothing, as it names what you gave it', () => {
+  test('withParts given a record with such an entry leaves it out too, as it reads a record as the two do', () => {
     const run = (value: unknown) => name(value);
 
     expect(
       S.partsOf(S.withParts(run, { kind: 'object', fields: { name, nickname: undefined as never }, strict: true })),
-    ).toBeUndefined();
+    ).toEqual({ kind: 'object', fields: { name }, strict: true });
   });
 });
 
@@ -942,13 +1040,16 @@ describe('a list is said by its indexes, and no method of it is called', () => {
     return { noted, read };
   };
 
-  test('each index is read once from 0 up, and the length before each, as union reads them when it runs', () => {
+  test('each index is read once from 0 up, and the length before each, as union reads them when it runs, at each ask', () => {
     const { noted, read } = noting(both());
 
     const either = S.union(noted);
+    expect(read).toEqual([]);
 
+    expect(membersOf(either)).toEqual([text, count]);
     expect(read).toEqual(['length', '0', 'length', '1', 'length']);
     expect(membersOf(either)).toEqual([text, count]);
+    expect(read).toEqual(['length', '0', 'length', '1', 'length', 'length', '0', 'length', '1', 'length']);
   });
 
   test('a list that grows as an index of it is read is said to its end, as union runs it', () => {
@@ -961,6 +1062,44 @@ describe('a list is said by its indexes, and no method of it is called', () => {
     });
 
     expect(membersOf(S.union(growing))).toEqual([text, count, text]);
+  });
+
+  test("a tuple's list is read as tuple runs it: its length once as the ask starts, then each index once from 0 up, at each ask", () => {
+    const { noted, read } = noting(both());
+
+    const pair = S.tuple(noted);
+    expect(read).toEqual([]);
+
+    expect(S.partsOf(pair)).toEqual({ kind: 'tuple', items: [text, count] });
+    expect(read).toEqual(['length', '0', '1']);
+    expect(S.partsOf(pair)).toEqual({ kind: 'tuple', items: [text, count] });
+    expect(read).toEqual(['length', '0', '1', 'length', '0', '1']);
+  });
+
+  test('a tuple whose list grows as an index of it is read says the items it had as the ask started, as a run checks them', () => {
+    const grown = () =>
+      new Proxy(both(), {
+        get(target, key, receiver) {
+          if (key === '0' && target.length === 2) target.push(text);
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+
+    expect(S.partsOf(S.tuple(grown()))).toEqual({ kind: 'tuple', items: [text, count] });
+    expect(S.tuple(grown())(['a', 1]).ok).toBe(true);
+  });
+
+  test('a tuple whose list loses an entry before the ask reaches it says nothing, as a run throws there', () => {
+    const shrunk = () =>
+      new Proxy(both(), {
+        get(target, key, receiver) {
+          if (key === '0') target.length = 1;
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+
+    expect(S.partsOf(S.tuple(shrunk()))).toBeUndefined();
+    expect(() => S.tuple(shrunk())(['a', 1])).toThrow(TypeError);
   });
 
   test('the copy stops at the first entry that is no validator: no index after it is read, and the list says nothing', () => {
@@ -977,10 +1116,10 @@ describe('a list is said by its indexes, and no method of it is called', () => {
     expect(noticed.read).toEqual(['length', '0']);
   });
 
-  test('the items of a tuple and the steps of a chain are read the same way: up to that entry, and no index twice', () => {
+  test('the items of a tuple, their length read once, and the steps of a chain, their length read before each index, are read up to that entry, and no index twice', () => {
     const items = noting<unknown>([text, 5, count]);
     expect(S.partsOf(S.tuple(items.noted as never))).toBeUndefined();
-    expect(items.read).toEqual(['length', '0', 'length', '1']);
+    expect(items.read).toEqual(['length', '0', '1']);
 
     // chain() makes a list of its own, so the steps are given through withParts
     const steps = noting<unknown>([text, 5, count]);
@@ -990,7 +1129,7 @@ describe('a list is said by its indexes, and no method of it is called', () => {
   });
 });
 
-describe('a combinator that can’t read what it was given builds, as before, and says nothing', () => {
+describe('a combinator reads nothing of what it was given as it is built, and says nothing while reading it throws', () => {
   const text = S.string();
   const boom = new Error('boom');
   /** A trap that throws. */
@@ -998,23 +1137,62 @@ describe('a combinator that can’t read what it was given builds, as before, an
     throw boom;
   };
 
-  test('union() of a list whose getter at an index names the union builds and runs', () => {
+  test('union() of a list whose getter at an index names the union builds, runs, and says what the getter gives when asked', () => {
+    let reads = 0;
     const members: S.Validator<unknown, unknown>[] = [text];
-    Object.defineProperty(members, 1, { get: () => S.array(either), enumerable: true });
+    Object.defineProperty(members, 1, {
+      get: () => {
+        reads += 1;
+        return S.array(either);
+      },
+      enumerable: true,
+    });
     const either: S.Validator<unknown, unknown> = S.union(members);
+    expect(reads).toBe(0);
 
-    expect(S.partsOf(either)).toBeUndefined();
+    const parts = S.partsOf(either);
+    const member = parts?.kind === 'union' ? parts.members[1] : undefined;
+    expect(S.partsOf(member)).toEqual({ kind: 'array', item: either });
+    expect(reads).toBe(1);
     expect(either('a')).toEqual(ok('a'));
     expect(either(['a', ['b']])).toEqual(ok(['a', ['b']]));
   });
 
-  test('tuple() of a list whose getter at an index names the tuple builds and runs', () => {
+  test('tuple() of a list whose getter at an index names the tuple builds, runs, and says what the getter gives when asked', () => {
+    let reads = 0;
     const items: S.Validator<unknown, unknown>[] = [text];
-    Object.defineProperty(items, 1, { get: () => S.optional(pair), enumerable: true });
+    Object.defineProperty(items, 1, {
+      get: () => {
+        reads += 1;
+        return S.optional(pair);
+      },
+      enumerable: true,
+    });
     const pair: S.Validator<unknown, unknown> = S.tuple(items as never);
+    expect(reads).toBe(0);
 
-    expect(S.partsOf(pair)).toBeUndefined();
+    const parts = S.partsOf(pair);
+    const item = parts?.kind === 'tuple' ? parts.items[1] : undefined;
+    expect(S.partsOf(item)).toEqual({ kind: 'optional', inner: pair });
+    expect(reads).toBe(1);
     expect(pair(['a', ['b', undefined]])).toEqual(ok(['a', ['b', undefined]]));
+  });
+
+  test('a list whose getter throws says nothing while it throws, and its members once it gives them', () => {
+    let ready = false;
+    const members: S.Validator<unknown, unknown>[] = [text];
+    Object.defineProperty(members, 1, {
+      get: () => {
+        if (!ready) throw new Error('not there yet');
+        return text;
+      },
+      enumerable: true,
+    });
+    const either = S.union(members);
+
+    expect(S.partsOf(either)).toBeUndefined();
+    ready = true;
+    expect(S.partsOf(either)).toEqual({ kind: 'union', members: [text, text] });
   });
 
   test.each([
@@ -1049,13 +1227,16 @@ describe('a combinator that can’t read what it was given builds, as before, an
     expect(() => either('a')).toThrow(boom);
   });
 
-  test('withParts lets the error out, as it names what you gave it', () => {
+  test('withParts throws nothing either: it reads what you gave it when it is asked', () => {
     const run = (value: unknown) => text(value);
     const fields = new Proxy({ name: text }, { ownKeys: throwing });
     const members = new Proxy([text], { get: throwing });
 
-    expect(() => S.withParts(run, { kind: 'object', fields, strict: true })).toThrow(boom);
-    expect(() => S.withParts(run, { kind: 'union', members })).toThrow(boom);
+    const object = S.withParts(run, { kind: 'object', fields, strict: true });
+    const union = S.withParts(run, { kind: 'union', members });
+
+    expect(S.partsOf(object)).toBeUndefined();
+    expect(S.partsOf(union)).toBeUndefined();
   });
 });
 
@@ -1164,7 +1345,7 @@ describe('withParts', () => {
     expect(S.partsOf(user)?.kind).toBe('object');
   });
 
-  describe('an error thrown by a getter of the parts it is given reaches the caller, wherever the getter runs', () => {
+  describe('a getter of the parts it is given that throws, wherever it runs, makes it say nothing, and withParts throws nothing', () => {
     const boom = new Error('boom');
     /** The target, with a getter that throws `boom` at `key`. */
     const throwingAt = <T extends object>(target: T, key: PropertyKey): T =>
@@ -1213,14 +1394,12 @@ describe('withParts', () => {
     test.each([...members, ...entries, ...inherited, classInstance])('a getter of %s', (_name, parts) => {
       const given = parts();
 
-      let thrown: unknown;
-      try {
-        S.withParts(part, given);
-      } catch (error) {
-        thrown = error;
-      }
+      let said: unknown;
+      expect(() => {
+        said = S.withParts(part, given);
+      }).not.toThrow();
 
-      expect(thrown).toBe(boom);
+      expect(S.partsOf(said)).toBeUndefined();
     });
   });
 
@@ -1240,15 +1419,29 @@ describe('withParts', () => {
     expect(free.ok).toBe(true);
   });
 
-  test('the parts are a frozen copy: changing the list later changes nothing', () => {
+  test('the parts are read when it is asked: a list changed later is said as it is then, as a frozen copy', () => {
     const steps: S.Validator<unknown, unknown>[] = [S.string()];
     const said = S.withParts(S.string(), { kind: 'chain', steps });
     steps.push(S.number());
 
     const parts = S.partsOf(said);
-    expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(1);
+    expect(parts?.kind === 'chain' ? parts.steps.length : 0).toBe(2);
     expect(parts?.kind === 'chain' && Object.isFrozen(parts.steps)).toBe(true);
     expect(Object.isFrozen(parts)).toBe(true);
+  });
+
+  test('parts whose kind is changed later are said as their kind is at each ask', () => {
+    const text = S.string();
+    const count = S.number();
+    const parts: {
+      kind: 'array' | 'optional';
+      item: S.Validator<unknown, unknown>;
+      inner: S.Validator<unknown, unknown>;
+    } = { kind: 'array', item: text, inner: count };
+    const said = S.withParts(text, parts);
+    expect(S.partsOf(said)).toEqual({ kind: 'array', item: text });
+    parts.kind = 'optional';
+    expect(S.partsOf(said)).toEqual({ kind: 'optional', inner: count });
   });
 
   test('the items, members and steps it records are the list’s entries: a key the list has that is no index isn’t copied', () => {
@@ -1289,13 +1482,12 @@ describe('withParts', () => {
 
     expect(said).not.toBe(mine);
     expect(S.partsOf(said)).toBeUndefined();
-    // it records nothing: no key holds what it couldn't read back
-    expect(Object.getOwnPropertySymbols(said)).toEqual([]);
     expect(said(1, ['a'])).toEqual(ok(1));
     expect(calls).toEqual([[1, ['a']]]);
   });
 
-  test.each(withNoValidator)(
+  // An entry of a record that is null or undefined is left out instead, as object() leaves it out (above)
+  test.each(withNoValidator.filter((row) => !row[2]))(
     'given parts with %s, it returns a validator that runs the one it was given and says nothing',
     (_name, make) => {
       const text = S.string();
@@ -1303,7 +1495,6 @@ describe('withParts', () => {
       const said = S.withParts(text, make());
 
       expect(S.partsOf(said)).toBeUndefined();
-      expect(Object.getOwnPropertySymbols(said)).toEqual([]);
       expect(said('a')).toEqual(ok('a'));
       expect(said(1, ['a'])).toEqual(text(1, ['a']));
     },
@@ -1327,7 +1518,6 @@ describe('withParts', () => {
     }).not.toThrow();
     expect(typeof said).toBe('function');
     expect(S.partsOf(said)).toBeUndefined();
-    expect(typeof said === 'function' ? Object.getOwnPropertySymbols(said) : undefined).toEqual([]);
 
     const carrying = Object.defineProperty((input: unknown) => input, PARTS, { value: parts });
     let read: unknown = 'not read';
@@ -1346,7 +1536,7 @@ describe('withParts', () => {
     expect(union?.kind === 'discriminatedUnion' ? Object.getPrototypeOf(union.variants) : undefined).toBeNull();
   });
 
-  describe('what it records is what partsOf reads back: the kind and its members, read wherever they live', () => {
+  describe('what it says is what partsOf reads back: the kind and its members, read wherever they live, at each ask', () => {
     const item = S.string();
 
     test('a member a class instance has through a getter is recorded', () => {
@@ -1362,6 +1552,106 @@ describe('withParts', () => {
       expect(S.partsOf(S.withParts(item, parts))).toEqual({ kind: 'array', item, length: 3 });
     });
 
+    test('while a length is planted on Object.prototype, an array says only a length its parts hold as their own, and with none planted, one they inherit too', () => {
+      class Triple {
+        readonly kind = 'array';
+        readonly item = item;
+        get length() {
+          return 3;
+        }
+      }
+      // Object.create is typed to return anything
+      const inherited: S.SchemaParts = Object.create({ kind: 'array', item, length: 5 });
+      const ownGetter: S.SchemaParts = {
+        kind: 'array',
+        item,
+        get length() {
+          return 6;
+        },
+      };
+      const said = () =>
+        [
+          S.array(item),
+          S.withParts(item, { kind: 'array', item }),
+          S.tupleOf(item, 4),
+          S.withParts(item, new Triple()),
+          S.withParts(item, inherited),
+          S.withParts(item, ownGetter),
+        ].map((validator) => S.partsOf(validator));
+      let planted: unknown;
+      try {
+        Reflect.defineProperty(Object.prototype, 'length', { value: 2, configurable: true, writable: true });
+        planted = said();
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'length');
+      }
+
+      expect(planted).toEqual([
+        { kind: 'array', item },
+        { kind: 'array', item },
+        { kind: 'array', item, length: 4 },
+        { kind: 'array', item },
+        { kind: 'array', item },
+        { kind: 'array', item, length: 6 },
+      ]);
+      expect(said()).toEqual([
+        { kind: 'array', item },
+        { kind: 'array', item },
+        { kind: 'array', item, length: 4 },
+        { kind: 'array', item, length: 3 },
+        { kind: 'array', item, length: 5 },
+        { kind: 'array', item, length: 6 },
+      ]);
+    });
+
+    test('a length getter planted on Object.prototype never runs: an array says its parts, with no length', () => {
+      let runs = 0;
+      let said: unknown;
+      try {
+        Reflect.defineProperty(Object.prototype, 'length', {
+          get: () => {
+            runs += 1;
+            throw new Error('planted');
+          },
+          configurable: true,
+        });
+        said = S.partsOf(S.array(item));
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'length');
+      }
+
+      expect(said).toEqual({ kind: 'array', item });
+      expect(runs).toBe(0);
+    });
+
+    test('while a length is planted on Object.prototype, parts whose prototypes go on without end are read, and their prototypes are never looked at', () => {
+      let looked = 0;
+      /** A prototype whose own prototype is a new one, each time it is looked at. */
+      const endless = (): object =>
+        new Proxy(
+          {},
+          {
+            getPrototypeOf: () => {
+              looked += 1;
+              if (looked > 1000) throw new Error('endless');
+              return endless();
+            },
+          },
+        );
+      // Object.setPrototypeOf is typed to return anything
+      const parts: S.SchemaParts = Object.setPrototypeOf({ kind: 'array', item }, endless());
+      let said: unknown;
+      try {
+        Reflect.defineProperty(Object.prototype, 'length', { value: 2, configurable: true, writable: true });
+        said = S.partsOf(S.withParts(item, parts));
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'length');
+      }
+
+      expect(said).toEqual({ kind: 'array', item });
+      expect(looked).toBe(0);
+    });
+
     test('members an object inherits from its prototype are recorded', () => {
       const fields = { a: item };
       // Object.create is typed to return anything
@@ -1372,7 +1662,7 @@ describe('withParts', () => {
       expect(said?.kind === 'object' ? said.fields['a'] : undefined).toBe(item);
     });
 
-    test('each member is read once, so what is checked is what is recorded', () => {
+    test('each member is read once at each ask, so what is checked is what is said', () => {
       let reads = 0;
       const parts = {
         kind: 'wrapper',
@@ -1384,9 +1674,13 @@ describe('withParts', () => {
       };
 
       // The getter's type allows undefined, which the types reject
-      const said = S.partsOf(S.withParts(item, parts as S.SchemaParts));
-      expect(said).toEqual({ kind: 'wrapper', inner: item });
+      const wrapped = S.withParts(item, parts as S.SchemaParts);
+      expect(reads).toBe(0);
+      expect(S.partsOf(wrapped)).toEqual({ kind: 'wrapper', inner: item });
       expect(reads).toBe(1);
+      // read again at the next ask, when it gives no validator
+      expect(S.partsOf(wrapped)).toBeUndefined();
+      expect(reads).toBe(2);
     });
 
     /**
@@ -1410,19 +1704,24 @@ describe('withParts', () => {
       return { given, reads, once: Object.fromEntries(keys.map((key) => [key, 1])) };
     };
 
-    test.each(eachKind)('%s: it reads the kind and each member once', (_label, make) => {
-      const { given, reads, once } = counted(make);
+    test.each(eachKind)(
+      '%s: it reads nothing as it is built, and the kind and each member once at each ask',
+      (_label, make) => {
+        const { given, reads, once } = counted(make);
 
-      S.withParts(part, given);
+        const said = S.withParts(part, given);
+        expect(reads).toEqual({});
 
-      expect(reads).toEqual(once);
-    });
+        S.partsOf(said);
+        expect(reads).toEqual(once);
+      },
+    );
 
     test.each(eachKind)('%s set by hand under the key: partsOf reads the kind and each member once', (_label, make) => {
       const { given, reads, once } = counted(make);
       const held = Object.assign((value: unknown) => part(value), { [PARTS]: given });
 
-      expect(S.partsOf(held)).toBe(given);
+      expect(S.partsOf(held)).toEqual(make());
 
       expect(reads).toEqual(once);
     });
@@ -1434,7 +1733,7 @@ describe('withParts', () => {
         // Object.create is typed to return anything
         const inherited: S.SchemaParts = Object.create(given);
 
-        S.withParts(part, inherited);
+        S.partsOf(S.withParts(part, inherited));
 
         expect(reads).toEqual(once);
       },
@@ -1457,12 +1756,12 @@ describe('withParts', () => {
         }
       }
 
-      S.withParts(part, new Counted());
+      S.partsOf(S.withParts(part, new Counted()));
 
       expect(reads).toEqual({ kind: 1, item: 1, length: 1 });
     });
 
-    test.each(eachContainer)('%s: the copy it records reads each entry of the %s once', (_label, key, make) => {
+    test.each(eachContainer)('%s: an ask reads each entry of the %s once', (_label, key, make) => {
       let reads = 0;
       // The entry becomes a getter that counts its reads and always answers the same
       const given = withEntryGetter(make(), key, (value) => {
@@ -1470,32 +1769,27 @@ describe('withParts', () => {
         return value;
       });
 
-      S.withParts(part, given);
+      S.partsOf(S.withParts(part, given));
 
       expect(reads).toBe(1);
     });
 
     test.each(eachContainer)(
-      '%s: an entry of the %s whose getter throws is not read again, so its error reaches the caller',
+      '%s: an entry of the %s whose getter throws makes that ask say nothing, and the next ask reads it again',
       (_label, key, make) => {
-        const boom = new Error('boom');
         let reads = 0;
         // The entry becomes a getter that throws the first time it is read, and answers from then on
         const given = withEntryGetter(make(), key, (value) => {
           reads += 1;
-          if (reads === 1) throw boom;
+          if (reads === 1) throw new Error('boom');
           return value;
         });
+        const said = S.withParts(part, given);
 
-        let thrown: unknown;
-        try {
-          S.withParts(part, given);
-        } catch (error) {
-          thrown = error;
-        }
-
-        expect(thrown).toBe(boom);
+        expect(S.partsOf(said)).toBeUndefined();
         expect(reads).toBe(1);
+        expect(S.partsOf(said)?.kind).toBe(make().kind);
+        expect(reads).toBe(2);
       },
     );
 
@@ -1550,5 +1844,600 @@ describe('withParts', () => {
     expect(S.partsOf(slug())).toEqual({ kind: 'value' });
     expect(S.is('a', slug())).toBe(true);
     expect(S.is('', slug())).toBe(false);
+  });
+});
+
+describe('an ask that runs other code while it reads', () => {
+  test('a getter of a record that asks another validator: each ask says its own parts', () => {
+    const inner = S.object({ x: S.string() });
+    const count = S.number();
+    let innerSaid: S.SchemaParts | undefined;
+    const outer = S.object({
+      get a() {
+        innerSaid = S.partsOf(inner);
+        return count;
+      },
+    });
+    expect(S.partsOf(outer)).toEqual({ kind: 'object', fields: { a: count }, strict: true });
+    expect(innerSaid?.kind === 'object' ? Object.keys(innerSaid.fields) : undefined).toEqual(['x']);
+  });
+
+  test('a function whose own getter under the key asks a validator and gives back what it says: partsOf returns that', () => {
+    const asked = S.object({ x: S.string() });
+    const foreign = Object.defineProperty(() => ok(1), PARTS, { get: () => Reflect.get(asked, PARTS) });
+    const said = S.partsOf(foreign);
+    expect(said?.kind === 'object' ? Object.keys(said.fields) : undefined).toEqual(['x']);
+  });
+
+  test('a function whose own getter under the key asks a validator and gives back something else: partsOf checks what it gives', () => {
+    const asked = S.object({ x: S.string() });
+    const notParts = Object.defineProperty(() => ok(1), PARTS, {
+      get: () => {
+        Reflect.get(asked, PARTS);
+        return { kind: 'tuple', items: [1] };
+      },
+    });
+    expect(S.partsOf(notParts)).toBeUndefined();
+  });
+
+  test('a getter that changes its record while it is read: the ask and the run each go over the keys Object.keys gave as they began, skipping one deleted by then', () => {
+    const count = S.number();
+    const changing = (): Record<string, S.Validator<unknown, unknown>> => {
+      const record: Record<string, S.Validator<unknown, unknown>> = {
+        get a() {
+          Reflect.deleteProperty(record, 'b');
+          record['c'] = S.string();
+          return count;
+        },
+        b: S.string(),
+      };
+      return record;
+    };
+    expect(S.partsOf(S.object(changing()))).toEqual({ kind: 'object', fields: { a: count }, strict: true });
+    expect(S.object(changing())({ a: 1, b: 'x' })).toEqual(ok({ a: 1 }));
+  });
+
+  test("a getter that deletes a later key its record's prototype also holds: the ask and the run each read that key through the prototype", () => {
+    const count = S.number();
+    const inherited = S.number();
+    const changing = (): Record<string, S.Validator<unknown, unknown>> => {
+      const record: Record<string, S.Validator<unknown, unknown>> = Object.create({ b: inherited });
+      Object.defineProperty(record, 'a', {
+        enumerable: true,
+        get: () => {
+          Reflect.deleteProperty(record, 'b');
+          return count;
+        },
+      });
+      record['b'] = S.string();
+      return record;
+    };
+    expect(S.partsOf(S.object(changing()))).toEqual({
+      kind: 'object',
+      fields: { a: count, b: inherited },
+      strict: true,
+    });
+    expect(S.object(changing())({ a: 1, b: 2 })).toEqual(ok({ a: 1, b: 2 }));
+    expect(S.object(changing())({ a: 1, b: 'x' })).toEqual(err([{ path: ['b'], message: 'Must be a number' }]));
+  });
+
+  test('a getter that throws in a record nested in another: the outer schema says its fields, and only the inner one says nothing', () => {
+    const inner = S.object({
+      get x(): S.Validator<unknown, unknown> {
+        throw new Error('not there yet');
+      },
+    });
+    expect(S.partsOf(S.object({ inner }))).toEqual({ kind: 'object', fields: { inner }, strict: true });
+    expect(S.partsOf(inner)).toBeUndefined();
+  });
+});
+
+describe('an ask returns the list or the record the last ask said, while what it reads there is the same', () => {
+  const text = S.string();
+  const count = S.number();
+  /** The list or the record an answer holds, or undefined for one that holds none. */
+  const heldBy = (said: S.SchemaParts | undefined): unknown => {
+    switch (said?.kind) {
+      case 'object': {
+        return said.fields;
+      }
+      case 'discriminatedUnion': {
+        return said.variants;
+      }
+      case 'union': {
+        return said.members;
+      }
+      case 'tuple': {
+        return said.items;
+      }
+      case 'chain': {
+        return said.steps;
+      }
+      default: {
+        return undefined;
+      }
+    }
+  };
+
+  test.each<[string, () => unknown]>([
+    ['union()', () => S.union([text, count])],
+    ['tuple()', () => S.tuple([text, count])],
+    [
+      'chain()',
+      () =>
+        S.chain(
+          text,
+          S.refine(() => true),
+        ),
+    ],
+    ['object()', () => S.object({ a: text, b: count })],
+    ['discriminatedUnion()', () => S.discriminatedUnion('k', { a: S.object({ k: S.literal('a') }) })],
+    ['withParts()', () => S.withParts(text, { kind: 'union', members: [text, count] })],
+    [
+      'parts set by hand, with a list',
+      () =>
+        Object.defineProperty((input: unknown) => input, PARTS, { value: { kind: 'union', members: [text, count] } }),
+    ],
+    [
+      'parts set by hand, with a record',
+      () =>
+        Object.defineProperty((input: unknown) => input, PARTS, {
+          value: { kind: 'object', fields: { a: text, b: count }, strict: true },
+        }),
+    ],
+  ])('%s: each ask returns a new answer, which holds the list or the record the last ask said', (_name, build) => {
+    const validator = build();
+    const first = S.partsOf(validator);
+    const second = S.partsOf(validator);
+
+    expect(heldBy(first)).toBeDefined();
+    expect(second).not.toBe(first);
+    expect(second).toEqual(first);
+    expect(heldBy(second)).toBe(heldBy(first));
+  });
+
+  test.each<[string, () => unknown]>([
+    ['union()', () => S.union([text])],
+    ['tuple()', () => S.tuple([text])],
+    ['object()', () => S.object({ a: text })],
+    ['discriminatedUnion()', () => S.discriminatedUnion('k', { a: S.object({ k: S.literal('a') }) })],
+    ['chain()', () => S.chain(text)],
+    ['chainAsync()', () => S.chainAsync(text)],
+    ['withParts()', () => S.withParts(text, { kind: 'union', members: [text] })],
+  ])(
+    '%s, whose parts hold a list or a record, reads them each time it is asked: its key holds a getter',
+    (_name, build) => {
+      const built = build();
+
+      expect(typeof Object.getOwnPropertyDescriptor(built, PARTS)?.get).toBe('function');
+    },
+  );
+
+  test('keys planted on Object.prototype are no copy a validator kept: an empty list or record is said as it is, frozen', () => {
+    const planted = { list: [], record: { entries: [], copy: { planted: text } } };
+    try {
+      for (const [key, value] of Object.entries(planted)) {
+        Reflect.defineProperty(Object.prototype, key, { value, configurable: true, writable: true });
+      }
+      for (const validator of [S.union([]), S.tuple([])]) {
+        const said = heldBy(S.partsOf(validator));
+        expect(said).toEqual([]);
+        expect(said).not.toBe(planted.list);
+        expect(Object.isFrozen(said)).toBe(true);
+      }
+      for (const validator of [S.object({}), S.object({ a: undefined as never })]) {
+        const said = heldBy(S.partsOf(validator));
+        expect(said).not.toBe(planted.record.copy);
+        expect(Object.keys(said as never)).toEqual([]);
+        expect(Object.getPrototypeOf(said)).toBeNull();
+        expect(Object.isFrozen(said)).toBe(true);
+      }
+    } finally {
+      for (const key of Object.keys(planted)) Reflect.deleteProperty(Object.prototype, key);
+    }
+  });
+
+  test('an index planted on Object.prototype is no entry the last ask read: a list or a record that grew is said in full', () => {
+    /** Runs `check` while Object.prototype holds `value` at index 1, past the end of what the last ask read. */
+    const planted = (value: unknown, check: () => void) => {
+      try {
+        Reflect.defineProperty(Object.prototype, 1, { value, configurable: true, writable: true });
+        check();
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 1);
+      }
+    };
+    const byHand = (parts: unknown) => Object.defineProperty((input: unknown) => input, PARTS, { value: parts });
+
+    const members: S.Validator<unknown, unknown>[] = [text];
+    const lists = [S.union(members), byHand({ kind: 'union', members })];
+    for (const validator of lists) S.partsOf(validator);
+    members.push(count);
+    planted(count, () => {
+      for (const validator of lists) expect(heldBy(S.partsOf(validator))).toEqual([text, count]);
+    });
+
+    const fields: Record<string, S.Validator<unknown, unknown>> = { a: text };
+    const records = [S.object(fields), byHand({ kind: 'object', fields, strict: true })];
+    for (const validator of records) S.partsOf(validator);
+    fields['b'] = count;
+    planted(['b', count], () => {
+      for (const validator of records) expect(Object.keys(heldBy(S.partsOf(validator)) as never)).toEqual(['a', 'b']);
+    });
+  });
+
+  test('what an ask said belongs to the validator that asked: two built over one list, or over one record, each say a copy of their own', () => {
+    const members: S.Validator<unknown, unknown>[] = [text, count];
+    const fields: Record<string, S.Validator<unknown, unknown>> = { a: text, b: count };
+    const pairs: [unknown, unknown][] = [
+      [S.union(members), S.union(members)],
+      [S.union(members), S.tuple(members)],
+      [S.object(fields), S.object(fields)],
+      [S.object(fields), S.discriminatedUnion('k', fields as never)],
+    ];
+
+    for (const [one, other] of pairs) {
+      const said = heldBy(S.partsOf(one));
+      const otherSaid = heldBy(S.partsOf(other));
+
+      expect(otherSaid).not.toBe(said);
+      expect(otherSaid).toEqual(said);
+      expect(heldBy(S.partsOf(one))).toBe(said);
+      expect(heldBy(S.partsOf(other))).toBe(otherSaid);
+    }
+  });
+
+  test('a validator that checks one value says the one object at each ask, and one that wraps another a new answer, equal to the last', () => {
+    const wrapped = S.required(text);
+
+    expect(S.partsOf(text)).toBe(S.partsOf(text));
+    expect(S.partsOf(wrapped)).not.toBe(S.partsOf(wrapped));
+    expect(S.partsOf(wrapped)).toEqual({ kind: 'required', inner: text });
+  });
+
+  test('a list changed between asks: the next ask says a new list, as it is then, and the list said before stays as it was', () => {
+    const members: S.Validator<unknown, unknown>[] = [text, count];
+    const either = S.union(members);
+    const before = heldBy(S.partsOf(either));
+
+    members[1] = text;
+    expect(heldBy(S.partsOf(either))).toEqual([text, text]);
+    members.pop();
+    expect(heldBy(S.partsOf(either))).toEqual([text]);
+    members.push(count, text);
+    expect(heldBy(S.partsOf(either))).toEqual([text, count, text]);
+    expect(before).toEqual([text, count]);
+  });
+
+  test('a record changed between asks: the next ask says a new record, with the keys Object.keys gives then, in that order', () => {
+    const fields: Record<string, S.Validator<unknown, unknown>> = { a: text, b: count };
+    const user = S.object(fields);
+    const keysSaid = () => {
+      const said = heldBy(S.partsOf(user));
+      return typeof said === 'object' && said !== null ? Object.entries(said) : undefined;
+    };
+    const before = keysSaid();
+
+    fields['b'] = text;
+    expect(keysSaid()).toEqual([
+      ['a', text],
+      ['b', text],
+    ]);
+    Reflect.deleteProperty(fields, 'a');
+    fields['a'] = text;
+    expect(keysSaid()).toEqual([
+      ['b', text],
+      ['a', text],
+    ]);
+    Reflect.set(fields, 'b', undefined);
+    expect(keysSaid()).toEqual([['a', text]]);
+    fields['c'] = count;
+    expect(keysSaid()).toEqual([
+      ['a', text],
+      ['c', count],
+    ]);
+    expect(before).toEqual([
+      ['a', text],
+      ['b', count],
+    ]);
+  });
+  test('a record that loses its last key between asks says the keys left, whether the key is gone or its entry is falsy', () => {
+    const fields: Record<string, S.Validator<unknown, unknown>> = { a: text, b: count };
+    const user = S.object(fields);
+    const keysSaid = () => {
+      const said = heldBy(S.partsOf(user));
+      return typeof said === 'object' && said !== null ? Object.entries(said) : undefined;
+    };
+    keysSaid();
+
+    Reflect.deleteProperty(fields, 'b');
+    expect(keysSaid()).toEqual([['a', text]]);
+    fields['b'] = count;
+    expect(keysSaid()).toEqual([
+      ['a', text],
+      ['b', count],
+    ]);
+    Reflect.set(fields, 'b', undefined);
+    expect(keysSaid()).toEqual([['a', text]]);
+  });
+});
+
+describe('a budget bounds what partsOf reads', () => {
+  const text = S.string();
+  const count = S.number();
+  /** A budget with `left` to spend. */
+  const budget = (left: number): S.PartsBudget => ({ left });
+  /** A list of `size` getters, each giving `text` and counting its reads in `reads.count`. */
+  const gettersList = (size: number, reads: { count: number }): S.Validator<unknown, unknown>[] => {
+    const list: S.Validator<unknown, unknown>[] = [];
+    for (let index = 0; index < size; index += 1) {
+      Object.defineProperty(list, index, {
+        enumerable: true,
+        get: () => {
+          reads.count += 1;
+          return text;
+        },
+      });
+    }
+    return list;
+  };
+
+  test('a call spends one for the validator, and one for each entry of a list or a record it reads', () => {
+    const rows: [string, unknown, number][] = [
+      ['something that is no validator', 'text', 1],
+      ['a validator that checks one value', text, 1],
+      ['required(), whose one validator is no entry', S.required(text), 1],
+      ['a validator that says nothing', S.minLength(1), 1],
+      ['union() of 3', S.union([text, count, text]), 4],
+      ['tuple() of 2', S.tuple([text, count]), 3],
+      ['object() of 2 fields', S.object({ a: text, b: count }), 3],
+      ['discriminatedUnion() of 2 variants', S.discriminatedUnion('k', { a: S.object({}), b: S.object({}) }), 3],
+      ['chain() of 2 steps', S.chain(text, S.minLength(1)), 3],
+    ];
+    for (const [name, validator, cost] of rows) {
+      const given = budget(10);
+      const said = S.partsOf(validator, given);
+      expect([name, given.left, said]).toEqual([name, 10 - cost, S.partsOf(validator)]);
+    }
+  });
+
+  test('an entry read and left out costs as one kept: a falsy entry, and the entry that ends the read', () => {
+    const skipping = budget(10);
+    expect(S.partsOf(S.object({ a: text, b: undefined as never, c: null as never }), skipping)).toEqual({
+      kind: 'object',
+      fields: { a: text },
+      strict: true,
+    });
+    expect(skipping.left).toBe(6);
+
+    const ending = budget(10);
+    expect(S.partsOf(S.union([text, 5 as never, count]), ending)).toBeUndefined();
+    expect(ending.left).toBe(7);
+  });
+
+  test('a read that would spend more than is left stops there, says nothing, sets left to 0, and keeps no part of a copy', () => {
+    const reads = { count: 0 };
+    const members = gettersList(5, reads);
+    const either = S.union(members);
+    const short = budget(4);
+
+    expect(S.partsOf(either, short)).toBeUndefined();
+    expect(short.left).toBe(0);
+    expect(reads.count).toBe(3);
+    expect(S.partsOf(either, budget(6))).toEqual({ kind: 'union', members: [text, text, text, text, text] });
+  });
+
+  test('a record with more keys than are left is not read: no getter in it runs', () => {
+    const reads = { count: 0 };
+    const fields: Record<string, S.Validator<unknown, unknown>> = {};
+    for (const key of ['a', 'b', 'c']) {
+      Object.defineProperty(fields, key, {
+        enumerable: true,
+        get: () => {
+          reads.count += 1;
+          return text;
+        },
+      });
+    }
+    const short = budget(3);
+
+    expect(S.partsOf(S.object(fields), short)).toBeUndefined();
+    expect(short.left).toBe(0);
+    expect(reads.count).toBe(0);
+  });
+
+  test.each([0, -1, Number.NaN])('a call with %p left reads nothing, and says nothing', (left) => {
+    const reads = { count: 0 };
+    const given = budget(left);
+
+    expect(S.partsOf(S.union(gettersList(2, reads)), given)).toBeUndefined();
+    expect(S.partsOf(text, given)).toBeUndefined();
+    expect(reads.count).toBe(0);
+    expect(given.left).toBe(0);
+  });
+
+  test('the copy an earlier ask kept still costs what the ask reads to compare', () => {
+    const either = S.union([text, count]);
+    const first = budget(10);
+    const said = S.partsOf(either, first);
+    const again = budget(10);
+
+    expect(S.partsOf(either, again)).toEqual(said);
+    expect([first.left, again.left]).toEqual([7, 7]);
+  });
+
+  test('one budget is spent across the calls that share it', () => {
+    const shared = budget(7);
+
+    expect(S.partsOf(S.union([text, count]), shared)).toBeDefined();
+    expect(S.partsOf(S.tuple([text, count]), shared)).toBeDefined();
+    expect(shared.left).toBe(1);
+    expect(S.partsOf(S.union([text]), shared)).toBeUndefined();
+    expect(shared.left).toBe(0);
+  });
+
+  test('parts found under the key as a value are counted as they are read', () => {
+    const byHand = Object.defineProperty((input: unknown) => input, PARTS, {
+      value: { kind: 'union', members: [text, count, text] },
+    });
+    const given = budget(10);
+
+    expect(S.partsOf(byHand, given)).toEqual({ kind: 'union', members: [text, count, text] });
+    expect(given.left).toBe(6);
+  });
+
+  test('a partsOf called from a getter in a list reads with its own budget, and the outer call keeps its own', () => {
+    const inner = budget(100);
+    const members: S.Validator<unknown, unknown>[] = [text];
+    Object.defineProperty(members, 1, {
+      enumerable: true,
+      get: () => {
+        S.partsOf(S.union([text, count, text]), inner);
+        S.partsOf(S.union([text, count, text]));
+        return count;
+      },
+    });
+    const outer = budget(10);
+
+    expect(S.partsOf(S.union(members), outer)).toEqual({ kind: 'union', members: [text, count] });
+    expect([outer.left, inner.left]).toEqual([7, 96]);
+  });
+
+  test("a validator's key read directly spends the budget of the call under way, after a call the getter made too, and none once the call has returned", () => {
+    const nested = S.union([text, count, text]);
+    const members: S.Validator<unknown, unknown>[] = [text];
+    Object.defineProperty(members, 1, {
+      enumerable: true,
+      get: () => {
+        S.partsOf(S.union([text]));
+        Reflect.get(nested, PARTS);
+        return count;
+      },
+    });
+    const given = budget(10);
+
+    // The call, 1; its list, 2; the list of the union whose key the getter reads, 3. The call the getter makes first,
+    // with no budget, spends none of it
+    expect(S.partsOf(S.union(members), given)).toEqual({ kind: 'union', members: [text, count] });
+    expect(given.left).toBe(4);
+    expect(Reflect.get(nested, PARTS)).toEqual({ kind: 'union', members: [text, count, text] });
+    expect(given.left).toBe(4);
+  });
+
+  test.each<[string, (members: S.Validator<unknown, unknown>[]) => unknown]>([
+    ['union()', (members) => S.union(members)],
+    [
+      'parts found under the key as a value',
+      (members) => Object.defineProperty((input: unknown) => input, PARTS, { value: { kind: 'union', members } }),
+    ],
+  ])(
+    "a validator's key read directly from a getter in the list of %s spends the budget of the call under way",
+    (_, asked) => {
+      const nested = S.union([text, count, text]);
+      const members: S.Validator<unknown, unknown>[] = [text];
+      Object.defineProperty(members, 1, {
+        enumerable: true,
+        get: () => {
+          Reflect.get(nested, PARTS);
+          return count;
+        },
+      });
+      const given = budget(10);
+
+      // The call, 1; its list, 2; the list of the union whose key the getter reads, 3
+      expect(S.partsOf(asked(members), given)).toEqual({ kind: 'union', members: [text, count] });
+      expect(given.left).toBe(4);
+    },
+  );
+
+  test('a call made from a getter with the budget its caller reads with spends from it, so together they read no more than was left', () => {
+    const nested = S.union([text, count, text]);
+    /** A union whose second member is a getter that asks `nested` on `shared`. */
+    const sharing = (shared: S.PartsBudget) => {
+      const members: S.Validator<unknown, unknown>[] = [text];
+      Object.defineProperty(members, 1, {
+        enumerable: true,
+        get: () => {
+          S.partsOf(nested, shared);
+          return count;
+        },
+      });
+      members.push(text);
+      return S.union(members);
+    };
+
+    // The call, 1; its list, 3; the call from the getter, 1, and its list, 3
+    const enough = budget(8);
+    expect(S.partsOf(sharing(enough), enough)).toEqual({ kind: 'union', members: [text, count, text] });
+    expect(enough.left).toBe(0);
+    const short = budget(7);
+    expect(S.partsOf(sharing(short), short)).toBeUndefined();
+    expect(short.left).toBe(0);
+  });
+
+  test("a call's budget is put back as the call ends: a validator's key read afterwards spends none of it, whether the call said its parts, said nothing, or threw", () => {
+    const given = budget(10);
+    const frozen = Object.freeze(budget(10));
+    const later = S.union([text, count]);
+
+    expect(S.partsOf(S.union([text, count]), given)).toEqual({ kind: 'union', members: [text, count] });
+    expect(S.partsOf(() => undefined, given)).toBeUndefined();
+    expect(() => S.partsOf(S.union([text]), frozen)).toThrow(TypeError);
+    expect(given.left).toBe(6);
+    expect(Reflect.get(later, PARTS)).toEqual({ kind: 'union', members: [text, count] });
+    expect(given.left).toBe(6);
+  });
+
+  test.each<[string, (spending: PropertyDescriptor) => unknown, boolean]>([
+    ['at the last index of its list', (spending) => S.union(Object.defineProperty([text], 1, spending)), true],
+    ['at the last key of its record', (spending) => S.object(Object.defineProperty({ a: text }, 'b', spending)), true],
+    [
+      'before a key of its record, whose keys are paid for before its first entry is read',
+      (spending) => S.object(Object.assign(Object.defineProperty({}, 'a', spending), { b: text })),
+      true,
+    ],
+    ['before an index of its list', (spending) => S.union(Object.defineProperty([text, text], 0, spending)), false],
+  ])(
+    'a call whose getter spends the budget it shares %s says what it read only when it has nothing more of its own to pay for',
+    (_, asked, says) => {
+      const shared = budget(4);
+      const validator = asked({
+        enumerable: true,
+        get: () => {
+          S.partsOf(S.union([text, count, text]), shared);
+          return count;
+        },
+      });
+
+      // The call, 1; its two entries, 2; the call from the getter, 1, which can't pay for its list and spends the rest
+      expect(S.partsOf(validator, shared) !== undefined).toBe(says);
+      expect(shared.left).toBe(0);
+    },
+  );
+
+  test('an array method passes its index where the budget goes, so a map of partsOf itself throws a TypeError, and one through a function of one argument reads each member', () => {
+    expect(() => [text, count].map(S.partsOf as never)).toThrow(TypeError);
+    expect([text, count].map((member) => S.partsOf(member))).toEqual([S.partsOf(text), S.partsOf(count)]);
+  });
+
+  test('a budget partsOf cannot write lets the TypeError out as the call starts, before anything is read', () => {
+    const reads = { count: 0 };
+    const frozen = Object.freeze(budget(10));
+
+    expect(() => S.partsOf(S.union(gettersList(2, reads)), frozen)).toThrow(TypeError);
+    expect(reads.count).toBe(0);
+    expect(frozen.left).toBe(10);
+  });
+
+  test.each<[string, S.PartsBudget | undefined]>([
+    ['no budget', undefined],
+    ['a budget of Infinity', { left: Number.POSITIVE_INFINITY }],
+  ])('with %s, partsOf reads every entry, however many', (_, given) => {
+    const reads = { count: 0 };
+
+    const said = S.partsOf(S.union(gettersList(200_000, reads)), given);
+    expect(said?.kind === 'union' ? said.members.length : 0).toBe(200_000);
+    expect(reads.count).toBe(200_000);
+    expect(given?.left).toBe(given === undefined ? undefined : Number.POSITIVE_INFINITY);
   });
 });

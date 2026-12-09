@@ -1,7 +1,7 @@
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
-import { mark } from './parts';
+import { mark, markAsked } from './parts';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
@@ -31,7 +31,12 @@ type TupleType<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>> =
 /**
  * Validate a heterogeneous tuple where each position has its own validator.
  *
- * The array is read by its indexes, as `array` reads it: no method of the array is called.
+ * The array is read by its indexes, as `array` reads it: no method of the array is called. The list of validators is
+ * read by its indexes too, as `union` reads its list: each time the tuple runs, and each time it is asked what it is
+ * made of (`partsOf`), never as it is built. Its length is read once, as a run given an array or an ask starts. The
+ * run checks the array against it, so an entry a validator adds to the list as the tuple runs is no item of that run,
+ * and one it takes out before the run reaches it throws a `TypeError`, as a hole in the list does. An ask says the
+ * items a run checks, by the same rule.
  *
  * @example
  * const validate = tuple([string(), number(), boolean()]);
@@ -50,28 +55,36 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
   validators: V,
 ): MaybeAsyncValidator<unknown, TupleType<V>> {
-  return mark(
+  return markAsked(
     (value, parentPath = []) => {
       if (!Array.isArray(value)) {
         return err([{ path: parentPath, message: 'Expected an array' }]);
       }
 
-      if (value.length !== validators.length) {
+      // The list's length is read once as the run starts, and the length check, the output and the loop all go by it,
+      // so the run is ok only when it checked every item. Each entry is read by index as the loop reaches it
+      const { length } = validators;
+      if (value.length !== length) {
         return err([
           {
             path: parentPath,
-            message: `Expected tuple of length ${validators.length}, got ${value.length}`,
+            message: `Expected tuple of length ${length}, got ${value.length}`,
           },
         ]);
       }
 
       const abortEarly = _getAbortEarly();
       const allErrors: ValidationError[] = [];
-      const validatedItems: unknown[] = Array.from({ length: validators.length });
+      const validatedItems: unknown[] = Array.from({ length });
       const pendingResults: Promise<void>[] = [];
 
-      for (const [i, validator] of validators.entries()) {
+      // By index, as union() reads its list: no method of the list is called
+      for (let i = 0; i < length; i += 1) {
         if (abortEarly && allErrors.length > 0) break;
+
+        // An entry taken out of the list since the run started is undefined here, and calling it throws, as a hole does
+        // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
+        const validator = validators[i]!;
 
         const itemPath = [...parentPath, i.toString()];
         // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
@@ -84,7 +97,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
           pendingResults.push(
             result.then((r) => {
               if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+                // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
                 validatedItems[index] = r.value;
               } else {
                 allErrors.push(...r.error);
@@ -92,7 +105,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
             }),
           );
         } else if (isOk(result)) {
-          // eslint-disable-next-line security/detect-object-injection -- index from Array.entries(), always a safe integer
+          // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
           validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);
