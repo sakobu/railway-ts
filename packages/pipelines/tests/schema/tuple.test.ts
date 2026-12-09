@@ -197,6 +197,24 @@ describe('tuple - heterogeneous tuple validator', () => {
     expect(() => tuple([string(), , number()] as never)(['a', 'b', 1])).toThrow(TypeError);
   });
 
+  test("a run given an array reads its list's length once, for the length check, the output and each index, and a run given no array reads it not at all", () => {
+    let reads = 0;
+    const list = new Proxy([string(), number()], {
+      get(target, key, receiver) {
+        if (key === 'length') reads += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    const pair = tuple(list);
+
+    expect(pair(['a', 1])).toEqual(ok(['a', 1]));
+    expect(reads).toBe(1);
+    expect(pair(['a']).ok).toBe(false);
+    expect(reads).toBe(2);
+    expect(pair('a').ok).toBe(false);
+    expect(reads).toBe(2);
+  });
+
   test("an entry a validator adds to the list as the tuple runs is no index of that run: the run checks the array's items and no more", () => {
     const list: Validator<unknown, unknown>[] = [];
     const first: Validator<unknown, string> = (value) => {
