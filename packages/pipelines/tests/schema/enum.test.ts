@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isErr, isOk } from '@/result';
+import { err, isErr, isOk, ok } from '@/result';
 import { enumValue } from '@/schema/enum';
 
 describe('enum validators', () => {
@@ -159,6 +159,25 @@ describe('enum validators', () => {
         }
       }
     });
+    test("a numeric enum's names fail, and its default message lists its values only", () => {
+      const validator = enumValue(NumericPriority);
+
+      for (const name of ['Low', 'Medium', 'High', 'Critical']) {
+        expect(validator(name, ['priority'])).toEqual(
+          err([{ path: ['priority'], message: 'Value must be one of: 0, 1, 2, 3' }]),
+        );
+      }
+    });
+
+    test('a name fails as no value, whatever excludedValues holds, and the message lists the values that pass', () => {
+      const validator = enumValue(NumericPriority, undefined, [NumericPriority.Low]);
+
+      expect(validator('Low')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 2, 3' }]));
+      expect(validator('Medium')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 2, 3' }]));
+      expect(validator(NumericPriority.Low)).toEqual(
+        err([{ path: [], message: 'Selected value is excluded from valid enum values' }]),
+      );
+    });
   });
 
   describe('enumValue() with mixed enums', () => {
@@ -193,6 +212,14 @@ describe('enum validators', () => {
         const result = validator(input);
         expect(isErr(result)).toBe(true);
       }
+    });
+    test("a mixed enum's numeric members' names fail, and its default message lists its values only", () => {
+      expect(enumValue(MixedEnum)('First')).toEqual(
+        err([{ path: [], message: 'Value must be one of: 0, SECOND, 2, FOURTH' }]),
+      );
+      expect(enumValue(MixedEnum)('Third')).toEqual(
+        err([{ path: [], message: 'Value must be one of: 0, SECOND, 2, FOURTH' }]),
+      );
     });
   });
 
@@ -375,6 +402,73 @@ describe('enum validators', () => {
         const result = validator(input);
         expect(isErr(result)).toBe(true);
       }
+    });
+  });
+  describe('enumValue() and the keys an enum compiles to', () => {
+    enum Opacity {
+      Clear = 0,
+      Half = 0.5,
+      Solid = 1,
+    }
+    enum Small {
+      Tiny = 1e-7,
+      Below = -1,
+    }
+    enum Padded {
+      '01' = 'January',
+      '02' = 'February',
+    }
+    enum FiveByName {
+      '01' = 5,
+    }
+    enum Twice {
+      // eslint-disable-next-line @typescript-eslint/no-duplicate-enum-values -- two names for one value is the case under test
+      A = 1,
+      B = 1,
+    }
+    enum Alias {
+      A = 1,
+      B = 'A',
+    }
+    const Http = { 200: 'OK', 404: 'Not Found' } as const;
+
+    test('a numeric member that is no integer has its name fail too, and the default message lists the values only', () => {
+      expect(enumValue(Opacity)('Half')).toEqual(err([{ path: [], message: 'Value must be one of: 0, 0.5, 1' }]));
+      expect(enumValue(Opacity)(Opacity.Half)).toEqual(ok(0.5));
+      expect(enumValue(Small)('Tiny')).toEqual(err([{ path: [], message: 'Value must be one of: 1e-7, -1' }]));
+      expect(enumValue(Small)(Small.Tiny)).toEqual(ok(1e-7));
+    });
+
+    test('a member whose name reads as a number is a member: its value passes, as it did in 0.9.0', () => {
+      expect(enumValue(Padded)('January')).toEqual(ok(Padded['01']));
+      expect(enumValue(Padded)('01')).toEqual(err([{ path: [], message: 'Value must be one of: January, February' }]));
+      expect(enumValue(Http)('OK')).toEqual(ok('OK'));
+      expect(enumValue({ '': 'none', x: 'some' })('none')).toEqual(ok('none'));
+      expect(enumValue(FiveByName)(5)).toEqual(ok(5));
+      expect(enumValue(FiveByName)('01')).toEqual(err([{ path: [], message: 'Value must be one of: 5' }]));
+    });
+
+    test("a string member whose value is a numeric member's name is a member, and only the reverse entry is left out", () => {
+      expect(enumValue(Alias)(Alias.B)).toEqual(ok(Alias.B));
+      expect(enumValue(Alias)('B')).toEqual(err([{ path: [], message: 'Value must be one of: 1, A' }]));
+    });
+
+    test('two names for one value both fail, the value passes, and the default message lists it once', () => {
+      expect(enumValue(Twice)('A')).toEqual(err([{ path: [], message: 'Value must be one of: 1' }]));
+      expect(enumValue(Twice)('B')).toEqual(err([{ path: [], message: 'Value must be one of: 1' }]));
+      expect(enumValue(Twice)(1)).toEqual(ok(1));
+      expect(enumValue({ A: 'x', B: 'x', C: 'y' })('z')).toEqual(
+        err([{ path: [], message: 'Value must be one of: x, y' }]),
+      );
+    });
+
+    test('the default message leaves out an excluded value, which fails as excluded', () => {
+      const validator = enumValue({ A: 'a', B: 'b', C: 'c' }, undefined, ['a']);
+
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: b, c' }]));
+      expect(validator('a')).toEqual(err([{ path: [], message: 'Selected value is excluded from valid enum values' }]));
+      expect(enumValue({ A: 'a' }, 'Pick one', ['a'])('z')).toEqual(err([{ path: [], message: 'Pick one' }]));
+      expect(enumValue({ A: 'a' }, undefined, ['a'])('z')).toEqual(err([{ path: [], message: 'No value is allowed' }]));
     });
   });
 });

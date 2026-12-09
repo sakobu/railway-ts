@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sakobu/railway-ts/actions/workflows/ci.yml/badge.svg)](https://github.com/sakobu/railway-ts/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Typed errors, schemas, pipelines and React forms for TypeScript. One error model from the request to the form, in under 19 kB minified and brotli-compressed, with no runtime.
+Typed errors, schemas, pipelines and React forms for TypeScript. One error model from the request to the form, in under 20 kB minified and brotli-compressed, with no runtime.
 
 ## Why
 
@@ -112,7 +112,7 @@ Two packages, five pieces. Each piece is its own import, so you only ship what y
 bun add @railway-ts/pipelines @railway-ts/use-form  # or npm, pnpm, yarn
 ```
 
-`@railway-ts/pipelines` also works on its own, on the server or anywhere else. Both packages are ESM-only and need TypeScript 6.0+ and Node.js 22.12+. use-form also needs React 19 and `@railway-ts/pipelines` 0.9.
+`@railway-ts/pipelines` also works on its own, on the server or anywhere else. Both packages are ESM-only and need TypeScript 6.0+ and Node.js 22.12+. use-form also needs React 19 and `@railway-ts/pipelines` 0.10.
 
 ## Works with what you have
 

@@ -20,6 +20,12 @@
     "limit": "10 kB"
   },
   {
+    "name": "@railway-ts/pipelines/schema, one validator",
+    "path": "packages/pipelines/dist/schema/index.mjs",
+    "import": "{ string }",
+    "limit": "300 B"
+  },
+  {
     "name": "@railway-ts/use-form",
     "path": "packages/use-form/dist/index.mjs",
     "limit": "12 kB",
@@ -34,7 +40,7 @@
       "packages/pipelines/dist/schema/index.mjs",
       "packages/use-form/dist/index.mjs"
     ],
-    "limit": "19 kB",
+    "limit": "20 kB",
     "ignore": ["react", "react-dom"]
   }
 ]

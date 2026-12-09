@@ -296,6 +296,45 @@ describe('parsers', () => {
       });
     });
 
+    describe('with keys that read as numbers, and numeric members that are no integers', () => {
+      enum Opacity {
+        Clear = 0,
+        Half = 0.5,
+        Solid = 1,
+      }
+      enum Padded {
+        '01' = 'January',
+        '02' = 'February',
+      }
+      const Http = { 200: 'OK', 404: 'Not Found' } as const;
+
+      test("a numeric member's name gives its value, a member that is no integer included", () => {
+        expect(parseEnum(Opacity)('Half')).toEqual(ok(0.5));
+        expect(parseEnum(Opacity)('half')).toEqual(ok(0.5));
+        expect(parseEnum(Opacity)('0.5')).toEqual(ok(0.5));
+      });
+
+      test('a member whose name reads as a number is a member, found by its name or its value', () => {
+        expect(parseEnum(Padded)('January')).toEqual(ok(Padded['01']));
+        expect(parseEnum(Padded)('01')).toEqual(ok(Padded['01']));
+        expect(parseEnum(Http)('OK')).toEqual(ok('OK'));
+        expect(parseEnum(Http)('200')).toEqual(ok('OK'));
+      });
+
+      test('a name that reads as a number gives its own member, though another member has that number as its value', () => {
+        enum Shadowed {
+          One = 1,
+          '01' = 2,
+        }
+        const Status = { 200: 'OK', Success: 200 } as const;
+
+        expect(parseEnum(Shadowed)('01')).toEqual(ok(Shadowed['01']));
+        expect(parseEnum(Shadowed)('1')).toEqual(ok(Shadowed.One));
+        expect(parseEnum(Status)('200')).toEqual(ok('OK'));
+        expect(parseEnum(Status)(200)).toEqual(ok(200));
+      });
+    });
+
     describe('with numeric enums', () => {
       test('should parse numeric values', () => {
         const parser = parseEnum(NumericEnum);

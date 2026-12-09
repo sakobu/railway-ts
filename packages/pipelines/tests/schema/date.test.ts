@@ -1,33 +1,22 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
+import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
 import { chain } from '@/schema/utils';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
-// Helper function to mock Date for testing date validators
-const createDateMock = (mockDateString = '2023-06-15T12:00:00.000Z') => {
-  const originalDate = Date;
-  const mockDate = new Date(mockDateString);
-
-  // Override the Date constructor with our mock version
-  globalThis.Date = class extends Date {
-    constructor(...args: [string | number | Date] | []) {
-      super();
-      if (args.length === 0) {
-        return new originalDate(mockDate.getTime());
-      }
-      return new originalDate(...args);
-    }
-  } as any;
-
-  return () => {
-    globalThis.Date = originalDate;
-  };
-};
+// The clock most tests set: noon UTC on 15 June 2023
+const NOW = '2023-06-15T12:00:00.000Z';
 
 describe('date - validators', () => {
+  // A test that sets the clock leaves it to this to put it back
+  afterEach(() => {
+    setSystemTime();
+  });
+
   // Custom date validator for testing
   const dateValidator: Validator<unknown, Date> = (value, path = []) => {
     if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
@@ -196,218 +185,351 @@ describe('date - validators', () => {
         expect(result.error[0]?.path || []).toEqual(path);
       }
     });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+
+      expect(dateRange(min, max)(new Date(Number.NaN), ['when'])).toEqual(
+        err([{ path: ['when'], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
+      expect(dateRange(min, max, 'In 2023')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'In 2023' }]));
+    });
+
+    test('a bound that is no valid date throws a TypeError as it is built, with a message given or not', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+      const invalid = new Date(Number.NaN);
+
+      expect(() => dateRange(invalid, max)).toThrow(new TypeError('dateRange() takes a valid Date as min'));
+      expect(() => dateRange(min, invalid)).toThrow(new TypeError('dateRange() takes a valid Date as max'));
+      expect(() => dateRange(invalid, max, 'In 2023')).toThrow(new TypeError('dateRange() takes a valid Date as min'));
+      expect(() => dateRange(min, invalid, 'In 2023')).toThrow(new TypeError('dateRange() takes a valid Date as max'));
+      expect(() => dateRange('2023-01-01' as never, max)).toThrow(
+        new TypeError('dateRange() takes a valid Date as min'),
+      );
+      expect(() => dateRange(min, Date.parse('2023-12-31') as never)).toThrow(
+        new TypeError('dateRange() takes a valid Date as max'),
+      );
+    });
+
+    test('a Date from another realm is a valid bound and a valid value', () => {
+      const min: Date = runInNewContext("new Date('2023-01-01')");
+      const max: Date = runInNewContext("new Date('2023-12-31')");
+      const validator = dateRange(min, max);
+
+      expect(isOk(validator(runInNewContext("new Date('2023-06-15')")))).toBe(true);
+      expect(isErr(validator(runInNewContext("new Date('2024-06-15')")))).toBe(true);
+      expect(isErr(validator(runInNewContext('new Date(Number.NaN)')))).toBe(true);
+    });
+
+    test('its bounds are read at each run: a bound changed after it was built is the range, and one made invalid fails every date', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+      const validator = dateRange(min, max, 'In range');
+      const june = new Date('2023-06-15');
+
+      expect(isOk(validator(june))).toBe(true);
+      min.setUTCFullYear(2023, 6, 1);
+      expect(validator(june)).toEqual(err([{ path: [], message: 'In range' }]));
+      min.setTime(Number.NaN);
+      expect(validator(new Date('2023-08-15'))).toEqual(err([{ path: [], message: 'In range' }]));
+    });
+    test('takes two arguments by its length, as 0.9.0 did, so curry(dateRange) takes the two bounds and gives a validator', () => {
+      expect(dateRange.length).toBe(2);
+      const validator = curry(dateRange)(new Date('2023-01-01'))(new Date('2023-12-31'));
+
+      expect(validator(new Date('2023-06-15'))).toEqual(ok(new Date('2023-06-15')));
+      expect(validator(new Date('2024-01-01'))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
+    });
   });
 
   describe('pastDate()', () => {
     test('should validate past dates', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(NOW));
 
-      try {
-        const validator = pastDate();
+      const validator = pastDate();
 
-        // Valid case - date in past
-        const pastDateValue = new Date('2023-01-01');
-        const validResult = validator(pastDateValue);
-        expect(isOk(validResult)).toBe(true);
-        if (isOk(validResult)) {
-          expect(validResult.value).toEqual(pastDateValue);
-        }
+      // Valid case - date in past
+      const pastDateValue = new Date('2023-01-01');
+      const validResult = validator(pastDateValue);
+      expect(isOk(validResult)).toBe(true);
+      if (isOk(validResult)) {
+        expect(validResult.value).toEqual(pastDateValue);
+      }
 
-        // Invalid cases - current or future dates
-        const currentDate = new Date();
-        const currentResult = validator(currentDate);
-        expect(isErr(currentResult)).toBe(true);
-        if (isErr(currentResult)) {
-          expect(currentResult.error[0]?.message || '').toBe('Must be a date in the past');
-        }
+      // Invalid cases - current or future dates
+      const currentDate = new Date();
+      const currentResult = validator(currentDate);
+      expect(isErr(currentResult)).toBe(true);
+      if (isErr(currentResult)) {
+        expect(currentResult.error[0]?.message || '').toBe('Must be a date in the past');
+      }
 
-        const futureDate = new Date('2023-12-31');
-        const futureResult = validator(futureDate);
-        expect(isErr(futureResult)).toBe(true);
-        if (isErr(futureResult)) {
-          expect(futureResult.error[0]?.message || '').toBe('Must be a date in the past');
-        }
-      } finally {
-        restoreDate();
+      const futureDate = new Date('2023-12-31');
+      const futureResult = validator(futureDate);
+      expect(isErr(futureResult)).toBe(true);
+      if (isErr(futureResult)) {
+        expect(futureResult.error[0]?.message || '').toBe('Must be a date in the past');
       }
     });
 
     test('should allow custom error message', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(NOW));
 
-      try {
-        const customMessage = 'Please enter a date in the past';
-        const validator = pastDate(customMessage);
+      const customMessage = 'Please enter a date in the past';
+      const validator = pastDate(customMessage);
 
-        const futureDate = new Date('2023-12-31');
-        const result = validator(futureDate);
-        expect(isErr(result)).toBe(true);
-        if (isErr(result)) {
-          expect(result.error[0]?.message || '').toBe(customMessage);
-        }
-      } finally {
-        restoreDate();
+      const futureDate = new Date('2023-12-31');
+      const result = validator(futureDate);
+      expect(isErr(result)).toBe(true);
+      if (isErr(result)) {
+        expect(result.error[0]?.message || '').toBe(customMessage);
       }
     });
 
     test('should include path in error', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(NOW));
 
-      try {
-        const validator = pastDate();
-        const path = ['user', 'birthdate'];
+      const validator = pastDate();
+      const path = ['user', 'birthdate'];
 
-        const futureDate = new Date('2023-12-31');
-        const result = validator(futureDate, path);
-        expect(isErr(result)).toBe(true);
-        if (isErr(result)) {
-          expect(result.error[0]?.path || []).toEqual(path);
-        }
-      } finally {
-        restoreDate();
+      const futureDate = new Date('2023-12-31');
+      const result = validator(futureDate, path);
+      expect(isErr(result)).toBe(true);
+      if (isErr(result)) {
+        expect(result.error[0]?.path || []).toEqual(path);
       }
+    });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      expect(pastDate()(new Date(Number.NaN), ['born'])).toEqual(
+        err([{ path: ['born'], message: 'Must be a date in the past' }]),
+      );
+      expect(pastDate('Before now')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Before now' }]));
     });
   });
 
   describe('futureDate()', () => {
     test('should validate future dates', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(NOW));
 
-      try {
-        const validator = futureDate();
+      const validator = futureDate();
 
-        // Valid case - date in future
-        const futureDateValue = new Date('2023-12-31');
-        const validResult = validator(futureDateValue);
-        expect(isOk(validResult)).toBe(true);
-        if (isOk(validResult)) {
-          expect(validResult.value).toEqual(futureDateValue);
-        }
+      // Valid case - date in future
+      const futureDateValue = new Date('2023-12-31');
+      const validResult = validator(futureDateValue);
+      expect(isOk(validResult)).toBe(true);
+      if (isOk(validResult)) {
+        expect(validResult.value).toEqual(futureDateValue);
+      }
 
-        // Invalid cases - current or past dates
-        const currentDate = new Date();
-        const currentResult = validator(currentDate);
-        expect(isErr(currentResult)).toBe(true);
-        if (isErr(currentResult)) {
-          expect(currentResult.error[0]?.message || '').toBe('Must be a date in the future');
-        }
+      // Invalid cases - current or past dates
+      const currentDate = new Date();
+      const currentResult = validator(currentDate);
+      expect(isErr(currentResult)).toBe(true);
+      if (isErr(currentResult)) {
+        expect(currentResult.error[0]?.message || '').toBe('Must be a date in the future');
+      }
 
-        const pastDateValue = new Date('2023-01-01');
-        const pastResult = validator(pastDateValue);
-        expect(isErr(pastResult)).toBe(true);
-        if (isErr(pastResult)) {
-          expect(pastResult.error[0]?.message || '').toBe('Must be a date in the future');
-        }
-      } finally {
-        restoreDate();
+      const pastDateValue = new Date('2023-01-01');
+      const pastResult = validator(pastDateValue);
+      expect(isErr(pastResult)).toBe(true);
+      if (isErr(pastResult)) {
+        expect(pastResult.error[0]?.message || '').toBe('Must be a date in the future');
       }
     });
 
     test('should allow custom error message', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(NOW));
 
-      try {
-        const customMessage = 'Please enter a future date';
-        const validator = futureDate(customMessage);
+      const customMessage = 'Please enter a future date';
+      const validator = futureDate(customMessage);
 
-        const pastDateValue = new Date('2023-01-01');
-        const result = validator(pastDateValue);
-        expect(isErr(result)).toBe(true);
-        if (isErr(result)) {
-          expect(result.error[0]?.message || '').toBe(customMessage);
-        }
-      } finally {
-        restoreDate();
+      const pastDateValue = new Date('2023-01-01');
+      const result = validator(pastDateValue);
+      expect(isErr(result)).toBe(true);
+      if (isErr(result)) {
+        expect(result.error[0]?.message || '').toBe(customMessage);
       }
     });
 
     test('should include path in error', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(NOW));
 
-      try {
-        const validator = futureDate();
-        const path = ['event', 'date'];
+      const validator = futureDate();
+      const path = ['event', 'date'];
 
-        const pastDateValue = new Date('2023-01-01');
-        const result = validator(pastDateValue, path);
-        expect(isErr(result)).toBe(true);
-        if (isErr(result)) {
-          expect(result.error[0]?.path || []).toEqual(path);
-        }
-      } finally {
-        restoreDate();
+      const pastDateValue = new Date('2023-01-01');
+      const result = validator(pastDateValue, path);
+      expect(isErr(result)).toBe(true);
+      if (isErr(result)) {
+        expect(result.error[0]?.path || []).toEqual(path);
       }
+    });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      expect(futureDate()(new Date(Number.NaN), ['due'])).toEqual(
+        err([{ path: ['due'], message: 'Must be a date in the future' }]),
+      );
+      expect(futureDate('After now')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'After now' }]));
     });
   });
 
   describe('todayOrFuture()', () => {
     test('should validate today or future dates', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(2023, 5, 15, 12));
 
-      try {
-        const validator = todayOrFuture();
-        const today = new Date('2023-06-15T00:00:00.000Z');
+      const validator = todayOrFuture();
+      const today = new Date(2023, 5, 15);
 
-        // Valid cases - today or future
-        const todayResult = validator(today);
-        expect(isOk(todayResult)).toBe(true);
-        if (isOk(todayResult)) {
-          expect(todayResult.value).toEqual(today);
-        }
+      // Valid cases - today or future
+      const todayResult = validator(today);
+      expect(isOk(todayResult)).toBe(true);
+      if (isOk(todayResult)) {
+        expect(todayResult.value).toEqual(today);
+      }
 
-        const tomorrow = new Date('2023-06-16');
-        const tomorrowResult = validator(tomorrow);
-        expect(isOk(tomorrowResult)).toBe(true);
-        if (isOk(tomorrowResult)) {
-          expect(tomorrowResult.value).toEqual(tomorrow);
-        }
+      const tomorrow = new Date(2023, 5, 16);
+      const tomorrowResult = validator(tomorrow);
+      expect(isOk(tomorrowResult)).toBe(true);
+      if (isOk(tomorrowResult)) {
+        expect(tomorrowResult.value).toEqual(tomorrow);
+      }
 
-        // Invalid case - past date
-        const yesterday = new Date('2023-06-14');
-        const yesterdayResult = validator(yesterday);
-        expect(isErr(yesterdayResult)).toBe(true);
-        if (isErr(yesterdayResult)) {
-          expect(yesterdayResult.error[0]?.message || '').toBe('Must be today or a future date');
-        }
-      } finally {
-        restoreDate();
+      // Invalid case - past date
+      const yesterday = new Date(2023, 5, 14);
+      const yesterdayResult = validator(yesterday);
+      expect(isErr(yesterdayResult)).toBe(true);
+      if (isErr(yesterdayResult)) {
+        expect(yesterdayResult.error[0]?.message || '').toBe('Must be today or a future date');
       }
     });
 
     test('should allow custom error message', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(2023, 5, 15, 12));
 
-      try {
-        const customMessage = "Please enter today's date or a future date";
-        const validator = todayOrFuture(customMessage);
+      const customMessage = "Please enter today's date or a future date";
+      const validator = todayOrFuture(customMessage);
 
-        const pastDate = new Date('2023-06-14');
-        const result = validator(pastDate);
-        expect(isErr(result)).toBe(true);
-        if (isErr(result)) {
-          expect(result.error[0]?.message || '').toBe(customMessage);
-        }
-      } finally {
-        restoreDate();
+      const pastDate = new Date(2023, 5, 14);
+      const result = validator(pastDate);
+      expect(isErr(result)).toBe(true);
+      if (isErr(result)) {
+        expect(result.error[0]?.message || '').toBe(customMessage);
       }
     });
 
     test('should include path in error', () => {
-      const restoreDate = createDateMock();
+      setSystemTime(new Date(2023, 5, 15, 12));
 
-      try {
-        const validator = todayOrFuture();
-        const path = ['event', 'date'];
+      const validator = todayOrFuture();
+      const path = ['event', 'date'];
 
-        const pastDate = new Date('2023-06-14');
-        const result = validator(pastDate, path);
-        expect(isErr(result)).toBe(true);
-        if (isErr(result)) {
-          expect(result.error[0]?.path || []).toEqual(path);
-        }
-      } finally {
-        restoreDate();
+      const pastDate = new Date(2023, 5, 14);
+      const result = validator(pastDate, path);
+      expect(isErr(result)).toBe(true);
+      if (isErr(result)) {
+        expect(result.error[0]?.path || []).toEqual(path);
       }
     });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      expect(todayOrFuture()(new Date(Number.NaN), ['start'])).toEqual(
+        err([{ path: ['start'], message: 'Must be today or a future date' }]),
+      );
+      expect(todayOrFuture('Not past')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Not past' }]));
+    });
+    test('today starts at local midnight, not at midnight UTC', () => {
+      const zone = process.env.TZ;
+      process.env.TZ = 'Asia/Tokyo';
+      setSystemTime(new Date('2026-01-10T23:00:00.000Z')); // 08:00 on 11 January in Tokyo
+      try {
+        expect(todayOrFuture()(new Date('2026-01-10T14:59:59.999Z'))).toEqual(
+          err([{ path: [], message: 'Must be today or a future date' }]),
+        );
+        expect(isOk(todayOrFuture()(new Date('2026-01-10T15:00:00.000Z')))).toBe(true);
+      } finally {
+        if (zone === undefined) delete process.env.TZ;
+        else process.env.TZ = zone;
+      }
+    });
+    test('reads today at each run, not as it is built', () => {
+      setSystemTime(new Date(2026, 0, 10, 23, 0));
+      const validator = todayOrFuture();
+      setSystemTime(new Date(2026, 0, 11, 9, 0));
+
+      expect(validator(new Date(2026, 0, 10, 12, 0))).toEqual(
+        err([{ path: [], message: 'Must be today or a future date' }]),
+      );
+      expect(isOk(validator(new Date(2026, 0, 11, 0, 0)))).toBe(true);
+    });
+  });
+
+  test("a value that is no Date fails all four, though it would pass as a time: a timestamp, a date string, or an object whose valueOf() gives a time, as a date library's value does", () => {
+    const past = Date.parse('2000-01-01T00:00:00.000Z');
+    const future = Date.parse('2999-01-01T00:00:00.000Z');
+    const forms = (time: number) => [time, new Date(time).toISOString(), { valueOf: () => time }];
+    const range = dateRange(new Date('1999-01-01'), new Date('2001-01-01'));
+
+    for (const value of forms(past)) {
+      expect(range(value as never)).toEqual(err([{ path: [], message: 'Must be between 1999-01-01 and 2001-01-01' }]));
+      expect(pastDate()(value as never)).toEqual(err([{ path: [], message: 'Must be a date in the past' }]));
+    }
+    for (const value of forms(future)) {
+      expect(futureDate()(value as never)).toEqual(err([{ path: [], message: 'Must be a date in the future' }]));
+      expect(todayOrFuture()(value as never)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
+    }
+  });
+
+  test('pastDate(), futureDate() and todayOrFuture() read now through the Date constructor, so a test that replaces Date and not Date.now() sets the clock of all three', () => {
+    const RealDate = Date;
+    const now = RealDate.parse('2030-01-01T12:00:00.000Z');
+    class FrozenDate extends RealDate {
+      constructor(value?: string | number | Date) {
+        super(value ?? now);
+      }
+    }
+    const lastYear = new RealDate('2029-06-01T00:00:00.000Z');
+    globalThis.Date = FrozenDate as never;
+    try {
+      expect(pastDate()(lastYear)).toEqual(ok(lastYear));
+      expect(futureDate()(lastYear)).toEqual(err([{ path: [], message: 'Must be a date in the future' }]));
+      expect(todayOrFuture()(lastYear)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  });
+
+  test('a clock fake that replaces Date with a plain function sets now only: the four still read the time and the day of a real Date, and none changes the date the fake returns', () => {
+    const RealDate = Date;
+    const frozen = new RealDate('2030-01-01T12:00:00.000Z');
+    const frozenTime = frozen.getTime();
+    // A fake written as a plain function, or made with a mock function: `new Date()` gives `frozen`, and `Date.prototype`
+    // is the function's own, with no getTime
+    globalThis.Date = function FakeDate() {
+      return frozen;
+    } as never;
+    try {
+      const range = dateRange(new RealDate('2023-01-01'), new RealDate('2023-12-31'));
+
+      expect(range(new RealDate('2023-06-15'))).toEqual(ok(new RealDate('2023-06-15')));
+      expect(range(new RealDate('2024-01-01'))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
+      expect(pastDate()(new RealDate('2029-06-01T00:00:00.000Z'))).toEqual(
+        ok(new RealDate('2029-06-01T00:00:00.000Z')),
+      );
+      expect(futureDate()(new RealDate('2031-06-01T00:00:00.000Z'))).toEqual(
+        ok(new RealDate('2031-06-01T00:00:00.000Z')),
+      );
+      expect(todayOrFuture()(new RealDate('2031-06-01T00:00:00.000Z'))).toEqual(
+        ok(new RealDate('2031-06-01T00:00:00.000Z')),
+      );
+      expect(todayOrFuture()(new RealDate('2029-06-01T00:00:00.000Z'))).toEqual(
+        err([{ path: [], message: 'Must be today or a future date' }]),
+      );
+      expect(frozen.getTime()).toBe(frozenTime);
+    } finally {
+      globalThis.Date = RealDate;
+    }
   });
 });

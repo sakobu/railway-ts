@@ -1,6 +1,7 @@
 import { err, ok } from '../result';
 
-import { VALUE, mark } from './parts';
+import { makeDate, timeOf } from './dates';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -16,12 +17,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a string
  */
 export function string(message: string = 'Must be a string'): Validator<unknown, string> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message }]);
     }
     return ok(value);
-  }, VALUE);
+  });
 }
 
 /**
@@ -208,8 +209,8 @@ export function isoDate(message: string = 'Invalid ISO date format'): Validator<
     if (!isoDateRegex.test(value)) {
       return err([{ path, message }]);
     }
-    const date = new Date(value + 'T00:00:00Z');
-    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    const date = makeDate(value + 'T00:00:00Z');
+    if (date === undefined || Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== value) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -278,8 +279,8 @@ export function isoDateTime(message: string = 'Invalid ISO datetime format'): Va
     }
     // Validate date via round-trip
     const datePart = match[1]!;
-    const date = new Date(datePart + 'T00:00:00Z');
-    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== datePart) {
+    const date = makeDate(datePart + 'T00:00:00Z');
+    if (date === undefined || Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== datePart) {
       return err([{ path, message }]);
     }
     // Validate time bounds

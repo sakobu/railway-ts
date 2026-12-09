@@ -775,6 +775,48 @@ isPlainObject(new Date()); // false
 isPlainObject(new (class User {})()); // false
 ```
 
+#### `isDate`
+
+```typescript
+function isDate(value: unknown): value is Date;
+```
+
+Whether a value is a `Date`, valid or not, as the `Date` in effect makes them (see [Date Constraints](#date-constraints)). With `Date` as the realm gives it, a `Date` from another realm, such as an iframe or `node:vm` makes, is one, told without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. [`date`](#date) and [`parseDate`](#parsedate) tell a `Date` with it, and so does `@railway-ts/use-form`, for a date input's value and for `isDirty`.
+
+```typescript
+isDate(new Date()); // true
+isDate(new Date('nope')); // true: an invalid date is a Date
+isDate('2023-06-15'); // false
+```
+
+#### `timeOf`
+
+```typescript
+function timeOf(value: unknown): number;
+```
+
+The time of a `Date` ([`isDate`](#isdate)), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that is no `Date`. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds. The date validators read every time with it.
+
+```typescript
+timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
+timeOf(new Date('nope')); // NaN
+timeOf(1686787200000); // NaN: a number is no Date
+```
+
+#### `dayOf`
+
+```typescript
+function dayOf(value: unknown): string | undefined;
+```
+
+The UTC day of a `Date` ([`isDate`](#isdate)) as `YYYY-MM-DD`, as its `toISOString()` gives it up to the `T`, or `undefined` for an invalid date and for anything that is no `Date`. A year outside 0 to 9999 has its sign and six digits, as in `toISOString()`. It reads the time as [`timeOf`](#timeof) does and works the day out from it with calendar arithmetic: it runs none of the value's own code and makes no `Date`, so a `Date` with no prototype, a subclass that overrides `toISOString` and a mock of `toISOString` don't change it. [`dateRange`](#daterange)'s default message names its bounds' days with it, and `@railway-ts/use-form` gives a date input its value with it.
+
+```typescript
+dayOf(new Date('2023-06-15T22:30:00Z')); // '2023-06-15'
+dayOf(new Date('nope')); // undefined
+dayOf('2023-06-15'); // undefined: a string is no Date
+```
+
 ### Field Modifiers
 
 #### `required`
@@ -868,7 +910,7 @@ Ensure the value is a boolean.
 function date(message?: string): Validator<unknown, Date>;
 ```
 
-Ensure the value is a valid Date object.
+Ensure the value is a valid Date object. A `Date` from another realm, such as an iframe or `node:vm`, is one. Its time is read without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none.
 
 #### `bigint`
 
@@ -920,7 +962,7 @@ Parse BigInt values, strings, and integer numbers into bigints.
 function parseDate(message?: string): Validator<unknown, Date>;
 ```
 
-Parse Date objects, date strings, and numeric timestamps into Date objects.
+Parse Date objects, date strings, and numeric timestamps into Date objects. A `Date`, one from another realm included, passes as it is.
 
 #### `parseISODate`
 
@@ -955,7 +997,7 @@ function parseEnum<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Parse input into TypeScript enum values. Supports case-insensitive key matching.
+Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. Supports case-insensitive key matching. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name as a string such as `'200'`, and the name of a numeric member such as `Half = 0.5` gives `0.5`.
 
 ```typescript
 enum Status {
@@ -1148,13 +1190,15 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
 
+The `Date` in effect at each check decides what a date is, known by its `prototype`: no check calls it to learn that. Only as the schema module loads, and only when that `prototype` holds no date, as under a clock fake written as a plain function and installed before, is it called once, with `0`, to find the real `Date`. Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()`, `isoDate()` and `isoDateTime()`, finds the constructor of its dates through the global `Date`'s `prototype`, again each time the global `Date` is another, and reads every time, now's included, with the `valueOf` their prototype held when they were found ([`timeOf`](#timeof)), which gives a date's time as `getTime` does. With `Date` as the realm gives it, a `Date` of any realm is a date, read without running its own code, with the `valueOf` taken as the schema module loads. Now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, is the date `new Date()` makes at each run; no other check calls `Date`. So a test double that replaces `Date`, installed before the import or after, works with the validators as it does for the code under test, and stops counting once it is removed. A clock fake that is a subclass, as Jest's, Vitest's and Sinon's are, or a plain function or a spy that returns a date, sets now and changes nothing else: a string or a timestamp still parses to the date it names, and a one-shot implementation, such as `mockImplementationOnce` sets, is left to the code under test unless a check against now runs first, or the schema module loads under it. A replacement that wraps a date of its own, as timezone-mock's does, makes what is a date while it is installed, read with its own `valueOf`, and the parsers make its dates. One whose prototype holds no date and that gives none leaves now unknown: every check against now fails, and none throws. A mock of `Date.now` or of `Date.prototype.getTime` changes nothing, and so does one of `Date.prototype.valueOf` set after the schema module loads. One of `valueOf` set before it loads is the `valueOf` it reads with: every date then reads as the mock says, and [`isDate`](#isdate) is true for any object the mock gives a time for, so `date()` and `parseDate()` take it, and so does `@railway-ts/use-form` for a date. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before.
+
 #### `dateRange`
 
 ```typescript
 function dateRange(min: Date, max: Date, message?: string): Validator<Date>;
 ```
 
-Ensure a Date is within a range (inclusive).
+Ensure a Date is within a range (inclusive). An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each bound must be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and one made invalid fails every date.
 
 #### `pastDate`
 
@@ -1162,7 +1206,7 @@ Ensure a Date is within a range (inclusive).
 function pastDate(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is in the past.
+Ensure a Date is in the past. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 #### `futureDate`
 
@@ -1170,7 +1214,7 @@ Ensure a Date is in the past.
 function futureDate(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is in the future.
+Ensure a Date is in the future. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 #### `todayOrFuture`
 
@@ -1178,7 +1222,7 @@ Ensure a Date is in the future.
 function todayOrFuture(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is today or in the future (calendar date comparison).
+Ensure a Date is today or in the future (calendar date comparison). Today starts at local midnight, read at each run, so a validator built before midnight takes only the new day after it. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 ### Boolean Constraints
 
@@ -1248,7 +1292,7 @@ function enumValue<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Validate against a TypeScript enum. Supports excluding specific values.
+Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. Supports excluding specific values. The default message lists the values that pass, each once: an excluded value is left out, and so is a second member with the same value. With every value excluded, it is `No value is allowed`.
 
 #### `oneOf`
 
@@ -1596,7 +1640,7 @@ function toStandardSchema<O>(validator: Validator<unknown, O>): StandardSchemaV1
 function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>): StandardSchemaV1<unknown, O>;
 ```
 
-Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers.
+Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message` when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
 
 ```typescript
 const standardSchema = toStandardSchema(object({ name: required(string()), email: required(email()) }));

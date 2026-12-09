@@ -1,6 +1,8 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { VALUE, mark } from './parts';
+import { isDate, makeDate, timeOf } from './dates';
+import { enumMembers } from './enum-members';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
@@ -18,7 +20,7 @@ import type { Validator } from './core';
  * @returns A validator that parses and validates numbers
  */
 export function parseNumber(message: string = 'Must be a valid number'): Validator<unknown, number> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value === 'number') {
       return ok(value);
     }
@@ -36,7 +38,7 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
     }
 
     return err([{ path, message }]);
-  }, VALUE);
+  });
 }
 
 /**
@@ -53,7 +55,7 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
  * @returns A validator that parses and validates BigInt values
  */
 export function parseBigInt(message: string = 'Must be a valid BigInt'): Validator<unknown, bigint> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     // Already a BigInt
     if (typeof value === 'bigint') {
       return ok(value);
@@ -80,12 +82,14 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
     }
 
     return err([{ path, message }]);
-  }, VALUE);
+  });
 }
 
 /**
  * Create a validator that parses input into enum values.
- * Handles string/number to enum conversions with flexible matching.
+ * Handles string/number to enum conversions with flexible matching: a member's value, or its name, gives the member's
+ * value. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name
+ * as a string such as `'200'`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
@@ -101,11 +105,9 @@ export function parseEnum<T extends Record<string, string | number>>(
   enumObject: T,
   message: string = `Must be a valid enum value`,
 ): Validator<unknown, T[keyof T]> {
-  return mark((value, path = []) => {
-    // Get only the actual enum values (filter out reverse mappings for numeric enums)
-    const enumEntries = Object.entries(enumObject).filter(
-      ([key]) => Number.isNaN(Number(key)) || !Number.isInteger(Number(key)),
-    );
+  return markValue((value, path = []) => {
+    // The enum's members, without the reverse entries of a numeric enum
+    const enumEntries = enumMembers(enumObject);
     // eslint-disable-next-line unicorn/prefer-set-has
     const enumValues = enumEntries.map(([, val]) => val);
 
@@ -116,16 +118,17 @@ export function parseEnum<T extends Record<string, string | number>>(
 
     // For strings
     if (typeof value === 'string') {
-      // Try parsing as a number first for numeric enums
-      const parsed = Number(value);
-      if (!Number.isNaN(parsed) && enumValues.includes(parsed as T[keyof T])) {
-        return ok(parsed as T[keyof T]);
-      }
-
-      // Try exact key match
+      // Try exact key match, before the number the string reads as: a member named '01' is found by its name, though
+      // another member's value is 1
       const exactEntry = enumEntries.find(([key]) => key === value);
       if (exactEntry) {
         return ok(exactEntry[1] as T[keyof T]);
+      }
+
+      // Try parsing as a number for numeric enums
+      const parsed = Number(value);
+      if (!Number.isNaN(parsed) && enumValues.includes(parsed as T[keyof T])) {
+        return ok(parsed as T[keyof T]);
       }
 
       // Try case-insensitive key match
@@ -142,12 +145,14 @@ export function parseEnum<T extends Record<string, string | number>>(
         message,
       },
     ]);
-  }, VALUE);
+  });
 }
 
 /**
  * Create a validator that parses input into a Date object.
- * Accepts Date objects, date strings, and numeric timestamps.
+ * Accepts Date objects, date strings, and numeric timestamps. A `Date`, one from another realm included, passes as it
+ * is. A clock fake written as a plain function, which gives the same date whatever it is given, doesn't change the
+ * date a string or a timestamp gives.
  *
  * @example
  * const validate = parseDate();
@@ -159,25 +164,18 @@ export function parseEnum<T extends Record<string, string | number>>(
  * @returns A validator that parses and validates dates
  */
 export function parseDate(message: string = 'Must be a valid date'): Validator<unknown, Date> {
-  return mark((value, path = []) => {
-    if (value instanceof Date) {
+  return markValue((value, path = []) => {
+    if (isDate(value)) {
       return ok(value);
     }
 
-    let dateValue: Date;
-
-    if (typeof value === 'string' || typeof value === 'number') {
-      dateValue = new Date(value);
-    } else {
-      return err([{ path, message }]);
-    }
-
-    if (Number.isNaN(dateValue.getTime())) {
+    const dateValue = typeof value === 'string' || typeof value === 'number' ? makeDate(value) : undefined;
+    if (dateValue === undefined || Number.isNaN(timeOf(dateValue))) {
       return err([{ path, message }]);
     }
 
     return ok(dateValue);
-  }, VALUE);
+  });
 }
 
 /**
@@ -195,7 +193,7 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
  * @returns A validator that parses and validates booleans
  */
 export function parseBool(message: string = 'Must be a valid boolean value'): Validator<unknown, boolean> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value === 'boolean') {
       return ok(value);
     }
@@ -216,7 +214,7 @@ export function parseBool(message: string = 'Must be a valid boolean value'): Va
     }
 
     return err([{ path, message }]);
-  }, VALUE);
+  });
 }
 
 /**
@@ -298,7 +296,7 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
  * @returns A validator that parses and validates ISO date strings
  */
 export function parseISODate(message: string = 'Must be a valid ISO date string'): Validator<unknown, Date> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message }]);
     }
@@ -307,8 +305,8 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
       return err([{ path, message }]);
     }
 
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
+    const date = makeDate(value);
+    if (date === undefined || Number.isNaN(timeOf(date))) {
       return err([{ path, message }]);
     }
 
@@ -322,7 +320,7 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
     }
 
     return ok(date);
-  }, VALUE);
+  });
 }
 
 /**
@@ -337,7 +335,7 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
  * @returns A validator that parses and validates URLs
  */
 export function parseURL(message: string = 'Must be a valid URL'): Validator<unknown, URL> {
-  return mark((value, path = []) => {
+  return markValue((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message }]);
     }
@@ -347,5 +345,5 @@ export function parseURL(message: string = 'Must be a valid URL'): Validator<unk
     } catch {
       return err([{ path, message }]);
     }
-  }, VALUE);
+  });
 }

@@ -1033,6 +1033,34 @@ describe('deepEqual', () => {
     expect(deepEqual(new Date('2024-01-01'), new Date('2024-06-15'))).toBe(false);
   });
 
+  test('two Dates compare by time, from another realm, under a clock fake, or with a getTime of their own', () => {
+    const foreign = (iso: string): unknown => runInNewContext(`new Date(${JSON.stringify(iso)})`);
+    class Odd extends Date {
+      override getTime(): number {
+        throw new Error('boom');
+      }
+    }
+    const RealDate = Date;
+    const a = new Date('2024-01-01');
+    const sameTime = new Date('2024-01-01');
+    const later = new Date('2024-06-15');
+
+    expect(deepEqual({ when: foreign('2024-01-01') }, { when: foreign('2024-01-01') })).toBe(true);
+    expect(deepEqual({ when: foreign('2024-01-01') }, { when: a })).toBe(true);
+    expect(deepEqual({ when: foreign('2024-01-01') }, { when: foreign('2024-06-15') })).toBe(false);
+    expect(deepEqual({ when: new Odd(0) }, { when: new Date(0) })).toBe(true);
+    expect(deepEqual({ when: new Odd(0) }, { when: new Date(1) })).toBe(false);
+    globalThis.Date = function FakeDate() {
+      return new RealDate('2030-01-01T12:00:00.000Z');
+    } as never;
+    try {
+      expect(deepEqual({ when: a }, { when: sameTime })).toBe(true);
+      expect(deepEqual({ when: a }, { when: later })).toBe(false);
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  });
+
   test('RegExp comparison', () => {
     expect(deepEqual(/abc/gi, /abc/gi)).toBe(true);
     expect(deepEqual(/abc/, /def/)).toBe(false);

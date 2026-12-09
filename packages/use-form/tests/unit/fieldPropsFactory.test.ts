@@ -1,4 +1,5 @@
 import { describe, test, expect, mock } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import {
   createNativeFieldProps,
@@ -81,6 +82,46 @@ describe('fieldPropsFactory', () => {
       const props = createNativeFieldProps('birthDate', formValues, handleChange, handleBlur);
 
       expect(props.value).toBe('2024-03-15');
+    });
+
+    test('shows a Date from another realm, one with a getTime of its own, and one under a clock fake that replaces Date with a plain function, as its day', () => {
+      class Odd extends Date {
+        override getTime(): number {
+          throw new Error('boom');
+        }
+      }
+      class NoISOString extends Date {
+        override toISOString(): string {
+          throw new Error('boom');
+        }
+      }
+      const noop = mock(() => {});
+      const fromAnotherRealm: unknown = runInNewContext("new Date('2024-03-15T10:30:00.000Z')");
+      const real = new Date('2024-03-15T10:30:00.000Z');
+      const RealDate = Date;
+
+      expect(createNativeFieldProps('birthDate', { birthDate: fromAnotherRealm }, noop, noop).value).toBe('2024-03-15');
+      expect(
+        createNativeFieldProps('birthDate', { birthDate: new Odd('2024-03-15T10:30:00.000Z') }, noop, noop).value,
+      ).toBe('2024-03-15');
+      // Its day is read without its own code: a Date with no prototype, and one whose toISOString throws
+      const noPrototype: unknown = Object.setPrototypeOf(new Date('2024-03-15T10:30:00.000Z'), null);
+      expect(createNativeFieldProps('birthDate', { birthDate: noPrototype }, noop, noop).value).toBe('2024-03-15');
+      expect(
+        createNativeFieldProps('birthDate', { birthDate: new NoISOString('2024-03-15T10:30:00.000Z') }, noop, noop)
+          .value,
+      ).toBe('2024-03-15');
+      expect(
+        createNativeFieldProps('birthDate', { birthDate: runInNewContext("new Date('nope')") }, noop, noop).value,
+      ).toBe('');
+      globalThis.Date = function FakeDate() {
+        return new RealDate('2030-01-01T12:00:00.000Z');
+      } as never;
+      try {
+        expect(createNativeFieldProps('birthDate', { birthDate: real }, noop, noop).value).toBe('2024-03-15');
+      } finally {
+        globalThis.Date = RealDate;
+      }
     });
 
     test('converts invalid Date to empty string', () => {

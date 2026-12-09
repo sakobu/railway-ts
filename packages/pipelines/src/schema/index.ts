@@ -20,3 +20,4 @@ export * from './standard';
 export * from './decode';
 export { partsOf, withParts, type PartsBudget, type SchemaParts } from './parts';
 export { isObjectRecord, isPlainObject } from './plain';
+export { dayOf, isDate, timeOf } from './dates';

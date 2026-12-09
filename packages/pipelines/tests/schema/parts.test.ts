@@ -368,15 +368,35 @@ describe('partsOf', () => {
     },
   );
 
-  test('every validator that says value says one shared frozen object', () => {
+  test('every validator that checks one value says one shared frozen object, and literal() of a reference says nothing', () => {
     const value = S.partsOf(S.string());
+    const checksOne: ReadonlyArray<readonly [string, unknown]> = [
+      ['number', S.number()],
+      ['boolean', S.boolean()],
+      ['bigint', S.bigint()],
+      ['date', S.date()],
+      ['nullable', S.nullable()],
+      ['enumValue', S.enumValue({ A: 'a' })],
+      ['stringEnum', S.stringEnum(['a'])],
+      ['parseNumber', S.parseNumber()],
+      ['parseBigInt', S.parseBigInt()],
+      ['parseEnum', S.parseEnum({ A: 'a' })],
+      ['parseDate', S.parseDate()],
+      ['parseBool', S.parseBool()],
+      ['parseISODate', S.parseISODate()],
+      ['parseURL', S.parseURL()],
+      ['literal of a string', S.literal('a')],
+      ['literal of NaN', S.literal(Number.NaN)],
+      ['withParts of a value part', S.withParts(S.string(), { kind: 'value' })],
+    ];
 
     expect(value).toEqual({ kind: 'value' });
     expect(Object.isFrozen(value)).toBe(true);
-    expect(S.partsOf(S.number())).toBe(value);
-    expect(S.partsOf(S.literal('a'))).toBe(value);
-    expect(S.partsOf(S.stringEnum(['a']))).toBe(value);
-    expect(S.partsOf(S.withParts(S.string(), { kind: 'value' }))).toBe(value);
+    for (const [name, validator] of checksOne) {
+      expect([name, S.partsOf(validator) === value]).toEqual([name, true]);
+    }
+    expect(S.partsOf(S.literal({}))).toBeUndefined();
+    expect(S.partsOf(S.literal(() => 1))).toBeUndefined();
   });
 
   test('what is under the key but isn’t parts this copy knows says nothing', () => {

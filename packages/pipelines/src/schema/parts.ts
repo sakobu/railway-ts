@@ -55,7 +55,23 @@ export type SchemaParts =
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 
 /** What every validator that checks one value says: this one frozen object. */
-export const VALUE: Extract<SchemaParts, { kind: 'value' }> = Object.freeze({ kind: 'value' });
+export const VALUE: Extract<SchemaParts, { kind: 'value' }> = /* @__PURE__ */ Object.freeze({ kind: 'value' });
+
+/**
+ * Records on a validator that checks one value, as it is built, that it says {@link VALUE}. It reaches nothing else of
+ * this module, so a bundle that imports only such validators leaves out what reads parts. Other parts are recorded by
+ * {@link mark} and {@link markAsked}; a validator that says nothing, such as `literal()` of an object, isn't marked.
+ *
+ * The function is never written as the value of a `const`: a function written so takes the `const`'s name, and a
+ * validator has none.
+ *
+ * Not part of the package's API: {@link withParts} is.
+ *
+ * @param validator - The function the combinator just built
+ * @returns The same function
+ */
+export const markValue = <V extends object>(validator: V): V =>
+  Object.defineProperty(validator, PARTS, { value: VALUE });
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
@@ -423,27 +439,26 @@ const answerNow = (parts: unknown, keep: Keep, budget?: PartsBudget): SchemaPart
 let lastAnswer: SchemaParts | undefined;
 
 /**
- * Parts that hold no list or record, the parts {@link mark} records: what nothing can change after the combinator is
- * built. The kinds are named one by one, so a kind added to {@link SchemaParts} isn't one of them until it is added
- * here, and a combinator that says it with `mark` fails to compile until then.
+ * Parts that hold one validator and no list or record, the parts {@link mark} records: what nothing can change after
+ * the combinator is built. The kinds are named one by one, so a kind added to {@link SchemaParts} isn't one of them
+ * until it is added here, and a combinator that says it with `mark` fails to compile until then. {@link VALUE} is
+ * recorded by {@link markValue}.
  */
 type PartsWithNoList = Extract<
   SchemaParts,
-  { kind: 'value' | 'array' | 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' }
+  { kind: 'array' | 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' }
 >;
 
 /**
  * Records what a validator says about itself, on the validator, read as it is built: for a combinator of this package,
- * on the function it has just built, when its parts hold no list or record. That is a validator that checks one value,
- * which says {@link VALUE}, and one whose parts hold the one validator it runs: `required()`, `optional()`,
- * `emptyAsOptional()`, `array()` and `tupleOf()`. A combinator whose parts hold a list or a record reads them when
- * asked ({@link markAsked}). {@link partsOf} reads what `mark` records again at each ask, as it reads any parts it
+ * on the function it has just built, when its parts hold the one validator it runs and no list or record: `required()`,
+ * `optional()`, `emptyAsOptional()`, `array()` and `tupleOf()`. A validator that checks one value says {@link VALUE},
+ * recorded by {@link markValue}. A combinator whose parts hold a list or a record reads them when asked
+ * ({@link markAsked}). {@link partsOf} reads what `mark` records again at each ask, as it reads any parts it
  * finds under the key as a value.
  *
  * Given parts that can't be read, such as a wrapper of something that is no validator, which the types reject, the
- * validator says nothing. Given `undefined`, it records nothing: that is for a combinator that says something for some
- * of its arguments and nothing for others, as `literal()` says nothing for an object. One that never says anything
- * returns its function unmarked.
+ * validator says nothing. A combinator that never says anything returns its function unmarked.
  *
  * The function is written where it is passed, never assigned to a name first: a function assigned to a `const` takes
  * that name, and a validator has none.
@@ -451,13 +466,12 @@ type PartsWithNoList = Extract<
  * Not part of the package's API: {@link withParts} is.
  *
  * @param validator - The function the combinator just built
- * @param parts - What it says, or `undefined` when it says nothing
+ * @param parts - What it says
  * @returns The same function
  */
-export const mark = <V extends object>(validator: V, parts: PartsWithNoList | undefined): V => {
-  // VALUE is this copy's own answer, which reads back as itself. Other parts hold no list or record, so no copy is made
-  // to keep, wherever `keep` says
-  const answer = parts === VALUE ? VALUE : answerNow(parts, true);
+export const mark = <V extends object>(validator: V, parts: PartsWithNoList): V => {
+  // The parts hold no list or record, so no copy is made to keep, wherever `keep` says
+  const answer = answerNow(parts, true);
   return answer === undefined ? validator : Object.defineProperty(validator, PARTS, { value: answer });
 };
 

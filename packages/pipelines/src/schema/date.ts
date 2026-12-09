@@ -1,11 +1,15 @@
 import { err, ok } from '../result';
 
-import { VALUE, mark } from './parts';
+import { dayOfTime, isDate, nowTime, startOfLocalDay, timeOf } from './dates';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
 /**
  * Create a validator that ensures a value is a valid Date object.
+ *
+ * A `Date` from another realm is one, and its time is read without running the value's own code. Under a test double
+ * that replaces `Date`, what it makes is a date ({@link isDate}).
  *
  * @example
  * const validate = date();
@@ -16,13 +20,13 @@ import type { Validator } from './core';
  * @returns A validator that checks if value is a valid Date
  */
 export function date(message: string = 'Must be a Date object'): Validator<unknown, Date> {
-  return mark((value, path = []) => {
-    if (!(value instanceof Date)) {
+  return markValue((value, path = []) => {
+    if (!isDate(value)) {
       return err([{ path, message }]);
     }
 
     // Check for Invalid Date
-    if (Number.isNaN(value.getTime())) {
+    if (Number.isNaN(timeOf(value))) {
       return err([
         {
           path,
@@ -32,29 +36,50 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
     }
 
     return ok(value);
-  }, VALUE);
+  });
 }
+
+/** The time of `dateRange`'s bound `name`, or a `TypeError` when the bound is no valid date. */
+const boundTime = (bound: Date, name: 'min' | 'max'): number => {
+  const time = timeOf(bound);
+  if (Number.isNaN(time)) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
+  return time;
+};
 
 /**
  * Create a validator that ensures a Date is within a specified range.
+ *
+ * An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each bound must
+ * be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`, with a message
+ * given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and one made invalid
+ * fails every date.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
  * validate(new Date('2023-06-15')); // ok(Date)
  * validate(new Date('2024-01-01')); // err(...)
+ * validate(new Date('nope'));       // err(...)
  *
  * @param min - The minimum valid date (inclusive)
  * @param max - The maximum valid date (inclusive)
  * @param message - Custom error message
  * @returns A validator that checks if a date is between min and max
+ * @throws {TypeError} When `min` or `max` is no valid `Date`
  */
 export function dateRange(
   min: Date,
   max: Date,
-  message: string = `Must be between ${min.toISOString().split('T', 1)[0]} and ${max.toISOString().split('T', 1)[0]}`,
+  // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
+  message: string = `Must be between ${dayOfTime(boundTime(min, 'min'))} and ${dayOfTime(boundTime(max, 'max'))}`,
 ): Validator<Date> {
+  // A message given skips the default, so the bounds are checked here as well
+  boundTime(min, 'min');
+  boundTime(max, 'max');
+
   return (value, path = []) => {
-    if (value < min || value > max) {
+    const time = timeOf(value);
+    // Written so that NaN on any side fails
+    if (!(time >= timeOf(min) && time <= timeOf(max))) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -62,7 +87,9 @@ export function dateRange(
 }
 
 /**
- * Create a validator that ensures a Date is in the past.
+ * Create a validator that ensures a Date is in the past. An invalid date fails, and so does a value that is no `Date`,
+ * such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces `Date`
+ * sets it.
  *
  * @example
  * const validate = pastDate();
@@ -73,7 +100,7 @@ export function dateRange(
  */
 export function pastDate(message: string = 'Must be a date in the past'): Validator<Date> {
   return (value, path = []) => {
-    if (value >= new Date()) {
+    if (!(timeOf(value) < nowTime())) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -81,7 +108,9 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
 }
 
 /**
- * Create a validator that ensures a Date is in the future.
+ * Create a validator that ensures a Date is in the future. An invalid date fails, and so does a value that is no
+ * `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces
+ * `Date` sets it.
  *
  * @example
  * const validate = futureDate();
@@ -94,7 +123,7 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
  */
 export function futureDate(message: string = 'Must be a date in the future'): Validator<Date> {
   return (value, path = []) => {
-    if (value <= new Date()) {
+    if (!(timeOf(value) > nowTime())) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -103,7 +132,10 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
 
 /**
  * Create a validator that ensures a Date is today or in the future.
- * Uses calendar date comparison (ignoring time portions).
+ * Uses calendar date comparison (ignoring time portions): today starts at local midnight, read at each run, so a
+ * validator built before midnight takes only the new day after it. An invalid date fails, and so does a value that is
+ * no `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that
+ * replaces `Date` sets it.
  *
  * @example
  * const validate = todayOrFuture();
@@ -113,11 +145,9 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
  * @returns A validator that checks if a date is today or in the future
  */
 export function todayOrFuture(message: string = 'Must be today or a future date'): Validator<Date> {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
   return (value, path = []) => {
-    if (value < today) {
+    // Today starts at local midnight, set on a date made for it, so no date a clock fake returns is changed
+    if (!(timeOf(value) >= startOfLocalDay(nowTime()))) {
       return err([{ path, message }]);
     }
     return ok(value);

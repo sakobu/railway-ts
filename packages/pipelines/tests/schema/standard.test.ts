@@ -180,6 +180,74 @@ describe('Standard Schema', () => {
       });
     });
 
+    // What a validator throws, for each value whose message can't be made without a throw of its own
+    const unnamed = "Validator threw a value that can't be made a string";
+    const revoked = () => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      return proxy;
+    };
+    const cantBeNamed: ReadonlyArray<readonly [string, () => unknown]> = [
+      ['an object with no prototype', () => Object.create(null)],
+      [
+        'an object whose toString throws',
+        () => ({
+          toString() {
+            throw new Error('inner');
+          },
+        }),
+      ],
+      [
+        'an Error whose message throws as it is read',
+        () =>
+          Object.defineProperty(new Error('hidden'), 'message', {
+            get() {
+              throw new Error('inner');
+            },
+          }),
+      ],
+      ['a revoked Proxy', revoked],
+    ];
+
+    test('a sync validator that throws, or an async validator that rejects with a value whose message would throw, gives one issue with a fixed message', async () => {
+      for (const [label, make] of cantBeNamed) {
+        const sync = toStandardSchema(() => {
+          throw make();
+        });
+        const async = toStandardSchema(async () => {
+          throw make();
+        });
+
+        expect([label, sync['~standard'].validate('anything')]).toEqual([label, { issues: [{ message: unnamed }] }]);
+        expect([label, await async['~standard'].validate('anything')]).toEqual([
+          label,
+          { issues: [{ message: unnamed }] },
+        ]);
+      }
+    });
+
+    test("an Error whose message is no string gives the error as String gives it, sync and async, so the issue's message is always a string", async () => {
+      const withMessage = (message: unknown) => Object.assign(new Error('replaced'), { message });
+      const cases: ReadonlyArray<readonly [unknown, string]> = [
+        [{ code: 1 }, 'Error: [object Object]'],
+        [undefined, 'Error'],
+        [42, 'Error: 42'],
+        [Object.create(null), unnamed],
+      ];
+
+      for (const [message, said] of cases) {
+        const sync = toStandardSchema(() => {
+          throw withMessage(message);
+        });
+        const async = toStandardSchema(async () => {
+          throw withMessage(message);
+        });
+
+        expect([said, sync['~standard'].validate('anything')]).toEqual([said, { issues: [{ message: said }] }]);
+        expect([said, await async['~standard'].validate('anything')]).toEqual([said, { issues: [{ message: said }] }]);
+      }
+    });
+
     test('type inference: InferInput resolves to unknown', () => {
       const schema = toStandardSchema(string());
 

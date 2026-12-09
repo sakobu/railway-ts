@@ -1,12 +1,16 @@
 import { err, ok } from '../result';
 
-import { VALUE, mark } from './parts';
+import { enumValues } from './enum-members';
+import { markValue } from './parts';
 
 import type { Validator } from './core';
 
 /**
  * Create a validator for TypeScript enum values.
- * Works with both string and numeric enums.
+ * Works with both string and numeric enums. Of a numeric enum it takes the values only: a name, such as `'Low'` of
+ * `enum Level { Low }`, fails, as `parseEnum` reads the enum. Every member counts, whatever its name, such as `'01'`
+ * or `200`. The default message lists the values that pass, each once: an excluded value is left out. With every value
+ * excluded, it is `No value is allowed`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
@@ -29,11 +33,14 @@ export function enumValue<T extends Record<string, string | number>>(
   message?: string,
   excludedValues?: T[keyof T][],
 ): Validator<unknown, T[keyof T]> {
-  return mark((value, path = []) => {
-    const enumValues = Object.values(enumObject);
+  return markValue((value, path = []) => {
+    const values = enumValues(enumObject);
 
-    if (!enumValues.includes(value as T[keyof T])) {
-      const defaultMessage = `Value must be one of: ${enumValues.join(', ')}`;
+    if (!values.includes(value as T[keyof T])) {
+      // The values that pass, each once: two members can share a value, and an excluded value fails
+      const excluded: readonly (string | number)[] = excludedValues ?? [];
+      const passing = [...new Set(values)].filter((member) => !excluded.includes(member));
+      const defaultMessage = passing.length > 0 ? `Value must be one of: ${passing.join(', ')}` : 'No value is allowed';
       return err([{ path, message: message || defaultMessage }]);
     }
 
@@ -43,5 +50,5 @@ export function enumValue<T extends Record<string, string | number>>(
     }
 
     return ok(value as T[keyof T]);
-  }, VALUE);
+  });
 }
