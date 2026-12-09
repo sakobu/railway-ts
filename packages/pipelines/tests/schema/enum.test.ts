@@ -426,6 +426,10 @@ describe('enum validators', () => {
       A = 1,
       B = 1,
     }
+    enum Alias {
+      A = 1,
+      B = 'A',
+    }
     const Http = { 200: 'OK', 404: 'Not Found' } as const;
 
     test('a numeric member that is no integer has its name fail too, and the default message lists the values only', () => {
@@ -442,6 +446,11 @@ describe('enum validators', () => {
       expect(enumValue({ '': 'none', x: 'some' })('none')).toEqual(ok('none'));
       expect(enumValue(FiveByName)(5)).toEqual(ok(5));
       expect(enumValue(FiveByName)('01')).toEqual(err([{ path: [], message: 'Value must be one of: 5' }]));
+    });
+
+    test("a string member whose value is a numeric member's name is a member, and only the reverse entry is left out", () => {
+      expect(enumValue(Alias)(Alias.B)).toEqual(ok(Alias.B));
+      expect(enumValue(Alias)('B')).toEqual(err([{ path: [], message: 'Value must be one of: 1, A' }]));
     });
 
     test('two names for one value both fail, and the value passes', () => {
