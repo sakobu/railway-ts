@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { isErr, isOk, ok, err } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
@@ -6,24 +7,11 @@ import { chain } from '@/schema/utils';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
-// Helper function to mock Date for testing date validators
+// Sets the clock that `new Date()` and `Date.now()` read, and returns what puts it back
 const createDateMock = (mockDateString = '2023-06-15T12:00:00.000Z') => {
-  const originalDate = Date;
-  const mockDate = new Date(mockDateString);
-
-  // Override the Date constructor with our mock version
-  globalThis.Date = class extends Date {
-    constructor(...args: [string | number | Date] | []) {
-      super();
-      if (args.length === 0) {
-        return new originalDate(mockDate.getTime());
-      }
-      return new originalDate(...args);
-    }
-  } as any;
-
+  setSystemTime(new Date(mockDateString));
   return () => {
-    globalThis.Date = originalDate;
+    setSystemTime();
   };
 };
 
@@ -196,6 +184,55 @@ describe('date - validators', () => {
         expect(result.error[0]?.path || []).toEqual(path);
       }
     });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+
+      expect(dateRange(min, max)(new Date(Number.NaN), ['when'])).toEqual(
+        err([{ path: ['when'], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
+      expect(dateRange(min, max, 'In 2023')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'In 2023' }]));
+    });
+
+    test('a bound that is no valid date throws a TypeError as it is built, with a message given or not', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+      const invalid = new Date(Number.NaN);
+
+      expect(() => dateRange(invalid, max)).toThrow(new TypeError('dateRange() takes a valid Date as min'));
+      expect(() => dateRange(min, invalid)).toThrow(new TypeError('dateRange() takes a valid Date as max'));
+      expect(() => dateRange(invalid, max, 'In 2023')).toThrow(new TypeError('dateRange() takes a valid Date as min'));
+      expect(() => dateRange(min, invalid, 'In 2023')).toThrow(new TypeError('dateRange() takes a valid Date as max'));
+      expect(() => dateRange('2023-01-01' as never, max)).toThrow(
+        new TypeError('dateRange() takes a valid Date as min'),
+      );
+      expect(() => dateRange(min, Date.parse('2023-12-31') as never)).toThrow(
+        new TypeError('dateRange() takes a valid Date as max'),
+      );
+    });
+
+    test('a Date from another realm is a valid bound and a valid value', () => {
+      const min: Date = runInNewContext("new Date('2023-01-01')");
+      const max: Date = runInNewContext("new Date('2023-12-31')");
+      const validator = dateRange(min, max);
+
+      expect(isOk(validator(runInNewContext("new Date('2023-06-15')")))).toBe(true);
+      expect(isErr(validator(runInNewContext("new Date('2024-06-15')")))).toBe(true);
+      expect(isErr(validator(runInNewContext('new Date(Number.NaN)')))).toBe(true);
+    });
+
+    test('its bounds are read at each run: a bound changed after it was built is the range, and one made invalid fails every date', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+      const validator = dateRange(min, max, 'In range');
+      const june = new Date('2023-06-15');
+
+      expect(isOk(validator(june))).toBe(true);
+      min.setUTCFullYear(2023, 6, 1);
+      expect(validator(june)).toEqual(err([{ path: [], message: 'In range' }]));
+      min.setTime(Number.NaN);
+      expect(validator(new Date('2023-08-15'))).toEqual(err([{ path: [], message: 'In range' }]));
+    });
   });
 
   describe('pastDate()', () => {
@@ -266,6 +303,12 @@ describe('date - validators', () => {
       } finally {
         restoreDate();
       }
+    });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      expect(pastDate()(new Date(Number.NaN), ['born'])).toEqual(
+        err([{ path: ['born'], message: 'Must be a date in the past' }]),
+      );
+      expect(pastDate('Before now')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Before now' }]));
     });
   });
 
@@ -338,6 +381,12 @@ describe('date - validators', () => {
         restoreDate();
       }
     });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      expect(futureDate()(new Date(Number.NaN), ['due'])).toEqual(
+        err([{ path: ['due'], message: 'Must be a date in the future' }]),
+      );
+      expect(futureDate('After now')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'After now' }]));
+    });
   });
 
   describe('todayOrFuture()', () => {
@@ -408,6 +457,12 @@ describe('date - validators', () => {
       } finally {
         restoreDate();
       }
+    });
+    test('an invalid date fails, with its default message or the one it was given', () => {
+      expect(todayOrFuture()(new Date(Number.NaN), ['start'])).toEqual(
+        err([{ path: ['start'], message: 'Must be today or a future date' }]),
+      );
+      expect(todayOrFuture('Not past')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Not past' }]));
     });
   });
 });

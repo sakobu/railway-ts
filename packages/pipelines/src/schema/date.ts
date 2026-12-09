@@ -36,33 +36,61 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
 }
 
 /**
+ * The time of a `Date`, one from another realm included, or `NaN` for an invalid date and for anything that is no
+ * `Date`. It runs none of the value's own code.
+ */
+const timeOf = (value: unknown): number => {
+  try {
+    return Date.prototype.getTime.call(value);
+  } catch {
+    return Number.NaN;
+  }
+};
+
+/** The day of a time, as `dateRange`'s default message gives it: its ISO string up to the `T`, such as `2023-01-31`. */
+const dayOf = (time: number): string => {
+  const iso = new Date(time).toISOString();
+  return iso.slice(0, iso.indexOf('T'));
+};
+
+/**
  * Create a validator that ensures a Date is within a specified range.
+ *
+ * An invalid date fails. Each bound must be a valid `Date`: building it with one that isn't, such as
+ * `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a bound
+ * changed afterwards is the range then, and one made invalid fails every date.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
  * validate(new Date('2023-06-15')); // ok(Date)
  * validate(new Date('2024-01-01')); // err(...)
+ * validate(new Date('nope'));       // err(...)
  *
  * @param min - The minimum valid date (inclusive)
  * @param max - The maximum valid date (inclusive)
  * @param message - Custom error message
  * @returns A validator that checks if a date is between min and max
+ * @throws {TypeError} When `min` or `max` is no valid `Date`
  */
-export function dateRange(
-  min: Date,
-  max: Date,
-  message: string = `Must be between ${min.toISOString().split('T', 1)[0]} and ${max.toISOString().split('T', 1)[0]}`,
-): Validator<Date> {
+export function dateRange(min: Date, max: Date, message?: string): Validator<Date> {
+  const minTime = timeOf(min);
+  const maxTime = timeOf(max);
+  if (Number.isNaN(minTime)) throw new TypeError('dateRange() takes a valid Date as min');
+  if (Number.isNaN(maxTime)) throw new TypeError('dateRange() takes a valid Date as max');
+  const said = message ?? `Must be between ${dayOf(minTime)} and ${dayOf(maxTime)}`;
+
   return (value, path = []) => {
-    if (value < min || value > max) {
-      return err([{ path, message }]);
+    const time = timeOf(value);
+    // Written so that NaN on any side fails
+    if (!(time >= timeOf(min) && time <= timeOf(max))) {
+      return err([{ path, message: said }]);
     }
     return ok(value);
   };
 }
 
 /**
- * Create a validator that ensures a Date is in the past.
+ * Create a validator that ensures a Date is in the past. An invalid date fails.
  *
  * @example
  * const validate = pastDate();
@@ -73,7 +101,7 @@ export function dateRange(
  */
 export function pastDate(message: string = 'Must be a date in the past'): Validator<Date> {
   return (value, path = []) => {
-    if (value >= new Date()) {
+    if (!(timeOf(value) < Date.now())) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -81,7 +109,7 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
 }
 
 /**
- * Create a validator that ensures a Date is in the future.
+ * Create a validator that ensures a Date is in the future. An invalid date fails.
  *
  * @example
  * const validate = futureDate();
@@ -94,7 +122,7 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
  */
 export function futureDate(message: string = 'Must be a date in the future'): Validator<Date> {
   return (value, path = []) => {
-    if (value <= new Date()) {
+    if (!(timeOf(value) > Date.now())) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -103,7 +131,7 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
 
 /**
  * Create a validator that ensures a Date is today or in the future.
- * Uses calendar date comparison (ignoring time portions).
+ * Uses calendar date comparison (ignoring time portions). An invalid date fails.
  *
  * @example
  * const validate = todayOrFuture();
@@ -117,7 +145,7 @@ export function todayOrFuture(message: string = 'Must be today or a future date'
   today.setHours(0, 0, 0, 0);
 
   return (value, path = []) => {
-    if (value < today) {
+    if (!(timeOf(value) >= today.getTime())) {
       return err([{ path, message }]);
     }
     return ok(value);
