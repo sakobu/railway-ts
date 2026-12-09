@@ -1209,6 +1209,23 @@ describe('a field or a variant that is a getter is read each time the form asks 
     expect(knows(fields, 'nmae')).toBe('unknown');
   });
 
+  test('a variant getter that throws when the form asks: nothing is said of its discriminated union, though it runs a variant it can read, and nothing is thrown', () => {
+    const circle = S.object({ kind: S.literal('circle'), radius: S.number() });
+    const shape = S.discriminatedUnion('kind', {
+      circle,
+      get square(): typeof circle {
+        throw new Error('boom');
+      },
+    });
+    const fields = schemaFieldsOf(S.object({ shape }));
+
+    expect(shape({ kind: 'circle', radius: 1 }).ok).toBe(true);
+    expect(knows(fields, 'shape.radius')).toBe('unknown');
+    expect(knows(fields, 'shape.radiuss')).toBe('unknown');
+    // Nothing is said of what it holds, so a parent a write needs below it is made from the next key
+    expect(holds(fields, ['shape'])).toBeUndefined();
+  });
+
   test('a getter is read once each time the form asks of its object, whichever key the write goes through', () => {
     let reads = 0;
     const user = S.object({
