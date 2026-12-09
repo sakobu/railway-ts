@@ -1,6 +1,7 @@
 import { describe, expect, setSystemTime, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
+import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
 import { chain } from '@/schema/utils';
@@ -232,6 +233,15 @@ describe('date - validators', () => {
       expect(validator(june)).toEqual(err([{ path: [], message: 'In range' }]));
       min.setTime(Number.NaN);
       expect(validator(new Date('2023-08-15'))).toEqual(err([{ path: [], message: 'In range' }]));
+    });
+    test('takes two arguments by its length, as 0.9.0 did, so curry(dateRange) takes the two bounds and gives a validator', () => {
+      expect(dateRange.length).toBe(2);
+      const validator = curry(dateRange)(new Date('2023-01-01'))(new Date('2023-12-31'));
+
+      expect(validator(new Date('2023-06-15'))).toEqual(ok(new Date('2023-06-15')));
+      expect(validator(new Date('2024-01-01'))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
     });
   });
 

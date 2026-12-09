@@ -53,6 +53,19 @@ const dayOf = (time: number): string => {
   return iso.slice(0, iso.indexOf('T'));
 };
 
+/** The times of `dateRange`'s bounds, or a `TypeError` for the first that is no valid date. */
+const boundTimes = (min: Date, max: Date): [number, number] => {
+  const minTime = timeOf(min);
+  if (Number.isNaN(minTime)) throw new TypeError('dateRange() takes a valid Date as min');
+  const maxTime = timeOf(max);
+  if (Number.isNaN(maxTime)) throw new TypeError('dateRange() takes a valid Date as max');
+  return [minTime, maxTime];
+};
+
+/** `dateRange`'s default message, for the times `boundTimes` gives. */
+const rangeMessage = ([minTime, maxTime]: [number, number]): string =>
+  `Must be between ${dayOf(minTime)} and ${dayOf(maxTime)}`;
+
 /**
  * Create a validator that ensures a Date is within a specified range.
  *
@@ -72,18 +85,20 @@ const dayOf = (time: number): string => {
  * @returns A validator that checks if a date is between min and max
  * @throws {TypeError} When `min` or `max` is no valid `Date`
  */
-export function dateRange(min: Date, max: Date, message?: string): Validator<Date> {
-  const minTime = timeOf(min);
-  const maxTime = timeOf(max);
-  if (Number.isNaN(minTime)) throw new TypeError('dateRange() takes a valid Date as min');
-  if (Number.isNaN(maxTime)) throw new TypeError('dateRange() takes a valid Date as max');
-  const said = message ?? `Must be between ${dayOf(minTime)} and ${dayOf(maxTime)}`;
+export function dateRange(
+  min: Date,
+  max: Date,
+  // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
+  message: string = rangeMessage(boundTimes(min, max)),
+): Validator<Date> {
+  // A message given skips the default, so the bounds are checked here as well
+  boundTimes(min, max);
 
   return (value, path = []) => {
     const time = timeOf(value);
     // Written so that NaN on any side fails
     if (!(time >= timeOf(min) && time <= timeOf(max))) {
-      return err([{ path, message: said }]);
+      return err([{ path, message }]);
     }
     return ok(value);
   };
