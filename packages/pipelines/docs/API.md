@@ -868,7 +868,7 @@ Ensure the value is a boolean.
 function date(message?: string): Validator<unknown, Date>;
 ```
 
-Ensure the value is a valid Date object.
+Ensure the value is a valid Date object. A `Date` from another realm, such as an iframe or `node:vm`, is one. Its time is read without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none.
 
 #### `bigint`
 
@@ -920,7 +920,7 @@ Parse BigInt values, strings, and integer numbers into bigints.
 function parseDate(message?: string): Validator<unknown, Date>;
 ```
 
-Parse Date objects, date strings, and numeric timestamps into Date objects.
+Parse Date objects, date strings, and numeric timestamps into Date objects. A `Date`, one from another realm included, passes as it is.
 
 #### `parseISODate`
 
@@ -1147,6 +1147,8 @@ function finite(message?: string): Validator<number>;
 Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
+
+Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()`, `isoDate()` and `isoDateTime()`, does it through the realm's own `Date`, found when the schema module loads. Only now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, goes through `Date` as it is at each run. So a clock fake in a test that replaces `Date`, a subclass as Jest's, Vitest's and Sinon's are or a plain function that returns a date, installed before the import or after, sets now and changes nothing else.
 
 #### `dateRange`
 

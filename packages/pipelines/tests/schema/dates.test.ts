@@ -1,0 +1,132 @@
+import { describe, expect, test } from 'bun:test';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
+
+import { err, isOk } from '@/result';
+import { date } from '@/schema/date';
+import { RealmDate, isDate, realmDateOf, timeOf } from '@/schema/dates';
+import { parseDate, parseISODate } from '@/schema/parsers';
+import { isoDate, isoDateTime } from '@/schema/string';
+
+/** Runs `check` with `Date` replaced by a plain function that gives `given`, as a hand-written clock fake does. */
+const underPlainFake = (given: Date, check: () => void): void => {
+  const RealDate = Date;
+  globalThis.Date = function FakeDate() {
+    return given;
+  } as never;
+  try {
+    check();
+  } finally {
+    globalThis.Date = RealDate;
+  }
+};
+
+describe("the realm's own Date", () => {
+  test('is found through a date Date makes: a plain one, a subclass fake’s, or the real date a plain-function fake gives', () => {
+    class ClockDate extends Date {}
+    const frozen = new Date(0);
+    const anotherRealm = createContext();
+
+    expect(realmDateOf(() => new Date(0))).toBe(Date);
+    expect(realmDateOf(() => new ClockDate(0))).toBe(Date);
+    expect(realmDateOf(() => frozen)).toBe(Date);
+    expect(realmDateOf(() => runInContext('new Date(0)', anotherRealm))).toBe(runInContext('Date', anotherRealm));
+  });
+
+  test('is nothing when what is made is no date, or making it throws', () => {
+    const made: ReadonlyArray<readonly [string, unknown]> = [
+      ['undefined', undefined],
+      ['null', null],
+      ['a number', 0],
+      ['an object', {}],
+      ['an object with no prototype', Object.create(null)],
+      ['an object with a getTime of its own', { getTime: () => 0 }],
+      // A prototype that owns a getTime, whose constructor's prototype is another object
+      [
+        'an object whose prototype has a getTime and a constructor of another',
+        Object.create({ getTime: () => 0, constructor: Date }),
+      ],
+    ];
+
+    for (const [label, value] of made) {
+      expect([label, realmDateOf(() => value)]).toEqual([label, undefined]);
+    }
+    expect(
+      realmDateOf(() => {
+        throw new Error('no clock');
+      }),
+    ).toBeUndefined();
+  });
+
+  test('is this realm’s Date when no clock fake was installed as the module loaded', () => {
+    expect(RealmDate).toBe(Date);
+  });
+
+  test('tells a Date of any realm, valid or not, from anything else, and reads its time without running its code', () => {
+    class Odd extends Date {
+      override getTime(): number {
+        throw new Error('boom');
+      }
+    }
+
+    expect(isDate(new Date(0))).toBe(true);
+    expect(isDate(new Date(Number.NaN))).toBe(true);
+    expect(isDate(runInNewContext('new Date(0)'))).toBe(true);
+    expect(isDate(new Odd(0))).toBe(true);
+    expect(isDate(Object.create(Date.prototype))).toBe(false);
+    expect(isDate(0)).toBe(false);
+    expect(isDate({ getTime: () => 0 })).toBe(false);
+    expect(timeOf(new Odd(5))).toBe(5);
+    expect(timeOf(runInNewContext('new Date(7)'))).toBe(7);
+    expect(timeOf(new Date(Number.NaN))).toBeNaN();
+    expect(timeOf('1970-01-01')).toBeNaN();
+  });
+});
+
+describe('the validators that check or make a Date', () => {
+  test('date() takes a Date from another realm, and one whose getTime throws, as their time says', () => {
+    class Odd extends Date {
+      override getTime(): number {
+        throw new Error('boom');
+      }
+    }
+    const fromAnotherRealm: unknown = runInNewContext("new Date('2023-06-15T00:00:00.000Z')");
+    const odd = new Odd(0);
+    const taken = date()(fromAnotherRealm);
+    const oddTaken = date()(odd);
+
+    expect(isOk(taken) && taken.value === fromAnotherRealm).toBe(true);
+    expect(isOk(oddTaken) && oddTaken.value === odd).toBe(true);
+    expect(date()(runInNewContext('new Date(Number.NaN)'))).toEqual(err([{ path: [], message: 'Invalid Date' }]));
+    expect(date()(Object.create(Date.prototype))).toEqual(err([{ path: [], message: 'Must be a Date object' }]));
+  });
+
+  test('parseDate() takes a Date from another realm as it is, and fails what only inherits from Date.prototype', () => {
+    const fromAnotherRealm: unknown = runInNewContext("new Date('2023-06-15T00:00:00.000Z')");
+    const taken = parseDate()(fromAnotherRealm);
+
+    expect(isOk(taken) && taken.value === fromAnotherRealm).toBe(true);
+    expect(parseDate()(Object.create(Date.prototype))).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+  });
+
+  test('under a clock fake that replaces Date with a plain function, each still checks and makes real dates', () => {
+    const real = new Date('2023-06-15T00:00:00.000Z');
+    const frozen = new Date('2030-01-01T12:00:00.000Z');
+    const may15 = Date.parse('2021-05-15T00:00:00.000Z');
+
+    underPlainFake(frozen, () => {
+      const isReal = date()(real);
+      const parsed = parseDate()('2021-05-15T00:00:00.000Z');
+      const fromTime = parseDate()(may15);
+      const iso = parseISODate()('2021-05-15');
+
+      expect(isOk(isReal) && isReal.value === real).toBe(true);
+      expect(isOk(parsed) && timeOf(parsed.value)).toBe(may15);
+      expect(isOk(fromTime) && timeOf(fromTime.value)).toBe(may15);
+      expect(isOk(iso) && timeOf(iso.value)).toBe(may15);
+      expect(isOk(isoDate()('2021-05-15'))).toBe(true);
+      expect(isOk(isoDate()('2021-02-30'))).toBe(false);
+      expect(isOk(isoDateTime()('2021-05-15T10:00:00Z'))).toBe(true);
+      expect(isOk(isoDateTime()('2021-02-30T10:00:00Z'))).toBe(false);
+    });
+  });
+});

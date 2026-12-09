@@ -1,11 +1,15 @@
 import { err, ok } from '../result';
 
+import { RealmDate, isDate, timeOf } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
 
 /**
  * Create a validator that ensures a value is a valid Date object.
+ *
+ * A `Date` from another realm is one, and its time is read without running the value's own code. A clock fake that
+ * replaces `Date` doesn't change what is a date.
  *
  * @example
  * const validate = date();
@@ -17,12 +21,12 @@ import type { Validator } from './core';
  */
 export function date(message: string = 'Must be a Date object'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
-    if (!(value instanceof Date)) {
+    if (!isDate(value)) {
       return err([{ path, message }]);
     }
 
     // Check for Invalid Date
-    if (Number.isNaN(value.getTime())) {
+    if (Number.isNaN(timeOf(value))) {
       return err([
         {
           path,
@@ -35,27 +39,9 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
   });
 }
 
-/**
- * The `Date` this module was loaded with. The time of a value or a bound, a day and a midnight are read through it, so
- * a clock fake that replaces `Date` afterwards, a plain function as much as a subclass, changes only {@link now}.
- */
-const NativeDate = Date;
-
-/**
- * The time of a `Date`, one from another realm included, or `NaN` for an invalid date and for anything that is no
- * `Date`. It runs none of the value's own code.
- */
-const timeOf = (value: unknown): number => {
-  try {
-    return NativeDate.prototype.getTime.call(value);
-  } catch {
-    return Number.NaN;
-  }
-};
-
 /** The day of a time, as `dateRange`'s default message gives it: its ISO string up to the `T`, such as `2023-01-31`. */
 const dayOf = (time: number): string => {
-  const iso = new NativeDate(time).toISOString();
+  const iso = new RealmDate(time).toISOString();
   return iso.slice(0, iso.indexOf('T'));
 };
 
@@ -68,8 +54,8 @@ const boundTime = (bound: Date, name: 'min' | 'max'): number => {
 
 /**
  * Now, as a time, read through the `Date` constructor, so a clock fake that replaces `Date` sets `pastDate()`,
- * `futureDate()` and `todayOrFuture()` alike. It is the one read that goes through `Date` as it is then: the rest go
- * through {@link NativeDate}.
+ * `futureDate()` and `todayOrFuture()` alike. It is the one read that goes through `Date` as it is then: every other
+ * date is checked and made through {@link RealmDate}.
  */
 // eslint-disable-next-line unicorn/prefer-date-now -- read through the Date constructor, as the JSDoc says
 const now = (): number => new Date().getTime();
@@ -116,7 +102,8 @@ export function dateRange(
 
 /**
  * Create a validator that ensures a Date is in the past. An invalid date fails, and so does a value that is no `Date`,
- * such as a timestamp or a date string.
+ * such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces `Date`
+ * sets it.
  *
  * @example
  * const validate = pastDate();
@@ -136,7 +123,8 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
 
 /**
  * Create a validator that ensures a Date is in the future. An invalid date fails, and so does a value that is no
- * `Date`, such as a timestamp or a date string.
+ * `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces
+ * `Date` sets it.
  *
  * @example
  * const validate = futureDate();
@@ -160,7 +148,8 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
  * Create a validator that ensures a Date is today or in the future.
  * Uses calendar date comparison (ignoring time portions): today starts at local midnight, read at each run, so a
  * validator built before midnight takes only the new day after it. An invalid date fails, and so does a value that is
- * no `Date`, such as a timestamp or a date string.
+ * no `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that
+ * replaces `Date` sets it.
  *
  * @example
  * const validate = todayOrFuture();
@@ -172,7 +161,7 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
 export function todayOrFuture(message: string = 'Must be today or a future date'): Validator<Date> {
   return (value, path = []) => {
     // Today starts at local midnight, set on a date of this module's own, so no date a clock fake returns is changed
-    if (!(timeOf(value) >= new NativeDate(now()).setHours(0, 0, 0, 0))) {
+    if (!(timeOf(value) >= new RealmDate(now()).setHours(0, 0, 0, 0))) {
       return err([{ path, message }]);
     }
     return ok(value);
