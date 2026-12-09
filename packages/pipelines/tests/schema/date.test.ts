@@ -498,4 +498,38 @@ describe('date - validators', () => {
       globalThis.Date = RealDate;
     }
   });
+
+  test('a clock fake that replaces Date with a plain function sets now only: the four still read the time and the day of a real Date, and none changes the date the fake returns', () => {
+    const RealDate = Date;
+    const frozen = new RealDate('2030-01-01T12:00:00.000Z');
+    const frozenTime = frozen.getTime();
+    // A fake written as a plain function, or made with a mock function: `new Date()` gives `frozen`, and `Date.prototype`
+    // is the function's own, with no getTime
+    globalThis.Date = function FakeDate() {
+      return frozen;
+    } as never;
+    try {
+      const range = dateRange(new RealDate('2023-01-01'), new RealDate('2023-12-31'));
+
+      expect(range(new RealDate('2023-06-15'))).toEqual(ok(new RealDate('2023-06-15')));
+      expect(range(new RealDate('2024-01-01'))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
+      expect(pastDate()(new RealDate('2029-06-01T00:00:00.000Z'))).toEqual(
+        ok(new RealDate('2029-06-01T00:00:00.000Z')),
+      );
+      expect(futureDate()(new RealDate('2031-06-01T00:00:00.000Z'))).toEqual(
+        ok(new RealDate('2031-06-01T00:00:00.000Z')),
+      );
+      expect(todayOrFuture()(new RealDate('2031-06-01T00:00:00.000Z'))).toEqual(
+        ok(new RealDate('2031-06-01T00:00:00.000Z')),
+      );
+      expect(todayOrFuture()(new RealDate('2029-06-01T00:00:00.000Z'))).toEqual(
+        err([{ path: [], message: 'Must be today or a future date' }]),
+      );
+      expect(frozen.getTime()).toBe(frozenTime);
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  });
 });

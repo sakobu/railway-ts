@@ -36,12 +36,18 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
 }
 
 /**
+ * The `Date` this module was loaded with. The time of a value or a bound, a day and a midnight are read through it, so
+ * a clock fake that replaces `Date` afterwards, a plain function as much as a subclass, changes only {@link now}.
+ */
+const NativeDate = Date;
+
+/**
  * The time of a `Date`, one from another realm included, or `NaN` for an invalid date and for anything that is no
  * `Date`. It runs none of the value's own code.
  */
 const timeOf = (value: unknown): number => {
   try {
-    return Date.prototype.getTime.call(value);
+    return NativeDate.prototype.getTime.call(value);
   } catch {
     return Number.NaN;
   }
@@ -49,7 +55,7 @@ const timeOf = (value: unknown): number => {
 
 /** The day of a time, as `dateRange`'s default message gives it: its ISO string up to the `T`, such as `2023-01-31`. */
 const dayOf = (time: number): string => {
-  const iso = new Date(time).toISOString();
+  const iso = new NativeDate(time).toISOString();
   return iso.slice(0, iso.indexOf('T'));
 };
 
@@ -61,8 +67,9 @@ const boundTime = (bound: Date, name: 'min' | 'max'): number => {
 };
 
 /**
- * Now, as a time, read through the `Date` constructor as `todayOrFuture()` reads today, so a clock fake that replaces
- * `Date` sets `pastDate()`, `futureDate()` and `todayOrFuture()` alike.
+ * Now, as a time, read through the `Date` constructor, so a clock fake that replaces `Date` sets `pastDate()`,
+ * `futureDate()` and `todayOrFuture()` alike. It is the one read that goes through `Date` as it is then: the rest go
+ * through {@link NativeDate}.
  */
 // eslint-disable-next-line unicorn/prefer-date-now -- read through the Date constructor, as the JSDoc says
 const now = (): number => new Date().getTime();
@@ -160,8 +167,8 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
  */
 export function todayOrFuture(message: string = 'Must be today or a future date'): Validator<Date> {
   return (value, path = []) => {
-    // Today starts at local midnight
-    if (!(timeOf(value) >= new Date().setHours(0, 0, 0, 0))) {
+    // Today starts at local midnight, set on a date of this module's own, so no date a clock fake returns is changed
+    if (!(timeOf(value) >= new NativeDate(now()).setHours(0, 0, 0, 0))) {
       return err([{ path, message }]);
     }
     return ok(value);
