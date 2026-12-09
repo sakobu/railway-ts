@@ -125,9 +125,11 @@ const others = [
   'decodeResult',
   'formatErrors',
   'is',
+  'isDate',
   'isObjectRecord',
   'isPlainObject',
   'partsOf',
+  'timeOf',
   'toStandardSchema',
   'validate',
   'validateAndFormatResult',
@@ -258,6 +260,29 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
   await new Promise((resolve) => setTimeout(resolve, 0));
   collect();
   assert.equal(directly.deref(), undefined, 'parts under the key as a value hold what a key read directly built');
+}
+
+// The date test and the time read, under Node: a Date from another realm, and one under a clock fake that replaces
+// Date with a plain function
+{
+  const fromAnotherRealm = runInNewContext('new Date(86400000)');
+  assert.equal(schema.isDate(fromAnotherRealm), true);
+  assert.equal(schema.timeOf(fromAnotherRealm), 86_400_000);
+  assert.equal(schema.isDate(Object.create(Date.prototype)), false);
+  assert.ok(Number.isNaN(schema.timeOf(86_400_000)));
+  const RealDate = Date;
+  const real = new RealDate(86_400_000);
+  globalThis.Date = function FakeDate() {
+    return new RealDate(0);
+  };
+  try {
+    assert.equal(schema.isDate(real), true);
+    assert.equal(schema.timeOf(real), 86_400_000);
+    assert.equal(schema.date()(real).ok, true);
+    assert.equal(schema.timeOf(schema.parseISODate()('1970-01-02').value), 86_400_000);
+  } finally {
+    globalThis.Date = RealDate;
+  }
 }
 
 console.log('package runtime checks passed');
