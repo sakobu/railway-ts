@@ -87,7 +87,8 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
 /**
  * Create a validator that parses input into enum values.
  * Handles string/number to enum conversions with flexible matching: a member's value, or its name, gives the member's
- * value. Every member counts, whatever its name: a member named `'01'` or `200` is found by its name or its value.
+ * value. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name
+ * as a string such as `'200'`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
