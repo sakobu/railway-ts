@@ -9,8 +9,8 @@ import { chain } from '@/schema/utils';
 import type { ValidationError, Validator } from '@/schema/core';
 
 // Sets the clock that `new Date()` and `Date.now()` read, and returns what puts it back
-const createDateMock = (mockDateString = '2023-06-15T12:00:00.000Z') => {
-  setSystemTime(new Date(mockDateString));
+const createDateMock = (mockDate: string | Date = '2023-06-15T12:00:00.000Z') => {
+  setSystemTime(new Date(mockDate));
   return () => {
     setSystemTime();
   };
@@ -401,11 +401,11 @@ describe('date - validators', () => {
 
   describe('todayOrFuture()', () => {
     test('should validate today or future dates', () => {
-      const restoreDate = createDateMock();
+      const restoreDate = createDateMock(new Date(2023, 5, 15, 12));
 
       try {
         const validator = todayOrFuture();
-        const today = new Date('2023-06-15T00:00:00.000Z');
+        const today = new Date(2023, 5, 15);
 
         // Valid cases - today or future
         const todayResult = validator(today);
@@ -414,7 +414,7 @@ describe('date - validators', () => {
           expect(todayResult.value).toEqual(today);
         }
 
-        const tomorrow = new Date('2023-06-16');
+        const tomorrow = new Date(2023, 5, 16);
         const tomorrowResult = validator(tomorrow);
         expect(isOk(tomorrowResult)).toBe(true);
         if (isOk(tomorrowResult)) {
@@ -422,7 +422,7 @@ describe('date - validators', () => {
         }
 
         // Invalid case - past date
-        const yesterday = new Date('2023-06-14');
+        const yesterday = new Date(2023, 5, 14);
         const yesterdayResult = validator(yesterday);
         expect(isErr(yesterdayResult)).toBe(true);
         if (isErr(yesterdayResult)) {
@@ -434,13 +434,13 @@ describe('date - validators', () => {
     });
 
     test('should allow custom error message', () => {
-      const restoreDate = createDateMock();
+      const restoreDate = createDateMock(new Date(2023, 5, 15, 12));
 
       try {
         const customMessage = "Please enter today's date or a future date";
         const validator = todayOrFuture(customMessage);
 
-        const pastDate = new Date('2023-06-14');
+        const pastDate = new Date(2023, 5, 14);
         const result = validator(pastDate);
         expect(isErr(result)).toBe(true);
         if (isErr(result)) {
@@ -452,13 +452,13 @@ describe('date - validators', () => {
     });
 
     test('should include path in error', () => {
-      const restoreDate = createDateMock();
+      const restoreDate = createDateMock(new Date(2023, 5, 15, 12));
 
       try {
         const validator = todayOrFuture();
         const path = ['event', 'date'];
 
-        const pastDate = new Date('2023-06-14');
+        const pastDate = new Date(2023, 5, 14);
         const result = validator(pastDate, path);
         expect(isErr(result)).toBe(true);
         if (isErr(result)) {
@@ -473,6 +473,21 @@ describe('date - validators', () => {
         err([{ path: ['start'], message: 'Must be today or a future date' }]),
       );
       expect(todayOrFuture('Not past')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Not past' }]));
+    });
+    test('today starts at local midnight, not at midnight UTC', () => {
+      const zone = process.env.TZ;
+      process.env.TZ = 'Asia/Tokyo';
+      setSystemTime(new Date('2026-01-10T23:00:00.000Z')); // 08:00 on 11 January in Tokyo
+      try {
+        expect(todayOrFuture()(new Date('2026-01-10T14:59:59.999Z'))).toEqual(
+          err([{ path: [], message: 'Must be today or a future date' }]),
+        );
+        expect(isOk(todayOrFuture()(new Date('2026-01-10T15:00:00.000Z')))).toBe(true);
+      } finally {
+        setSystemTime();
+        if (zone === undefined) delete process.env.TZ;
+        else process.env.TZ = zone;
+      }
     });
     test('reads today at each run, not as it is built', () => {
       setSystemTime(new Date(2026, 0, 10, 23, 0));
