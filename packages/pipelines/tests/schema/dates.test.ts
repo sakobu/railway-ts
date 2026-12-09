@@ -197,23 +197,28 @@ describe('the constructor of the dates a Date makes', () => {
     }
   });
 
-  test('reads every time with Date.prototype.valueOf as it is at each check: a mock reads every date while it is set, and none once removed', () => {
+  test('reads every time with the valueOf taken as the module loaded, so a mock set on Date.prototype.valueOf afterwards changes nothing, under a subclass double too', () => {
     const { valueOf } = Date.prototype;
     const real = new Date('2023-06-15T00:00:00.000Z');
+    const aYearAhead = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
     const frozen = Date.UTC(2100, 0, 1);
+    class ClockDate extends RealDate {}
     Date.prototype.valueOf = () => frozen;
     try {
-      expect(timeOf(real)).toBe(frozen);
-      // The mock gives a time for any object, so any object reads as a date while it is set
-      expect(isDate({})).toBe(true);
-      // Now reads 2100 too, so the date is no longer past
-      expect(isOk(pastDate()(real))).toBe(false);
+      expect(isDate({})).toBe(false);
+      expect(timeOf(real)).toBe(1_686_787_200_000);
+      expect(date()({})).toEqual(err([{ path: [], message: 'Must be a Date object' }]));
+      expect(isOk(futureDate()(aYearAhead))).toBe(true);
+      expect(isOk(pastDate()(aYearAhead))).toBe(false);
+      expect(parseDate()('nope')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+      // A subclass installed after the mock leads to the realm's Date, read with the valueOf taken as the module loaded
+      underDate(ClockDate, () => {
+        expect(timeOf(real)).toBe(1_686_787_200_000);
+        expect(isDate({})).toBe(false);
+      });
     } finally {
       Date.prototype.valueOf = valueOf;
     }
-    expect(timeOf(real)).toBe(1_686_787_200_000);
-    expect(isDate({})).toBe(false);
-    expect(isOk(pastDate()(real))).toBe(true);
   });
 
   test('tells a primitive from a Date without reading it', () => {
@@ -261,7 +266,7 @@ describe('the Date in effect', () => {
     expect(isOk(pastDate()(before))).toBe(true);
   });
 
-  test('a double that makes no date, or is no constructor, leaves nothing a date and makes none, without a throw, until it is removed', () => {
+  test('a double that makes no date, or is no constructor, leaves now unknown: a real date stays one, the parsers make real dates, and every check against now fails without a throw', () => {
     const real = new Date('2999-01-01T00:00:00.000Z');
     const doubles: ReadonlyArray<readonly [string, unknown]> = [
       [
@@ -275,33 +280,51 @@ describe('the Date in effect', () => {
 
     for (const [label, double] of doubles) {
       underDate(double, () => {
-        expect([label, isDate(real), timeOf(real), nowTime(), makeDate(0)]).toEqual([
+        expect([label, isDate(real), timeOf(real), nowTime(), timeOf(makeDate(0))]).toEqual([
+          label,
+          true,
+          real.getTime(),
+          Number.NaN,
+          0,
+        ]);
+        expect([label, isOk(parseDate()('2021-05-15')), isOk(isoDate()('2021-05-15'))]).toEqual([label, true, true]);
+        expect([label, isOk(pastDate()(real)), isOk(futureDate()(real)), isOk(todayOrFuture()(real))]).toEqual([
           label,
           false,
-          Number.NaN,
-          Number.NaN,
-          undefined,
+          false,
+          false,
         ]);
-        expect([label, parseDate()('2021-05-15')]).toEqual([
-          label,
-          err([{ path: [], message: 'Must be a valid date' }]),
-        ]);
-        expect([label, parseISODate()('2021-05-15')]).toEqual([
-          label,
-          err([{ path: [], message: 'Must be a valid ISO date string' }]),
-        ]);
-        expect([label, isoDate()('2021-05-15')]).toEqual([
-          label,
-          err([{ path: [], message: 'Invalid ISO date format' }]),
-        ]);
-        expect([label, isoDateTime()('2021-05-15T10:00:00Z')]).toEqual([
-          label,
-          err([{ path: [], message: 'Invalid ISO datetime format' }]),
-        ]);
-        expect([label, isOk(todayOrFuture()(real))]).toEqual([label, false]);
       });
-      expect([label, isDate(real), isOk(parseDate()('2021-05-15'))]).toEqual([label, true, true]);
+      expect([label, isOk(futureDate()(real))]).toEqual([label, true]);
     }
+  });
+
+  test('a spy that replaces Date is not called by a check that reads no now: a one-shot implementation is left to the code under test, and one given late counts at once', () => {
+    const fixed = new RealDate('2030-01-01T12:00:00.000Z');
+    const real = new RealDate('2021-05-15T00:00:00.000Z');
+    const once: (() => Date)[] = [];
+    let always: (() => Date) | undefined;
+    let calls = 0;
+    // As jest.spyOn(globalThis, 'Date') makes one: it calls through, without new, until it is given an implementation
+    function DateSpy(): unknown {
+      calls += 1;
+      const next = once.shift() ?? always;
+      return next === undefined ? RealDate() : next();
+    }
+
+    underDate(DateSpy, () => {
+      once.push(() => fixed);
+      expect(isOk(date()(real))).toBe(true);
+      expect(isDate(real)).toBe(true);
+      expect(isOk(parseDate()('2021-05-15'))).toBe(true);
+      expect(calls).toBe(0);
+      // The code under test gets its one-shot date
+      expect(new Date()).toBe(fixed);
+      always = () => fixed;
+      expect(nowTime()).toBe(fixed.getTime());
+      expect(isOk(pastDate()(real))).toBe(true);
+      expect(isOk(parseDate()('2021-05-15'))).toBe(true);
+    });
   });
 
   test('a double whose dates set no hours leaves todayOrFuture() failing every date, without a throw', () => {
