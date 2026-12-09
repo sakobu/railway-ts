@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isErr, isOk } from '@/result';
+import { err, isErr, isOk } from '@/result';
 import { enumValue } from '@/schema/enum';
 
 describe('enum validators', () => {
@@ -159,6 +159,25 @@ describe('enum validators', () => {
         }
       }
     });
+    test("a numeric enum's names fail, and its default message lists its values only", () => {
+      const validator = enumValue(NumericPriority);
+
+      for (const name of ['Low', 'Medium', 'High', 'Critical']) {
+        expect(validator(name, ['priority'])).toEqual(
+          err([{ path: ['priority'], message: 'Value must be one of: 0, 1, 2, 3' }]),
+        );
+      }
+    });
+
+    test('a name fails as no value, whatever excludedValues holds', () => {
+      const validator = enumValue(NumericPriority, undefined, [NumericPriority.Low]);
+
+      expect(validator('Low')).toEqual(err([{ path: [], message: 'Value must be one of: 0, 1, 2, 3' }]));
+      expect(validator('Medium')).toEqual(err([{ path: [], message: 'Value must be one of: 0, 1, 2, 3' }]));
+      expect(validator(NumericPriority.Low)).toEqual(
+        err([{ path: [], message: 'Selected value is excluded from valid enum values' }]),
+      );
+    });
   });
 
   describe('enumValue() with mixed enums', () => {
@@ -193,6 +212,14 @@ describe('enum validators', () => {
         const result = validator(input);
         expect(isErr(result)).toBe(true);
       }
+    });
+    test("a mixed enum's numeric members' names fail, and its default message lists its values only", () => {
+      expect(enumValue(MixedEnum)('First')).toEqual(
+        err([{ path: [], message: 'Value must be one of: 0, SECOND, 2, FOURTH' }]),
+      );
+      expect(enumValue(MixedEnum)('Third')).toEqual(
+        err([{ path: [], message: 'Value must be one of: 0, SECOND, 2, FOURTH' }]),
+      );
     });
   });
 

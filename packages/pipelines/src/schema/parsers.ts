@@ -1,5 +1,6 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
+import { enumMembers } from './enum-members';
 import { VALUE, mark } from './parts';
 
 import type { Validator } from './core';
@@ -102,10 +103,8 @@ export function parseEnum<T extends Record<string, string | number>>(
   message: string = `Must be a valid enum value`,
 ): Validator<unknown, T[keyof T]> {
   return mark((value, path = []) => {
-    // Get only the actual enum values (filter out reverse mappings for numeric enums)
-    const enumEntries = Object.entries(enumObject).filter(
-      ([key]) => Number.isNaN(Number(key)) || !Number.isInteger(Number(key)),
-    );
+    // The enum's members, without the reverse entries of a numeric enum
+    const enumEntries = enumMembers(enumObject);
     // eslint-disable-next-line unicorn/prefer-set-has
     const enumValues = enumEntries.map(([, val]) => val);
 
