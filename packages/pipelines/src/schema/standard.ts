@@ -51,13 +51,18 @@ function mapErrors(errors: ValidationError[]): StandardSchemaV1.Issue[] {
 }
 
 /**
- * The message of the issue for what a validator threw or rejected with: an `Error`'s `message`, or the value as
- * `String` gives it. It never throws: when making it throws, as for an object with no prototype, a revoked `Proxy` or
- * a `message` getter that throws, it is a fixed message.
+ * The message of the issue for what a validator threw or rejected with: an `Error`'s `message` when that is a string,
+ * or else the value as `String` gives it. It never throws: when making it throws, as for an object with no prototype, a
+ * revoked `Proxy` or a `message` getter that throws, it is a fixed message.
  */
 const thrownMessage = (error: unknown): string => {
   try {
-    return error instanceof Error ? error.message : String(error);
+    if (error instanceof Error) {
+      // Read once, and as what it may be at run time: code can set an Error's message to anything
+      const message: unknown = error.message;
+      if (typeof message === 'string') return message;
+    }
+    return String(error);
   } catch {
     return "Validator threw a value that can't be made a string";
   }
@@ -67,8 +72,9 @@ const thrownMessage = (error: unknown): string => {
  * Wrap a validator as a Standard Schema v1 object.
  *
  * Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a
- * rejection of the validator becomes one issue, whose message is the `Error`'s `message`, or the value as `String`
- * gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
+ * rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message` when that is a
+ * string, or else the value as `String` gives it, or, when making that throws,
+ * `Validator threw a value that can't be made a string`.
  *
  * The returned object satisfies the `StandardSchemaV1` interface, making
  * it compatible with tRPC, TanStack Form/Router, React Hook Form, Hono,

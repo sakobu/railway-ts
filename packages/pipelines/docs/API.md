@@ -1596,7 +1596,7 @@ function toStandardSchema<O>(validator: Validator<unknown, O>): StandardSchemaV1
 function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>): StandardSchemaV1<unknown, O>;
 ```
 
-Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is the `Error`'s `message`, or the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
+Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message` when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
 
 ```typescript
 const standardSchema = toStandardSchema(object({ name: required(string()), email: required(email()) }));
