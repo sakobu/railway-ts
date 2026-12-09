@@ -60,8 +60,15 @@ for (const name of ['getTime', 'valueOf', 'setHours', 'toISOString', 'getUTCMont
 const real = new RealDate(86_400_000);
 
 // Installed before the module loads, a double that makes no date leaves nothing a date while it is in effect, and the
-// module still loads: a fake that makes no date, and a fake written as an arrow function, which has no prototype
+// module still loads: a fake that makes no date, a fake written as an arrow function, which has no prototype, and no
+// Date at all, where naming Date throws
 const noDates = [
+  [
+    'no-date-global',
+    () => {
+      Reflect.deleteProperty(globalThis, 'Date');
+    },
+  ],
   [
     'no-date-made',
     () => {

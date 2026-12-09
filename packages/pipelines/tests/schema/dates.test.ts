@@ -327,6 +327,29 @@ describe('the Date in effect', () => {
     });
   });
 
+  test('with no Date in the realm, where naming Date throws, the dates found as the module loaded read, now is unknown, and nothing throws', () => {
+    const real = new RealDate('2021-05-15T00:00:00.000Z');
+    let results: unknown[] = [];
+    Reflect.deleteProperty(globalThis, 'Date');
+    try {
+      results = [
+        isDate(real),
+        timeOf(real),
+        isOk(date()(real)),
+        isOk(parseDate()('2021-05-15')),
+        isOk(pastDate()(real)),
+        isOk(futureDate()(real)),
+        isOk(todayOrFuture()(real)),
+        nowTime(),
+      ];
+    } finally {
+      globalThis.Date = RealDate;
+    }
+
+    expect(results).toEqual([true, real.getTime(), true, true, false, false, false, Number.NaN]);
+    expect(isOk(pastDate()(real))).toBe(true);
+  });
+
   test('a double whose dates set no hours leaves todayOrFuture() failing every date, without a throw', () => {
     /** A replacement whose dates hold a time and have no setHours */
     class TimeOnly {

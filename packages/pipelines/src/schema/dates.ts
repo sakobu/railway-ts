@@ -94,13 +94,26 @@ const datesOf = (inEffect: unknown, Make: DateConstructor | undefined): Dates =>
 });
 
 /**
+ * The global `Date` as it is now, or `undefined` in a realm that has none, where naming `Date` throws a
+ * `ReferenceError`.
+ */
+const globalDate = (): unknown => (typeof Date === 'undefined' ? undefined : Date);
+
+/**
  * The {@link Dates} of the `Date` in effect as this module loads: found through its prototype, or, when that holds
  * none, as under a clock fake written as a plain function and installed before, through the date it makes, the one
  * call this module makes to learn what a `Date` is. Its `valueOf` is taken now, so a mock of `Date.prototype.valueOf`
- * set after this module loads changes nothing; one set before is the `valueOf` taken.
+ * set after this module loads changes nothing; one set before is the `valueOf` taken. In a realm with no `Date`, the
+ * module still loads, and nothing is a date.
  */
-const atLoad = (): Dates =>
-  datesOf(Date, throughPrototype(Date) ?? dateConstructorOf(() => Reflect.construct(Date, [0])));
+const atLoad = (): Dates => {
+  const inEffect = globalDate();
+  return datesOf(
+    inEffect,
+    throughPrototype(inEffect) ??
+      dateConstructorOf(() => (typeof inEffect === 'function' ? Reflect.construct(inEffect, [0]) : undefined)),
+  );
+};
 
 /** The {@link Dates} of the `Date` in effect as this module loaded. */
 const loaded: Dates = /* @__PURE__ */ atLoad();
@@ -114,18 +127,19 @@ let lastSeen: Dates = loaded;
  * gives it, a `Date` of any realm is one, read with the `valueOf` taken as this module loaded, which runs none of a
  * value's own code. A test double that replaces `Date` with a subclass, as Jest's, Vitest's and Sinon's clock fakes
  * are, leads to the same `Date`, and one whose prototype holds no date, a plain function or a spy, to the dates found
- * as this module loaded: whatever it does when called, no check calls it, so a one-shot implementation is left to the
- * code under test. A replacement that wraps a date of its own, such as timezone-mock's, makes what is a date while it
- * is in effect, read with the `valueOf` its prototype held when it was first seen. Installed before this module loads
- * or after, a double stops counting once it is removed.
+ * as this module loaded: whatever it does when called, no check calls it but one against now ({@link nowTime}), so a
+ * one-shot implementation is left to the code under test until then. A replacement that wraps a date of its own, such
+ * as timezone-mock's, makes what is a date while it is in effect, read with the `valueOf` its prototype held when it
+ * came into effect. Installed before this module loads or after, a double stops counting once it is removed.
  *
  * Not part of the package's API.
  */
 const datesInEffect = (): Dates => {
-  if (lastSeen.inEffect === Date) return lastSeen;
-  const Make = throughPrototype(Date);
+  const inEffect = globalDate();
+  if (lastSeen.inEffect === inEffect) return lastSeen;
+  const Make = throughPrototype(inEffect);
   // A Date with no date on its prototype, or the realm's own back again, reads with what was found as the module loaded
-  lastSeen = Make === undefined || Make === loaded.Make ? { ...loaded, inEffect: Date } : datesOf(Date, Make);
+  lastSeen = Make === undefined || Make === loaded.Make ? { ...loaded, inEffect } : datesOf(inEffect, Make);
   return lastSeen;
 };
 
