@@ -82,7 +82,9 @@ type Depth = {
   /**
    * The validators met there and what each holds. A validator met again at a depth isn't walked again: the walk takes
    * what it held when it was walked. So one reached there through several unions or wrappers is walked once, not once
-   * for each way to it, and the walk is linear in the schema's size.
+   * for each way to it, and the walk is linear in the schema's size. One met again while it is still open, as in a
+   * schema that names itself without taking a key, holds nothing yet, so a validator closed then keeps what it knew,
+   * without what the open one comes to hold.
    */
   readonly met: Map<unknown, Holds>;
   /**
@@ -145,10 +147,10 @@ type Open = {
 
 /**
  * Meets a validator at `depth`, which `met` holds the validators met at, and returns what it holds so far. One that
- * leads to others without taking a key, a wrapper, a chain, a union or a discriminated union, is opened, to take the key
- * below them in turn, and holds nothing yet but what it holds whatever they hold. It is marked as met before they are
- * taken, so one met again among them isn't walked again. The key is taken below any other at once, and what it leads
- * to is reached at the next depth ({@link stepFrom}): nothing else is met at the depth meanwhile.
+ * leads to others without taking a key, a wrapper, a chain, a union or a discriminated union, is opened, to take the
+ * key below them in turn, and holds nothing yet but what it holds whatever they hold. It is marked as met before they
+ * are taken, so one met again among them isn't walked again. The key is taken below any other at once, and what it
+ * leads to is reached at the next depth ({@link stepFrom}): nothing else is met at the depth meanwhile.
  */
 const meet = (
   validator: unknown,
