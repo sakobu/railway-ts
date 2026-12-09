@@ -29,22 +29,13 @@ export type SchemaFields = {
 };
 
 /**
- * The parts that say what a value is made of, not the five kinds that lead to another validator: four wrap one, and a
- * chain is read by its first step.
- */
-type Shape = Exclude<SchemaParts, { kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper' | 'chain' }>;
-
-/** A shape the walk takes the key below at once: any but a union and a discriminated union, whose members it takes. */
-type Leaf = Exclude<Shape, { kind: 'union' | 'discriminatedUnion' }>;
-
-/**
- * The most a walk reads for a path, far above any schema a person writes: one for each validator it asks, one for
- * each index of a list an ask reads, and one for each key of a record an ask reads, every key `Object.keys` gives
- * ({@link PartsBudget}). The validators it asks at a key are each one the key is taken below, and each one reached from
- * it without taking a key, from a wrapper to what it wraps, from a chain to its first step, from a union to a member and
- * from a discriminated union to a variant. A union of 900 objects of 99 fields is read whole at a key when the rest of
- * the path reads little. A validator built by another copy of the package reads its own list or record by that copy's
- * code, which the count doesn't reach.
+ * The most a walk reads for a path, far above any schema a person writes: one for each validator it asks, one for each
+ * index of a list an ask reads, and one for each key of a record an ask reads, every key `Object.keys` gives
+ * ({@link PartsBudget}). It asks each validator once at a key: each one the key is taken below, and each one reached
+ * from it without taking a key, from a wrapper to what it wraps, from a chain to its first step, from a union to a
+ * member and from a discriminated union to a variant ({@link stepFrom}). A union of 900 objects of 99 fields is read
+ * whole at a key when the rest of the path reads little. A validator built by another copy of the package reads its
+ * own list or record by that copy's code, which the count doesn't reach.
  */
 const MOST_READS = 100_000;
 
@@ -90,8 +81,8 @@ type Walk = {
 type Depth = {
   /**
    * The validators met there and what each holds. A validator met again at a depth isn't walked again: the walk takes
-   * what it held when it was walked. So nested unions whose members are one validator are walked once each, not twice
-   * per union, and the walk is linear in the schema's size.
+   * what it held when it was walked. So one reached there through several unions or wrappers is walked once, not once
+   * for each way to it, and the walk is linear in the schema's size.
    */
   readonly met: Map<unknown, Holds>;
   /**
@@ -116,7 +107,8 @@ const depthOf = (depth: number, walk: Walk): Depth => {
 
 /**
  * The walk reaches a validator the first `depth` keys lead to. Where the keys end, it is a field there, whatever it
- * holds, and its parts aren't read. Otherwise the next key is taken below it, and what it holds counts toward what the validators at its depth hold.
+ * holds, and its parts aren't read. Otherwise the next key is taken below it, and what it holds counts toward what the
+ * validators at its depth hold.
  */
 const reach = (validator: unknown, depth: number, walk: Walk): void => {
   // `at` reads no index past the end, where a value planted on Object.prototype would be
@@ -133,45 +125,17 @@ const reach = (validator: unknown, depth: number, walk: Walk): void => {
 /** What a validator says it is made of, read on a walk's budget: once the walk has read {@link MOST_READS}, nothing. */
 const ask = (validator: unknown, budget: PartsBudget): SchemaParts | undefined => partsOf(validator, budget);
 
-/**
- * What a validator at `depth` is made of: required(), optional(), emptyAsOptional() and a wrapper of your own are what
- * they wrap, and a chain what its first step is.
- */
-const shapeAt = (validator: unknown, budget: PartsBudget): Shape | undefined => {
-  let parts = ask(validator, budget);
-  for (;;) {
-    if (parts === undefined) return undefined;
-    switch (parts.kind) {
-      case 'required':
-      case 'optional':
-      case 'emptyAsOptional':
-      case 'wrapper': {
-        parts = ask(parts.inner, budget);
-        break;
-      }
-      case 'chain': {
-        // `at` reads no index past the end, so a chain with no steps says nothing, whatever is planted on Object.prototype
-        parts = ask(parts.steps.at(0), budget);
-        break;
-      }
-      default: {
-        return parts;
-      }
-    }
-  }
-};
-
 /** The validators met at `depth`, and what each holds. */
 const metAt = (depth: number, walk: Walk): Map<unknown, Holds> => depthOf(depth, walk).met;
 
 /**
- * A union or a discriminated union the walk is in, at one depth: it takes the key below its members, or its variants,
- * one at a time.
+ * A validator the walk is within, at one depth, which leads to others without taking a key ({@link Within}): it takes
+ * the key below them one at a time.
  */
 type Open = {
   readonly validator: unknown;
   readonly members: readonly unknown[];
-  /** Whether it holds what its members agree on, as a union does, or an object whatever they hold. */
+  /** Whether it holds what its members agree on ({@link Within}), or an object whatever they hold. */
   readonly agrees: boolean;
   /** The index of the member it takes next. */
   next: number;
@@ -180,36 +144,36 @@ type Open = {
 };
 
 /**
- * Meets a validator at `depth`, and returns what it holds so far. A union or a discriminated union is opened, to take
- * the key below its members in turn, and holds nothing yet; the key is taken below any other at once ({@link below}),
- * and what it leads to is reached at the next depth.
- * The validator is marked as met before it is walked, so one met again inside its own walk isn't walked again.
+ * Meets a validator at `depth`, which `met` holds the validators met at, and returns what it holds so far. One that
+ * leads to others without taking a key, a wrapper, a chain, a union or a discriminated union, is opened, to take the key
+ * below them in turn, and holds nothing yet but what it holds whatever they hold. It is marked as met before they are
+ * taken, so one met again among them isn't walked again. The key is taken below any other at once, and what it leads
+ * to is reached at the next depth ({@link stepFrom}): nothing else is met at the depth meanwhile.
  */
-const meet = (validator: unknown, key: string, depth: number, walk: Walk, open: Open[]): Holds => {
-  const met = metAt(depth, walk);
-  met.set(validator, 'none');
-  const shape = shapeAt(validator, walk.budget);
-  if (shape?.kind === 'union') {
-    open.push({ validator, members: shape.members, agrees: true, next: 0, held: 'none' });
+const meet = (
+  validator: unknown,
+  key: string,
+  depth: number,
+  walk: Walk,
+  met: Map<unknown, Holds>,
+  open: Open[],
+): Holds => {
+  const step = stepFrom(ask(validator, walk.budget), key);
+  if (step.kind === 'within') {
+    met.set(validator, 'none');
+    const { members, agrees } = step;
+    open.push({ validator, members, agrees, next: 0, held: agrees ? 'none' : 'object' });
     return 'none';
   }
-  if (shape?.kind === 'discriminatedUnion') {
-    // Its variants are walked, so a field below one is found and the parents below them count, but what each one
-    // holds is dropped: the union holds an object whatever its variants say, since it picks one by a field of the
-    // object it is given
-    open.push({ validator, members: Object.values(shape.variants), agrees: false, next: 0, held: 'object' });
-    return 'none';
-  }
-  const { held, to, silent } = below(shape, key);
-  if (silent) walk.silentFrom = Math.min(walk.silentFrom, depth);
-  if (to !== undefined) walk.next.push(to);
-  met.set(validator, held);
-  return held;
+  if (step.silent) walk.silentFrom = Math.min(walk.silentFrom, depth);
+  if (step.to !== undefined) walk.next.push(step.to);
+  met.set(validator, step.held);
+  return step.held;
 };
 
 /**
- * Takes `key` below a validator at `depth`, and returns what it holds, as {@link meet} and {@link below} say. A union
- * holds what its members agree on ({@link agree}), so `union([object(…), nullable()])` holds an object, and a
+ * Takes `key` below a validator at `depth`, and returns what it holds, as {@link meet} and {@link stepFrom} say. A
+ * union holds what its members agree on ({@link agree}), so `union([object(…), nullable()])` holds an object, and a
  * discriminated union holds an object. Each validator is walked once per depth (`met`).
  *
  * The steps that take no key, from a wrapper to what it wraps, from a chain to its first step, from a union to a member
@@ -228,7 +192,7 @@ const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds
   const open: Open[] = [];
   let at = validator;
   for (;;) {
-    let held = met.get(at) ?? meet(at, key, depth, walk, open);
+    let held = met.get(at) ?? meet(at, key, depth, walk, met, open);
     // What `at` holds counts toward the union it is a member of. A union whose members are all taken is closed, and
     // what it holds counts toward the one it is a member of in turn
     let top = open.at(-1);
@@ -246,8 +210,25 @@ const take = (validator: unknown, key: string, depth: number, walk: Walk): Holds
   }
 };
 
-/** Where a key leads below what a validator is made of, other than a union or a discriminated union ({@link below}). */
+/**
+ * Where a validator leads without taking a key: to what required(), optional(), emptyAsOptional() and a wrapper of your
+ * own wrap, a chain's first step, a union's members or a discriminated union's variants ({@link stepFrom}). The walk
+ * reaches them at the same depth.
+ */
+type Within = {
+  readonly kind: 'within';
+  readonly members: readonly unknown[];
+  /**
+   * Whether it holds what they agree on ({@link agree}), as all but a discriminated union do. Its variants are walked,
+   * so a field below one is found and the parents below them count, but what each one holds is dropped: it holds an
+   * object whatever its variants say, since it picks one by a field of the object it is given.
+   */
+  readonly agrees: boolean;
+};
+
+/** Where a key leads below a validator that takes it ({@link stepFrom}). */
 type Below = {
+  readonly kind: 'below';
   /**
    * What the validator holds: a list for `array()`, `tupleOf()` and `tuple()`, an object for `object()`, `none` for a
    * validator that checks one value, whatever the key, and `unknown` for one that says nothing.
@@ -262,31 +243,51 @@ type Below = {
   readonly silent: boolean;
 };
 
-/** Takes `key` below what a validator is made of, other than a union or a discriminated union, as {@link Below} says. */
-const below = (shape: Leaf | undefined, key: string): Below => {
-  if (shape === undefined) return { held: 'unknown', to: undefined, silent: true };
-  switch (shape.kind) {
+/** Where `key` leads from a validator: within it ({@link Within}), or below it ({@link Below}). */
+type Step = Within | Below;
+
+/** Where `key` leads from a validator, from what it says it is made of, as {@link Step} says. */
+const stepFrom = (parts: SchemaParts | undefined, key: string): Step => {
+  if (parts === undefined) return { kind: 'below', held: 'unknown', to: undefined, silent: true };
+  switch (parts.kind) {
+    case 'required':
+    case 'optional':
+    case 'emptyAsOptional':
+    case 'wrapper': {
+      return { kind: 'within', members: [parts.inner], agrees: true };
+    }
+    case 'chain': {
+      // `at` reads no index past the end, so a chain with no steps leads to nothing, whatever Object.prototype holds
+      return { kind: 'within', members: [parts.steps.at(0)], agrees: true };
+    }
+    case 'union': {
+      return { kind: 'within', members: parts.members, agrees: true };
+    }
+    case 'discriminatedUnion': {
+      return { kind: 'within', members: Object.values(parts.variants), agrees: false };
+    }
     case 'object': {
       // A key the object doesn't list is no field of it. A strict object rejects the key, or drops it where the
       // schema's record has it with an entry the schema skips. One that isn't strict lets the key through
-      if (Object.hasOwn(shape.fields, key)) return { held: 'object', to: shape.fields[key], silent: false };
-      return { held: 'object', to: undefined, silent: !shape.strict };
+      if (Object.hasOwn(parts.fields, key))
+        return { kind: 'below', held: 'object', to: parts.fields[key], silent: false };
+      return { kind: 'below', held: 'object', to: undefined, silent: !parts.strict };
     }
     case 'array': {
       // A list that says a length has no field at or past it. An answer holds what it says as its own, so a length
       // planted on Object.prototype is none
-      const length = Object.hasOwn(shape, 'length') ? shape.length : undefined;
+      const length = Object.hasOwn(parts, 'length') ? parts.length : undefined;
       const has = INDEX.test(key) && (length === undefined || Number(key) < length);
-      return { held: 'list', to: has ? shape.item : undefined, silent: false };
+      return { kind: 'below', held: 'list', to: has ? parts.item : undefined, silent: false };
     }
     case 'tuple': {
       // An index past the list's end is no item, whatever a prototype holds there
-      const item = INDEX.test(key) && Number(key) < shape.items.length ? shape.items[Number(key)] : undefined;
-      return { held: 'list', to: item, silent: false };
+      const item = INDEX.test(key) && Number(key) < parts.items.length ? parts.items[Number(key)] : undefined;
+      return { kind: 'below', held: 'list', to: item, silent: false };
     }
     case 'value': {
       // A validator that checks one value has nothing below it
-      return { held: 'none', to: undefined, silent: false };
+      return { kind: 'below', held: 'none', to: undefined, silent: false };
     }
   }
 };
@@ -343,16 +344,14 @@ const knownFrom = (schema: unknown, keys: readonly string[]): Known => {
     }
     if (seen.has(validator)) continue;
     seen.add(validator);
-    const shape = shapeAt(validator, budget);
-    if (shape?.kind === 'union' || shape?.kind === 'discriminatedUnion') {
-      const members = shape.kind === 'union' ? shape.members : Object.values(shape.variants);
-      // Pushed last first, so the first member is taken first
-      for (let index = members.length - 1; index >= 0; index -= 1) toTake.push([members.at(index), depth]);
+    const step = stepFrom(ask(validator, budget), key);
+    if (step.kind === 'within') {
+      // Pushed last first, so the first is taken first
+      for (let index = step.members.length - 1; index >= 0; index -= 1) toTake.push([step.members.at(index), depth]);
       continue;
     }
-    const taken = below(shape, key);
-    silent ||= taken.silent;
-    if (taken.to !== undefined) toTake.push([taken.to, depth + 1]);
+    silent ||= step.silent;
+    if (step.to !== undefined) toTake.push([step.to, depth + 1]);
   }
   return silent ? 'unknown' : 'none';
 };

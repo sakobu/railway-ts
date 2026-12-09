@@ -638,9 +638,9 @@ describe('what a schema says a value is', () => {
     const differing = nest(shared.validator, 12, (member) => S.union([member, S.optional(member)]));
 
     expect(holds(schemaFieldsOf(S.object({ f: differing })), ['f'])).toBe('object');
-    // What each validator holds is asked once per call: the leaf is read as a member, and once more through the
-    // optional() around it. Without that, each union asks both members all the way down: 2 ** 12 reads.
-    expect(shared.count.reads).toBe(2);
+    // What each validator holds is asked once per call, whether it is reached as a member or through the optional()
+    // around it. Without that, each union asks both members all the way down: 2 ** 12 reads.
+    expect(shared.count.reads).toBe(1);
   });
 
   test('a key is taken as one key, whatever characters it holds', () => {
@@ -1342,21 +1342,48 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     expect(knows(fields, 'nmae')).toBe('none');
   });
 
-  test('through a wrapper whose parts name it: nothing is said', () => {
+  test('through a wrapper whose parts name it: it is met again at the same depth, so the walk ends at once and it holds nothing, as a union that holds itself does, and a member after it is read', () => {
     const parts: { kind: 'wrapper'; inner: S.Validator<unknown, unknown> } = { kind: 'wrapper', inner: text };
     const wrapped = S.withParts(text, parts);
     parts.inner = wrapped;
 
-    expect(knows(schemaFieldsOf(wrapped), 'name')).toBe('unknown');
+    expect(knows(schemaFieldsOf(wrapped), 'name')).toBe('none');
+    expect(knows(schemaFieldsOf(S.union([wrapped, S.object({ name: text })])), 'name')).toBe('field');
   });
 
-  test('through a chain whose first step is the chain: nothing is said', () => {
+  test('through a chain whose first step is the chain: it is met again at the same depth, so the walk ends at once and it holds nothing, and a member after it is read', () => {
     const steps: S.Validator<unknown, unknown>[] = [text];
     const chained = S.withParts(text, { kind: 'chain', steps });
     steps[0] = chained;
 
-    expect(knows(schemaFieldsOf(chained), 'name')).toBe('unknown');
+    expect(knows(schemaFieldsOf(chained), 'name')).toBe('none');
+    expect(knows(schemaFieldsOf(S.union([chained, S.object({ name: text })])), 'name')).toBe('field');
   });
+
+  test.each<[string, (fields: SchemaFields, keys: readonly string[]) => Known]>([
+    ['a write', (fields, keys) => fields.forWrite(keys).known],
+    ['the check of a key setValues is given', (fields, keys) => fields.knowsKeys(keys)],
+  ])(
+    'a validator reached through several wrappers at one key is asked once there, by %s, as one reached through several unions is',
+    (_, ask) => {
+      const shared = counted({ kind: 'object', fields: { name: text }, strict: true });
+      const ways = [
+        S.optional(shared.validator),
+        S.required(shared.validator),
+        S.emptyAsOptional(shared.validator),
+        S.withParts(text, { kind: 'wrapper', inner: shared.validator }),
+        S.chain(
+          shared.validator,
+          S.refine(() => true),
+        ),
+        shared.validator,
+      ];
+
+      // A key the strict object doesn't have, so neither question stops at a field before every way is taken
+      expect(ask(schemaFieldsOf(S.object({ x: S.union(ways) })), ['x', 'nmae'])).toBe('none');
+      expect(shared.count.reads).toBe(1);
+    },
+  );
 
   test('through a wrapper whose getter builds a new wrapper each time it is read: nothing is said', () => {
     const parts = {
