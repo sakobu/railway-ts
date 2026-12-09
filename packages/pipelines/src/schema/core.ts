@@ -1,4 +1,4 @@
-/* eslint-disable security/detect-object-injection -- keys from Object.entries() on schema-defined fields, always safe */
+/* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
 import { err, isOk, ok, type Result } from '../result';
 
 import { VALUE, mark, markAsked } from './parts';
