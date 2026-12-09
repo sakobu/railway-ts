@@ -1,3 +1,5 @@
+import { isDate, timeOf } from '@railway-ts/pipelines/schema';
+
 import { getValueByPath, optionId } from './utils';
 
 import type {
@@ -65,8 +67,9 @@ export const createNativeFieldProps = (
       ? ''
       : typeof raw === 'string' || typeof raw === 'number'
         ? raw
-        : raw instanceof Date
-          ? isNaN(raw.getTime())
+        : // A date of any realm, as the schema tells one
+          isDate(raw)
+          ? Number.isNaN(timeOf(raw))
             ? ''
             : raw.toISOString().split('T')[0]
           : JSON.stringify(raw)

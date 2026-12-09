@@ -1,4 +1,4 @@
-import { ROOT_ERROR_KEY, isObjectRecord, isPlainObject } from '@railway-ts/pipelines/schema';
+import { ROOT_ERROR_KEY, isDate, isObjectRecord, isPlainObject, timeOf } from '@railway-ts/pipelines/schema';
 
 import type { ContainerKind, FieldPath, ParentKinds } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
@@ -679,7 +679,8 @@ const walkDifferences = (
   found: (path: FieldPath, before: unknown, after: unknown) => boolean,
 ): boolean => {
   if (Object.is(a, b)) return true;
-  if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime()) || found(path, a, b);
+  // Two dates compare by time, read as the schema reads it: one from another realm, or made under a clock fake, too
+  if (isDate(a) && isDate(b)) return Object.is(timeOf(a), timeOf(b)) || found(path, a, b);
   if (a instanceof RegExp && b instanceof RegExp) return a.toString() === b.toString() || found(path, a, b);
   // The form's edits keep an array an array
   if (isBranch(a)) {
