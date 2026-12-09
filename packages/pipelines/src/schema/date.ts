@@ -53,18 +53,19 @@ const dayOf = (time: number): string => {
   return iso.slice(0, iso.indexOf('T'));
 };
 
-/** The times of `dateRange`'s bounds, or a `TypeError` for the first that is no valid date. */
-const boundTimes = (min: Date, max: Date): [number, number] => {
-  const minTime = timeOf(min);
-  if (Number.isNaN(minTime)) throw new TypeError('dateRange() takes a valid Date as min');
-  const maxTime = timeOf(max);
-  if (Number.isNaN(maxTime)) throw new TypeError('dateRange() takes a valid Date as max');
-  return [minTime, maxTime];
+/** The time of `dateRange`'s bound `name`, or a `TypeError` when the bound is no valid date. */
+const boundTime = (bound: Date, name: 'min' | 'max'): number => {
+  const time = timeOf(bound);
+  if (Number.isNaN(time)) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
+  return time;
 };
 
-/** `dateRange`'s default message, for the times `boundTimes` gives. */
-const rangeMessage = ([minTime, maxTime]: [number, number]): string =>
-  `Must be between ${dayOf(minTime)} and ${dayOf(maxTime)}`;
+/**
+ * Now, as a time, read through the `Date` constructor as `todayOrFuture()` reads today, so a clock fake that replaces
+ * `Date` sets `pastDate()`, `futureDate()` and `todayOrFuture()` alike.
+ */
+// eslint-disable-next-line unicorn/prefer-date-now -- read through the Date constructor, as the JSDoc says
+const now = (): number => new Date().getTime();
 
 /**
  * Create a validator that ensures a Date is within a specified range.
@@ -89,10 +90,11 @@ export function dateRange(
   min: Date,
   max: Date,
   // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
-  message: string = rangeMessage(boundTimes(min, max)),
+  message: string = `Must be between ${dayOf(boundTime(min, 'min'))} and ${dayOf(boundTime(max, 'max'))}`,
 ): Validator<Date> {
   // A message given skips the default, so the bounds are checked here as well
-  boundTimes(min, max);
+  boundTime(min, 'min');
+  boundTime(max, 'max');
 
   return (value, path = []) => {
     const time = timeOf(value);
@@ -116,8 +118,7 @@ export function dateRange(
  */
 export function pastDate(message: string = 'Must be a date in the past'): Validator<Date> {
   return (value, path = []) => {
-    // eslint-disable-next-line unicorn/prefer-date-now -- now is read through the Date constructor, as todayOrFuture() reads today, so a clock fake that replaces Date sets all three
-    if (!(timeOf(value) < new Date().getTime())) {
+    if (!(timeOf(value) < now())) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -138,8 +139,7 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
  */
 export function futureDate(message: string = 'Must be a date in the future'): Validator<Date> {
   return (value, path = []) => {
-    // eslint-disable-next-line unicorn/prefer-date-now -- now is read through the Date constructor, as todayOrFuture() reads today, so a clock fake that replaces Date sets all three
-    if (!(timeOf(value) > new Date().getTime())) {
+    if (!(timeOf(value) > now())) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -160,8 +160,8 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
  */
 export function todayOrFuture(message: string = 'Must be today or a future date'): Validator<Date> {
   return (value, path = []) => {
-    const today = new Date();
-    if (!(timeOf(value) >= today.setHours(0, 0, 0, 0))) {
+    // Today starts at local midnight
+    if (!(timeOf(value) >= new Date().setHours(0, 0, 0, 0))) {
       return err([{ path, message }]);
     }
     return ok(value);
