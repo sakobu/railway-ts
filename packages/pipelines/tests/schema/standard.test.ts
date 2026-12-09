@@ -209,23 +209,17 @@ describe('Standard Schema', () => {
       ['a revoked Proxy', revoked],
     ];
 
-    test('a sync validator that throws a value whose message would throw gives one issue with a fixed message', () => {
+    test('a sync validator that throws, or an async validator that rejects with a value whose message would throw, gives one issue with a fixed message', async () => {
       for (const [label, make] of cantBeNamed) {
-        const schema = toStandardSchema(() => {
+        const sync = toStandardSchema(() => {
+          throw make();
+        });
+        const async = toStandardSchema(async () => {
           throw make();
         });
 
-        expect([label, schema['~standard'].validate('anything')]).toEqual([label, { issues: [{ message: unnamed }] }]);
-      }
-    });
-
-    test('an async validator that rejects with a value whose message would throw resolves to one issue with a fixed message', async () => {
-      for (const [label, make] of cantBeNamed) {
-        const schema = toStandardSchema(async () => {
-          throw make();
-        });
-
-        expect([label, await schema['~standard'].validate('anything')]).toEqual([
+        expect([label, sync['~standard'].validate('anything')]).toEqual([label, { issues: [{ message: unnamed }] }]);
+        expect([label, await async['~standard'].validate('anything')]).toEqual([
           label,
           { issues: [{ message: unnamed }] },
         ]);
