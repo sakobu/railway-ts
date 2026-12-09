@@ -464,5 +464,19 @@ describe('date - validators', () => {
       );
       expect(todayOrFuture('Not past')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Not past' }]));
     });
+    test('reads today at each run, not as it is built', () => {
+      setSystemTime(new Date(2026, 0, 10, 23, 0));
+      try {
+        const validator = todayOrFuture();
+        setSystemTime(new Date(2026, 0, 11, 9, 0));
+
+        expect(validator(new Date(2026, 0, 10, 12, 0))).toEqual(
+          err([{ path: [], message: 'Must be today or a future date' }]),
+        );
+        expect(isOk(validator(new Date(2026, 0, 11, 0, 0)))).toBe(true);
+      } finally {
+        setSystemTime();
+      }
+    });
   });
 });

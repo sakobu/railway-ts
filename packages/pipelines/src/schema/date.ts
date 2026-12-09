@@ -131,7 +131,8 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
 
 /**
  * Create a validator that ensures a Date is today or in the future.
- * Uses calendar date comparison (ignoring time portions). An invalid date fails.
+ * Uses calendar date comparison (ignoring time portions): today starts at local midnight, read at each run, so a
+ * validator built before midnight takes only the new day after it. An invalid date fails.
  *
  * @example
  * const validate = todayOrFuture();
@@ -141,11 +142,9 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
  * @returns A validator that checks if a date is today or in the future
  */
 export function todayOrFuture(message: string = 'Must be today or a future date'): Validator<Date> {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
   return (value, path = []) => {
-    if (!(timeOf(value) >= today.getTime())) {
+    const today = new Date();
+    if (!(timeOf(value) >= today.setHours(0, 0, 0, 0))) {
       return err([{ path, message }]);
     }
     return ok(value);

@@ -1178,7 +1178,7 @@ Ensure a Date is in the future. An invalid date fails.
 function todayOrFuture(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is today or in the future (calendar date comparison). An invalid date fails.
+Ensure a Date is today or in the future (calendar date comparison). Today starts at local midnight, read at each run, so a validator built before midnight takes only the new day after it. An invalid date fails.
 
 ### Boolean Constraints
 
