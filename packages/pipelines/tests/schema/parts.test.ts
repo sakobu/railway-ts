@@ -2352,7 +2352,12 @@ describe('a budget bounds what partsOf reads', () => {
 
   test.each<[string, (spending: PropertyDescriptor) => unknown, boolean]>([
     ['at the last index of its list', (spending) => S.union(Object.defineProperty([text], 1, spending)), true],
-    ['in its record', (spending) => S.object(Object.defineProperty({ a: text }, 'b', spending)), true],
+    ['at the last key of its record', (spending) => S.object(Object.defineProperty({ a: text }, 'b', spending)), true],
+    [
+      'before a key of its record, whose keys are paid for before its first entry is read',
+      (spending) => S.object(Object.assign(Object.defineProperty({}, 'a', spending), { b: text })),
+      true,
+    ],
     ['before an index of its list', (spending) => S.union(Object.defineProperty([text, text], 0, spending)), false],
   ])(
     'a call whose getter spends the budget it shares %s says what it read only when it has nothing more of its own to pay for',
@@ -2371,6 +2376,11 @@ describe('a budget bounds what partsOf reads', () => {
       expect(shared.left).toBe(0);
     },
   );
+
+  test('an array method passes its index where the budget goes, so a map of partsOf itself throws a TypeError, and one through a function of one argument reads each member', () => {
+    expect(() => [text, count].map(S.partsOf as never)).toThrow(TypeError);
+    expect([text, count].map((member) => S.partsOf(member))).toEqual([S.partsOf(text), S.partsOf(count)]);
+  });
 
   test('a budget partsOf cannot write lets the TypeError out as the call starts, before anything is read', () => {
     const reads = { count: 0 };
