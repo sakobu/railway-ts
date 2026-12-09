@@ -62,7 +62,7 @@ export const createNativeFieldProps = (
   const raw = getValueByPath(formValues, field);
 
   // Normalize to string or number for native inputs
-  const value = (
+  const value: string | number =
     raw == null
       ? ''
       : typeof raw === 'string' || typeof raw === 'number'
@@ -70,8 +70,7 @@ export const createNativeFieldProps = (
         : // A date of any realm, as the schema tells one and reads its day, or '' for an invalid one
           isDate(raw)
           ? (dayOf(raw) ?? '')
-          : JSON.stringify(raw)
-  ) as string | number;
+          : JSON.stringify(raw);
 
   return {
     id: field,
