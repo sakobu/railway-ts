@@ -1250,7 +1250,7 @@ function enumValue<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. Supports excluding specific values.
+Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. Supports excluding specific values. The default message lists the values that pass, each once: an excluded value is left out, and so is a second member with the same value.
 
 #### `oneOf`
 

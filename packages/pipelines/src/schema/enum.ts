@@ -9,7 +9,7 @@ import type { Validator } from './core';
  * Create a validator for TypeScript enum values.
  * Works with both string and numeric enums. Of a numeric enum it takes the values only: a name, such as `'Low'` of
  * `enum Level { Low }`, fails, as `parseEnum` reads the enum. Every member counts, whatever its name, such as `'01'`
- * or `200`.
+ * or `200`. The default message lists the values that pass, each once: an excluded value is left out.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
@@ -36,8 +36,10 @@ export function enumValue<T extends Record<string, string | number>>(
     const values = enumValues(enumObject);
 
     if (!values.includes(value as T[keyof T])) {
-      // Two members can share a value: the message names it once
-      const defaultMessage = `Value must be one of: ${[...new Set(values)].join(', ')}`;
+      // The values that pass, each once: two members can share a value, and an excluded value fails
+      const excluded: readonly (string | number)[] = excludedValues ?? [];
+      const passing = [...new Set(values)].filter((member) => !excluded.includes(member));
+      const defaultMessage = `Value must be one of: ${passing.join(', ')}`;
       return err([{ path, message: message || defaultMessage }]);
     }
 

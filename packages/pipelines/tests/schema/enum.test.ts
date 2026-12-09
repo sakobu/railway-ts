@@ -169,11 +169,11 @@ describe('enum validators', () => {
       }
     });
 
-    test('a name fails as no value, whatever excludedValues holds', () => {
+    test('a name fails as no value, whatever excludedValues holds, and the message lists the values that pass', () => {
       const validator = enumValue(NumericPriority, undefined, [NumericPriority.Low]);
 
-      expect(validator('Low')).toEqual(err([{ path: [], message: 'Value must be one of: 0, 1, 2, 3' }]));
-      expect(validator('Medium')).toEqual(err([{ path: [], message: 'Value must be one of: 0, 1, 2, 3' }]));
+      expect(validator('Low')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 2, 3' }]));
+      expect(validator('Medium')).toEqual(err([{ path: [], message: 'Value must be one of: 1, 2, 3' }]));
       expect(validator(NumericPriority.Low)).toEqual(
         err([{ path: [], message: 'Selected value is excluded from valid enum values' }]),
       );
@@ -460,6 +460,14 @@ describe('enum validators', () => {
       expect(enumValue({ A: 'x', B: 'x', C: 'y' })('z')).toEqual(
         err([{ path: [], message: 'Value must be one of: x, y' }]),
       );
+    });
+
+    test('the default message leaves out an excluded value, which fails as excluded', () => {
+      const validator = enumValue({ A: 'a', B: 'b', C: 'c' }, undefined, ['a']);
+
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: b, c' }]));
+      expect(validator('a')).toEqual(err([{ path: [], message: 'Selected value is excluded from valid enum values' }]));
+      expect(enumValue({ A: 'a' }, 'Pick one', ['a'])('z')).toEqual(err([{ path: [], message: 'Pick one' }]));
     });
   });
 });
