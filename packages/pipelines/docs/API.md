@@ -803,6 +803,20 @@ timeOf(new Date('nope')); // NaN
 timeOf(1686787200000); // NaN: a number is no Date
 ```
 
+#### `dayOf`
+
+```typescript
+function dayOf(value: unknown): string | undefined;
+```
+
+The UTC day of a `Date` ([`isDate`](#isdate)) as `YYYY-MM-DD`, as its `toISOString()` gives it up to the `T`, or `undefined` for an invalid date and for anything that is no `Date`. A year outside 0 to 9999 has its sign and six digits, as in `toISOString()`. It reads the time as [`timeOf`](#timeof) does and works the day out from it with calendar arithmetic: it runs none of the value's own code and makes no `Date`, so a `Date` with no prototype, a subclass that overrides `toISOString`, a mock of `toISOString` and a clock fake that replaces `Date` don't change it. [`dateRange`](#daterange)'s default message names its bounds' days with it, and `@railway-ts/use-form` gives a date input its value with it.
+
+```typescript
+dayOf(new Date('2023-06-15T22:30:00Z')); // '2023-06-15'
+dayOf(new Date('nope')); // undefined
+dayOf('2023-06-15'); // undefined: a string is no Date
+```
+
 ### Field Modifiers
 
 #### `required`

@@ -135,3 +135,58 @@ export const isDate = (value: unknown): value is Date => timeReadWith(realmValue
  * @returns The date's time in milliseconds since the epoch, or `NaN`
  */
 export const timeOf = (value: unknown): number => timeReadWith(realmValueOf, value) ?? Number.NaN;
+
+/** Milliseconds in a day. */
+const MS_PER_DAY = 86_400_000;
+
+/** A whole number with at least `digits` digits, zeros in front. */
+const padded = (value: number, digits: number): string => String(value).padStart(digits, '0');
+
+/**
+ * The UTC day of a time, as `toISOString` gives it up to the `T`: `YYYY-MM-DD`, and a year outside 0 to 9999 with its
+ * sign and six digits, such as `+275760-09-13`. Worked out with calendar arithmetic from the days since 1970, through a
+ * calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years. No `Date` is
+ * made or read, so nothing a test replaces changes it.
+ *
+ * Not part of the package's API.
+ *
+ * @param time - A time in milliseconds since the epoch, a valid date's
+ * @returns Its UTC day
+ */
+export const dayOfTime = (time: number): string => {
+  // Days since 0000-03-01, and the 400-year era of that day
+  const days = Math.floor(time / MS_PER_DAY) + 719_468;
+  const era = Math.floor(days / 146_097);
+  const dayOfEra = days - era * 146_097;
+  const yearOfEra = Math.floor(
+    (dayOfEra - Math.floor(dayOfEra / 1460) + Math.floor(dayOfEra / 36_524) - Math.floor(dayOfEra / 146_096)) / 365,
+  );
+  const dayOfYear = dayOfEra - (365 * yearOfEra + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100));
+  const monthFromMarch = Math.floor((5 * dayOfYear + 2) / 153);
+  const day = dayOfYear - Math.floor((153 * monthFromMarch + 2) / 5) + 1;
+  const month = monthFromMarch < 10 ? monthFromMarch + 3 : monthFromMarch - 9;
+  const year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
+  const yearText = year >= 0 && year <= 9999 ? padded(year, 4) : `${year < 0 ? '-' : '+'}${padded(Math.abs(year), 6)}`;
+  return `${yearText}-${padded(month, 2)}-${padded(day, 2)}`;
+};
+
+/**
+ * The UTC day of a `Date` ({@link isDate}) as `YYYY-MM-DD`, as its `toISOString()` gives it up to the `T`, or
+ * `undefined` for an invalid date and for anything that is no `Date`. It reads the time as {@link timeOf} does and works
+ * the day out from it: it runs none of the value's own code and makes no `Date`, so a `Date` with no prototype, a
+ * subclass that overrides `toISOString`, a mock of `toISOString` and a clock fake that replaces `Date` don't change it.
+ * `dateRange()`'s default message names its bounds' days with it, and `@railway-ts/use-form` gives a date input its
+ * value with it.
+ *
+ * @example
+ * dayOf(new Date('2023-06-15T22:30:00Z')); // '2023-06-15'
+ * dayOf(new Date('nope'));                 // undefined
+ * dayOf('2023-06-15');                     // undefined: a string is no Date
+ *
+ * @param value - The value to read
+ * @returns The date's UTC day, or `undefined`
+ */
+export const dayOf = (value: unknown): string | undefined => {
+  const time = timeOf(value);
+  return Number.isNaN(time) ? undefined : dayOfTime(time);
+};

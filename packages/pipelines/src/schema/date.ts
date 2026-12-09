@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { RealmDate, isDate, timeOf } from './dates';
+import { RealmDate, dayOfTime, isDate, timeOf } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -38,12 +38,6 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
     return ok(value);
   });
 }
-
-/** The day of a time, as `dateRange`'s default message gives it: its ISO string up to the `T`, such as `2023-01-31`. */
-const dayOf = (time: number): string => {
-  const iso = new RealmDate(time).toISOString();
-  return iso.slice(0, iso.indexOf('T'));
-};
 
 /** The time of `dateRange`'s bound `name`, or a `TypeError` when the bound is no valid date. */
 const boundTime = (bound: Date, name: 'min' | 'max'): number => {
@@ -85,7 +79,7 @@ export function dateRange(
   min: Date,
   max: Date,
   // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
-  message: string = `Must be between ${dayOf(boundTime(min, 'min'))} and ${dayOf(boundTime(max, 'max'))}`,
+  message: string = `Must be between ${dayOfTime(boundTime(min, 'min'))} and ${dayOfTime(boundTime(max, 'max'))}`,
 ): Validator<Date> {
   // A message given skips the default, so the bounds are checked here as well
   boundTime(min, 'min');

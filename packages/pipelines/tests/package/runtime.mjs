@@ -122,6 +122,7 @@ const others = [
   'ROOT_ERROR_KEY',
   '_getAbortEarly',
   '_withAbortEarly',
+  'dayOf',
   'decodeResult',
   'formatErrors',
   'is',
@@ -268,6 +269,7 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
   const fromAnotherRealm = runInNewContext('new Date(86400000)');
   assert.equal(schema.isDate(fromAnotherRealm), true);
   assert.equal(schema.timeOf(fromAnotherRealm), 86_400_000);
+  assert.equal(schema.dayOf(fromAnotherRealm), '1970-01-02');
   assert.equal(schema.isDate(Object.create(Date.prototype)), false);
   assert.ok(Number.isNaN(schema.timeOf(86_400_000)));
   const RealDate = Date;
@@ -278,6 +280,7 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
   try {
     assert.equal(schema.isDate(real), true);
     assert.equal(schema.timeOf(real), 86_400_000);
+    assert.equal(schema.dayOf(real), '1970-01-02');
     assert.equal(schema.date()(real).ok, true);
     assert.equal(schema.timeOf(schema.parseISODate()('1970-01-02').value), 86_400_000);
   } finally {

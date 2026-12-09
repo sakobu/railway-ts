@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { err, isOk } from '@/result';
-import { date, futureDate, pastDate } from '@/schema/date';
-import { RealmDate, isDate, realmDateOf, timeOf, timeReadWith, valueOfDates } from '@/schema/dates';
+import { date, dateRange, futureDate, pastDate } from '@/schema/date';
+import { RealmDate, dayOf, dayOfTime, isDate, realmDateOf, timeOf, timeReadWith, valueOfDates } from '@/schema/dates';
 import { parseDate, parseISODate } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
@@ -83,7 +83,10 @@ describe("the realm's own Date", () => {
     } as never);
     const real = new Date(5);
 
-    expect(() => arrowFake.call(real)).toThrow(TypeError);
+    expect(() => arrowFake.call(real)).toThrow('No Date was found as the schema module loaded');
+    // A prototype whose valueOf is no method reads no time either
+    const notAMethod = valueOfDates({ prototype: { valueOf: 5 } } as never);
+    expect(() => notAMethod.call(real)).toThrow('No Date was found as the schema module loaded');
     expect(timeReadWith(arrowFake, real)).toBeUndefined();
     expect(noDateFake).toBe(Object.prototype.valueOf);
     expect(timeReadWith(noDateFake, {})).toBeUndefined();
@@ -165,6 +168,82 @@ describe("the realm's own Date", () => {
     for (const value of [undefined, null, 0, Number.NaN, '2023-06-15', 1n, true, Symbol('d')]) {
       expect(isDate(value)).toBe(false);
       expect(timeOf(value)).toBeNaN();
+    }
+  });
+});
+
+describe('the day of a Date', () => {
+  const isoDay = (time: number): string => {
+    const iso = new Date(time).toISOString();
+    return iso.slice(0, iso.indexOf('T'));
+  };
+
+  test('is the UTC day toISOString gives, at the ends of time, around years 0 and 10000, leap days and in between', () => {
+    const day = 86_400_000;
+    const edges = [
+      -8.64e15,
+      8.64e15,
+      0,
+      -1,
+      day - 1,
+      Date.UTC(0, 0, 1),
+      Date.UTC(0, 0, 1) - 1,
+      Date.UTC(-1, 11, 31),
+      Date.UTC(9999, 11, 31, 23, 59, 59, 999),
+      Date.UTC(9999, 11, 31, 23, 59, 59, 999) + 1,
+      Date.UTC(2000, 1, 29),
+      Date.UTC(1900, 1, 28, 23),
+      Date.UTC(2100, 2, 1),
+      Date.UTC(2024, 1, 29, 12),
+      Date.UTC(1582, 9, 4),
+      Date.UTC(1582, 9, 15),
+    ];
+    for (const time of edges) expect([time, dayOfTime(time)]).toEqual([time, isoDay(time)]);
+    // A fixed spread over every valid time: each step lands on a different day, hour and year
+    let time = -8.64e15;
+    while (time < 8.64e15) {
+      expect([time, dayOfTime(time)]).toEqual([time, isoDay(time)]);
+      time += 1_234_567_890_123;
+    }
+  });
+
+  test('is read without the value’s own code and without a Date: no prototype, a toISOString of its own, another realm, a clock fake or a mock', () => {
+    class Odd extends Date {
+      override toISOString(): string {
+        throw new Error('boom');
+      }
+    }
+    const { toISOString } = Date.prototype;
+
+    expect(dayOf(Object.setPrototypeOf(new Date('2023-06-15T22:30:00Z'), null))).toBe('2023-06-15');
+    expect(dayOf(new Odd('2023-06-15T22:30:00Z'))).toBe('2023-06-15');
+    expect(dayOf(runInNewContext("new Date('2023-06-15T22:30:00Z')"))).toBe('2023-06-15');
+    underPlainFake(new Date('2030-01-01T00:00:00Z'), () => {
+      expect(dayOf(new Odd('2023-06-15T22:30:00Z'))).toBe('2023-06-15');
+    });
+    Date.prototype.toISOString = () => '2030-01-01T00:00:00.000Z';
+    try {
+      expect(dayOf(new Date('2023-06-15T22:30:00Z'))).toBe('2023-06-15');
+      // dateRange() names its bounds' days the same way
+      expect(dateRange(new Date('2023-01-01'), new Date('2023-12-31'))(new Date('2024-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
+    } finally {
+      Date.prototype.toISOString = toISOString;
+    }
+  });
+
+  test('is nothing for an invalid date and for anything that is no Date', () => {
+    for (const value of [
+      new Date('nope'),
+      '2023-06-15',
+      1_686_787_200_000,
+      {},
+      null,
+      undefined,
+      Object.create(Date.prototype),
+    ]) {
+      expect(dayOf(value)).toBeUndefined();
     }
   });
 });
