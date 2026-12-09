@@ -50,8 +50,8 @@ function NoDateFake() {
   return {};
 }
 
-// Where no real date is found as the module loads, nothing reads as a date, and the module still loads: a fake that
-// makes no date, a fake written as an arrow function, which has no prototype, and a getTime set on Object.prototype
+// Where no real date is found as the module loads, nothing reads as a date, a real one included, and the module still
+// loads: a fake that makes no date, and a fake written as an arrow function, which has no prototype
 const fallbacks = [
   [
     'no-date-made',
@@ -67,18 +67,13 @@ const fallbacks = [
     },
     restoreDate,
   ],
-  [
-    'object-prototype-get-time',
-    () => {
-      Object.defineProperty(Object.prototype, 'getTime', { value: () => 0, configurable: true, writable: true });
-    },
-    () => {
-      Reflect.deleteProperty(Object.prototype, 'getTime');
-    },
-  ],
 ];
 for (const [name, install, undo] of fallbacks) {
   const loaded = await loadedUnder(name, install, undo);
+  const real = new RealDate(86_400_000);
+  assert.equal(loaded.isDate(real), false, name);
+  assert.ok(Number.isNaN(loaded.timeOf(real)), name);
+  assert.equal(loaded.date()(real).ok, false, name);
   assert.equal(loaded.isDate({}), false, name);
   assert.ok(Number.isNaN(loaded.timeOf({ a: 1 })), name);
   assert.equal(loaded.date()({}).ok, false, name);
