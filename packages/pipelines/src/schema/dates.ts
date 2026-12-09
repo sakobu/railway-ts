@@ -1,8 +1,8 @@
 /**
- * The `Date` of the realm a date belongs to, found through the date `make` gives: the constructor of the first
+ * The `Date` of the realm a date belongs to, found through the date `make` gives: the constructor of the last
  * prototype on its chain that holds a `getTime` of its own, when that constructor's prototype is that prototype. So a
- * subclass of `Date` leads to `Date`, and so does the real date a clock fake written as a plain function gives.
- * `undefined` when `make` throws, or gives anything else.
+ * subclass of `Date` leads to `Date`, one that overrides `getTime` included, and so does the real date a clock fake
+ * written as a plain function gives. `undefined` when `make` throws, or gives anything else.
  *
  * Not part of the package's API.
  *
@@ -13,11 +13,16 @@ export const realmDateOf = (make: () => unknown): DateConstructor | undefined =>
   try {
     const made = make();
     if (typeof made !== 'object' || made === null) return undefined;
+    // The last one, so a subclass whose prototype holds a getTime of its own leads past itself
+    let found: object | undefined;
     let prototype = Reflect.getPrototypeOf(made);
-    while (prototype !== null && !Object.hasOwn(prototype, 'getTime')) prototype = Reflect.getPrototypeOf(prototype);
-    if (prototype === null) return undefined;
-    const constructor: unknown = Reflect.get(prototype, 'constructor');
-    return isConstructorOf(constructor, prototype) ? constructor : undefined;
+    while (prototype !== null) {
+      if (Object.hasOwn(prototype, 'getTime')) found = prototype;
+      prototype = Reflect.getPrototypeOf(prototype);
+    }
+    if (found === undefined) return undefined;
+    const constructor: unknown = Reflect.get(found, 'constructor');
+    return isConstructorOf(constructor, found) ? constructor : undefined;
   } catch {
     return undefined;
   }
@@ -37,6 +42,16 @@ const isConstructorOf = (value: unknown, prototype: object): value is DateConstr
  */
 export const RealmDate: DateConstructor = /* @__PURE__ */ realmDateOf(() => new Date(0)) ?? Date;
 
+/** The `getTime` the prototype of a `Date` holds. */
+const getTimeOf = (DateOfRealm: DateConstructor): Date['getTime'] => DateOfRealm.prototype.getTime;
+
+/**
+ * The `getTime` of {@link RealmDate}, taken as this module loads. Every time the schema module reads, now's included,
+ * is read with it, so a spy or a mock set on `Date.prototype.getTime` after that changes none. One set before is the
+ * `getTime` taken.
+ */
+const realmGetTime = /* @__PURE__ */ getTimeOf(RealmDate);
+
 /**
  * Whether a value is a `Date`, valid or not, one from another realm included, such as an iframe or `node:vm` makes.
  * It runs none of the value's own code, and a clock fake that replaces `Date` doesn't change it. A value that only
@@ -53,7 +68,7 @@ export const RealmDate: DateConstructor = /* @__PURE__ */ realmDateOf(() => new 
  */
 export const isDate = (value: unknown): value is Date => {
   try {
-    RealmDate.prototype.getTime.call(value);
+    realmGetTime.call(value);
     return true;
   } catch {
     return false;
@@ -75,7 +90,7 @@ export const isDate = (value: unknown): value is Date => {
  */
 export const timeOf = (value: unknown): number => {
   try {
-    return RealmDate.prototype.getTime.call(value);
+    return realmGetTime.call(value);
   } catch {
     return Number.NaN;
   }

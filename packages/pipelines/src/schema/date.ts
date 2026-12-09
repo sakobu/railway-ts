@@ -53,12 +53,13 @@ const boundTime = (bound: Date, name: 'min' | 'max'): number => {
 };
 
 /**
- * Now, as a time, read through the `Date` constructor, so a clock fake that replaces `Date` sets `pastDate()`,
- * `futureDate()` and `todayOrFuture()` alike. It is the one read that goes through `Date` as it is then: every other
- * date is checked and made through {@link RealmDate}.
+ * Now, as a time: the time of the date the `Date` constructor makes at each check, read as every time is, with the
+ * `getTime` taken as the schema module loaded. So a clock fake that replaces `Date` sets `pastDate()`, `futureDate()`
+ * and `todayOrFuture()` alike, and a mock of `Date.prototype.getTime` set after the module loaded changes none of them.
+ * It is the one read that goes through `Date` as it is then: every other date is checked and made through
+ * {@link RealmDate}.
  */
-// eslint-disable-next-line unicorn/prefer-date-now -- read through the Date constructor, as the JSDoc says
-const now = (): number => new Date().getTime();
+const now = (): number => timeOf(new Date());
 
 /**
  * Create a validator that ensures a Date is within a specified range.

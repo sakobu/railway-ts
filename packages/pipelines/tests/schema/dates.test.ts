@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { err, isOk } from '@/result';
-import { date } from '@/schema/date';
+import { date, futureDate, pastDate } from '@/schema/date';
 import { RealmDate, isDate, realmDateOf, timeOf } from '@/schema/dates';
 import { parseDate, parseISODate } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
@@ -23,11 +23,18 @@ const underPlainFake = (given: Date, check: () => void): void => {
 describe("the realm's own Date", () => {
   test('is found through a date Date makes: a plain one, a subclass fake’s, or the real date a plain-function fake gives', () => {
     class ClockDate extends Date {}
+    // A fake that freezes time by its own getTime, which runs no check of what it is called on
+    class FrozenDate extends Date {
+      override getTime(): number {
+        return 0;
+      }
+    }
     const frozen = new Date(0);
     const anotherRealm = createContext();
 
     expect(realmDateOf(() => new Date(0))).toBe(Date);
     expect(realmDateOf(() => new ClockDate(0))).toBe(Date);
+    expect(realmDateOf(() => new FrozenDate(0))).toBe(Date);
     expect(realmDateOf(() => frozen)).toBe(Date);
     expect(realmDateOf(() => runInContext('new Date(0)', anotherRealm))).toBe(runInContext('Date', anotherRealm));
   });
@@ -79,6 +86,26 @@ describe("the realm's own Date", () => {
     expect(timeOf(runInNewContext('new Date(7)'))).toBe(7);
     expect(timeOf(new Date(Number.NaN))).toBeNaN();
     expect(timeOf('1970-01-01')).toBeNaN();
+  });
+
+  test('reads every time, now’s included, with the getTime it took as the module loaded, so a mock set on Date.prototype.getTime afterwards changes nothing', () => {
+    const { getTime } = Date.prototype;
+    const real = new Date('2023-06-15T00:00:00.000Z');
+    const aYearAhead = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    const frozen = Date.UTC(2100, 0, 1);
+    // As a mock of the method, such as jest.spyOn(Date.prototype, 'getTime').mockReturnValue(frozen), leaves it
+    Date.prototype.getTime = () => frozen;
+    try {
+      expect(isDate('2023-06-15')).toBe(false);
+      expect(timeOf(real)).toBe(getTime.call(real));
+      expect(date()('2023-06-15')).toEqual(err([{ path: [], message: 'Must be a Date object' }]));
+      expect(isOk(pastDate()(real))).toBe(true);
+      // Were now read through the mock, it would be 2100, and a year ahead would be past
+      expect(isOk(futureDate()(aYearAhead))).toBe(true);
+      expect(isOk(pastDate()(aYearAhead))).toBe(false);
+    } finally {
+      Date.prototype.getTime = getTime;
+    }
   });
 });
 

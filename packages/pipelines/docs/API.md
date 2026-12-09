@@ -1176,7 +1176,7 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
 
-Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()`, `isoDate()` and `isoDateTime()`, does it through the realm's own `Date`, found when the schema module loads. Only now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, goes through `Date` as it is at each run. So a clock fake in a test that replaces `Date`, a subclass as Jest's, Vitest's and Sinon's are or a plain function that returns a date, installed before the import or after, sets now and changes nothing else.
+Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()`, `isoDate()` and `isoDateTime()`, does it through the realm's own `Date`, found when the schema module loads, and reads every time, now's included, with `Date.prototype.getTime` as it was then ([`timeOf`](#timeof)). Now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, is the date `new Date()` makes at each run. So a clock fake in a test that replaces `Date`, a subclass as Jest's, Vitest's and Sinon's are or a plain function that returns a date, installed before the import or after, sets now and changes nothing else. A mock of `Date.now`, or of `Date.prototype.getTime` set after the schema module loads, changes nothing. One of `getTime` set before it loads is the `getTime` it reads with, so every date reads as the mock says, and `date()` takes any value the mock gives a time for. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before.
 
 #### `dateRange`
 
