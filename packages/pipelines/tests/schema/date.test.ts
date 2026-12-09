@@ -479,4 +479,23 @@ describe('date - validators', () => {
       }
     });
   });
+
+  test('pastDate(), futureDate() and todayOrFuture() read now through the Date constructor, so a test that replaces Date and not Date.now() sets the clock of all three', () => {
+    const RealDate = Date;
+    const now = RealDate.parse('2030-01-01T12:00:00.000Z');
+    class FrozenDate extends RealDate {
+      constructor(value?: string | number | Date) {
+        super(value ?? now);
+      }
+    }
+    const lastYear = new RealDate('2029-06-01T00:00:00.000Z');
+    globalThis.Date = FrozenDate as never;
+    try {
+      expect(pastDate()(lastYear)).toEqual(ok(lastYear));
+      expect(futureDate()(lastYear)).toEqual(err([{ path: [], message: 'Must be a date in the future' }]));
+      expect(todayOrFuture()(lastYear)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  });
 });

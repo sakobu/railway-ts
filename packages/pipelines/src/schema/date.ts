@@ -101,7 +101,8 @@ export function dateRange(min: Date, max: Date, message?: string): Validator<Dat
  */
 export function pastDate(message: string = 'Must be a date in the past'): Validator<Date> {
   return (value, path = []) => {
-    if (!(timeOf(value) < Date.now())) {
+    // eslint-disable-next-line unicorn/prefer-date-now -- now is read through the Date constructor, as todayOrFuture() reads today, so a clock fake that replaces Date sets all three
+    if (!(timeOf(value) < new Date().getTime())) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -122,7 +123,8 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
  */
 export function futureDate(message: string = 'Must be a date in the future'): Validator<Date> {
   return (value, path = []) => {
-    if (!(timeOf(value) > Date.now())) {
+    // eslint-disable-next-line unicorn/prefer-date-now -- now is read through the Date constructor, as todayOrFuture() reads today, so a clock fake that replaces Date sets all three
+    if (!(timeOf(value) > new Date().getTime())) {
       return err([{ path, message }]);
     }
     return ok(value);
