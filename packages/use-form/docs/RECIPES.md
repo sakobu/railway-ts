@@ -1767,7 +1767,7 @@ function BookingForm() {
 }
 ```
 
-With Luxon, the picker's own value is a `DateTime`, the day's text is `picked.toISODate()`, and `DateTime.fromISO(day)` shows it back:
+With Luxon, the form sits inside `<LocalizationProvider dateAdapter={AdapterLuxon}>`, with `AdapterLuxon` from `'@mui/x-date-pickers/AdapterLuxon'`; the picker's own value is a `DateTime`, the day's text is `picked.toISODate()`, and `DateTime.fromISO(day)` shows it back:
 
 ```tsx
 const [notADay, setNotADay] = useState<DateTime | null>(null);
