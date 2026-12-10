@@ -707,6 +707,8 @@ function checkBooking(body: { date: unknown; timeZone: unknown }) {
 }
 ```
 
+Only `todayOrFuture()` takes a time zone. `dateRange()` reads a moment's day where it runs, which on a server is the server's day, so send the server days, as the date input gives them: a `Date` at midnight UTC is the same day everywhere, to every check.
+
 The time zone is what the client says it is, so a dishonest client can send one where it is still yesterday, as far back as today in UTC−12. Where a booking for yesterday matters, use the time zone stored with the user's account instead, or take the check as a day of slack.
 
 ### String Format Validators
