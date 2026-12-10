@@ -674,7 +674,7 @@ const birthDate = chain(parseDate(), pastDate());
 const eventDate = chain(parseISODate(), dateRange(new Date('2025-01-01'), new Date('2025-12-31')));
 ```
 
-`'2025-12-31'` is the same day everywhere: `parseDate()` makes it a `Date` at midnight UTC, which every check reads as that day. A `Date` with a time of day counts as its local day where the check runs (see [Date Constraints](./API.md#date-constraints)).
+`new Date('2025-12-31')` is the same day everywhere: it makes a `Date` at midnight UTC, which every check reads as that day, and `parseISODate()` makes the same `Date` of a value `'2025-12-31'`. A `Date` with a time of day counts as its local day where the check runs (see [Date Constraints](./API.md#date-constraints)).
 
 ### Today on a Server
 
