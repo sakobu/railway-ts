@@ -295,7 +295,7 @@ const daysFromCivil = (year: number, month: number, day: number): number => {
 };
 
 /** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
-export type ReadsDay = (time: number) => number;
+type ReadsDay = (time: number) => number;
 
 /**
  * The local day of a time, where the check runs, as whole days since 1970-01-01: the year, month and day of a date
