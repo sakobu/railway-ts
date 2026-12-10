@@ -1758,9 +1758,11 @@ function BookingForm() {
         label="Date"
         value={day === undefined ? notADay : dayjs(day)}
         onChange={(picked: Dayjs | null) => {
-          setNotADay(picked?.isValid() === false ? picked : null);
+          // The picked day's text, or none while the picker holds no day
+          const text = picked?.isValid() ? picked.format('YYYY-MM-DD') : undefined;
+          setNotADay(text ? null : picked);
           // The picked day at midnight UTC, as parseDate() makes it of a native date input's text
-          form.setFieldValue('date', picked?.isValid() ? new Date(picked.format('YYYY-MM-DD')) : undefined);
+          form.setFieldValue('date', text ? new Date(text) : undefined);
         }}
       />
       {form.getFieldError('date') && <span className="error">{form.getFieldError('date')}</span>}
@@ -1776,8 +1778,8 @@ const [notADay, setNotADay] = useState<DateTime | null>(null);
 
 value={day === undefined ? notADay : DateTime.fromISO(day)}
 onChange={(picked: DateTime | null) => {
-  setNotADay(picked?.isValid === false ? picked : null);
   const text = picked?.toISODate();
+  setNotADay(text ? null : picked);
   form.setFieldValue('date', text ? new Date(text) : undefined);
 }}
 ```
