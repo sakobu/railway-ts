@@ -73,9 +73,6 @@ class WrappedDate {
   valueOf(): number {
     return wrappedOf(this).valueOf();
   }
-  setHours(...hours: [number, number, number, number]): number {
-    return wrappedOf(this).setHours(...hours);
-  }
   toISOString(): string {
     return wrappedOf(this).toISOString();
   }
