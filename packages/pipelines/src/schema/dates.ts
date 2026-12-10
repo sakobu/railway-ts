@@ -301,7 +301,7 @@ type ReadsDay = (time: number) => number;
  * The local day of a time, where the check runs, as whole days since 1970-01-01: the year, month and day of a date
  * made of it ({@link makeDate}), so a double that makes dates of its own, such as timezone-mock's, gives its own time
  * zone's day. When no date can be made, or its dates can't say their day, the UTC day, as every `Date` was read before
- * 0.11.0. `NaN` for `NaN`, of which no date is made.
+ * 0.11.0. `NaN` for `NaN` and a time past what a `Date` holds, ±8.64e15, of which no date is made.
  *
  * Not part of the package's API.
  *
@@ -309,14 +309,15 @@ type ReadsDay = (time: number) => number;
  * @returns The local day, or `NaN`
  */
 export const localDayNumber: ReadsDay = (time) => {
-  // No date is made of NaN, so a double that ignores what it is given can't give it a day
-  if (Number.isNaN(time)) return Number.NaN;
+  // No date is made of NaN or a time past what a Date holds, so a double that ignores what it is given, or holds any
+  // number, can't give it a day; written so that NaN fails
+  if (!(Math.abs(time) <= 8.64e15)) return Number.NaN;
   const date = makeDate(time);
   let days = Number.NaN;
   try {
     if (date !== undefined) days = daysFromCivil(date.getFullYear(), date.getMonth() + 1, date.getDate());
   } catch {
-    // Its dates have no getFullYear and the like
+    // Its dates have no getFullYear and the like; a date whose getters give no number says no day either
   }
   return Number.isNaN(days) ? Math.floor(time / MS_PER_DAY) : days;
 };
@@ -391,9 +392,9 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  *
  * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
  * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it,
- * and under a double whose dates can't say their day, a moment's day is its UTC day.
- * `dateRange()` and `todayOrFuture()` compare days read the same way, and `@railway-ts/use-form` gives a date input
- * its value with it.
+ * and under a double that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC
+ * day. `dateRange()` and `todayOrFuture()` compare days read the same way, and `@railway-ts/use-form` gives a date
+ * input its value with it.
  *
  * @example
  * dayOf(new Date('2024-03-15'));           // '2024-03-15', in every time zone

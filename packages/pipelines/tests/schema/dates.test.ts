@@ -449,6 +449,52 @@ describe('the Date in effect', () => {
     });
   });
 
+  test('a double’s UTC day is the day a time falls on before 1970 too, getters that give no number say no day, and a time past what a Date holds has none', () => {
+    /** A replacement whose dates have getters that give nothing, as stubs do */
+    class Stubbed {
+      readonly time: number;
+      constructor(...given: [] | [number]) {
+        this.time = given.length === 0 ? RealDate.now() : given[0];
+      }
+      getTime(): number {
+        return this.time;
+      }
+      valueOf(): number {
+        return this.time;
+      }
+      getFullYear(): number {
+        return undefined as never;
+      }
+      getMonth(): number {
+        return undefined as never;
+      }
+      getDate(): number {
+        return undefined as never;
+      }
+    }
+    // 10pm on 15 March in Chicago is 16 March in UTC
+    const late = RealDate.UTC(2024, 2, 16, 3);
+    inZone('America/Chicago', () => {
+      underDate(Stubbed, () => {
+        expect(dayOf(new Stubbed(late))).toBe('2024-03-16');
+      });
+      underDate(TimeOnly, () => {
+        // Noon on 31 December 1969 in UTC, a day before the epoch
+        expect(dayOf(new TimeOnly(RealDate.UTC(1969, 11, 31, 12)))).toBe('1969-12-31');
+        expect([Infinity, -Infinity, 8.64e15 + 1, -8.64e15 - 1].map((time) => localDayNumber(time))).toEqual([
+          Number.NaN,
+          Number.NaN,
+          Number.NaN,
+          Number.NaN,
+        ]);
+        expect([dayOf(new TimeOnly(Infinity)), todayOrFuture()(new TimeOnly(Infinity) as never)]).toEqual([
+          undefined,
+          err([{ path: [], message: 'Must be today or a future date' }]),
+        ]);
+      });
+    });
+  });
+
   test('a double whose constructor ignores what it is given gives no day to an invalid date or to what is no Date: the checks fail them, without a throw', () => {
     /** A clock fake written by hand: a wrapper whose every date is now, whatever it is given */
     class FrozenDate {
