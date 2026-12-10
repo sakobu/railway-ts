@@ -54,11 +54,12 @@ const boundDay = (bound: Date, name: 'min' | 'max'): string => {
  *
  * It compares days, read as {@link dayOf} reads them: a `Date` at midnight UTC, such as `new Date('2023-12-31')`, is
  * that day, and any other `Date` is a moment, whose day is the local one where the check runs. So the whole of the last
- * day passes, and a bound with a time of day stands for its day. The default message names the bounds' days. An invalid
- * date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each bound must be a valid
- * `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`, with a message given or
- * not. The bounds are read at each run, so a bound changed afterwards is the range then, and one made invalid fails
- * every date.
+ * day passes, but for the rule's blind spot: west of UTC, a moment on the round hour of the zone's offset, such as 7pm
+ * in New York in winter (8pm in summer), falls on midnight UTC and is read as the next day. A bound with a time of day
+ * stands for its day. The default message names the bounds' days. An invalid date fails, and so does a value that is
+ * no `Date`, such as a timestamp or a date string. Each bound must be a valid `Date`: building it with one that isn't,
+ * such as `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a
+ * bound changed afterwards is the range then, and one made invalid fails every date.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
@@ -151,12 +152,13 @@ export type TodayOrFutureOptions = {
  *
  * It compares days, read as {@link dayOf} reads them: a `Date` at midnight UTC, such as `parseDate()` makes of
  * `'2024-03-15'` and a date input's `valueAsDate`, is that day, and any other `Date` is a moment, whose day is the local
- * one. Today is the local date of now, read at each run, so a validator built before midnight takes only the new day
- * after it. Local means where the check runs, or in the IANA time zone `timeZone` when given: a server that checks a
- * booking made in a browser can build its check with the user's time zone, which the browser reads with
- * `Intl.DateTimeFormat().resolvedOptions().timeZone`. An invalid date fails, and so does a value that is no `Date`,
- * such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces `Date`
- * sets it.
+ * one. West of UTC, a moment on the round hour of the zone's offset, such as 7pm in New York in winter (8pm in summer),
+ * falls on midnight UTC and is read as the next day, so 7pm yesterday passes as today. Today is the local date of now,
+ * read at each run, so a validator built before midnight takes only the new day after it. Local means where the check
+ * runs, or in the IANA time zone `timeZone` when given: a server that checks a booking made in a browser can build its
+ * check with the user's time zone, which the browser reads with `Intl.DateTimeFormat().resolvedOptions().timeZone`. An
+ * invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Now is read through
+ * `Date` at each run, so a clock fake that replaces `Date` sets it.
  *
  * @example
  * const validate = todayOrFuture();

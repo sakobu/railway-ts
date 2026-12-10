@@ -381,7 +381,8 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * is no `Date`. A `Date` at exactly midnight UTC is that day, wherever it is read: the `Date` that `parseDate()` makes
  * of `'2024-03-15'`, a date input's `valueAsDate`, and either of them back from JSON. Any other `Date` is a moment, and
  * its day is the local one where the check runs: `new Date(2024, 2, 15)`, a date library's `toDate()`, or now. A moment
- * that falls exactly on midnight UTC is read as that day, so west of UTC it is the day after its local one.
+ * that falls exactly on midnight UTC is read as that day: west of UTC, that is the round local hour of the zone's
+ * offset, such as 7pm in New York in winter (8pm in summer), read as the next day.
  *
  * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
  * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it.

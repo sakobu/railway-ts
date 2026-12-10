@@ -258,7 +258,7 @@ describe('date - validators', () => {
       min.setTime(Number.NaN);
       expect(validator(new Date('2023-08-15'))).toEqual(err([{ path: [], message: 'In range' }]));
     });
-    test('compares days, so the whole of the last day passes in every time zone, and the message names the days given', () => {
+    test('compares days, so the last minute of the last day passes in every time zone, and the message names the days given', () => {
       const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
       const message = 'Must be between 2023-01-01 and 2023-12-31';
       for (const zone of ZONES) {
