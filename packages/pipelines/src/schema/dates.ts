@@ -319,9 +319,9 @@ export const localDayNumber: ReadsDay = (time) => {
 
 /**
  * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
- * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know. It reads the year, month and day
- * `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses, so no `Date` is made; a time it can't format,
- * such as `NaN`, gives `NaN`.
+ * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know, and for an offset, such as `'+05:30'`, which `Intl`
+ * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
+ * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
  *
  * Not part of the package's API.
  *
@@ -342,6 +342,8 @@ export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
   } catch {
     return undefined;
   }
+  // Intl resolves an offset, written as '+05:30', '-0530' or '+05', to the form '+05:30', and no IANA name to that form
+  if (/^[+-]/.test(format.resolvedOptions().timeZone)) return undefined;
   return (time) => {
     try {
       const parts = format.formatToParts(time);

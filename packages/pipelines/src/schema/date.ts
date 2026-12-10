@@ -150,7 +150,8 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
 export type TodayOrFutureOptions = {
   /**
    * The IANA time zone today, and a moment's day, are read in, such as `'America/Chicago'`; where the check runs when
-   * not given.
+   * not given. A name that isn't an IANA time zone `Intl` knows throws, and so does an offset, such as `'+05:30'`,
+   * which `Intl` takes too.
    */
   timeZone?: string | undefined;
 };
@@ -178,7 +179,8 @@ export type TodayOrFutureOptions = {
  * @param message - Custom error message
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the future
- * @throws {RangeError} When `timeZone` is a time zone `Intl` doesn't know
+ * @throws {RangeError} When `timeZone` is a name that isn't an IANA time zone `Intl` knows, or an offset, such as
+ * `'+05:30'`
  */
 export function todayOrFuture(
   message: string = 'Must be today or a future date',

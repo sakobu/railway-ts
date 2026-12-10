@@ -32,7 +32,7 @@ Fully tree-shakable:
 - `result` -- 855 B
 - `option` -- 540 B
 - `composition` -- 269 B
-- `schema` -- 7.17 kB
+- `schema` -- 7.18 kB
 
 **~8.8 kB total** (minified + brotli)
 

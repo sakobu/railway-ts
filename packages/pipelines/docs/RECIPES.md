@@ -678,7 +678,7 @@ const eventDate = chain(parseISODate(), dateRange(new Date('2025-01-01'), new Da
 
 ### Today on a Server
 
-A day is the same everywhere, but today isn't. On a server in UTC, today is already tomorrow from 6pm in Chicago in winter, so there `bookingDate` refuses a booking for today that the form took. Give the server's check the user's time zone: the browser reads it with `Intl.DateTimeFormat().resolvedOptions().timeZone` and sends it with the booking, and the server builds the check with it. A time zone `Intl` doesn't know throws as the check is built, so build it in a `try` and answer a bad one as a bad request. Answer a missing one the same way: without it, the check reads today where the server runs:
+A day is the same everywhere, but today isn't. On a server in UTC, today is already tomorrow from 6pm in Chicago in winter, so there `bookingDate` refuses a booking for today that the form took. Give the server's check the user's time zone: the browser reads it with `Intl.DateTimeFormat().resolvedOptions().timeZone` and sends it with the booking, and the server builds the check with it. A time zone `Intl` doesn't know throws as the check is built, and so does an offset, such as `'+05:30'`, so build it in a `try` and answer a bad one as a bad request. Answer a missing one the same way: without it, the check reads today where the server runs:
 
 ```typescript
 import { chain, parseDate, todayOrFuture, validate } from '@railway-ts/pipelines/schema';
@@ -691,7 +691,7 @@ function bookingDateIn(timeZone: string) {
   try {
     return chain(parseDate(), todayOrFuture(undefined, { timeZone }));
   } catch {
-    // A time zone Intl doesn't know
+    // A time zone Intl doesn't know, or an offset
     return undefined;
   }
 }

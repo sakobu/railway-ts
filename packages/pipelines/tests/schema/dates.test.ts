@@ -553,7 +553,23 @@ describe('the day of a Date', () => {
     expect(dayReaderIn('Asia/Kolkata')?.(RealDate.UTC(2024, 2, 15, 18, 30))).toBe(
       RealDate.UTC(2024, 2, 16) / 86_400_000,
     );
+    // UTC, and the names of zones twelve hours west and fourteen hours east of it
+    expect(dayReaderIn('UTC')?.(RealDate.UTC(2024, 2, 15, 23, 59))).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
+    expect(dayReaderIn('Etc/GMT+12')?.(RealDate.UTC(2024, 2, 16, 11))).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
+    expect(dayReaderIn('Etc/GMT-14')?.(RealDate.UTC(2024, 2, 15, 10))).toBe(RealDate.UTC(2024, 2, 16) / 86_400_000);
     expect([dayReaderIn('Mars/Olympus'), dayReaderIn('')]).toEqual([undefined, undefined]);
+  });
+
+  test('in an offset, which Intl takes as a time zone too, reads no day, whatever form the offset is written in', () => {
+    const offsets = ['+05:30', '-0530', '+05', '-23:59', '+00:00', '-00:00'];
+    // Intl takes each, and reads it as an offset written one way
+    const resolved = offsets.map(
+      (timeZone) => new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone,
+    );
+    expect(resolved).toEqual(['+05:30', '-05:30', '+05:00', '-23:59', '+00:00', '+00:00']);
+    expect(offsets.map((offset) => [offset, dayReaderIn(offset)])).toEqual(
+      offsets.map((offset) => [offset, undefined]),
+    );
   });
 
   test('reads a moment that falls exactly on midnight UTC as that day, so west of UTC it is the day after its local one', () => {

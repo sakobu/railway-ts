@@ -577,11 +577,16 @@ describe('date - validators', () => {
       });
     });
 
-    test('a time zone Intl doesn’t know throws a RangeError as it is built', () => {
+    test('a time zone Intl doesn’t know, or an offset, throws a RangeError as it is built', () => {
       const error = new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
       expect(() => todayOrFuture(undefined, { timeZone: 'Mars/Olympus' })).toThrow(error);
       expect(() => todayOrFuture('Not past', { timeZone: '' })).toThrow(error);
       expect(() => todayOrFuture(undefined, { timeZone: 5 as never })).toThrow(error);
+      // Intl takes these as time zones too
+      expect(() => todayOrFuture(undefined, { timeZone: '-23:59' })).toThrow(error);
+      expect(() => todayOrFuture(undefined, { timeZone: '+05:30' })).toThrow(error);
+      expect(() => todayOrFuture(undefined, { timeZone: '-0530' })).toThrow(error);
+      expect(() => todayOrFuture(undefined, { timeZone: '+00:00' })).toThrow(error);
     });
 
     test('reads today at each run, not as it is built', () => {
