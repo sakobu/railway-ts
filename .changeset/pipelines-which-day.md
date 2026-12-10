@@ -9,4 +9,4 @@
 - `todayOrFuture()` takes the IANA time zone to read today in, as `todayOrFuture(message, { timeZone: 'America/Chicago' })`, so a server can check what a browser sent by the user's today. A time zone `Intl` doesn't know throws a `RangeError` as the validator is built. The new type `TodayOrFutureOptions` describes the option.
 - **Breaking:** `dateRange()` compares days, both included, and its default message names those days. Before, it compared times, so a `max` given as a day took only that day's first moment, and the message named the bounds' UTC days.
 - The rule's blind spot: a moment that falls exactly on midnight UTC is read as that day. West of UTC that is a round local hour, such as 7pm in New York in winter, read as the next day. The docs name these hours, and say to check a field that holds a date and a time with `pastDate()` and `futureDate()`.
-- The schema module takes 7.15 kB minified and brotli-compressed, where 0.10.0 takes 6.84 kB measured the same way.
+- The schema module takes 7.17 kB minified and brotli-compressed, where 0.10.0 takes 6.84 kB measured the same way.

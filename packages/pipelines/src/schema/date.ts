@@ -39,14 +39,22 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
   });
 }
 
+/** Throws a `TypeError` when `dateRange`'s bound `name` is no valid date; reads no day and makes no date. */
+const checkBound = (bound: Date, name: 'min' | 'max'): void => {
+  if (Number.isNaN(timeOf(bound))) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
+};
+
 /**
- * The day of `dateRange`'s bound `name` as `YYYY-MM-DD`, read as {@link dayOf} reads it, or its UTC day when the `Date`
- * in effect can't tell its local one; a `TypeError` when the bound is no valid date.
+ * The day of a valid bound as `YYYY-MM-DD`, read as {@link dayOf} reads it, or its UTC day when the `Date` in effect
+ * can't tell its local one.
  */
-const boundDay = (bound: Date, name: 'min' | 'max'): string => {
-  const time = timeOf(bound);
-  if (Number.isNaN(time)) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
-  return dayOf(bound) ?? dayOfTime(time);
+const boundDay = (bound: Date): string => dayOf(bound) ?? dayOfTime(timeOf(bound));
+
+/** `dateRange`'s default message, which names its bounds' days once both are checked. */
+const rangeMessage = (min: Date, max: Date): string => {
+  checkBound(min, 'min');
+  checkBound(max, 'max');
+  return `Must be between ${boundDay(min)} and ${boundDay(max)}`;
 };
 
 /**
@@ -78,11 +86,11 @@ export function dateRange(
   min: Date,
   max: Date,
   // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
-  message: string = `Must be between ${boundDay(min, 'min')} and ${boundDay(max, 'max')}`,
+  message: string = rangeMessage(min, max),
 ): Validator<Date> {
   // A message given skips the default, so the bounds are checked here as well
-  boundDay(min, 'min');
-  boundDay(max, 'max');
+  checkBound(min, 'min');
+  checkBound(max, 'max');
 
   return (value, path = []) => {
     const day = dayNumberOf(value);
