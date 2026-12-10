@@ -9,9 +9,9 @@ import {
   dayOf,
   dayOfTime,
   isDate,
+  localDayNumber,
   makeDate,
   nowTime,
-  startOfLocalDay,
   timeOf,
   timeReadWith,
   valueOfDates,
@@ -36,6 +36,24 @@ const underPlainFake = (given: Date, check: () => void): void => {
   underDate(function FakeDate() {
     return given;
   }, check);
+};
+
+/** The local day of `time` as whole days since 1970-01-01, worked out with the real `Date`. */
+const realLocalDay = (time: number): number => {
+  const local = new RealDate(time);
+  return RealDate.UTC(local.getFullYear(), local.getMonth(), local.getDate()) / 86_400_000;
+};
+
+/** Runs `check` with the process's time zone set to `zone`, and puts the one before back. */
+const inZone = (zone: string, check: () => void): void => {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 };
 
 /** The real date a {@link WrappedDate} method runs on: its own, or the date it is called on, as timezone-mock does. */
@@ -72,6 +90,29 @@ class WrappedDate {
   }
   getUTCDate(): number {
     return wrappedOf(this).getUTCDate();
+  }
+  getFullYear(): number {
+    return wrappedOf(this).getFullYear();
+  }
+  getMonth(): number {
+    return wrappedOf(this).getMonth();
+  }
+  getDate(): number {
+    return wrappedOf(this).getDate();
+  }
+}
+
+/** A replacement for `Date` whose dates hold a time and give no day: they have no `getFullYear` and the like. */
+class TimeOnly {
+  readonly time: number;
+  constructor(...given: [] | [number]) {
+    this.time = given.length === 0 ? RealDate.now() : given[0];
+  }
+  getTime(): number {
+    return this.time;
+  }
+  valueOf(): number {
+    return this.time;
   }
 }
 
@@ -245,6 +286,9 @@ describe('the Date in effect', () => {
 
       expect(made).toBeInstanceOf(WrappedDate);
       expect([isDate(made), timeOf(made), dayOf(made)]).toEqual([true, may15, '2021-05-15']);
+      inZone('Asia/Tokyo', () => {
+        expect(dayOf(new Date('2021-05-15T20:00:00.000Z'))).toBe('2021-05-16');
+      });
       // Its valueOf passes through to a real date it is called on, as timezone-mock's does
       expect(isDate(before)).toBe(true);
       expect(isDate(Object.create(RealDate.prototype))).toBe(false);
@@ -368,30 +412,24 @@ describe('the Date in effect', () => {
     expect(isOk(pastDate()(real))).toBe(true);
   });
 
-  test('a double whose dates set no hours leaves todayOrFuture() failing every date, without a throw', () => {
-    /** A replacement whose dates hold a time and have no setHours */
-    class TimeOnly {
-      readonly time: number;
-      constructor(...given: [] | [number]) {
-        this.time = given.length === 0 ? RealDate.now() : given[0];
-      }
-      getTime(): number {
-        return this.time;
-      }
-      valueOf(): number {
-        return this.time;
-      }
-    }
-
+  test('a double whose dates give no day leaves todayOrFuture() and a dateRange() with a moment bound failing every date, without a throw', () => {
     underDate(TimeOnly, () => {
       const later = new Date(RealDate.now() + 86_400_000);
       expect(isDate(later)).toBe(true);
-      expect(startOfLocalDay(RealDate.now())).toBeNaN();
+      expect(localDayNumber(RealDate.now())).toBeNaN();
       expect(todayOrFuture()(later)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
+      expect(todayOrFuture()(new Date(RealDate.UTC(2999, 0, 1)))).toEqual(
+        err([{ path: [], message: 'Must be today or a future date' }]),
+      );
+      // dateRange() names a moment bound's UTC day, and its range holds no day
+      const range = dateRange(new Date(RealDate.UTC(2023, 0, 1, 15)), new Date(RealDate.UTC(2023, 11, 31)));
+      expect(range(new Date(RealDate.UTC(2023, 5, 15)))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+      );
     });
   });
 
-  test('now is the date the Date in effect makes when given nothing, and local midnight is set on a date its dates’ constructor makes', () => {
+  test('now is the date the Date in effect makes when given nothing, and a moment’s local day is read from a date its dates’ constructor makes', () => {
     const frozen = new Date('2030-01-01T12:00:00.000Z');
     const time = Date.UTC(2023, 5, 15, 13, 45);
 
@@ -399,10 +437,10 @@ describe('the Date in effect', () => {
       expect(nowTime()).toBe(frozen.getTime());
       // The plain fake gives the same date whatever it is given: the date is made by the real Date it leads to
       expect(timeOf(makeDate(time))).toBe(time);
-      expect(startOfLocalDay(time)).toBe(new RealDate(time).setHours(0, 0, 0, 0));
+      expect(localDayNumber(time)).toBe(realLocalDay(time));
     });
-    expect(startOfLocalDay(time)).toBe(new Date(time).setHours(0, 0, 0, 0));
-    expect(startOfLocalDay(Number.NaN)).toBeNaN();
+    expect(localDayNumber(time)).toBe(realLocalDay(time));
+    expect(localDayNumber(Number.NaN)).toBeNaN();
     expect(Math.abs(nowTime() - Date.now())).toBeLessThan(1000);
   });
 });
@@ -442,30 +480,155 @@ describe('the day of a Date', () => {
     }
   });
 
-  test('is read without the value’s own code and without a Date: no prototype, a toISOString of its own, another realm, a clock fake or a mock', () => {
+  test('is the day a Date at midnight UTC stands for in every time zone, and the local day of any other Date', () => {
+    const zones = [
+      'UTC',
+      'Africa/Abidjan',
+      'America/Chicago',
+      'Europe/Berlin',
+      'Asia/Kolkata',
+      'Asia/Tokyo',
+      'Pacific/Kiritimati',
+      'Etc/GMT+12',
+    ];
+    const evening = '2024-03-15T20:00:00.000Z';
+    const dayOfEvening: Record<string, string> = {
+      UTC: '2024-03-15',
+      'Africa/Abidjan': '2024-03-15',
+      'America/Chicago': '2024-03-15',
+      'Europe/Berlin': '2024-03-15',
+      'Asia/Kolkata': '2024-03-16',
+      'Asia/Tokyo': '2024-03-16',
+      'Pacific/Kiritimati': '2024-03-16',
+      'Etc/GMT+12': '2024-03-15',
+    };
+    for (const zone of zones) {
+      inZone(zone, () => {
+        expect([
+          zone,
+          dayOf(new Date('2024-03-15')),
+          dayOf(new Date(2024, 2, 15)),
+          dayOf(new Date(2024, 2, 15, 23, 59, 59, 999)),
+          dayOf(new Date(evening)),
+        ]).toEqual([zone, '2024-03-15', '2024-03-15', '2024-03-15', dayOfEvening[zone]]);
+      });
+    }
+  });
+
+  test('is the whole days since 1970 across the whole range of Date, read where the check runs', () => {
+    const times = [
+      -8.64e15,
+      RealDate.UTC(-1, 11, 31, 23, 59, 59, 999),
+      RealDate.UTC(0, 1, 29, 12),
+      RealDate.UTC(0, 2, 1),
+      RealDate.UTC(1, 0, 1, 6),
+      RealDate.UTC(1582, 9, 4, 18),
+      RealDate.UTC(1900, 1, 28, 23),
+      RealDate.UTC(1969, 11, 31, 23, 59, 59, 999),
+      0,
+      RealDate.UTC(2000, 1, 29, 1),
+      RealDate.UTC(2024, 1, 29, 22, 30),
+      RealDate.UTC(2100, 2, 1, 12),
+      RealDate.UTC(9999, 11, 31, 23, 59),
+      8.64e15,
+    ];
+
+    for (const time of times) {
+      const days = Math.floor(time / 86_400_000);
+      inZone('UTC', () => {
+        expect([time, localDayNumber(time)]).toEqual([time, days]);
+      });
+    }
+  });
+
+  test('reads a moment that falls exactly on midnight UTC as that day, so west of UTC it is the day after its local one', () => {
+    inZone('America/Chicago', () => {
+      expect(dayOf(new Date('2024-03-15T00:00:00.000Z'))).toBe('2024-03-15');
+      expect(dayOf(new Date('2024-03-15T00:00:00.001Z'))).toBe('2024-03-14');
+    });
+  });
+
+  test('is the local day across a change of the clocks, where local midnight is skipped too', () => {
+    inZone('America/Santiago', () => {
+      // On 3 September 2023 the clocks went from 00:00 to 01:00
+      expect(dayOf(new Date(2023, 8, 3))).toBe('2023-09-03');
+      expect(dayOf(new Date(2023, 8, 2, 23, 59))).toBe('2023-09-02');
+    });
+    inZone('Europe/Berlin', () => {
+      expect(dayOf(new Date(2024, 2, 31, 2, 30))).toBe('2024-03-31');
+      expect(dayOf(new Date(2024, 9, 27, 2, 30))).toBe('2024-10-27');
+    });
+  });
+
+  test('is read without the value’s own code: no prototype, a toISOString of its own, another realm, a clock fake or a mock', () => {
     class Odd extends Date {
       override toISOString(): string {
         throw new Error('boom');
       }
     }
     const { toISOString } = Date.prototype;
+    // 07:30 on 16 June in Tokyo
+    const moment = '2023-06-15T22:30:00Z';
 
-    expect(dayOf(Object.setPrototypeOf(new Date('2023-06-15T22:30:00Z'), null))).toBe('2023-06-15');
-    expect(dayOf(new Odd('2023-06-15T22:30:00Z'))).toBe('2023-06-15');
-    expect(dayOf(runInNewContext("new Date('2023-06-15T22:30:00Z')"))).toBe('2023-06-15');
-    underPlainFake(new Date('2030-01-01T00:00:00Z'), () => {
-      expect(dayOf(new Odd('2023-06-15T22:30:00Z'))).toBe('2023-06-15');
+    inZone('Asia/Tokyo', () => {
+      expect(dayOf(Object.setPrototypeOf(new Date(moment), null))).toBe('2023-06-16');
+      expect(dayOf(new Odd(moment))).toBe('2023-06-16');
+      expect(dayOf(runInNewContext(`new Date('${moment}')`))).toBe('2023-06-16');
+      expect(dayOf(runInNewContext("new Date('2023-06-15')"))).toBe('2023-06-15');
+      underPlainFake(new Date('2030-01-01T00:00:00Z'), () => {
+        expect(dayOf(new Odd(moment))).toBe('2023-06-16');
+      });
+      Date.prototype.toISOString = () => '2030-01-01T00:00:00.000Z';
+      try {
+        expect(dayOf(new Date(moment))).toBe('2023-06-16');
+        // dateRange() names its bounds' days the same way
+        expect(dateRange(new Date('2023-01-01'), new Date('2023-12-31'))(new Date('2024-06-15'))).toEqual(
+          err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+        );
+      } finally {
+        Date.prototype.toISOString = toISOString;
+      }
     });
-    Date.prototype.toISOString = () => '2030-01-01T00:00:00.000Z';
-    try {
-      expect(dayOf(new Date('2023-06-15T22:30:00Z'))).toBe('2023-06-15');
-      // dateRange() names its bounds' days the same way
-      expect(dateRange(new Date('2023-01-01'), new Date('2023-12-31'))(new Date('2024-06-15'))).toEqual(
-        err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
-      );
-    } finally {
-      Date.prototype.toISOString = toISOString;
+  });
+
+  test('of a moment is read from a date the Date in effect makes, so a double that sets the time zone sets it, and one whose dates give no day leaves a moment none', () => {
+    /** A replacement shaped as timezone-mock's, set to a zone fourteen hours east of UTC */
+    class FarEastDate {
+      readonly time: number;
+      constructor(...given: [] | [number]) {
+        this.time = given.length === 0 ? RealDate.now() : given[0];
+      }
+      private far(): Date {
+        return new RealDate(this.time + 14 * 3_600_000);
+      }
+      getTime(): number {
+        return this.time;
+      }
+      valueOf(): number {
+        return this.time;
+      }
+      getFullYear(): number {
+        return this.far().getUTCFullYear();
+      }
+      getMonth(): number {
+        return this.far().getUTCMonth();
+      }
+      getDate(): number {
+        return this.far().getUTCDate();
+      }
     }
+    const evening = RealDate.UTC(2024, 2, 15, 20);
+    const day = RealDate.UTC(2024, 2, 15);
+
+    inZone('America/Chicago', () => {
+      expect(dayOf(new RealDate(evening))).toBe('2024-03-15');
+      underDate(FarEastDate, () => {
+        expect([dayOf(new FarEastDate(evening)), dayOf(new FarEastDate(day))]).toEqual(['2024-03-16', '2024-03-15']);
+      });
+      underDate(TimeOnly, () => {
+        expect([dayOf(new TimeOnly(evening)), dayOf(new TimeOnly(day))]).toEqual([undefined, '2024-03-15']);
+      });
+    });
   });
 
   test('is nothing for an invalid date and for anything that is no Date', () => {

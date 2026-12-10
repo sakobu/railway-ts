@@ -664,15 +664,17 @@ const temperature = chain(parseNumber(), min(-273.15), max(1_000_000));
 ```typescript
 import { chain, parseDate, parseISODate, todayOrFuture, pastDate, dateRange } from '@railway-ts/pipelines/schema';
 
-// Booking date: must be in the future
+// Booking date: today or a later day, where the check runs
 const bookingDate = chain(parseDate(), todayOrFuture());
 
 // Birth date: must be in the past
 const birthDate = chain(parseDate(), pastDate());
 
-// Event window: within a specific range
+// Event day: a day of 2025, the last one included
 const eventDate = chain(parseISODate(), dateRange(new Date('2025-01-01'), new Date('2025-12-31')));
 ```
+
+`'2025-12-31'` is the same day everywhere: `parseDate()` makes it a `Date` at midnight UTC, which every check reads as that day. A `Date` with a time of day counts as its local day where the check runs (see [Date Constraints](./API.md#date-constraints)).
 
 ### String Format Validators
 
