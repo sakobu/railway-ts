@@ -317,7 +317,7 @@ export const localDayNumber: ReadsDay = (time) => {
   try {
     if (date !== undefined) days = daysFromCivil(date.getFullYear(), date.getMonth() + 1, date.getDate());
   } catch {
-    // Its dates have no getFullYear and the like; a date whose getters give no number says no day either
+    // Its dates have no getFullYear and the like; getters that give undefined or NaN say no day either
   }
   return Number.isNaN(days) ? Math.floor(time / MS_PER_DAY) : days;
 };

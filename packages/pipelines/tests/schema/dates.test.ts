@@ -449,7 +449,7 @@ describe('the Date in effect', () => {
     });
   });
 
-  test('a double’s UTC day is the day a time falls on before 1970 too, getters that give no number say no day, and a time past what a Date holds has none', () => {
+  test('a double’s UTC day is the day a time falls on before 1970 too, getters that give undefined say no day, and a time past what a Date holds has none', () => {
     /** A replacement whose dates have getters that give nothing, as stubs do */
     class Stubbed {
       readonly time: number;
