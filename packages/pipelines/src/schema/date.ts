@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { dayNumberOf, dayOf, dayOfTime, dayReaderIn, isDate, localDayNumber, nowTime, timeOf } from './dates';
+import { dayNumberOf, dayReaderIn, dayText, isDate, localDayNumber, nowTime, timeOf } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -44,17 +44,11 @@ const checkBound = (bound: Date, name: 'min' | 'max'): void => {
   if (Number.isNaN(timeOf(bound))) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
 };
 
-/**
- * The day of a valid bound as `YYYY-MM-DD`, read as {@link dayOf} reads it, or its UTC day when the `Date` in effect
- * can't tell its local one.
- */
-const boundDay = (bound: Date): string => dayOf(bound) ?? dayOfTime(timeOf(bound));
-
 /** `dateRange`'s default message, which names its bounds' days once both are checked. */
 const rangeMessage = (min: Date, max: Date): string => {
   checkBound(min, 'min');
   checkBound(max, 'max');
-  return `Must be between ${boundDay(min)} and ${boundDay(max)}`;
+  return `Must be between ${dayText(dayNumberOf(min))} and ${dayText(dayNumberOf(max))}`;
 };
 
 /**

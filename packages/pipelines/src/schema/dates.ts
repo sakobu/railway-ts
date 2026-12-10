@@ -249,21 +249,21 @@ const MS_PER_DAY = 86_400_000;
 const padded = (value: number, digits: number): string => String(value).padStart(digits, '0');
 
 /**
- * The UTC day of a time, as `toISOString` gives it up to the `T`: `YYYY-MM-DD`, and a year outside 0 to 9999 with its
- * sign and six digits, such as `+275760-09-13`. Worked out with calendar arithmetic from the days since 1970, through a
- * calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years. No `Date` is
+ * The day `days` whole days after 1970-01-01, as `toISOString` gives it up to the `T`: `YYYY-MM-DD`, and a year
+ * outside 0 to 9999 with its sign and six digits, such as `+275760-09-13`. Worked out with calendar arithmetic, through
+ * a calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years. No `Date` is
  * made or read, so nothing a test replaces changes it.
  *
  * Not part of the package's API.
  *
- * @param time - A time in milliseconds since the epoch, a valid date's
- * @returns Its UTC day
+ * @param days - Whole days since 1970-01-01, a valid date's
+ * @returns That day
  */
-export const dayOfTime = (time: number): string => {
+export const dayText = (days: number): string => {
   // Days since 0000-03-01, and the 400-year era of that day
-  const days = Math.floor(time / MS_PER_DAY) + 719_468;
-  const era = Math.floor(days / 146_097);
-  const dayOfEra = days - era * 146_097;
+  const fromMarch = days + 719_468;
+  const era = Math.floor(fromMarch / 146_097);
+  const dayOfEra = fromMarch - era * 146_097;
   const yearOfEra = Math.floor(
     (dayOfEra - Math.floor(dayOfEra / 1460) + Math.floor(dayOfEra / 36_524) - Math.floor(dayOfEra / 146_096)) / 365,
   );
@@ -277,7 +277,7 @@ export const dayOfTime = (time: number): string => {
 };
 
 /**
- * The days from 1970-01-01 to a day of the calendar `Date` uses, worked out as {@link dayOfTime} works the other way:
+ * The days from 1970-01-01 to a day of the calendar `Date` uses, worked out as {@link dayText} works the other way:
  * through a calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years.
  *
  * @param year - The year, 0 for 1 BC
@@ -300,8 +300,8 @@ type ReadsDay = (time: number) => number;
 /**
  * The local day of a time, where the check runs, as whole days since 1970-01-01: the year, month and day of a date
  * made of it ({@link makeDate}), so a double that makes dates of its own, such as timezone-mock's, gives its own time
- * zone's day. `NaN` for `NaN`, of which no date is made, when no date can be made, or when its dates can't say their
- * day.
+ * zone's day. When no date can be made, or its dates can't say their day, the UTC day, as every `Date` was read before
+ * 0.11.0. `NaN` for `NaN`, of which no date is made.
  *
  * Not part of the package's API.
  *
@@ -312,12 +312,13 @@ export const localDayNumber: ReadsDay = (time) => {
   // No date is made of NaN, so a double that ignores what it is given can't give it a day
   if (Number.isNaN(time)) return Number.NaN;
   const date = makeDate(time);
-  if (date === undefined) return Number.NaN;
+  let days = Number.NaN;
   try {
-    return daysFromCivil(date.getFullYear(), date.getMonth() + 1, date.getDate());
+    if (date !== undefined) days = daysFromCivil(date.getFullYear(), date.getMonth() + 1, date.getDate());
   } catch {
-    return Number.NaN;
+    // Its dates have no getFullYear and the like
   }
+  return Number.isNaN(days) ? Math.floor(time / MS_PER_DAY) : days;
 };
 
 /**
@@ -389,7 +390,8 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * 7pm in New York in winter (8pm in summer), so it is read as the next day.
  *
  * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
- * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it.
+ * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it,
+ * and under a double whose dates can't say their day, a moment's day is its UTC day.
  * `dateRange()` and `todayOrFuture()` compare days read the same way, and `@railway-ts/use-form` gives a date input
  * its value with it.
  *
@@ -405,5 +407,5 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  */
 export const dayOf = (value: unknown): string | undefined => {
   const days = dayNumberOf(value);
-  return Number.isNaN(days) ? undefined : dayOfTime(days * MS_PER_DAY);
+  return Number.isNaN(days) ? undefined : dayText(days);
 };
