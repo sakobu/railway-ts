@@ -30,11 +30,12 @@ Patterns and techniques. Each recipe is self-contained.
 22. [Custom Field Components](#custom-field-components)
 23. [Performance Patterns](#performance-patterns)
 24. [UI Library Integration](#ui-library-integration)
-25. [Testing Forms](#testing-forms)
-26. [Form State Persistence](#form-state-persistence)
-27. [Unsaved Changes Warning](#unsaved-changes-warning)
-28. [Capstone: Full Registration Form (Result Pattern)](#capstone-full-registration-form-result-pattern)
-29. [Capstone: Full Registration Form (React Query)](#capstone-full-registration-form-react-query)
+25. [Date Fields and Date Pickers](#date-fields-and-date-pickers)
+26. [Testing Forms](#testing-forms)
+27. [Form State Persistence](#form-state-persistence)
+28. [Unsaved Changes Warning](#unsaved-changes-warning)
+29. [Capstone: Full Registration Form (Result Pattern)](#capstone-full-registration-form-result-pattern)
+30. [Capstone: Full Registration Form (React Query)](#capstone-full-registration-form-react-query)
 
 ---
 
@@ -1693,6 +1694,84 @@ function ShadcnForm() {
   );
 }
 ```
+
+---
+
+## Date Fields and Date Pickers
+
+A date field holds a day. Pipelines reads which day a `Date` stands for by one rule: a `Date` at midnight UTC is that day in every time zone, and any other `Date` is a moment, whose day is the local one (see pipelines' [Date Constraints](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/API.md#date-constraints)). A native `<input type="date">` needs nothing more. Its `'YYYY-MM-DD'` text goes through `parseDate()`, which makes that day's `Date` at midnight UTC, and `getFieldProps` shows a `Date` as its day:
+
+```tsx
+import { chain, object, parseDate, required, todayOrFuture } from '@railway-ts/pipelines/schema';
+import { useForm } from '@railway-ts/use-form';
+
+const bookingSchema = object({
+  date: required(chain(parseDate(), todayOrFuture())),
+});
+
+// Made once, so every render gives the form the same values; it shows as today's local date
+const NOW = new Date();
+
+function BookingForm() {
+  const form = useForm(bookingSchema, { initialValues: { date: NOW } });
+
+  return (
+    <form onSubmit={(e) => void form.handleSubmit(e)}>
+      <input type="date" {...form.getFieldProps('date')} />
+      {form.getFieldError('date') && <span className="error">{form.getFieldError('date')}</span>}
+    </form>
+  );
+}
+```
+
+A date picker's own value, such as a dayjs or Luxon date, goes in as the `Date` a native input would give: made from the day's text, so it is the picked day in every time zone, in the browser and on a server. The picker's `toDate()` or `toJSDate()` would give local midnight instead. The browser reads that as the picked day too, but east of UTC its JSON names the evening before, which a server in UTC reads as the previous day. Back in the picker, show the day `dayOf()` reads:
+
+```tsx
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import { chain, dayOf, object, parseDate, required, todayOrFuture } from '@railway-ts/pipelines/schema';
+import { useForm } from '@railway-ts/use-form';
+import dayjs, { type Dayjs } from 'dayjs';
+
+const bookingSchema = object({
+  date: required(chain(parseDate(), todayOrFuture())),
+});
+
+// Today as the picker gives a day, made once
+const TODAY = new Date(dayjs().format('YYYY-MM-DD'));
+
+function BookingForm() {
+  const form = useForm(bookingSchema, { initialValues: { date: TODAY } });
+  const day = dayOf(form.values.date);
+
+  return (
+    <form onSubmit={(e) => void form.handleSubmit(e)}>
+      <DatePicker
+        label="Date"
+        value={day === undefined ? null : dayjs(day)}
+        onChange={(picked: Dayjs | null) => {
+          // The picked day at midnight UTC, as parseDate() makes it of a native date input's text
+          form.setFieldValue('date', picked?.isValid() ? new Date(picked.format('YYYY-MM-DD')) : undefined);
+        }}
+      />
+      {form.getFieldError('date') && <span className="error">{form.getFieldError('date')}</span>}
+    </form>
+  );
+}
+```
+
+With Luxon, the day's text is `picked.toISODate()`, and `DateTime.fromISO(day)` shows it back:
+
+```tsx
+value={day === undefined ? null : DateTime.fromISO(day)}
+onChange={(picked: DateTime | null) => {
+  const text = picked?.toISODate();
+  form.setFieldValue('date', text ? new Date(text) : undefined);
+}}
+```
+
+A server that checks the same schema has a today of its own: on a server in UTC it is already tomorrow from 6pm in Chicago in winter. Send the user's time zone with the form and give it to `todayOrFuture()` there: see pipelines' recipe [Today on a Server](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/RECIPES.md#today-on-a-server).
+
+A field that holds a date and a time is a moment, not a day: check it with `pastDate()` and `futureDate()`. West of UTC, a moment on the round hour of the zone's offset, such as 7pm in New York in winter, is read as the next day by `dateRange()` and `todayOrFuture()`.
 
 ---
 

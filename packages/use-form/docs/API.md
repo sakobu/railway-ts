@@ -996,11 +996,14 @@ getFieldProps<TField extends ExtractFieldPaths<TValues>>(
 }
 ```
 
+A `Date` shows as the day it stands for, as `YYYY-MM-DD`, which an `<input type="date">` takes; an invalid one shows empty. The day is the one pipelines' [`dayOf`](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/API.md#dayof) reads, as `dateRange()` and `todayOrFuture()` do: a `Date` at midnight UTC, such as `parseDate()` makes of the input's `'2024-03-15'`, shows that day in every time zone, and any other `Date`, such as `new Date(2024, 2, 15)` or `new Date()`, shows its local day. A date input's change writes its `'YYYY-MM-DD'` text, which `parseDate()` makes that day's `Date`. See [Date Fields and Date Pickers](./RECIPES.md#date-fields-and-date-pickers).
+
 **Example:**
 
 ```typescript
 <input type="text" {...form.getFieldProps("username")} />
 <input type="email" {...form.getFieldProps("email")} />
+<input type="date" {...form.getFieldProps("birthDate")} />
 <textarea {...form.getFieldProps("bio")} />
 ```
 
