@@ -59,10 +59,10 @@ const rangeMessage = (min: Date, max: Date): string => {
  * day passes, but for the rule's blind spot: west of UTC, a moment at the local time that is midnight UTC, such as 7pm
  * in New York in winter (8pm in summer), is read as the next day. It takes no time zone, so on a server a moment's day
  * is the server's: send a server days, which every check reads the same everywhere. A bound with a time of day stands
- * for its day. The default message names the bounds' days. An invalid date fails, and so does a value that is no `Date`, such as a
- * timestamp or a date string. Each bound must be a valid `Date`: building it with one that isn't, such as
- * `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a bound
- * changed afterwards is the range then, and one made invalid fails every date.
+ * for its day. The default message names the bounds' days. An invalid date fails, and so does a value that is no
+ * `Date`, such as a timestamp or a date string. Each bound must be a valid `Date`: building it with one that isn't,
+ * such as `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a
+ * bound changed afterwards is the range then, and one made invalid fails every date.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));

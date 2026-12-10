@@ -123,7 +123,7 @@ try {
   assert.equal(loaded.timeOf(made), 86_400_000);
   assert.equal(loaded.date()(made).ok, true);
   assert.ok(loaded.parseDate()('1970-01-02T00:00:00.000Z').value instanceof WrappedDate);
-  // 05:00 on 3 January in Tokyo
+  // A date at midnight UTC is its day, and 20:00 UTC on 2 January is 05:00 on 3 January in Tokyo
   process.env.TZ = 'Asia/Tokyo';
   assert.equal(loaded.dayOf(made), '1970-01-02');
   assert.equal(loaded.dayOf(new Date('1970-01-02T20:00:00.000Z')), '1970-01-03');
