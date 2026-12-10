@@ -7,33 +7,12 @@ import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/d
 import { parseDate } from '@/schema/parsers';
 import { chain } from '@/schema/utils';
 
+import { inZone, ZONES } from './fixtures/zones';
+
 import type { ValidationError, Validator } from '@/schema/core';
 
 // The clock most tests set: noon UTC on 15 June 2023
 const NOW = '2023-06-15T12:00:00.000Z';
-
-/** Runs `check` with the process's time zone set to `zone`, and puts the one before back. */
-const inZone = (zone: string, check: () => void): void => {
-  const before = process.env.TZ;
-  process.env.TZ = zone;
-  try {
-    check();
-  } finally {
-    if (before === undefined) delete process.env.TZ;
-    else process.env.TZ = before;
-  }
-};
-
-/** The time zones the day tests run in: either side of UTC, as far as the clocks go, and half an hour off */
-const ZONES = [
-  'UTC',
-  'America/Chicago',
-  'Europe/Berlin',
-  'Asia/Kolkata',
-  'Asia/Tokyo',
-  'Pacific/Kiritimati',
-  'Etc/GMT+12',
-];
 
 describe('date - validators', () => {
   // A test that sets the clock leaves it to this to put it back

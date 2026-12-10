@@ -20,6 +20,8 @@ import {
 import { parseDate, parseISODate } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
+import { inZone, ZONES } from './fixtures/zones';
+
 const RealDate = Date;
 
 /** Runs `check` with the global `Date` replaced by `Replacement`, and puts the real one back. */
@@ -43,18 +45,6 @@ const underPlainFake = (given: Date, check: () => void): void => {
 const realLocalDay = (time: number): number => {
   const local = new RealDate(time);
   return RealDate.UTC(local.getFullYear(), local.getMonth(), local.getDate()) / 86_400_000;
-};
-
-/** Runs `check` with the process's time zone set to `zone`, and puts the one before back. */
-const inZone = (zone: string, check: () => void): void => {
-  const before = process.env.TZ;
-  process.env.TZ = zone;
-  try {
-    check();
-  } finally {
-    if (before === undefined) delete process.env.TZ;
-    else process.env.TZ = before;
-  }
 };
 
 /** The real date a {@link WrappedDate} method runs on: its own, or the date it is called on, as timezone-mock does. */
@@ -485,16 +475,6 @@ describe('the day of a Date', () => {
   });
 
   test('is the day a Date at midnight UTC stands for in every time zone, and the local day of any other Date', () => {
-    const zones = [
-      'UTC',
-      'Africa/Abidjan',
-      'America/Chicago',
-      'Europe/Berlin',
-      'Asia/Kolkata',
-      'Asia/Tokyo',
-      'Pacific/Kiritimati',
-      'Etc/GMT+12',
-    ];
     const evening = '2024-03-15T20:00:00.000Z';
     const dayOfEvening: Record<string, string> = {
       UTC: '2024-03-15',
@@ -506,7 +486,7 @@ describe('the day of a Date', () => {
       'Pacific/Kiritimati': '2024-03-16',
       'Etc/GMT+12': '2024-03-15',
     };
-    for (const zone of zones) {
+    for (const zone of ZONES) {
       inZone(zone, () => {
         expect([
           zone,
