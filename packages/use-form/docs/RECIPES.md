@@ -1782,6 +1782,8 @@ onChange={(picked: DateTime | null) => {
 }}
 ```
 
+The picker keeps text that is no day when the form empties the field from elsewhere, as `resetForm()` to an empty initial value or `setFieldValue('date', undefined)` does, since the form held nothing already: then give the picker a new `key`, and forget its text with `setNotADay(null)`.
+
 A server that checks the same schema has a today of its own: on a server in UTC it is already tomorrow from 6pm in Chicago in winter. Send the user's time zone with the form and give it to `todayOrFuture()` there: see pipelines' recipe [Today on a Server](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/RECIPES.md#today-on-a-server).
 
 A field that holds a date and a time is a moment, not a day: check it with `pastDate()` and `futureDate()`. West of UTC, a moment at the local time that is midnight UTC, such as 7pm in New York in winter, is read as the next day by `dateRange()` and `todayOrFuture()`.
