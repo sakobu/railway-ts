@@ -1200,7 +1200,7 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
 
-`dateRange()` and `todayOrFuture()` compare days, and read the day a `Date` stands for as [`dayOf`](#dayof) does. A `Date` at exactly midnight UTC is that day, in every time zone: `parseDate()` and `parseISODate()` make one of `'2024-03-15'`, and a date input's `valueAsDate` is one. Any other `Date` is a moment, such as `new Date(2024, 2, 15)` or `new Date()`, and its day is the local one, in the time zone where the check runs. So a moment's day depends on where the check runs: on a server in UTC, it is the UTC day. `todayOrFuture()` can be given the user's time zone to read it in (see [`todayOrFuture`](#todayorfuture)).
+`dateRange()` and `todayOrFuture()` compare days, and read the day a `Date` stands for as [`dayOf`](#dayof) does. A `Date` at exactly midnight UTC is that day, in every time zone: `parseDate()` and `parseISODate()` make one of `'2024-03-15'`, and a date input's `valueAsDate` is one. Any other `Date` is a moment, such as `new Date(2024, 2, 15)` or `new Date()`, and its day is the local one, in the time zone where the check runs. So a moment's day depends on where the check runs: on a server in UTC, it is the UTC day. `todayOrFuture()` can be given the user's time zone to read today and a moment's day in (see [`todayOrFuture`](#todayorfuture)).
 
 The rule has one blind spot: a moment that falls exactly on midnight UTC is read as that day. West of UTC, that is the round local hour of the zone's offset, on the day before: 7pm in New York in winter (8pm in summer), 6pm in Chicago in winter, 4pm in Los Angeles in winter. A date-and-time value at that hour is read as the next day, so 7pm on 31 December in New York is outside `dateRange(new Date('2023-01-01'), new Date('2023-12-31'))`. Check a field that holds a date and a time with `pastDate()` and `futureDate()`, which compare moments, not with `dateRange()` or `todayOrFuture()`. A date picker's value, such as a dayjs or Luxon date, goes in as the day it names: see use-form's recipe [Date Fields and Date Pickers](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/docs/RECIPES.md#date-fields-and-date-pickers).
 
@@ -1249,7 +1249,7 @@ A server that checks what a browser sent has a today of its own: on a server in 
 
 ```typescript
 todayOrFuture()(new Date()); // ok(Date)
-todayOrFuture(undefined, { timeZone: 'America/Chicago' })(new Date('2024-03-15')); // ok(Date) until midnight in Chicago
+todayOrFuture(undefined, { timeZone: 'America/Chicago' })(new Date('2024-03-15')); // ok(Date) through 15 March 2024 in Chicago
 ```
 
 ### Boolean Constraints

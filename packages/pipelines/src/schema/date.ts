@@ -165,12 +165,12 @@ export type TodayOrFutureOptions = {
  * validate(new Date()); // ok(Date)
  *
  * const onServer = todayOrFuture(undefined, { timeZone: 'America/Chicago' });
- * onServer(new Date('2024-03-15')); // ok(Date) until midnight in Chicago
+ * onServer(new Date('2024-03-15')); // ok(Date) through 15 March 2024 in Chicago
  *
  * @param message - Custom error message
- * @param options - The time zone today is read in
+ * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the future
- * @throws {RangeError} When `timeZone` is no IANA time zone `Intl` knows
+ * @throws {RangeError} When `timeZone` is a time zone `Intl` doesn't know
  */
 export function todayOrFuture(
   message: string = 'Must be today or a future date',
