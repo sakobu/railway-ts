@@ -180,8 +180,8 @@ export type TodayOrFutureOptions = {
  * @param message - Custom error message
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the future
- * @throws {RangeError} When `timeZone` is a name that isn't an IANA time zone `Intl` knows, or an offset, such as
- * `'+05:30'`; Node also takes some older ICU names, such as `'IST'`, which Bun refuses
+ * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
+ * {@link TodayOrFutureOptions})
  */
 export function todayOrFuture(
   message: string = 'Must be today or a future date',
