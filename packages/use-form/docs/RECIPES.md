@@ -1724,13 +1724,14 @@ function BookingForm() {
 }
 ```
 
-A date picker's own value, such as a dayjs or Luxon date, goes in as the `Date` a native input would give: made from the day's text, so it is the picked day in every time zone, in the browser and on a server. The picker's `toDate()` or `toJSDate()` would give local midnight instead. The browser reads that as the picked day too, but east of UTC its JSON names a time on the day before, which a server in UTC reads as the previous day. Back in the picker, show the day `dayOf()` reads:
+A date picker's own value, such as a dayjs or Luxon date, goes in as the `Date` a native input would give: made from the day's text, so it is the picked day in every time zone, in the browser and on a server. The picker's `toDate()` or `toJSDate()` would give local midnight instead. The browser reads that as the picked day too, but east of UTC its JSON names a time on the day before, which a server in UTC reads as the previous day. Back in the picker, show the day `dayOf()` reads. While the picker's text is no day, such as 02/30, the form holds nothing, and the picker gets its own value back, so it shows each key typed (MUI applies such a key only when its value changes):
 
 ```tsx
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { chain, dayOf, object, parseDate, required, todayOrFuture } from '@railway-ts/pipelines/schema';
 import { useForm } from '@railway-ts/use-form';
 import dayjs, { type Dayjs } from 'dayjs';
+import { useState } from 'react';
 
 const bookingSchema = object({
   date: required(chain(parseDate(), todayOrFuture())),
@@ -1744,13 +1745,18 @@ const TODAY = new Date(dayjs().format('YYYY-MM-DD'));
 function BookingForm() {
   const form = useForm(bookingSchema, { initialValues: { date: TODAY } });
   const day = dayOf(form.values.date);
+  // While the picker's text is no day, it gets its own value back, so it shows each key typed
+  const [notADay, setNotADay] = useState<Dayjs | null>(null);
+  // The form holds a day again (set from elsewhere): forget the picker's text
+  if (day !== undefined && notADay !== null) setNotADay(null);
 
   return (
     <form onSubmit={(e) => void form.handleSubmit(e)}>
       <DatePicker
         label="Date"
-        value={day === undefined ? null : dayjs(day)}
+        value={day === undefined ? notADay : dayjs(day)}
         onChange={(picked: Dayjs | null) => {
+          setNotADay(picked?.isValid() === false ? picked : null);
           // The picked day at midnight UTC, as parseDate() makes it of a native date input's text
           form.setFieldValue('date', picked?.isValid() ? new Date(picked.format('YYYY-MM-DD')) : undefined);
         }}
@@ -1761,11 +1767,14 @@ function BookingForm() {
 }
 ```
 
-With Luxon, the day's text is `picked.toISODate()`, and `DateTime.fromISO(day)` shows it back:
+With Luxon, the picker's own value is a `DateTime`, the day's text is `picked.toISODate()`, and `DateTime.fromISO(day)` shows it back:
 
 ```tsx
-value={day === undefined ? null : DateTime.fromISO(day)}
+const [notADay, setNotADay] = useState<DateTime | null>(null);
+
+value={day === undefined ? notADay : DateTime.fromISO(day)}
 onChange={(picked: DateTime | null) => {
+  setNotADay(picked?.isValid === false ? picked : null);
   const text = picked?.toISODate();
   form.setFieldValue('date', text ? new Date(text) : undefined);
 }}
