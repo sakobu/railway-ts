@@ -151,7 +151,8 @@ export type TodayOrFutureOptions = {
   /**
    * The IANA time zone today, and a moment's day, are read in, such as `'America/Chicago'`; where the check runs when
    * not given. A name that isn't an IANA time zone `Intl` knows throws, and so does an offset, such as `'+05:30'`,
-   * which `Intl` takes too.
+   * which `Intl` takes too. Node also takes some older ICU names, such as `'IST'`, which Bun refuses, so pass an IANA
+   * name, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives.
    */
   timeZone?: string | undefined;
 };
@@ -180,7 +181,7 @@ export type TodayOrFutureOptions = {
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the future
  * @throws {RangeError} When `timeZone` is a name that isn't an IANA time zone `Intl` knows, or an offset, such as
- * `'+05:30'`
+ * `'+05:30'`; Node also takes some older ICU names, such as `'IST'`, which Bun refuses
  */
 export function todayOrFuture(
   message: string = 'Must be today or a future date',
