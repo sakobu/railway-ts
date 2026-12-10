@@ -567,7 +567,11 @@ describe('date - validators', () => {
         // Where the check runs, today is already 16 March
         expect(isOk(chain(parseDate(), todayOrFuture())('2024-03-15'))).toBe(false);
         expect(isOk(todayOrFuture(undefined, { timeZone: undefined })(new Date('2024-03-15')))).toBe(false);
-        expect(isOk(todayOrFuture(undefined, { timeZone: 'Pacific/Kiritimati' })(new Date('2024-03-16')))).toBe(true);
+        // 11:00 UTC on 15 March is 01:00 on 16 March in Kiritimati, today there
+        expect(
+          isOk(todayOrFuture(undefined, { timeZone: 'Pacific/Kiritimati' })(new Date('2024-03-15T11:00:00.000Z'))),
+        ).toBe(true);
+        // Twelve hours west of UTC, today is still 15 March
         expect(isOk(todayOrFuture(undefined, { timeZone: 'Etc/GMT+12' })(new Date('2024-03-15')))).toBe(true);
       });
     });
