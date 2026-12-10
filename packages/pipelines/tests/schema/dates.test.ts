@@ -44,7 +44,10 @@ const underPlainFake = (given: Date, check: () => void): void => {
 /** The local day of `time` as whole days since 1970-01-01, worked out with the real `Date`. */
 const realLocalDay = (time: number): number => {
   const local = new RealDate(time);
-  return RealDate.UTC(local.getFullYear(), local.getMonth(), local.getDate()) / 86_400_000;
+  // setUTCFullYear() takes a year as it is given, where Date.UTC() reads years 0 to 99 as 1900 to 1999
+  const day = new RealDate(0);
+  day.setUTCFullYear(local.getFullYear(), local.getMonth(), local.getDate());
+  return day.getTime() / 86_400_000;
 };
 
 /** The real date a {@link WrappedDate} method runs on: its own, or the date it is called on, as timezone-mock does. */
@@ -453,8 +456,9 @@ describe('the day of a Date', () => {
       0,
       -1,
       day - 1,
-      Date.UTC(0, 0, 1),
-      Date.UTC(0, 0, 1) - 1,
+      // Date.UTC() reads years 0 to 99 as 1900 to 1999, so the first day of year 0 is parsed
+      Date.parse('0000-01-01T00:00:00.000Z'),
+      Date.parse('0000-01-01T00:00:00.000Z') - 1,
       Date.UTC(-1, 11, 31),
       Date.UTC(9999, 11, 31, 23, 59, 59, 999),
       Date.UTC(9999, 11, 31, 23, 59, 59, 999) + 1,
@@ -503,9 +507,11 @@ describe('the day of a Date', () => {
     const times = [
       -8.64e15,
       RealDate.UTC(-1, 11, 31, 23, 59, 59, 999),
-      RealDate.UTC(0, 1, 29, 12),
-      RealDate.UTC(0, 2, 1),
-      RealDate.UTC(1, 0, 1, 6),
+      // Date.UTC() reads years 0 to 99 as 1900 to 1999, so these are parsed: 1 BC's leap day, and either side of 1 AD
+      RealDate.parse('0000-02-29T12:00:00.000Z'),
+      RealDate.parse('0000-03-01T00:00:00.000Z'),
+      RealDate.parse('0000-12-31T20:00:00.000Z'),
+      RealDate.parse('0001-01-01T06:00:00.000Z'),
       RealDate.UTC(1582, 9, 4, 18),
       RealDate.UTC(1900, 1, 28, 23),
       RealDate.UTC(1969, 11, 31, 23, 59, 59, 999),
@@ -516,19 +522,27 @@ describe('the day of a Date', () => {
       RealDate.UTC(9999, 11, 31, 23, 59),
       8.64e15,
     ];
-    const tokyo = dayReaderIn('Asia/Tokyo');
-    const utc = dayReaderIn('UTC');
-
-    for (const time of times) {
-      const days = Math.floor(time / 86_400_000);
-      inZone('UTC', () => {
-        expect([time, localDayNumber(time), utc?.(time)]).toEqual([time, days, days]);
+    // Each zone keeps one offset, in hours east of UTC, so its days are worked out without a Date: 20:00 UTC on
+    // 31 December 1 BC is 1 January 1 AD fourteen hours east, and 06:00 UTC on 1 January 1 AD is 1 BC twelve hours west
+    for (const [zone, hours] of [
+      ['UTC', 0],
+      ['Etc/GMT-14', 14],
+      ['Etc/GMT+12', -12],
+    ] as const) {
+      const reader = dayReaderIn(zone);
+      inZone(zone, () => {
+        for (const time of times) {
+          const days = Math.floor((time + hours * 3_600_000) / 86_400_000);
+          expect([zone, time, localDayNumber(time), reader?.(time)]).toEqual([zone, time, days, days]);
+        }
       });
     }
     // Tokyo is nine hours east of UTC, with no summer time since 1951
+    const tokyo = dayReaderIn('Asia/Tokyo');
     for (const time of times.filter((later) => later >= RealDate.UTC(1952, 0, 1))) {
       expect([time, tokyo?.(time)]).toEqual([time, Math.floor((time + 9 * 3_600_000) / 86_400_000)]);
     }
+    const utc = dayReaderIn('UTC');
     expect([utc?.(Number.NaN), utc?.(8.64e15 + 1)]).toEqual([Number.NaN, Number.NaN]);
   });
 
