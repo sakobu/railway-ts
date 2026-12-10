@@ -1709,11 +1709,13 @@ const bookingSchema = object({
   date: required(chain(parseDate(), todayOrFuture())),
 });
 
-// Made once, so every render gives the form the same values; it shows as today's local date
-const NOW = new Date();
+// Today as the input gives a day: today's local date, at midnight UTC. Made once, so every render gives the form the
+// same values
+const now = new Date();
+const TODAY = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 
 function BookingForm() {
-  const form = useForm(bookingSchema, { initialValues: { date: NOW } });
+  const form = useForm(bookingSchema, { initialValues: { date: TODAY } });
 
   return (
     <form onSubmit={(e) => void form.handleSubmit(e)}>
