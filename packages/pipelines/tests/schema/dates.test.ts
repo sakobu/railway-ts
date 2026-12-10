@@ -509,7 +509,7 @@ describe('the day of a Date', () => {
     return iso.slice(0, iso.indexOf('T'));
   };
 
-  test('is the UTC day toISOString gives, at the ends of time, around years 0 and 10000, leap days and in between', () => {
+  test('is worked out from a time by dayOfTime() as the UTC day toISOString gives, at the ends of time, around years 0 and 10000, leap days and in between', () => {
     const day = 86_400_000;
     const edges = [
       -8.64e15,
