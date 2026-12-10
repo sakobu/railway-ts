@@ -1782,7 +1782,7 @@ onChange={(picked: DateTime | null) => {
 
 A server that checks the same schema has a today of its own: on a server in UTC it is already tomorrow from 6pm in Chicago in winter. Send the user's time zone with the form and give it to `todayOrFuture()` there: see pipelines' recipe [Today on a Server](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/RECIPES.md#today-on-a-server).
 
-A field that holds a date and a time is a moment, not a day: check it with `pastDate()` and `futureDate()`. West of UTC, a moment on the round hour of the zone's offset, such as 7pm in New York in winter, is read as the next day by `dateRange()` and `todayOrFuture()`.
+A field that holds a date and a time is a moment, not a day: check it with `pastDate()` and `futureDate()`. West of UTC, a moment at the local time that is midnight UTC, such as 7pm in New York in winter, is read as the next day by `dateRange()` and `todayOrFuture()`.
 
 ---
 
