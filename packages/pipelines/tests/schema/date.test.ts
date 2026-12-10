@@ -589,7 +589,8 @@ describe('date - validators', () => {
       const validator = todayOrFuture();
       setSystemTime(new Date(2026, 0, 11, 9, 0));
 
-      expect(validator(new Date(2026, 0, 10, 12, 0))).toEqual(
+      // 9am, which no time zone reads as the next day: noon twelve hours west of UTC is midnight UTC
+      expect(validator(new Date(2026, 0, 10, 9, 0))).toEqual(
         err([{ path: [], message: 'Must be today or a future date' }]),
       );
       expect(isOk(validator(new Date(2026, 0, 11, 0, 0)))).toBe(true);
