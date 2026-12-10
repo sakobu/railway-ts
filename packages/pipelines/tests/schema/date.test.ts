@@ -239,10 +239,11 @@ describe('date - validators', () => {
     });
 
     test('compares days, so the last minute of the last day passes in every time zone, and the message names the days given', () => {
-      const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
-      const message = 'Must be between 2023-01-01 and 2023-12-31';
+      const refused = err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]);
       for (const zone of ZONES) {
         inZone(zone, () => {
+          // Built in each zone, so the message is the one made there
+          const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
           expect([
             zone,
             isOk(range(new Date(2023, 11, 31, 12, 30))),
@@ -251,11 +252,8 @@ describe('date - validators', () => {
             isOk(range(new Date('2023-12-31'))),
             range(new Date(2024, 0, 1, 0, 30)),
             range(new Date(2022, 11, 31, 23, 59)),
-          ]).toEqual([zone, true, true, true, true, err([{ path: [], message }]), err([{ path: [], message }])]);
-          expect([zone, dateRange(new Date('2023-01-01'), new Date('2023-12-31'))(new Date('2024-01-01'))]).toEqual([
-            zone,
-            err([{ path: [], message }]),
-          ]);
+            range(new Date('2024-01-01')),
+          ]).toEqual([zone, true, true, true, true, refused, refused, refused]);
         });
       }
     });
@@ -579,14 +577,11 @@ describe('date - validators', () => {
 
     test('a time zone Intl doesn’t know, or an offset, throws a RangeError as it is built', () => {
       const error = new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
-      expect(() => todayOrFuture(undefined, { timeZone: 'Mars/Olympus' })).toThrow(error);
+      // The offsets last: Intl takes them as time zones too
+      for (const timeZone of ['Mars/Olympus', '', 5 as never, '-23:59', '+05:30', '-0530', '+00:00']) {
+        expect(() => todayOrFuture(undefined, { timeZone })).toThrow(error);
+      }
       expect(() => todayOrFuture('Not past', { timeZone: '' })).toThrow(error);
-      expect(() => todayOrFuture(undefined, { timeZone: 5 as never })).toThrow(error);
-      // Intl takes these as time zones too
-      expect(() => todayOrFuture(undefined, { timeZone: '-23:59' })).toThrow(error);
-      expect(() => todayOrFuture(undefined, { timeZone: '+05:30' })).toThrow(error);
-      expect(() => todayOrFuture(undefined, { timeZone: '-0530' })).toThrow(error);
-      expect(() => todayOrFuture(undefined, { timeZone: '+00:00' })).toThrow(error);
     });
 
     test('reads today at each run, not as it is built', () => {

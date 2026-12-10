@@ -41,13 +41,15 @@ const underPlainFake = (given: Date, check: () => void): void => {
   }, check);
 };
 
+const MS_PER_DAY = 86_400_000;
+
 /** The local day of `time` as whole days since 1970-01-01, worked out with the real `Date`. */
 const realLocalDay = (time: number): number => {
   const local = new RealDate(time);
   // setUTCFullYear() takes a year as it is given, where Date.UTC() reads years 0 to 99 as 1900 to 1999
   const day = new RealDate(0);
   day.setUTCFullYear(local.getFullYear(), local.getMonth(), local.getDate());
-  return day.getTime() / 86_400_000;
+  return day.getTime() / MS_PER_DAY;
 };
 
 /** The real date a {@link WrappedDate} method runs on: its own, or the date it is called on, as timezone-mock does. */
@@ -406,7 +408,7 @@ describe('the Date in effect', () => {
 
   test('a double whose dates give no day leaves todayOrFuture() and a dateRange() with a moment bound failing every date, without a throw, unless todayOrFuture() is given a time zone', () => {
     underDate(TimeOnly, () => {
-      const later = new Date(RealDate.now() + 86_400_000);
+      const later = new Date(RealDate.now() + MS_PER_DAY);
       expect(isDate(later)).toBe(true);
       expect(localDayNumber(RealDate.now())).toBeNaN();
       expect(todayOrFuture()(later)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
@@ -591,7 +593,7 @@ describe('the day of a Date', () => {
       const reader = dayReaderIn(zone);
       inZone(zone, () => {
         for (const time of times) {
-          const days = Math.floor((time + hours * 3_600_000) / 86_400_000);
+          const days = Math.floor((time + hours * 3_600_000) / MS_PER_DAY);
           expect([zone, time, localDayNumber(time), reader?.(time)]).toEqual([zone, time, days, days]);
         }
       });
@@ -599,23 +601,25 @@ describe('the day of a Date', () => {
     // Tokyo is nine hours east of UTC, with no summer time since 1951
     const tokyo = dayReaderIn('Asia/Tokyo');
     for (const time of times.filter((later) => later >= RealDate.UTC(1952, 0, 1))) {
-      expect([time, tokyo?.(time)]).toEqual([time, Math.floor((time + 9 * 3_600_000) / 86_400_000)]);
+      expect([time, tokyo?.(time)]).toEqual([time, Math.floor((time + 9 * 3_600_000) / MS_PER_DAY)]);
     }
     const utc = dayReaderIn('UTC');
     expect([utc?.(Number.NaN), utc?.(8.64e15 + 1)]).toEqual([Number.NaN, Number.NaN]);
   });
 
   test('in a time zone given is read by its IANA name, and a name Intl doesn’t know reads no day', () => {
-    const evening = RealDate.UTC(2024, 2, 16, 3);
-    expect(dayReaderIn('America/Chicago')?.(evening)).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
-    expect(dayReaderIn('US/Central')?.(evening)).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
-    expect(dayReaderIn('Asia/Kolkata')?.(RealDate.UTC(2024, 2, 15, 18, 30))).toBe(
-      RealDate.UTC(2024, 2, 16) / 86_400_000,
-    );
-    // UTC, and the names of zones twelve hours west and fourteen hours east of it
-    expect(dayReaderIn('UTC')?.(RealDate.UTC(2024, 2, 15, 23, 59))).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
-    expect(dayReaderIn('Etc/GMT+12')?.(RealDate.UTC(2024, 2, 16, 11))).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
-    expect(dayReaderIn('Etc/GMT-14')?.(RealDate.UTC(2024, 2, 15, 10))).toBe(RealDate.UTC(2024, 2, 16) / 86_400_000);
+    // The zone, a time in March 2024 in UTC, and the day of March it is there
+    for (const [zone, time, dayOfMarch] of [
+      ['America/Chicago', RealDate.UTC(2024, 2, 16, 3), 15],
+      ['US/Central', RealDate.UTC(2024, 2, 16, 3), 15],
+      ['Asia/Kolkata', RealDate.UTC(2024, 2, 15, 18, 30), 16],
+      // UTC, and the names of zones twelve hours west and fourteen hours east of it
+      ['UTC', RealDate.UTC(2024, 2, 15, 23, 59), 15],
+      ['Etc/GMT+12', RealDate.UTC(2024, 2, 16, 11), 15],
+      ['Etc/GMT-14', RealDate.UTC(2024, 2, 15, 10), 16],
+    ] as const) {
+      expect([zone, dayReaderIn(zone)?.(time)]).toEqual([zone, RealDate.UTC(2024, 2, dayOfMarch) / MS_PER_DAY]);
+    }
     expect([dayReaderIn('Mars/Olympus'), dayReaderIn('')]).toEqual([undefined, undefined]);
   });
 
