@@ -1724,7 +1724,7 @@ function BookingForm() {
 }
 ```
 
-A date picker's own value, such as a dayjs or Luxon date, goes in as the `Date` a native input would give: made from the day's text, so it is the picked day in every time zone, in the browser and on a server. The picker's `toDate()` or `toJSDate()` would give local midnight instead. The browser reads that as the picked day too, but east of UTC its JSON names the evening before, which a server in UTC reads as the previous day. Back in the picker, show the day `dayOf()` reads:
+A date picker's own value, such as a dayjs or Luxon date, goes in as the `Date` a native input would give: made from the day's text, so it is the picked day in every time zone, in the browser and on a server. The picker's `toDate()` or `toJSDate()` would give local midnight instead. The browser reads that as the picked day too, but east of UTC its JSON names a time on the day before, which a server in UTC reads as the previous day. Back in the picker, show the day `dayOf()` reads:
 
 ```tsx
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -1739,6 +1739,8 @@ const bookingSchema = object({
 // Today as the picker gives a day, made once
 const TODAY = new Date(dayjs().format('YYYY-MM-DD'));
 
+// MUI X 9: the form sits inside <LocalizationProvider dateAdapter={AdapterDayjs}>, with LocalizationProvider
+// from '@mui/x-date-pickers/LocalizationProvider' and AdapterDayjs from '@mui/x-date-pickers/AdapterDayjs'
 function BookingForm() {
   const form = useForm(bookingSchema, { initialValues: { date: TODAY } });
   const day = dayOf(form.values.date);
