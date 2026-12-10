@@ -1704,18 +1704,23 @@ A date field holds a day. Pipelines reads which day a `Date` stands for by one r
 ```tsx
 import { chain, object, parseDate, required, todayOrFuture } from '@railway-ts/pipelines/schema';
 import { useForm } from '@railway-ts/use-form';
+import { useState } from 'react';
 
 const bookingSchema = object({
   date: required(chain(parseDate(), todayOrFuture())),
 });
 
-// Today as the input gives a day: today's local date, at midnight UTC. Made once, so every render gives the form the
-// same values
-const now = new Date();
-const TODAY = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+/** Today as the input gives a day: today's local date, at midnight UTC */
+const today = (): Date => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+};
 
 function BookingForm() {
-  const form = useForm(bookingSchema, { initialValues: { date: TODAY } });
+  // Made as the form mounts, not as the module loads, so a page left open past midnight starts its next form on the
+  // new day, and every render gives the form the same values
+  const [day] = useState(today);
+  const form = useForm(bookingSchema, { initialValues: { date: day } });
 
   return (
     <form onSubmit={(e) => void form.handleSubmit(e)}>
@@ -1739,13 +1744,12 @@ const bookingSchema = object({
   date: required(chain(parseDate(), todayOrFuture())),
 });
 
-// Today as the picker gives a day, made once
-const TODAY = new Date(dayjs().format('YYYY-MM-DD'));
-
 // MUI X 9: the form sits inside <LocalizationProvider dateAdapter={AdapterDayjs}>, with LocalizationProvider
 // from '@mui/x-date-pickers/LocalizationProvider' and AdapterDayjs from '@mui/x-date-pickers/AdapterDayjs'
 function BookingForm() {
-  const form = useForm(bookingSchema, { initialValues: { date: TODAY } });
+  // Today as the picker gives a day, made as the form mounts, not as the module loads
+  const [today] = useState(() => new Date(dayjs().format('YYYY-MM-DD')));
+  const form = useForm(bookingSchema, { initialValues: { date: today } });
   const day = dayOf(form.values.date);
   // While the picker's text is no day, it gets its own value back, so it shows each key typed
   const [notADay, setNotADay] = useState<Dayjs | null>(null);
