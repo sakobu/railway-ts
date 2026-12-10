@@ -318,20 +318,62 @@ export const localDayNumber: ReadsDay = (time) => {
 };
 
 /**
+ * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
+ * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know. It reads the year, month and day
+ * `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses, so no `Date` is made; a time it can't format,
+ * such as `NaN`, gives `NaN`.
+ *
+ * Not part of the package's API.
+ *
+ * @param timeZone - The time zone's IANA name
+ * @returns What reads a time's day there, or `undefined`
+ */
+export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
+  let format: Intl.DateTimeFormat;
+  try {
+    // en-US writes the calendar Date uses, in Latin digits
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      era: 'short',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    });
+  } catch {
+    return undefined;
+  }
+  return (time) => {
+    try {
+      const parts = format.formatToParts(time);
+      const numberOf = (type: Intl.DateTimeFormatPartTypes): number =>
+        Number(parts.find((part) => part.type === type)?.value);
+      const year = numberOf('year');
+      // The year before 1 AD is 1 BC, and year 0 in the calendar Date uses
+      const bc = parts.some((part) => part.type === 'era' && part.value === 'BC');
+      return daysFromCivil(bc ? 1 - year : year, numberOf('month'), numberOf('day'));
+    } catch {
+      return Number.NaN;
+    }
+  };
+};
+
+/**
  * The day a `Date` stands for, as whole days since 1970-01-01: a `Date` at exactly midnight UTC is that day, as
  * `parseDate('2024-03-15')` and a date input's `valueAsDate` make one, and any other `Date` is a moment, whose day is
- * its local one ({@link localDayNumber}). `NaN` for an invalid date and anything that is no `Date`.
+ * the one `localDay` reads, where the check runs unless it is given. `NaN` for an invalid date and anything that is no
+ * `Date`.
  *
  * Not part of the package's API.
  *
  * @param value - The value to read
+ * @param localDay - What reads a moment's day
  * @returns The day, or `NaN`
  */
-export const dayNumberOf = (value: unknown): number => {
+export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber): number => {
   const time = timeOf(value);
   // Whole days times a day is a whole number below 2 ** 53, so the check is exact, and NaN fails it
   const days = Math.floor(time / MS_PER_DAY);
-  return days * MS_PER_DAY === time ? days : localDayNumber(time);
+  return days * MS_PER_DAY === time ? days : localDay(time);
 };
 
 /**

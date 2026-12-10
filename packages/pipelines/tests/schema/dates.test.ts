@@ -8,6 +8,7 @@ import {
   datesAtLoad,
   dayOf,
   dayOfTime,
+  dayReaderIn,
   isDate,
   localDayNumber,
   makeDate,
@@ -333,12 +334,13 @@ describe('the Date in effect', () => {
           0,
         ]);
         expect([label, isOk(parseDate()('2021-05-15')), isOk(isoDate()('2021-05-15'))]).toEqual([label, true, true]);
-        expect([label, isOk(pastDate()(real)), isOk(futureDate()(real)), isOk(todayOrFuture()(real))]).toEqual([
+        expect([
           label,
-          false,
-          false,
-          false,
-        ]);
+          isOk(pastDate()(real)),
+          isOk(futureDate()(real)),
+          isOk(todayOrFuture()(real)),
+          isOk(todayOrFuture(undefined, { timeZone: 'UTC' })(real)),
+        ]).toEqual([label, false, false, false, false]);
       });
       expect([label, isOk(futureDate()(real))]).toEqual([label, true]);
     }
@@ -412,7 +414,7 @@ describe('the Date in effect', () => {
     expect(isOk(pastDate()(real))).toBe(true);
   });
 
-  test('a double whose dates give no day leaves todayOrFuture() and a dateRange() with a moment bound failing every date, without a throw', () => {
+  test('a double whose dates give no day leaves todayOrFuture() and a dateRange() with a moment bound failing every date, without a throw, unless todayOrFuture() is given a time zone', () => {
     underDate(TimeOnly, () => {
       const later = new Date(RealDate.now() + 86_400_000);
       expect(isDate(later)).toBe(true);
@@ -421,6 +423,8 @@ describe('the Date in effect', () => {
       expect(todayOrFuture()(new Date(RealDate.UTC(2999, 0, 1)))).toEqual(
         err([{ path: [], message: 'Must be today or a future date' }]),
       );
+      // A time zone given is read through Intl, which needs no date
+      expect(isOk(todayOrFuture(undefined, { timeZone: 'UTC' })(later))).toBe(true);
       // dateRange() names a moment bound's UTC day, and its range holds no day
       const range = dateRange(new Date(RealDate.UTC(2023, 0, 1, 15)), new Date(RealDate.UTC(2023, 11, 31)));
       expect(range(new Date(RealDate.UTC(2023, 5, 15)))).toEqual(
@@ -515,7 +519,7 @@ describe('the day of a Date', () => {
     }
   });
 
-  test('is the whole days since 1970 across the whole range of Date, read where the check runs', () => {
+  test('is the whole days since 1970 across the whole range of Date, read where the check runs or in a time zone given', () => {
     const times = [
       -8.64e15,
       RealDate.UTC(-1, 11, 31, 23, 59, 59, 999),
@@ -532,13 +536,30 @@ describe('the day of a Date', () => {
       RealDate.UTC(9999, 11, 31, 23, 59),
       8.64e15,
     ];
+    const tokyo = dayReaderIn('Asia/Tokyo');
+    const utc = dayReaderIn('UTC');
 
     for (const time of times) {
       const days = Math.floor(time / 86_400_000);
       inZone('UTC', () => {
-        expect([time, localDayNumber(time)]).toEqual([time, days]);
+        expect([time, localDayNumber(time), utc?.(time)]).toEqual([time, days, days]);
       });
     }
+    // Tokyo is nine hours east of UTC, with no summer time since 1951
+    for (const time of times.filter((later) => later >= RealDate.UTC(1952, 0, 1))) {
+      expect([time, tokyo?.(time)]).toEqual([time, Math.floor((time + 9 * 3_600_000) / 86_400_000)]);
+    }
+    expect([utc?.(Number.NaN), utc?.(8.64e15 + 1)]).toEqual([Number.NaN, Number.NaN]);
+  });
+
+  test('in a time zone given is read by its IANA name, and a name Intl doesn’t know reads no day', () => {
+    const evening = RealDate.UTC(2024, 2, 16, 3);
+    expect(dayReaderIn('America/Chicago')?.(evening)).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
+    expect(dayReaderIn('US/Central')?.(evening)).toBe(RealDate.UTC(2024, 2, 15) / 86_400_000);
+    expect(dayReaderIn('Asia/Kolkata')?.(RealDate.UTC(2024, 2, 15, 18, 30))).toBe(
+      RealDate.UTC(2024, 2, 16) / 86_400_000,
+    );
+    expect([dayReaderIn('Mars/Olympus'), dayReaderIn('')]).toEqual([undefined, undefined]);
   });
 
   test('reads a moment that falls exactly on midnight UTC as that day, so west of UTC it is the day after its local one', () => {

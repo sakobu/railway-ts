@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { dayNumberOf, dayOf, dayOfTime, isDate, localDayNumber, nowTime, timeOf } from './dates';
+import { dayNumberOf, dayOf, dayOfTime, dayReaderIn, isDate, localDayNumber, nowTime, timeOf } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -137,26 +137,51 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
   };
 }
 
+/** Options for {@link todayOrFuture}. */
+export type TodayOrFutureOptions = {
+  /**
+   * The IANA time zone today, and a moment's day, are read in, such as `'America/Chicago'`; where the check runs when
+   * not given.
+   */
+  timeZone?: string | undefined;
+};
+
 /**
  * Create a validator that ensures a Date is on today or a later day.
  *
  * It compares days, read as {@link dayOf} reads them: a `Date` at midnight UTC, such as `parseDate()` makes of
  * `'2024-03-15'` and a date input's `valueAsDate`, is that day, and any other `Date` is a moment, whose day is the local
- * one where the check runs. Today is the local date of now, read at each run, so a validator built before midnight
- * takes only the new day after it. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or
- * a date string. Now is read through `Date` at each run, so a clock fake that replaces `Date` sets it.
+ * one. Today is the local date of now, read at each run, so a validator built before midnight takes only the new day
+ * after it. Local means where the check runs, or in the IANA time zone `timeZone` when given: a server that checks a
+ * booking made in a browser can build its check with the user's time zone, which the browser reads with
+ * `Intl.DateTimeFormat().resolvedOptions().timeZone`. An invalid date fails, and so does a value that is no `Date`,
+ * such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces `Date`
+ * sets it.
  *
  * @example
  * const validate = todayOrFuture();
  * validate(new Date()); // ok(Date)
  *
+ * const onServer = todayOrFuture(undefined, { timeZone: 'America/Chicago' });
+ * onServer(new Date('2024-03-15')); // ok(Date) until midnight in Chicago
+ *
  * @param message - Custom error message
+ * @param options - The time zone today is read in
  * @returns A validator that checks if a date is today or in the future
+ * @throws {RangeError} When `timeZone` is no IANA time zone `Intl` knows
  */
-export function todayOrFuture(message: string = 'Must be today or a future date'): Validator<Date> {
+export function todayOrFuture(
+  message: string = 'Must be today or a future date',
+  options?: TodayOrFutureOptions,
+): Validator<Date> {
+  const timeZone = options?.timeZone;
+  const localDay = timeZone === undefined ? localDayNumber : dayReaderIn(timeZone);
+  if (localDay === undefined) {
+    throw new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
+  }
   return (value, path = []) => {
     // Written so that NaN on either side fails
-    if (!(dayNumberOf(value) >= localDayNumber(nowTime()))) {
+    if (!(dayNumberOf(value, localDay) >= localDay(nowTime()))) {
       return err([{ path, message }]);
     }
     return ok(value);

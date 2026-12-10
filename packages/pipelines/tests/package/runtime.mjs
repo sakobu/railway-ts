@@ -288,8 +288,8 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
   }
 }
 
-// Which day a Date stands for, under Node: a Date at midnight UTC is that day in every time zone, and any other is a
-// moment counted as its local day
+// Which day a Date stands for, under Node: a Date at midnight UTC is that day in every time zone, any other is a moment
+// counted as its local day, and todayOrFuture() given a time zone reads today there through Intl, its aliases included
 {
   const zone = process.env.TZ;
   const RealDate = Date;
@@ -307,6 +307,12 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
       const booking = schema.chain(schema.parseDate(), schema.todayOrFuture());
       assert.equal(booking('2024-03-16').ok, true);
       assert.equal(booking('2024-03-15').ok, false);
+      for (const timeZone of ['America/Chicago', 'US/Central']) {
+        const inChicago = schema.chain(schema.parseDate(), schema.todayOrFuture(undefined, { timeZone }));
+        assert.equal(inChicago('2024-03-15').ok, true, timeZone);
+        assert.equal(inChicago('2024-03-14').ok, false, timeZone);
+      }
+      assert.throws(() => schema.todayOrFuture(undefined, { timeZone: 'Mars/Olympus' }), RangeError);
     } finally {
       globalThis.Date = RealDate;
     }

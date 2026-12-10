@@ -676,6 +676,36 @@ const eventDate = chain(parseISODate(), dateRange(new Date('2025-01-01'), new Da
 
 `'2025-12-31'` is the same day everywhere: `parseDate()` makes it a `Date` at midnight UTC, which every check reads as that day. A `Date` with a time of day counts as its local day where the check runs (see [Date Constraints](./API.md#date-constraints)).
 
+### Today on a Server
+
+A day is the same everywhere, but today isn't. On a server in UTC, today is already tomorrow from 6pm in Chicago in winter, so there `bookingDate` refuses a booking for today that the form took. Give the server's check the user's time zone: the browser reads it with `Intl.DateTimeFormat().resolvedOptions().timeZone` and sends it with the booking, and the server builds the check with it. A time zone `Intl` doesn't know throws as the check is built, so build it in a `try` and answer a bad one as a bad request:
+
+```typescript
+import { chain, parseDate, todayOrFuture, validate } from '@railway-ts/pipelines/schema';
+
+// In the browser
+const booking = { date: '2024-03-15', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+
+// On the server
+function bookingDateIn(timeZone: string) {
+  try {
+    return chain(parseDate(), todayOrFuture(undefined, { timeZone }));
+  } catch {
+    // A time zone Intl doesn't know
+    return undefined;
+  }
+}
+
+function checkBooking(body: { date: unknown; timeZone: string }) {
+  const bookingDate = bookingDateIn(body.timeZone);
+  if (bookingDate === undefined) return { status: 400, body: 'Unknown time zone' };
+  const result = validate(body.date, bookingDate);
+  return result.ok ? { status: 201, body: result.value } : { status: 422, body: result.error };
+}
+```
+
+The time zone is what the client says it is, so a dishonest client can send one where it is still yesterday, as far back as today in UTC−12. Where a booking for yesterday matters, use the time zone stored with the user's account instead, or take the check as a day of slack.
+
 ### String Format Validators
 
 ```typescript

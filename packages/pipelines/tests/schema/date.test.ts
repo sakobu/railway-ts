@@ -566,6 +566,39 @@ describe('date - validators', () => {
       }
     });
 
+    test('with a time zone, today and a moment’s day are read there, wherever the check runs', () => {
+      // 22:00 on 15 March in Chicago, 16 March in UTC and Tokyo
+      const now = new Date('2024-03-16T03:00:00.000Z');
+      for (const zone of ['UTC', 'Asia/Tokyo', 'America/Chicago']) {
+        inZone(zone, () => {
+          setSystemTime(now);
+          const inChicago = chain(parseDate(), todayOrFuture(undefined, { timeZone: 'America/Chicago' }));
+          expect([
+            zone,
+            isOk(inChicago('2024-03-15')),
+            isOk(inChicago('2024-03-14')),
+            // 23:59 on 14 March and midnight starting 15 March in Chicago
+            isOk(inChicago(new Date('2024-03-15T04:59:00.000Z'))),
+            isOk(inChicago(new Date('2024-03-15T05:00:00.000Z'))),
+          ]).toEqual([zone, true, false, false, true]);
+        });
+      }
+      inZone('UTC', () => {
+        setSystemTime(now);
+        // Where the check runs, today is already 16 March
+        expect(isOk(chain(parseDate(), todayOrFuture())('2024-03-15'))).toBe(false);
+        expect(isOk(todayOrFuture(undefined, { timeZone: undefined })(new Date('2024-03-15')))).toBe(false);
+        expect(isOk(todayOrFuture(undefined, { timeZone: 'Pacific/Kiritimati' })(new Date('2024-03-16')))).toBe(true);
+        expect(isOk(todayOrFuture(undefined, { timeZone: 'Etc/GMT+12' })(new Date('2024-03-15')))).toBe(true);
+      });
+    });
+
+    test('a time zone Intl doesn’t know throws a RangeError as it is built', () => {
+      const error = new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
+      expect(() => todayOrFuture(undefined, { timeZone: 'Mars/Olympus' })).toThrow(error);
+      expect(() => todayOrFuture('Not past', { timeZone: '' })).toThrow(error);
+      expect(() => todayOrFuture(undefined, { timeZone: 5 as never })).toThrow(error);
+    });
     test('reads today at each run, not as it is built', () => {
       setSystemTime(new Date(2026, 0, 10, 23, 0));
       const validator = todayOrFuture();
@@ -641,6 +674,8 @@ describe('date - validators', () => {
       expect(todayOrFuture()(new RealDate('2029-06-01T00:00:00.000Z'))).toEqual(
         err([{ path: [], message: 'Must be today or a future date' }]),
       );
+      expect(isOk(todayOrFuture(undefined, { timeZone: 'Asia/Tokyo' })(new RealDate('2030-01-01')))).toBe(true);
+      expect(isOk(todayOrFuture(undefined, { timeZone: 'Asia/Tokyo' })(new RealDate('2029-12-31')))).toBe(false);
       expect(frozen.getTime()).toBe(frozenTime);
     } finally {
       globalThis.Date = RealDate;

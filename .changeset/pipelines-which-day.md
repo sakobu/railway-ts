@@ -1,0 +1,12 @@
+---
+'@railway-ts/pipelines': minor
+---
+
+`dayOf()`, `todayOrFuture()` and `dateRange()` read the day a `Date` stands for by one rule: a `Date` at midnight UTC is that day in every time zone, and any other `Date` is a moment, whose day is the local one. Fixes #103 and #110.
+
+- **Breaking:** `dayOf()` gives the day by that rule. Before, it gave every `Date`'s UTC day, so a `Date` made in local time, such as `new Date(2024, 2, 15)`, was the day before east of UTC. `parseDate('2024-03-15')` still makes a `Date` at midnight UTC, which every time zone now reads as that day.
+- **Breaking:** `todayOrFuture()` compares days. Before, it took a value from local midnight on, so `chain(parseDate(), todayOrFuture())` refused today's date west of UTC, where its midnight UTC falls the evening before.
+- `todayOrFuture()` takes the IANA time zone to read today in, as `todayOrFuture(message, { timeZone: 'America/Chicago' })`, so a server can check what a browser sent by the user's today. A time zone `Intl` doesn't know throws a `RangeError` as the validator is built. The new type `TodayOrFutureOptions` describes the option.
+- **Breaking:** `dateRange()` compares days, both included, and its default message names those days. Before, it compared times, so a `max` given as a day took only that day's first moment, and the message named the bounds' UTC days.
+- The rule's blind spot: a moment that falls exactly on midnight UTC is read as that day. West of UTC that is a round local hour, such as 7pm in New York in winter, read as the next day. The docs name these hours, and say to check a field that holds a date and a time with `pastDate()` and `futureDate()`.
+- The schema module takes 7.15 kB minified and brotli-compressed, where 0.10.0 takes 6.84 kB measured the same way.
