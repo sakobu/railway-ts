@@ -376,9 +376,8 @@ export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
  */
 export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber): number => {
   const time = timeOf(value);
-  // Whole days times a day is a whole number below 2 ** 53, so the check is exact, and NaN fails it
-  const days = Math.floor(time / MS_PER_DAY);
-  return days * MS_PER_DAY === time ? days : localDay(time);
+  // NaN fails it
+  return time % MS_PER_DAY === 0 ? time / MS_PER_DAY : localDay(time);
 };
 
 /**
