@@ -300,7 +300,8 @@ export type ReadsDay = (time: number) => number;
 /**
  * The local day of a time, where the check runs, as whole days since 1970-01-01: the year, month and day of a date
  * made of it ({@link makeDate}), so a double that makes dates of its own, such as timezone-mock's, gives its own time
- * zone's day. `NaN` for `NaN`, when no date can be made, or when its dates can't say their day.
+ * zone's day. `NaN` for `NaN`, of which no date is made, when no date can be made, or when its dates can't say their
+ * day.
  *
  * Not part of the package's API.
  *
@@ -308,6 +309,8 @@ export type ReadsDay = (time: number) => number;
  * @returns The local day, or `NaN`
  */
 export const localDayNumber: ReadsDay = (time) => {
+  // No date is made of NaN, so a double that ignores what it is given can't give it a day
+  if (Number.isNaN(time)) return Number.NaN;
   const date = makeDate(time);
   if (date === undefined) return Number.NaN;
   try {

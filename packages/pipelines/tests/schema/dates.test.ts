@@ -426,6 +426,68 @@ describe('the Date in effect', () => {
     });
   });
 
+  test('a double whose constructor ignores what it is given gives no day to an invalid date or to what is no Date: the checks fail them, without a throw', () => {
+    /** A clock fake written by hand: a wrapper whose every date is now, whatever it is given */
+    class FrozenDate {
+      readonly time = RealDate.UTC(2030, 0, 1, 12);
+      getTime(): number {
+        return this.time;
+      }
+      valueOf(): number {
+        return this.time;
+      }
+      getFullYear(): number {
+        return new RealDate(this.time).getFullYear();
+      }
+      getMonth(): number {
+        return new RealDate(this.time).getMonth();
+      }
+      getDate(): number {
+        return new RealDate(this.time).getDate();
+      }
+    }
+    inZone('UTC', () => {
+      underDate(FrozenDate, () => {
+        const now = new Date();
+        const range = dateRange(now, now);
+        // Its dates give a day: today's
+        expect([dayOf(now), isOk(todayOrFuture()(now)), isOk(range(now))]).toEqual(['2030-01-01', true, true]);
+        for (const value of [new RealDate(Number.NaN), 'nope', 12_345]) {
+          expect([dayOf(value), todayOrFuture()(value as never), range(value as never)]).toEqual([
+            undefined,
+            err([{ path: [], message: 'Must be today or a future date' }]),
+            err([{ path: [], message: 'Must be between 2030-01-01 and 2030-01-01' }]),
+          ]);
+        }
+      });
+    });
+  });
+
+  test('mocks of Date.prototype.getFullYear, getMonth and getDate give no day to an invalid date or to what is no Date: the checks fail them, without a throw', () => {
+    const { getFullYear, getMonth, getDate } = Date.prototype;
+    const day = new Date('2030-01-01');
+    const range = dateRange(day, day);
+    const moment = new Date('2024-03-15T13:00:00.000Z');
+    Date.prototype.getFullYear = () => 2030;
+    Date.prototype.getMonth = () => 0;
+    Date.prototype.getDate = () => 1;
+    try {
+      // A moment's day, today's included, is the one the mocks give
+      expect([dayOf(moment), isOk(todayOrFuture()(moment)), isOk(range(moment))]).toEqual(['2030-01-01', true, true]);
+      for (const value of [new Date('nope'), 'nope', 12_345, {}]) {
+        expect([dayOf(value), todayOrFuture()(value as never), range(value as never)]).toEqual([
+          undefined,
+          err([{ path: [], message: 'Must be today or a future date' }]),
+          err([{ path: [], message: 'Must be between 2030-01-01 and 2030-01-01' }]),
+        ]);
+      }
+    } finally {
+      Date.prototype.getFullYear = getFullYear;
+      Date.prototype.getMonth = getMonth;
+      Date.prototype.getDate = getDate;
+    }
+  });
+
   test('now is the date the Date in effect makes when given nothing, and a moment’s local day is read from a date its dates’ constructor makes', () => {
     const frozen = new Date('2030-01-01T12:00:00.000Z');
     const time = Date.UTC(2023, 5, 15, 13, 45);
