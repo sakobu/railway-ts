@@ -9,13 +9,16 @@ import type { EnumMember } from './enum-members';
 
 /**
  * Create a validator that parses input into a number.
- * Accepts both numbers and string representations of numbers.
+ * Accepts both numbers and string representations of numbers. `NaN` fails, as the string `'NaN'` does and as
+ * `number()` fails it, so a number input's `valueAsNumber` left empty fails. `Infinity` passes, as `number()` passes
+ * it: add `finite()` to fail it.
  *
  * @example
  * const validate = parseNumber();
  * validate('25');           // ok(25)
  * validate(42);             // ok(42)
  * validate('not a number'); // err([{ path: [], message: 'Must be a valid number' }])
+ * validate(Number.NaN);     // err([{ path: [], message: 'Must be a valid number' }])
  *
  * @param message - Custom error message
  * @returns A validator that parses and validates numbers
@@ -23,7 +26,7 @@ import type { EnumMember } from './enum-members';
 export function parseNumber(message: string = 'Must be a valid number'): Validator<unknown, number> {
   return markValue((value, path = []) => {
     if (typeof value === 'number') {
-      return ok(value);
+      return Number.isNaN(value) ? err([{ path, message }]) : ok(value);
     }
 
     if (typeof value === 'string') {
@@ -44,7 +47,8 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
 
 /**
  * Create a validator that parses input into a BigInt.
- * Accepts BigInt values, strings, and integer numbers.
+ * Accepts BigInt values, strings, and integer numbers. An empty or blank string fails, as `parseNumber()` fails one,
+ * though `BigInt()` reads it as `0n`.
  *
  * @example
  * const validate = parseBigInt();
@@ -60,6 +64,11 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
     // Already a BigInt
     if (typeof value === 'bigint') {
       return ok(value);
+    }
+
+    // A blank string is no number, though BigInt() reads it as 0n
+    if (typeof value === 'string' && value.trim() === '') {
+      return err([{ path, message }]);
     }
 
     // Try to convert string or number to BigInt
@@ -146,9 +155,9 @@ export function parseEnum<T extends Record<string, string | number>>(
 
 /**
  * Create a validator that parses input into a Date object.
- * Accepts Date objects, date strings, and numeric timestamps. A `Date`, one from another realm included, passes as it
- * is. A clock fake written as a plain function, which gives the same date whatever it is given, doesn't change the
- * date a string or a timestamp gives.
+ * Accepts Date objects, date strings, and numeric timestamps. A valid `Date`, one from another realm included, passes
+ * as it is, and an invalid one fails, as the same input as a string fails. A clock fake written as a plain function,
+ * which gives the same date whatever it is given, doesn't change the date a string or a timestamp gives.
  *
  * @example
  * const validate = parseDate();
@@ -161,8 +170,9 @@ export function parseEnum<T extends Record<string, string | number>>(
  */
 export function parseDate(message: string = 'Must be a valid date'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
+    // An invalid date fails, as the same input as a string does
     if (isDate(value)) {
-      return ok(value);
+      return Number.isNaN(timeOf(value)) ? err([{ path, message }]) : ok(value);
     }
 
     const dateValue = typeof value === 'string' || typeof value === 'number' ? makeDate(value) : undefined;

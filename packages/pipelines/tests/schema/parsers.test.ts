@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { isErr, isOk, ok, err } from '@/result';
 import { object, required } from '@/schema/core';
@@ -104,6 +105,13 @@ describe('parsers', () => {
       }
     });
 
+    test("fails NaN, as the string 'NaN' does and as number() fails it, and passes Infinity, as number() does", () => {
+      expect(parseNumber()(Number.NaN)).toEqual(err([{ path: [], message: 'Must be a valid number' }]));
+      expect(parseNumber('Enter a number')(Number.NaN)).toEqual(err([{ path: [], message: 'Enter a number' }]));
+      expect(parseNumber()('NaN')).toEqual(err([{ path: [], message: 'Must be a valid number' }]));
+      expect([parseNumber()(Infinity), parseNumber()('-Infinity')]).toEqual([ok(Infinity), ok(-Infinity)]);
+    });
+
     test('should allow custom error message', () => {
       const customMessage = 'Please provide a numeric value';
       const validator = parseNumber(customMessage);
@@ -171,13 +179,15 @@ describe('parsers', () => {
       expect(isErr(validator('3.14'))).toBe(true);
     });
 
-    test('should convert empty string to 0n', () => {
-      const validator = parseBigInt();
-      const result = validator('');
-      expect(isOk(result)).toBe(true);
-      if (isOk(result)) {
-        expect(result.value).toBe(0n);
+    test('fails an empty or blank string, as parseNumber() does, under required() too, where it gave 0n', () => {
+      for (const text of ['', ' ', '\t\n']) {
+        expect([text, parseBigInt()(text)]).toEqual([text, err([{ path: [], message: 'Must be a valid BigInt' }])]);
       }
+      expect(parseBigInt('Enter a whole number')('')).toEqual(err([{ path: [], message: 'Enter a whole number' }]));
+      expect(validate({ amount: '' }, object({ amount: required(parseBigInt()) }))).toEqual(
+        err([{ path: ['amount'], message: 'Must be a valid BigInt' }]),
+      );
+      expect(parseBigInt()(' 12 ')).toEqual(ok(12n));
     });
 
     test('should handle hex and octal strings', () => {
@@ -623,6 +633,18 @@ describe('parsers', () => {
           expect(result.error[0]?.message || '').toBe('Must be a valid date');
         }
       }
+    });
+
+    test('fails an invalid Date, as the same input as a string fails, one from another realm included', () => {
+      const valid = new Date('2023-05-15T12:00:00Z');
+      const taken = parseDate()(valid);
+
+      expect(parseDate()(new Date('nope'))).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+      expect(parseDate('Pick a day')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Pick a day' }]));
+      expect(parseDate()(runInNewContext('new Date(Number.NaN)'))).toEqual(
+        err([{ path: [], message: 'Must be a valid date' }]),
+      );
+      expect(isOk(taken) && taken.value === valid).toBe(true);
     });
 
     test('should allow custom error message', () => {

@@ -940,7 +940,7 @@ Coerce untrusted input into typed values.
 function parseNumber(message?: string): Validator<unknown, number>;
 ```
 
-Parse strings and numbers into numbers. `'25'` becomes `25`.
+Parse strings and numbers into numbers. `'25'` becomes `25`. `NaN` fails, as the string `'NaN'` does and as [`number`](#number) fails it, so a number input's `valueAsNumber` left empty fails. `Infinity` passes, as `number()` passes it: add [`finite`](#finite) to fail it.
 
 #### `parseString`
 
@@ -964,7 +964,7 @@ Parse booleans, `0`/`1`, and strings like `'true'`/`'false'`, `'yes'`/`'no'`.
 function parseBigInt(message?: string): Validator<unknown, bigint>;
 ```
 
-Parse BigInt values, strings, and integer numbers into bigints.
+Parse BigInt values, strings, and integer numbers into bigints. An empty or blank string fails, as [`parseNumber`](#parsenumber) fails one, though `BigInt()` reads it as `0n`.
 
 #### `parseDate`
 
@@ -972,7 +972,7 @@ Parse BigInt values, strings, and integer numbers into bigints.
 function parseDate(message?: string): Validator<unknown, Date>;
 ```
 
-Parse Date objects, date strings, and numeric timestamps into Date objects. A `Date`, one from another realm included, passes as it is.
+Parse Date objects, date strings, and numeric timestamps into Date objects. A valid `Date`, one from another realm included, passes as it is, and an invalid one fails, as the same input as a string fails.
 
 #### `parseISODate`
 
