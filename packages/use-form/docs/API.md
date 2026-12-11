@@ -377,10 +377,16 @@ Saves the form on its own as the user edits, with the submission a Save click ru
 
 It adds nothing to when [`getFieldError`](#getfielderror) shows an error: an error on a field the user hasn't touched waits for a touch, as without auto-save, so a field the user hasn't reached shows no error while they type elsewhere, and switching auto-save on or off changes nothing that shows. A form that saves on its own has no Save press to reveal such an error, and an error nobody sees stops it saving, so say why a save waits in one place. [`hiddenErrors`](#hiddenerrors) holds those errors:
 
-```typescript
-{form.isDirty && Object.keys(form.hiddenErrors).length > 0 && (
-  <p role="status">Not saved: {Object.values(form.hiddenErrors).join(', ')}</p>
-)}
+```tsx
+// Your names for the fields, by path: the keys of hiddenErrors. A path with none, such as the form's `_root`, shows
+// its message, since a default message such as "Field is required" doesn't say which field.
+const fieldNames: Record<string, string> = { name: 'Name', email: 'Email' };
+
+function SaveStatus({ form }: { form: UseFormReturn<Settings> }) {
+  const waitingOn = Object.entries(form.hiddenErrors).map(([path, message]) => fieldNames[path] ?? message);
+  if (!form.isDirty || waitingOn.length === 0) return null;
+  return <p role="status">Not saved, check: {waitingOn.join(', ')}</p>;
+}
 ```
 
 A field error that `onSubmit` returned (the server's answer) is on a field the save marked, so it shows. A Save click is a submit attempt as on any form: every error then shows until a save passes, a Save click's or auto-save's.
@@ -1315,6 +1321,8 @@ helpers.push({ name: '', email: '' });
 
 Remove item by index. An index out of range, such as the `-1` that `findIndex` gives when nothing matches, changes nothing.
 
+`remove`, `insert` and `swap` move each row's touches with the row: the removed row's touches go with it, an inserted item starts untouched while the rows after it keep theirs, and swapped rows trade theirs. So a row's errors show by its own touches, and one added after a Save that passed waits for a touch wherever it lands. `push` and `replace` move no row. A list written whole through [`setFieldValue`](#setfieldvalue) or [`setValues`](#setvalues) keeps `touched` by index.
+
 ```typescript
 remove(index: number): void
 ```
@@ -1329,7 +1337,7 @@ helpers.remove(2); // Remove third item
 
 #### insert
 
-Insert item at specific position. An index out of range adds the item at the nearer end: `-1` at the start, `Infinity` at the end. The index must be a whole number, as for [`remove`](#remove).
+Insert item at specific position. An index out of range adds the item at the nearer end: `-1` at the start, `Infinity` at the end. The index must be a whole number, as for [`remove`](#remove). The rows at and after the index keep their touches, so the new item starts untouched.
 
 ```typescript
 insert(index: number, item: TItem): void
@@ -1343,7 +1351,7 @@ helpers.insert(1, { name: 'Jane', email: 'jane@example.com' });
 
 #### swap
 
-Swap two items by index. An index out of range changes nothing. Each index must be a whole number, as for [`remove`](#remove).
+Swap two items by index, and their touches with them. An index out of range changes nothing. Each index must be a whole number, as for [`remove`](#remove).
 
 ```typescript
 swap(indexA: number, indexB: number): void

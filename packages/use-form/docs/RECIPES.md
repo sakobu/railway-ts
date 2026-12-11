@@ -496,7 +496,7 @@ helpers.values.forEach((_, index) => {
 });
 ```
 
-**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. A row added while the Save runs keeps showing its errors once that Save passes. After a Save that passed, a new row's errors wait until the user touches its fields or saves again: the Save marked only the fields the values held then, and the errors showing as it passed. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
+**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. A row added while the Save runs keeps showing its errors once that Save passes. After a Save that passed, a new row's errors wait until the user touches its fields or saves again, wherever it lands: `insert`, `remove` and `swap` move each row's touches with it, so a row added at the top doesn't take the touches the Save left on the row that was there. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
 
 ---
 
@@ -654,16 +654,20 @@ function ProductFilters() {
 }
 ```
 
-**Show why a save waits.** A field the person hasn't reached shows no error while they type elsewhere, so a save held back by one would wait with nothing on screen. [`hiddenErrors`](./API.md#hiddenerrors) holds those errors. Name them in one place, beside the form's save status:
+**Show why a save waits.** A field the person hasn't reached shows no error while they type elsewhere, so a save held back by one would wait with nothing on screen. [`hiddenErrors`](./API.md#hiddenerrors) holds those errors, keyed by the field's path. Name the fields in one place, beside the form's save status:
 
 ```tsx
 import type { UseFormReturn } from '@railway-ts/use-form';
 
-// Rendered beside the form: names the errors a save waits on that no field shows yet
+// Your names for the fields, by path: the keys of hiddenErrors. A path with none, such as the form's `_root`, shows
+// its message, since a default message such as "Field is required" doesn't say which field.
+const fieldNames: Record<string, string> = { search: 'Search', category: 'Category', minPrice: 'Min price' };
+
+// Rendered beside the form: names the fields a save waits on whose errors no field shows yet
 function SaveStatus({ form }: { form: UseFormReturn<Filters> }) {
-  const waitingOn = Object.values(form.hiddenErrors);
+  const waitingOn = Object.entries(form.hiddenErrors).map(([path, message]) => fieldNames[path] ?? message);
   if (!form.isDirty || waitingOn.length === 0) return null;
-  return <p role="status">Not saved: {waitingOn.join(', ')}</p>;
+  return <p role="status">Not saved, check: {waitingOn.join(', ')}</p>;
 }
 ```
 
