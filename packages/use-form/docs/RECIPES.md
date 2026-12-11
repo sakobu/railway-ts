@@ -814,6 +814,11 @@ type RegistrationData = InferSchemaType<typeof registrationSchema>;
 
 The key insight: `chain` at the **object level** (not the field level) gives `refineAt` access to all fields. The first argument to `refineAt` is the field path where the error should appear.
 
+**A field only the screen holds**, such as `confirmPassword` when the server takes `email` and `password`: a strict `object()` has no field for it, so the form refuses a write to it and logs `useForm: the schema has no field "confirmPassword", so the write was ignored.` once. Its input stays empty, and with the key in `initialValues`, Save fails with `Unexpected field: 'confirmPassword'`. Two ways to hold it:
+
+- **List it in the schema**, as above, when it needs checking. Leave it out of what you send: `onSubmit: ({ confirmPassword: _confirm, ...user }) => saveUser(user)`.
+- **Build the object with `{ strict: false }`**, when it is screen state that needs no check, such as a "show password" toggle. The form takes a write to any other key, and `object()` still outputs only the keys it declares, so `onSubmit` doesn't get it.
+
 ---
 
 ## Conditional Validation

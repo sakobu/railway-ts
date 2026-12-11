@@ -1,0 +1,45 @@
+# Upgrading @railway-ts/use-form
+
+What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
+
+## To 0.18
+
+- **A save that passes ends "every error shows".** After a submit attempt, every error shows until a save passes: a Save click's or an auto-save's, or with no `onSubmit`, until the checks pass. An error then waits for a touch again, as before the first Save, so a row added after a Save that passed shows its errors once the user touches it or saves again. A check that fails, an `err` from `onSubmit`, a throw, and a save that a newer version overtook keep every error showing. Before, every error showed from the first attempt until a reset ([`getFieldError`](./API.md#getfielderror)).
+  - `setFieldTouched(field, false)` hides an error again after a save that passed.
+- **The Save button the docs showed can get stuck.** A Save button disabled while `form.submitCount > 0 && !form.isValid`, as the docs showed until 0.17, can now stay disabled with nothing on screen to say why: after a Save that passed, an error on a field the user hasn't touched, such as on a row added since, waits for a touch while it keeps `isValid` false, so the user can't click Save to see it.
+  - **Do:** disable it while `!form.isValid && Object.keys(form.hiddenErrors).length === 0`, only while every error shows ([the recipe](./RECIPES.md#disabling-save-while-errors-show)).
+- **Auto-save adds nothing to when an error shows.** With `autoSave` on, an error on a field the user hasn't touched waits for a touch, as without it, so a form that starts blank no longer shows "required" under fields the user hasn't reached. Switching auto-save on or off changes nothing that shows. Before, every error showed while auto-save was on ([`autoSave`](./API.md#autosave)).
+  - **Do:** say why a save waits, in one place: `form.isDirty && Object.keys(form.hiddenErrors).length > 0`, naming `Object.values(form.hiddenErrors)`. Without it, a save held back by an error on a field the user hasn't touched waits with nothing on screen.
+- **New: [`hiddenErrors`](./API.md#hiddenerrors)**, the errors `getFieldError` doesn't show yet. A gate of your own reads it: `form.errors.email !== undefined && form.hiddenErrors.email === undefined` is what `getFieldError('email')` tells. The gate the docs gave before, `(touched.email || submitCount > 0) && errors.email`, no longer matches.
+- **An auto-save form checks a record that arrives**, in every mode, so `isValid` is false for a record the schema rejects. Before, in `submit` mode and in `blur` mode with no field touched, the record wasn't checked until the next edit. Its errors wait for a touch.
+- `getFieldError('_root')` shows the form's root error by the same rule as any key. Read it from `errors._root`.
+
+## To 0.17
+
+- Requires pipelines 0.11.
+- A date input shows the day pipelines' `dayOf()` reads: a `Date` at midnight UTC is that day in every time zone, and any other `Date` is its local day. Before, it showed every `Date`'s UTC day. **Do:** see [Date Fields and Date Pickers](./RECIPES.md#date-fields-and-date-pickers).
+
+## To 0.16
+
+- Requires pipelines 0.10. With a railway schema, an invalid date, or a value that is no `Date`, fails `dateRange()`, `pastDate()`, `futureDate()` and `todayOrFuture()`. **Do:** put `parseDate()` before them for a date input's text.
+
+## To 0.15
+
+- Requires pipelines 0.9. With a railway schema, a write to a field added to an `object()`'s record after it was built is taken, and a write to a field written as a getter that gives no validator is refused.
+
+## To 0.14
+
+- Requires pipelines 0.8, where `object()` takes a record only. An instance of a class that sets a type tag of its own (`Symbol.toStringTag`) under an `object()` field fails its submit with `Expected an object`. **Do:** give the form a plain object with those fields.
+- The form looks inside what `object()` reads by key only. An `Error`, a value with a type tag of its own, a `String` object and a `Date` from another realm are one value: `setValues` replaces it, and nothing below it is read.
+
+## To 0.13
+
+- Requires pipelines 0.7.
+- **A write to a field a railway schema doesn't have is refused.** `setFieldValue`, the bindings and the array helpers change nothing and log `useForm: the schema has no field "<path>", so the write was ignored.` once per path. `setValues` drops such keys.
+  - A field only the screen holds, such as `confirmPassword` next to a schema of `email` and `password`: not in `initialValues`, its input stays empty and Save sends the other fields. In `initialValues`, Save fails with `Unexpected field: 'confirmPassword'`. **Do:** list it in the schema, or build the object with `{ strict: false }` ([the recipe](./RECIPES.md#dependent-fields--cross-field-validation)).
+  - A field whose entry in the `object()`'s record is `undefined`, which only untyped code can write, is refused too, and the value it started with can't be changed or cleared.
+- **An auto-save's save is no submit attempt.** It doesn't raise `submitCount` or mark fields touched; only a `handleSubmit()` the app calls does. A "Saved" badge keyed on `submitCount` never appears. **Do:** count saves in your `onSubmit`.
+- **Array helpers.** `values` is typed `readonly TItem[]`, so `helpers.values.push(x)` and `.sort()` no longer compile, and mutating `values` on a field that holds no list throws a `TypeError`. **Do:** use the helper's methods, or copy the list (`[...helpers.values]`). A helper on a field that holds a value that is no list, `0` included, is ignored and logged; a missing field, `null` and `''` still start one.
+- **A read through the prototype is blank.** A class getter (`get fullName()`) in the values reads `''` through `getFieldProps('profile.fullName')`. **Do:** hold the value as an own property, or compute it outside the form.
+- A write with an empty path is ignored, and `setValues` given no object of values is ignored, each logged once.
+- Every error showed once a submit was attempted, and while auto-save was on. 0.18 narrows both (above).

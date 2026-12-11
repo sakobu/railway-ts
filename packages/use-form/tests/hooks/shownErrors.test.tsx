@@ -357,6 +357,62 @@ describe('hiddenErrors', () => {
   });
 });
 
+describe('the root error follows the same rule, under `_root`', () => {
+  type Pair = { a: string; b: string };
+  const differ: [string, S.Validator<unknown, Pair> | z.ZodType<Pair>][] = [
+    [
+      'a railway schema',
+      S.chain(
+        S.object({ a: S.required(S.string()), b: S.required(S.string()) }),
+        S.refine((pair: Pair) => pair.a !== pair.b, 'Must differ'),
+      ),
+    ],
+    ['a Zod schema', z.object({ a: z.string(), b: z.string() }).refine((pair) => pair.a !== pair.b, 'Must differ')],
+  ];
+
+  describe.each(differ)('with %s', (_name, schema) => {
+    test('a whole-form error waits, hiddenErrors holds it, and a Save shows it', async () => {
+      const { result } = renderHook(() =>
+        useForm(schema, { initialValues: { a: 'x', b: 'y' }, validationMode: 'live', onSubmit: () => {} }),
+      );
+      act(() => result.current.getFieldProps('b').onChange({ target: { value: 'x' } } as never));
+      await settle();
+
+      expect(result.current.errors._root).toBe('Must differ');
+      expect(result.current.getFieldError('_root' as never)).toBeUndefined();
+      expect(result.current.hiddenErrors).toEqual({ _root: 'Must differ' });
+
+      await act(async () => {
+        await result.current.handleSubmit();
+      });
+
+      expect(result.current.getFieldError('_root' as never)).toBe('Must differ');
+      expect(result.current.hiddenErrors).toEqual({});
+    });
+
+    test('a failed quiet save’s root error waits too, so hiddenErrors names why nothing was saved', async () => {
+      const onSubmit = mock((): Promise<Result<Pair, S.ValidationError[]>> =>
+        Promise.resolve(err([{ path: [], message: 'Server down' }])),
+      );
+      const { result } = renderHook(() =>
+        useForm(schema, {
+          initialValues: { a: 'x', b: 'y' },
+          validationMode: 'live',
+          onSubmit,
+          autoSave: { delay: 20 },
+        }),
+      );
+      act(() => result.current.getFieldProps('b').onChange({ target: { value: 'z' } } as never));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      await settle();
+
+      expect(result.current.errors._root).toBe('Server down');
+      expect(result.current.getFieldError('_root' as never)).toBeUndefined();
+      expect(result.current.hiddenErrors).toEqual({ _root: 'Server down' });
+    });
+  });
+});
+
 describe('before a submit, an error shows on a touched field only, as before', () => {
   describe.each(schemas)('with %s', (_name, schema) => {
     test('typing the zip leaves the city’s error hidden', async () => {
