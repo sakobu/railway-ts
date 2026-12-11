@@ -341,11 +341,10 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * `initialValues` count as having no edits, except while `isSubmitting`, when the version may be an
    * optimistic write.
    *
-   * A record the form follows is checked when the mode calls for it (`live`, `mount`), in `blur` mode once a field
-   * was touched, after a submit attempt, or while the form has errors or a check is running. An auto-save's save is no
-   * submit attempt, so in `submit` mode, and in `blur` mode with no field touched, a form that is valid, has no check
-   * running and has only saved quietly doesn't check it, and its errors appear with the next check, such as
-   * auto-save's after the next edit.
+   * A record the form follows is checked when the mode calls for it (`live`, `mount`), while `autoSave` is on, in
+   * `blur` mode once a field was touched, after a submit attempt, or while the form has errors or a check is running.
+   * Its errors then show by `getFieldError`'s rule: in `mount` mode at once, and otherwise once a field is touched or
+   * after a submit attempt until a save passes.
    *
    * New values are compared by content, so an inline object is fine as long as it's built from the same
    * data the same way on every render.
@@ -472,12 +471,10 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *    such errors: show why a save waits in one place, while `form.isDirty && Object.keys(form.hiddenErrors).length
    *    > 0`. A field error that `onSubmit` returned (the server's answer) is on a field the save marked, so it
    *    shows.
-   * 10. A record that arrives, as new `initialValues` or as a save's answer, is checked when the mode calls for it
-   *    (`live`, `mount`), in `blur` mode once a field was touched, after a submit attempt, or while the form has errors
-   *    or a check is running. Its saves aren't submit attempts, so in `submit` mode, and in `blur` mode with no field
-   *    touched, a form that is valid, has no check running and has only saved quietly doesn't check it, and its errors
-   *    appear with the next check, such as auto-save's after the next edit. In `live` and `mount` modes they show as
-   *    it arrives.
+   * 10. A record that arrives while it is on, as new `initialValues` or as a save's answer, is checked in every mode,
+   *    so `isValid` and `errors` describe it. Its errors wait for a touch as any error does, and `hiddenErrors` holds
+   *    them; in `mount` mode they show as it arrives. The record the form starts with is checked as the mode says: in
+   *    `submit` and `blur` modes, with auto-save's first check after an edit.
    *
    * @example
    * // Saves half a second after the user stops typing. The saved record comes back as initialValues.

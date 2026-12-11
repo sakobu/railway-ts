@@ -1124,7 +1124,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * were keeps running.
    *
    * It asks for a check when the form checks a record it follows, as `FormOptions.initialValues` says, judged on the
-   * state before the follow. In `live` mode the check reaches each path the follow changed ({@link changedPaths}), so
+   * state before the follow. While auto-save is on it always does: an auto-save form checks its values on its own, so
+   * `isValid` and `errors` describe the record it holds. In `live` mode the check reaches each path the follow changed ({@link changedPaths}), so
    * it re-runs the validators whose inputs it changed, as an edit of them would.
    *
    * @param prev - The state before the follow
@@ -1139,12 +1140,13 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         validateOnMount ||
         blurred ||
         prev.submitCount > 0 ||
+        autoSaver.isOn() ||
         !isValidState(prev) ||
         isValidatingState(prev);
       if (!check) return NO_FOLLOW_CHECKS;
       return { check, paths: new Set(validateOnChange ? changedPaths(prev.values, after.values) : []) };
     },
-    [validateOnChange, validateOnBlur, validateOnMount],
+    [validateOnChange, validateOnBlur, validateOnMount, autoSaver],
   );
 
   /**

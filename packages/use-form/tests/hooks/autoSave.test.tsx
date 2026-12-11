@@ -646,22 +646,17 @@ describe('autoSave', () => {
 
     describe.each(ways)('that arrives %s', (_name, follow) => {
       test.each(['submit', 'blur'] as const)(
-        '%s mode, nothing touched: no check is asked for, and no error exists until the next edit',
+        '%s mode, nothing touched: it is checked as it arrives, so isValid is false, and its error waits for a touch',
         async (mode) => {
           const { result, schema, checks } = await follow(mode, noError);
           expect(result.current.values).toEqual(arriving);
           expect(result.current.touched).toEqual({});
 
-          await sleep(3 * delay);
-          expect(schema).toHaveBeenCalledTimes(checks);
-          expect(result.current.errors).toEqual({});
-
-          act(() => {
-            result.current.setFieldValue('age', 30);
-          });
-          await sleep(3 * delay);
-          // Auto-save's own check of the edit
-          expect(result.current.errors.name).toBe('Name is required');
+          expect(schema).toHaveBeenCalledTimes(checks + 1);
+          expect(result.current.errors).toEqual({ name: 'Name is required' });
+          expect(result.current.isValid).toBe(false);
+          expect(result.current.getFieldError('name')).toBeUndefined();
+          expect(result.current.hiddenErrors).toEqual({ name: 'Name is required' });
         },
       );
 

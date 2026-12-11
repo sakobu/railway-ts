@@ -655,6 +655,28 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
       expect(cityError(result)).toBeUndefined();
     });
 
+    test.each(['submit', 'blur', 'live'] as const)(
+      'a record the schema rejects, arriving after a quiet save, is checked: isValid is false, and its error waits, %s mode',
+      async (mode) => {
+        const onSubmit = mock((): void => {});
+        const { result, rerender } = renderHook(
+          ({ record }: { record: Values }) =>
+            useForm(schema, { initialValues: record, validationMode: mode, onSubmit, autoSave: { delay: saveDelay } }),
+          { initialProps: { record: valid } },
+        );
+        act(() => result.current.getFieldProps('name').onChange({ target: { value: 'Grace' } } as never));
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+        rerender({ record: { name: 'Grace', rows: [{ label: undefined as never }] } });
+        await settle();
+
+        const error = result.current.errors['rows.0.label'];
+        expect(error).toBeDefined();
+        expect(result.current.isValid).toBe(false);
+        expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+        expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
+      },
+    );
+
     test('in mount mode every error shows from the start, as without auto-save', async () => {
       const { result } = renderAutoSave(schema, 'mount', noSaveDelay, undefined, {
         ...valid,

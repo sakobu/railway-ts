@@ -2391,7 +2391,7 @@ describe('useForm', () => {
         },
       );
 
-      test('arrayHelpers getFieldProps follows a mode changed from mount to submit with auto-save on: undoing the last edit through it follows the new record as submit mode does, with no check and nothing touched', () => {
+      test('arrayHelpers getFieldProps follows a mode changed from mount to submit with auto-save on: undoing the last edit through it follows the new record as submit mode does, touching nothing, so the error auto-save’s check finds waits', () => {
         type Rows = { items: Row[] };
         // An error at each row whose label is 'bad'
         const badLabels: Validator<unknown, Rows> = (input) => {
@@ -2433,7 +2433,8 @@ describe('useForm', () => {
         );
 
         expect(result.current.values).toEqual(second);
-        expect(result.current.errors).toEqual({});
+        // An auto-save form checks a record it follows, in every mode
+        expect(result.current.errors).toEqual({ 'items.1.label': 'Bad label' });
         expect(result.current.arrayHelpers('items').getFieldError(1, 'label')).toBeUndefined();
         expect(result.current.touched).toEqual(touched);
       });
