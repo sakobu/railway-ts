@@ -88,7 +88,7 @@ export interface FormState<TValues extends Record<string, unknown>> {
    * form has then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit`
    * returns land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after
    * a submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error. The array
-   * helpers' `insert`, `remove` and `swap` move the touches under each row with it.
+   * helpers' `push`, `insert`, `remove` and `swap` move the touches under each row with it.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -266,8 +266,9 @@ export type ChecksState = {
 };
 
 /**
- * How an array helper's write of a whole list moves its rows: an item inserted at `at`, the item at `at` removed, or
- * the items at `a` and `b` swapped. The form moves the touches under each row with it, so a row's touches stay its own.
+ * How an array helper's write of a whole list moves its rows: an item inserted at `at` (`push` inserts at the end), the
+ * item at `at` removed, or the items at `a` and `b` swapped. The form moves the touches under each row with it, so a
+ * row's touches stay its own.
  */
 export type RowMove =
   | { readonly kind: 'insert'; readonly at: number }
@@ -1149,7 +1150,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   values: readonly TItem[];
 
   /**
-   * Adds a new item to the end of the array.
+   * Adds a new item to the end of the array, untouched, as an inserted item is: touches a list written shorter left
+   * past its end move ahead of it.
    *
    * @param value - The item to add
    *
@@ -1587,7 +1589,7 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns
    * land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after a
    * submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error. The array helpers'
-   * `insert`, `remove` and `swap` move the touches under each row with it.
+   * `push`, `insert`, `remove` and `swap` move the touches under each row with it.
    */
   touched: Readonly<Record<FieldPath, boolean>>;
 

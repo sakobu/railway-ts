@@ -103,7 +103,7 @@ describe('arrayHelpersFactory', () => {
       helpers.push({ id: 3 });
 
       expect(setFieldValue).toHaveBeenCalledTimes(1);
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }], { kind: 'insert', at: 2 });
     });
 
     test('adds item to empty array', () => {
@@ -130,7 +130,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.push({ id: 1 });
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }], { kind: 'insert', at: 0 });
     });
 
     test('maintains immutability - does not mutate original array', () => {
@@ -186,7 +186,7 @@ describe('arrayHelpersFactory', () => {
       return { helpers, writeList };
     };
 
-    test('insert, remove and swap say how they move the rows; push and replace move none', () => {
+    test('insert, remove, swap and push say how they move the rows, push as an insert at the end; replace moves none', () => {
       const { helpers, writeList } = helpersOver([{ id: 1 }, { id: 2 }, { id: 3 }]);
 
       helpers.insert(9, { id: 4 });
@@ -199,7 +199,7 @@ describe('arrayHelpersFactory', () => {
         { kind: 'insert', at: 3 },
         { kind: 'remove', at: 0 },
         { kind: 'swap', a: 2, b: 0 },
-        undefined,
+        { kind: 'insert', at: 3 },
         undefined,
       ]);
     });
@@ -1598,7 +1598,7 @@ describe('arrayHelpersFactory', () => {
     current = [{ id: 1 }, { id: 2 }];
     helpers.push({ id: 3 });
 
-    expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }]);
+    expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }], { kind: 'insert', at: 2 });
     expect(helpers.values).toEqual([{ id: 1 }]);
   });
 });

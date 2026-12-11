@@ -33,8 +33,8 @@ import type {
  *   no segment or a field that holds no list
  * @param listIndex - A list operation's index as a number, or undefined when it is no whole number: the call is then
  *   ignored, and logged once per form
- * @param writeList - Writes the field's new list, as `setFieldValue` does, with how the write moves the rows for an
- *   insert, a remove and a swap, so the form moves each row's touches with it
+ * @param writeList - Writes the field's new list, as `setFieldValue` does, with how the write moves the rows for a
+ *   push, an insert, a remove and a swap, so the form moves each row's touches with it
  * @param getFieldProps - Function to get props for native text inputs. Each binding getter is given the field an item
  *   names, or why it names none ({@link itemFieldsOf}): one that names none reads as a missing field, and its change
  *   and blur are ignored and logged with the line for why.
@@ -101,7 +101,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
     values: arrayValue,
 
     /**
-     * Adds a new item to the end of the array.
+     * Adds a new item to the end of the array, untouched, as an inserted item is.
      * The form state is updated immutably and all subscribed components re-render.
      *
      * @param value - The item to add to the array
@@ -115,7 +115,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
       const list = listForWrite();
       if (!list) return;
       const newArray = [...list, value];
-      writeList(field, newArray);
+      // An insert at the end, so the new item starts untouched even where a list written shorter left touches past it
+      writeList(field, newArray, { kind: 'insert', at: list.length });
     },
 
     /**

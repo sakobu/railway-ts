@@ -1305,7 +1305,7 @@ helpers.values; // [{ name: "John", email: "john@example.com" }, ...]
 
 #### push
 
-Add item to end of array.
+Add item to end of array. It starts untouched, as an inserted item does (see [`remove`](#remove)).
 
 ```typescript
 push(item: TItem): void
@@ -1321,7 +1321,7 @@ helpers.push({ name: '', email: '' });
 
 Remove item by index. An index out of range, such as the `-1` that `findIndex` gives when nothing matches, changes nothing.
 
-`remove`, `insert` and `swap` move each row's touches with the row: the removed row's touches go with it, an inserted item starts untouched while the rows after it keep theirs, and swapped rows trade theirs. So a row's errors show by its own touches, and one added after a Save that passed waits for a touch wherever it lands. `push` and `replace` move no row. A list written whole through [`setFieldValue`](#setfieldvalue) or [`setValues`](#setvalues) keeps `touched` by index.
+`remove`, `insert` and `swap` move each row's touches with the row: the removed row's touches go with it, an inserted item starts untouched while the rows after it keep theirs, and swapped rows trade theirs. `push` adds its item as an insert at the end, so it starts untouched even where a list written shorter left touches past its end. So a row's errors show by its own touches, and one a helper adds after a Save that passed waits for a touch wherever it lands. `replace` moves no row. A list written whole through [`setFieldValue`](#setfieldvalue) or [`setValues`](#setvalues) keeps `touched` by index, so one it grows can land on touches left past the end.
 
 ```typescript
 remove(index: number): void

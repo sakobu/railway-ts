@@ -441,6 +441,30 @@ describe('touched follows the rows through insert, remove and swap', () => {
       expect(labelShown(result, 1)).toBeUndefined();
     });
 
+    test('after a Save that passed, a row pushed onto a list a whole write cleared waits for a touch', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves', twoRows);
+      await submit(result);
+      act(() => result.current.setFieldValue('rows', []));
+      act(() => result.current.arrayHelpers('rows').push(blank));
+      await settle();
+
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(labelShown(result, 0)).toBeUndefined();
+    });
+
+    test('after a Save that passed, a row pushed onto a shorter record the form followed waits for a touch', async () => {
+      const { result, rerender } = render(schema, 'live', twoRows);
+      await submit(result);
+      rerender({ values: { ...valid, rows: [{ label: 'a' }] }, key: undefined });
+      await settle();
+      expect(result.current.values.rows).toHaveLength(1);
+      act(() => result.current.arrayHelpers('rows').push(blank));
+      await settle();
+
+      expect(result.current.errors['rows.1.label']).toBeDefined();
+      expect(labelShown(result, 1)).toBeUndefined();
+    });
+
     test('before a Save, a row inserted above one the user typed in waits, and the typed row keeps its touch', async () => {
       const { result } = render(schema, 'live', { ...valid, rows: [{ label: 'a' }] });
       typeInRow(result, 0, 'aa');
