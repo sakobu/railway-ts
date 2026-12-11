@@ -81,14 +81,8 @@ export interface FormState<TValues extends Record<string, unknown>> {
   values: TValues;
 
   /**
-   * Record of which fields have been interacted with by the user. A field is marked as touched when it loses focus
-   * (onBlur) or when the user changes its value, depending on the validation mode. A submit marks the fields the values
-   * hold then and the paths of the schema and server errors the form already has, and `mount` mode marks the fields the
-   * values hold. A save that answers a submit attempt, a Save click's or auto-save's, marks the paths of the errors the
-   * form has then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit`
-   * returns land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after
-   * a submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error. The array
-   * helpers' `push`, `insert`, `remove` and `swap` move the touches under each row with it.
+   * Which fields have been interacted with, by normalized path: every writer of it normalizes its keys. What marks a
+   * field, and what moves its touches, is in {@link UseFormReturn.touched}.
    */
   touched: Record<FieldPath, boolean>;
 

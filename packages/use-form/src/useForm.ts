@@ -2049,15 +2049,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // Error Helper
   // ===========================================================================
 
-  // The form shows every error it has after a submit attempt until a save passes (unansweredAttempt), and always in
-  // `mount` mode. A save that passes answers the attempt, so an error on a path no one touched, such as a row added
-  // since, waits for a touch or the next submit, as before the first; the fields that save marked stay touched, so
-  // their errors show at once, and so do the paths of the errors that showed as it passed (SUBMISSION_PASSED).
-  // Auto-save adds nothing: its own save is no submit attempt (countAttempt), so an error on a field the user hasn't
-  // touched waits for a touch, as without it, and hiddenErrors holds it for the app to say why a save waits. A field
-  // error that onSubmit returned is on a field the save marked, so it shows. Otherwise an error waits for a touch. No
-  // list of touched fields decides it when every error shows, so one shows on a field the values didn't hold when the
-  // submit ran, or that only came to exist later, with any schema.
+  // Every error shows in `mount` mode and while a submit attempt is unanswered (unansweredAttempt): no list of touched
+  // fields decides it then, so one shows on a field the values didn't hold, with any schema. Otherwise an error waits
+  // for a touch (isShown); auto-save's own saves are no attempt, and the rule's history is in the changeset.
   const showsEveryError = validateOnMount || formState.unansweredAttempt;
 
   // The touched paths and their parents, read once per change of `touched`, so each error asks one lookup per path it
@@ -2091,13 +2085,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
-   * Returns the error message for a field path, while it shows.
-   *
-   * After a submit attempt, until a save passes, every error shows as soon as it exists: also one on a field the values
-   * didn't hold when the submit ran, or on a row added since. `resetForm()` and a `resetKey` change end it too. An
-   * error that showed while the save ran keeps showing once it passes: the save marks the paths of the errors the form
-   * has then touched. In `mount` mode every error shows from the start. Otherwise, with `autoSave` on too, an error is
-   * gated on user interaction:
+   * Returns the error message for a field path, while it shows: the rule {@link UseFormReturn.getFieldError} states.
+   * After a submit attempt until a save passes, and in `mount` mode, every error shows; otherwise an error is gated on
+   * user interaction:
    *
    * - Leaf paths: returns the error once the field itself has been touched.
    * - Group / parent paths: returns the error iff *any* descendant field has

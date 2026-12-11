@@ -512,11 +512,7 @@ Type: `boolean`
 
 True when there are no validation errors. The submit error (a server error at path `[]`) is not a validation error and does not count: a form whose submission failed stays valid, so the user can retry.
 
-A Save button disabled on `!form.isValid` alone stays disabled with nothing on screen to say why while an error waits for a touch, such as on a row added after a Save that passed. Disable it only while every error shows (see [`hiddenErrors`](#hiddenerrors)):
-
-```typescript
-<button disabled={!form.isValid && Object.keys(form.hiddenErrors).length === 0}>Submit</button>
-```
+Don't disable a Save button on `!form.isValid` alone: while an error waits for a touch it stays disabled with nothing on screen to say why. [`hiddenErrors`](#hiddenerrors) shows the button to use.
 
 ### isDirty
 
