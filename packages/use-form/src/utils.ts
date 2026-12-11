@@ -389,8 +389,8 @@ export const isPathAffected = (path: FieldPath, changePath: FieldPath): boolean 
 
 /**
  * Every path a touched field is at or below: each touched path, normalized, and each of its parents. So some touched
- * path `t` has `isPathAffected(t, path)` exactly when the set has `normalizePath(path)`, and a read of it is one lookup,
- * not one per touched path. Only `true` entries count.
+ * path `t` has `isPathAffected(t, path)` exactly when the set has `normalizePath(path)`, and a read of it is one
+ * lookup, not one per touched path. Only `true` entries count.
  *
  * @param touched - The form's touched map
  * @returns The touched paths and their parents, normalized

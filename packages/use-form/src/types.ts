@@ -1773,9 +1773,9 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    *
    * After a submit attempt, until a save passes, every error shows as soon as it exists: also one on a field the values
    * didn't hold when the submit ran, or on a row added since. A submit attempt is a submission the app asked for with
-   * `handleSubmit`; an auto-save's save is not one. A save that passes answers it, a Save click's or an auto-save's, and
-   * so do `resetForm()` and a `resetKey` change. A failed check, an `err` from `onSubmit`, a throw, or a save a newer
-   * version overtook leave it unanswered. Every error also shows from the start in `mount` mode, which shows a
+   * `handleSubmit`; an auto-save's save is not one. A save that passes answers it, a Save click's or an auto-save's,
+   * and so do `resetForm()` and a `resetKey` change. A failed check, an `err` from `onSubmit`, a throw, or a save a
+   * newer version overtook leave it unanswered. Every error also shows from the start in `mount` mode, which shows a
    * record's errors upfront.
    *
    * Otherwise, with `autoSave` on too, an error shows once the field or a field inside it is touched. A field

@@ -2,8 +2,8 @@ import { describe, test, expect, mock, spyOn, afterEach } from 'bun:test';
 
 import { ok, err, type Result } from '@railway-ts/pipelines/result';
 import { validate, type MaybeAsyncValidator, type ValidationError } from '@railway-ts/pipelines/schema';
-import { renderHook, act, waitFor } from '@testing-library/react';
-import { StrictMode, useState } from 'react';
+import { render, renderHook, act, waitFor } from '@testing-library/react';
+import { Activity, StrictMode, useState } from 'react';
 
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
@@ -22,7 +22,7 @@ import {
   type UserForm,
 } from '../fixtures/validators';
 
-import type { FormOptions } from '../../src/types';
+import type { FormOptions, UseFormReturn } from '../../src/types';
 
 const initial: UserForm = { name: 'John', email: 'john@example.com', age: 25 };
 
@@ -676,6 +676,48 @@ describe('autoSave', () => {
         expect(result.current.errors).toEqual({ name: 'Name is required' });
       });
     });
+  });
+
+  describe('a record that arrives while it is on is checked, wherever the form follows it', () => {
+    const arriving: UserForm = { ...initial, name: '' };
+
+    test.each(['submit', 'blur'] as const)(
+      "as a save's answer that settles while the form is hidden in <Activity>, %s mode",
+      async (validationMode) => {
+        const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
+        const latest: { form?: UseFormReturn<UserForm> } = {};
+        const Form = ({ values }: { values: UserForm }) => {
+          latest.form = useForm(userValidator, {
+            initialValues: values,
+            validationMode,
+            onSubmit,
+            autoSave: { delay },
+          });
+          return null;
+        };
+        const View = ({ mode, values }: { mode: 'visible' | 'hidden'; values: UserForm }) => (
+          <Activity mode={mode}>
+            <Form values={values} />
+          </Activity>
+        );
+        const { rerender } = render(<View mode="visible" values={initial} />);
+        act(() => latest.form?.setFieldValue('name', 'Jane'));
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+        // The record arrives during the save, and the form follows it when the save succeeds, hidden by then
+        rerender(<View mode="visible" values={arriving} />);
+        rerender(<View mode="hidden" values={arriving} />);
+        await act(async () => {
+          saves[0]!.resolve(undefined);
+          await nextTask();
+        });
+        rerender(<View mode="visible" values={arriving} />);
+        await act(async () => {});
+
+        expect(latest.form?.values).toEqual(arriving);
+        expect(latest.form?.errors).toEqual({ name: 'Name is required' });
+        expect(latest.form?.isValid).toBe(false);
+      },
+    );
   });
 
   describe('its own check', () => {

@@ -13,8 +13,9 @@ type ValidationMode = 'live' | 'blur' | 'mount' | 'submit';
 
 // When an error shows. Before a submit, on a touched field. After a submit attempt until a save passes or a reset,
 // and always in mount mode, as soon as it exists: also on a field the values didn't hold, which no list of touched
-// fields names. Auto-save adds nothing: an auto-save form's errors wait for a touch as any form's do. A submit attempt is a submission the app asked for: an auto-save's save
-// is not one. `hiddenErrors` holds the errors this rule doesn't show.
+// fields names. Auto-save adds nothing: an auto-save form's errors wait for a touch as any form's do. A submit attempt
+// is a submission the app asked for: an auto-save's save is not one. `hiddenErrors` holds the errors this rule doesn't
+// show.
 // The rule needs nothing from the schema, so every case runs with a railway schema and a Zod schema, and compares a
 // message with the form's own `errors` entry, since the two word their messages differently.
 
