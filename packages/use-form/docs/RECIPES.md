@@ -496,7 +496,7 @@ helpers.values.forEach((_, index) => {
 });
 ```
 
-**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. A row added while the Save runs keeps showing its errors once that Save passes. After a Save that passed, a new row's errors wait until the user touches its fields or saves again, wherever it lands: `insert`, `remove` and `swap` move each row's touches with it, and `push` adds an untouched row, so a row added at the top, or after the list was cleared, doesn't take the touches the Save left on the row that was there. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
+**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. A row added while the Save runs keeps showing the errors it showed by the time that Save passes; one whose check was still running then waits for a touch, as on a row added after. After a Save that passed, a new row's errors wait until the user touches its fields or saves again, wherever it lands: `insert`, `remove` and `swap` move each row's touches with it, and `push` adds an untouched row, so a row added at the top, or after the list was cleared, doesn't take the touches the Save left on the row that was there. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
 
 ---
 
