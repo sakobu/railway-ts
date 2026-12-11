@@ -703,6 +703,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const retiredSchedulerRef = useRef<SubmitScheduler<TValues, Result<TResult, ValidationError[]>> | undefined>(
     undefined,
   );
+  // The submission whose save passed last, by its values and record, until the next submission of that record starts.
+  // The scheduler lets a submission go only once its promise settles, after the commit that shows the save, so a
+  // `handleSubmit` an effect of that commit calls can still join it: the save answers that call's attempt too
+  // (submitValues).
+  const passedRef = useRef<{ readonly values: TValues; readonly generation: number } | undefined>(undefined);
 
   // ===========================================================================
   // Computed State
@@ -1636,6 +1641,17 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           return now.isStale || (!isBaseline() && !deepEqual(now.values, values));
         };
 
+        // A submission of this record starts only once the scheduler let the one before it go, so no call joins that
+        // one any more
+        if (passedRef.current?.generation === generation) passedRef.current = undefined;
+
+        // The save passed: it answers a submit attempt, this submission's or one an earlier submission left. Recorded,
+        // so a call that joins it before the scheduler lets it go is answered too (submitValues).
+        const answerAttempts = (): void => {
+          passedRef.current = { values, generation };
+          send({ type: 'SUBMISSION_PASSED' });
+        };
+
         // A submission the app asked for counts at its start, whatever its outcome. One auto-save started counts when
         // the app's call joins it (submitValues), and one only auto-save asked for never does.
         if (asked) countAttempt(send, values);
@@ -1718,8 +1734,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           // coming back. Inside the try, so isSubmitting stays true until the finally. A dropped write leaves the
           // epoch as it was, so nothing follows.
           const settleSuccess = (result: TResult) => {
-            // The save passed: it answers a submit attempt, this one's or one an earlier submission left
-            send({ type: 'SUBMISSION_PASSED' });
+            answerAttempts();
             let saved: TValues | undefined;
             try {
               saved = savedValues?.(result);
@@ -1755,7 +1770,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
 
           if (!onSubmit) {
             // Every check passed, which answers a submit attempt as a save that passed does
-            send({ type: 'SUBMISSION_PASSED' });
+            answerAttempts();
             // Nothing was saved, so the values stay edits: a newer version arriving later doesn't replace them.
             // Cast: without an onSubmit TResult defaults to TValues, so the validated values are the success value.
             // The one hole is an explicit useForm<T, U> with no onSubmit at all.
@@ -1829,8 +1844,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * Submits the values the form holds now through the submit scheduler, which shares or follows a submission that is
    * running. The app's `handleSubmit` asks for its submission, so it counts as a submit attempt (`countAttempt`):
    * at its start, or, for one auto-save started, at the call that joins it. Auto-save doesn't ask, so its saves
-   * never count. The count made at a join can't make `handleSubmit` throw: a throw from the count is logged, and the
-   * call still shares the submission.
+   * never count. A call that joins a submission whose save already passed, as an effect of the commit that shows the
+   * save can before the scheduler lets it go, is answered at once (passedRef). The count made at a join can't make
+   * `handleSubmit` throw: a throw from the count is logged, and the call still shares the submission.
    *
    * @param asks - Whether the app asked: `handleSubmit` does, auto-save doesn't
    * @returns Promise<Result<TResult, ValidationError[]>> - What the submission this call started or joined resolves to
@@ -1847,7 +1863,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       // submission logs one.
       const countJoined = (values: TValues): void => {
         try {
-          countAttempt(dispatchIn(generation), values);
+          const send = dispatchIn(generation);
+          countAttempt(send, values);
+          // A submission whose save already passed, which the scheduler hasn't let go of yet, answers the call at once
+          const passed = passedRef.current;
+          if (passed?.values === values && passed.generation === generation) send({ type: 'SUBMISSION_PASSED' });
         } catch (error) {
           logSubmissionError(error);
         }

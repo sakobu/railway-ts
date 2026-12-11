@@ -2,12 +2,15 @@ import { describe, expect, mock, spyOn, test } from 'bun:test';
 
 import { err, ok, type Result } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render as renderElement, renderHook, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import { z } from 'zod';
 
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
-import { createGatedOnSubmit } from '../fixtures/gates';
+import { createGatedOnSubmit, nextTask, withoutAct } from '../fixtures/gates';
+
+import type { UseFormReturn } from '../../src/types';
 
 type ValidationMode = 'live' | 'blur' | 'mount' | 'submit';
 
@@ -890,6 +893,45 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
       expect(labelError(result)).toBeUndefined();
+    });
+
+    test('a Save click that joins a quiet save after it passed, from an effect of the commit that shows it, is answered by it', async () => {
+      await withoutAct(async () => {
+        const { saves, onSubmit } = createGatedOnSubmit<Values>();
+        const latest: { form?: UseFormReturn<Values>; queued: boolean; clicked?: Promise<unknown> } = { queued: false };
+        // Holds a Save click while a save runs, and sends it once isSubmitting goes false, as an app can
+        const Form = () => {
+          const form = useForm(schema, {
+            initialValues: valid,
+            validationMode: 'live',
+            onSubmit,
+            autoSave: { delay: saveDelay },
+          });
+          latest.form = form;
+          useEffect(() => {
+            if (!latest.queued || form.isSubmitting) return;
+            latest.queued = false;
+            latest.clicked = form.handleSubmit();
+          }, [form]);
+          return null;
+        };
+        renderElement(<Form />);
+        latest.form?.getFieldProps('name').onChange({ target: { value: 'Grace' } } as never);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+        latest.queued = true;
+        saves[0]!.resolve(undefined);
+        await waitFor(() => expect(latest.clicked).toBeDefined());
+        await latest.clicked;
+        await nextTask();
+        // It joined the quiet save, which went out once
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect(latest.form?.submitCount).toBe(1);
+
+        latest.form?.arrayHelpers('rows').push({} as never);
+        await waitFor(() => expect(latest.form?.errors['rows.0.label']).toBeDefined());
+
+        expect(latest.form?.getFieldError('rows.0.label' as never)).toBeUndefined();
+      });
     });
 
     test('a quiet save that passes answers a Save click that failed: a row added after it waits', async () => {
