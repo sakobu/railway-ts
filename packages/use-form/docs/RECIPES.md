@@ -604,7 +604,7 @@ Error paths are handled automatically: `object()` constructs the field path (e.g
 
 **Problem:** You want the form to submit automatically when values change -- for search boxes or filter panels.
 
-**Solution:** the `autoSave` option submits the form after a debounce delay, once it's valid. While it is on, `getFieldError` shows every error as soon as it exists, so the person can see why a save is waiting. For manual control, `useDebounce` wraps any callback.
+**Solution:** the `autoSave` option submits the form after a debounce delay, once it's valid. An error on a field the person hasn't touched waits for a touch, as without it, and `hiddenErrors` holds it, so show why a save is waiting in one place (below). For manual control, `useDebounce` wraps any callback.
 
 | Tool                                         | Use case                | How it works                                                                                   |
 | -------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------- |
@@ -650,6 +650,16 @@ function ProductFilters() {
         <option value="clothing">Clothing</option>
       </select>
     </div>
+  );
+}
+```
+
+**Show why a save waits.** A field the person hasn't reached shows no error while they type elsewhere, so a save held back by one would wait with nothing on screen. [`hiddenErrors`](./API.md#hiddenerrors) holds those errors. Name them in one place, beside the form's save status:
+
+```tsx
+{
+  form.isDirty && Object.keys(form.hiddenErrors).length > 0 && (
+    <p role="status">Not saved: {Object.values(form.hiddenErrors).join(', ')}</p>
   );
 }
 ```

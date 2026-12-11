@@ -2018,16 +2018,15 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // Error Helper
   // ===========================================================================
 
-  // The form shows every error it has after a submit attempt until a save passes (unansweredAttempt), always in `mount`
-  // mode, and always while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody
-  // sees stops it saving. A save that passes answers the attempt, so an error that comes to exist after it, such as one
-  // on a row added since, waits for a touch or the next submit, as before the first. An auto-save's own save is no
-  // submit attempt (countAttempt), so once auto-save is switched off, an error waits for a touch again unless an
-  // attempt is unanswered: a field error that onSubmit returned is on a field the save marked, and stays shown, while
-  // one auto-save's own check found, a field validator's included, waits. Otherwise an error waits for a touch. No list
-  // of touched fields decides it when every error shows, so one shows on a field the values didn't hold when the
-  // submit ran, or that only came to exist later, with any schema.
-  const showsEveryError = validateOnMount || autoSaveOn || formState.unansweredAttempt;
+  // The form shows every error it has after a submit attempt until a save passes (unansweredAttempt), and always in
+  // `mount` mode. A save that passes answers the attempt, so an error that comes to exist after it, such as one on a
+  // row added since, waits for a touch or the next submit, as before the first. Auto-save adds nothing: its own save
+  // is no submit attempt (countAttempt), so an error on a field the user hasn't touched waits for a touch, as without
+  // it, and hiddenErrors holds it for the app to say why a save waits. A field error that onSubmit returned is on a
+  // field the save marked, so it shows. Otherwise an error waits for a touch. No list of touched fields decides it
+  // when every error shows, so one shows on a field the values didn't hold when the submit ran, or that only came to
+  // exist later, with any schema.
+  const showsEveryError = validateOnMount || formState.unansweredAttempt;
 
   /**
    * The error at `key` while it shows: every error while the form shows them all ({@link showsEveryError}), and
@@ -2058,7 +2057,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * After a submit attempt, until a save passes, every error shows as soon as it exists: also one on a field the values
    * didn't hold when the submit ran, or on a row added since. `resetForm()` and a `resetKey` change end it too. In
-   * `mount` mode, and while `autoSave` is on, every error shows from the start. Otherwise an error is gated on user
+   * `mount` mode every error shows from the start. Otherwise, with `autoSave` on too, an error is gated on user
    * interaction:
    *
    * - Leaf paths: returns the error once the field itself has been touched.

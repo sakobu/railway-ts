@@ -88,8 +88,7 @@ export interface FormState<TValues extends Record<string, unknown>> {
    * and `mount` mode marks the fields the values hold. An auto-save's save marks no field,
    * apart from the paths where field errors `onSubmit` returns land, which every save marks, as
    * `setServerErrors` does. It isn't what decides whether an error shows after a submit attempt
-   * until a save passes, in `mount` mode, or while `autoSave` is on: `getFieldError` then shows every
-   * error.
+   * until a save passes, or in `mount` mode: `getFieldError` then shows every error.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -468,11 +467,11 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *    user clicked still goes out. To keep the last edits, disable switching records while
    *    `form.isDirty || form.isSubmitting`.
    * 8. A new `delay` applies from the next change, and a delay already running keeps its length.
-   * 9. While it is on, `getFieldError` shows every error as soon as it exists, as in `mount` mode. A form that saves
-   *    on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched
-   *    off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit.
-   *    A field error that `onSubmit` returned (the server's answer) stays marked and shown. An error auto-save's own
-   *    check found, a field validator's included, waits for a touch again once auto-save is off.
+   * 9. It adds nothing to when an error shows: an error on a field the user hasn't touched waits for a touch, as
+   *    without it, so a field the user hasn't reached shows no error while they type elsewhere. `hiddenErrors` holds
+   *    such errors: show why a save waits in one place, while `form.isDirty && Object.keys(form.hiddenErrors).length
+   *    > 0`. A field error that `onSubmit` returned (the server's answer) is on a field the save marked, so it
+   *    shows.
    * 10. A record that arrives, as new `initialValues` or as a save's answer, is checked when the mode calls for it
    *    (`live`, `mount`), in `blur` mode once a field was touched, after a submit attempt, or while the form has errors
    *    or a check is running. Its saves aren't submit attempts, so in `submit` mode, and in `blur` mode with no field
@@ -1304,9 +1303,9 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   /**
    * Returns the validation error for a field within an array item, shown by the
    * same rules as `form.getFieldError`: every error after a submit attempt until
-   * a save passes, in `mount` mode or with `autoSave` on, and otherwise once the
-   * field, a field inside it, or for a field-validator error a field its check
-   * read, is touched.
+   * a save passes or in `mount` mode, and otherwise once the field, a field
+   * inside it, or for a field-validator error a field its check read, is
+   * touched.
    *
    * @param index - The zero-based index of the array item
    * @param subField - Field path within the array item (type-safe)
@@ -1575,7 +1574,7 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * the paths of the schema and server errors the form already has, and `mount` mode marks the fields the values hold.
    * An auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns land, which every
    * save marks, as `setServerErrors` does. It isn't what decides whether an error shows after a submit attempt until a
-   * save passes, in `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
+   * save passes, or in `mount` mode: `getFieldError` then shows every error.
    */
   touched: Readonly<Record<FieldPath, boolean>>;
 
@@ -1584,10 +1583,12 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
 
   /**
    * The entries of `errors` that `getFieldError` doesn't show, under the same keys: the errors waiting for a touch.
-   * Empty after a submit attempt until a save passes, in `mount` mode, and while `autoSave` is on, since every error
-   * shows then. The same empty object while there are none. Show them in one place, such as a line that says why the
-   * form can't be saved yet, and let a Save click reveal them: disable Save only while
-   * `!form.isValid && Object.keys(form.hiddenErrors).length === 0`.
+   * Empty after a submit attempt until a save passes, and in `mount` mode, since every error shows then. The same
+   * empty object while there are none. Show them in one place, such as a line that says why the form can't be saved
+   * yet, and let a Save click reveal them: disable Save only while
+   * `!form.isValid && Object.keys(form.hiddenErrors).length === 0`. With `autoSave` on,
+   * `form.isDirty && Object.keys(form.hiddenErrors).length > 0` says that a save waits on an error the user can't
+   * see.
    */
   hiddenErrors: Readonly<Record<FieldPath, string>>;
 
@@ -1778,12 +1779,12 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * `handleSubmit`; an auto-save's save is not one. A save that passes answers it, a Save click's or an auto-save's, and
    * so do `resetForm()` and a `resetKey` change. A failed check, an `err` from `onSubmit`, a throw, or a save a newer
    * version overtook leave it unanswered. Every error also shows from the start in `mount` mode, which shows a
-   * record's errors upfront, and while `autoSave` is on, since an auto-save form has no Save press to reveal one.
+   * record's errors upfront.
    *
-   * Otherwise an error shows once the field or a field inside it is touched. A field validator's error also shows
-   * once any field its check read is touched, its own or one it lists with `withDeps`. A schema or server error at the
-   * same path still needs a touch at or below that path. Only `getFieldError` and the array helpers' `getFieldError`
-   * apply this: reading `touched.slug && errors.slug` yourself doesn't.
+   * Otherwise, with `autoSave` on too, an error shows once the field or a field inside it is touched. A field
+   * validator's error also shows once any field its check read is touched, its own or one it lists with `withDeps`. A
+   * schema or server error at the same path still needs a touch at or below that path. Only `getFieldError` and the
+   * array helpers' `getFieldError` apply this: reading `touched.slug && errors.slug` yourself doesn't.
    *
    * @example
    * {form.getFieldError("email") && <span>{form.getFieldError("email")}</span>}

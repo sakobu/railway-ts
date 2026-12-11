@@ -95,7 +95,7 @@ function LoginForm() {
 }
 ```
 
-`getFieldError(field)` returns a field's error while it should show, which depends on the mode. In `live`, `blur` and `submit` modes with `autoSave` off, that's once the user has interacted with the field (it checks `touched` internally), which prevents a wall of errors before they've typed anything, and once they submit, every error as soon as it exists, until a save passes. In `mount` mode, and while `autoSave` is on, every error shows from the start.
+`getFieldError(field)` returns a field's error while it should show, which depends on the mode. In `live`, `blur` and `submit` modes, with `autoSave` on or off, that's once the user has interacted with the field (it checks `touched` internally), which prevents a wall of errors before they've typed anything, and once they submit, every error as soon as it exists, until a save passes. In `mount` mode every error shows from the start.
 
 There are specialized binding helpers for other input types:
 

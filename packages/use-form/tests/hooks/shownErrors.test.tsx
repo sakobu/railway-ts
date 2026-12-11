@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
+import { createGatedOnSubmit } from '../fixtures/gates';
 
 type ValidationMode = 'live' | 'blur' | 'mount' | 'submit';
 
@@ -480,9 +481,9 @@ describe('`touched` is what it was', () => {
   });
 });
 
-describe('with auto-save on, every error shows from the start', () => {
-  // An auto-save form has no Save press to reveal an error, and an error nobody sees stops it saving. Its saves are no
-  // submit attempts, so once it is switched off an error waits for a touch, whether a save ran or not.
+describe('with auto-save on, an error waits for a touch, as without it', () => {
+  // An auto-save's save is no submit attempt, so it reveals nothing: a field the person hasn't reached shows no error
+  // while they type elsewhere. hiddenErrors holds such an error, for the app to say why a save waits.
 
   /** Long enough that no save comes due in a test that doesn't wait for one. */
   const noSaveDelay = 1000;
@@ -494,6 +495,7 @@ describe('with auto-save on, every error shows from the start', () => {
     validationMode: ValidationMode,
     delay = noSaveDelay,
     answer?: S.ValidationError[],
+    initialValues: Values = valid,
   ) => {
     // Saves, or with an answer, fails with it, as a server that rejects the save does
     const onSubmit = mock((values: Values): Promise<Result<Values, S.ValidationError[]>> =>
@@ -501,7 +503,7 @@ describe('with auto-save on, every error shows from the start', () => {
     );
     const rendered = renderHook(
       ({ autoSave }: { autoSave: boolean }) =>
-        useForm(schema, { initialValues: valid, validationMode, onSubmit, ...(autoSave && { autoSave: { delay } }) }),
+        useForm(schema, { initialValues, validationMode, onSubmit, ...(autoSave && { autoSave: { delay } }) }),
       { initialProps: { autoSave: true } },
     );
     return { onSubmit, ...rendered };
@@ -512,42 +514,64 @@ describe('with auto-save on, every error shows from the start', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     await settle();
   };
+  /** Waits past the save delay, so a save that is due goes out. */
+  const pastSaveDelay = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, saveDelay * 5));
+    });
+  };
 
   describe.each(schemas)('with %s', (_name, schema) => {
-    test('one on a row just added, before any save', async () => {
+    test('one on a row just added waits, and hiddenErrors holds it', async () => {
       const { result, onSubmit } = renderAutoSave(schema, 'live');
       await addRow(result);
 
       const error = result.current.errors['rows.0.label'];
       expect(error).toBeDefined();
       expect(onSubmit).not.toHaveBeenCalled();
-      expect(result.current.submitCount).toBe(0);
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
-      expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBe(error);
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBeUndefined();
+      expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
     });
 
-    test('one on a field the values didn’t hold, before any save', async () => {
-      const { result, onSubmit } = renderAutoSave(schema, 'live');
-      await typeZip(result);
+    test.each(['live', 'blur', 'submit'] as const)(
+      'a form that starts blank: once the delay passes, the save waits on errors nobody sees, and hiddenErrors names them, %s mode',
+      async (mode) => {
+        const { result, onSubmit } = renderAutoSave(schema, mode, saveDelay, undefined, nameless);
+        await typeZip(result);
+        await pastSaveDelay();
 
-      expect(onSubmit).not.toHaveBeenCalled();
-      expect(result.current.submitCount).toBe(0);
-      expect(cityError(result)).toBe(result.current.errors['address.city']);
-      expect(cityError(result)).toBeDefined();
-    });
+        expect(onSubmit).not.toHaveBeenCalled();
+        expect(result.current.isDirty).toBe(true);
+        expect(Object.keys(result.current.errors).sort()).toEqual(['address.city', 'name']);
+        expect(result.current.getFieldError('name')).toBeUndefined();
+        expect(cityError(result)).toBeUndefined();
+        expect(Object.keys(result.current.hiddenErrors).sort()).toEqual(['address.city', 'name']);
+      },
+    );
 
-    test('in blur mode it shows once a check has found it', async () => {
-      const { result } = renderAutoSave(schema, 'blur');
-      await typeZip(result);
-      // blur mode doesn't check on a change
-      expect(result.current.errors).toEqual({});
-
-      act(() => result.current.getFieldProps('address.zip').onBlur());
+    test('a field the person touched shows its error', async () => {
+      const { result } = renderAutoSave(schema, 'blur', saveDelay, undefined, nameless);
+      act(() => result.current.getFieldProps('name').onBlur());
       await settle();
 
-      expect(result.current.touched['address.city']).toBeUndefined();
-      expect(cityError(result)).toBe(result.current.errors['address.city']);
-      expect(cityError(result)).toBeDefined();
+      expect(result.current.getFieldError('name')).toBe(result.current.errors['name']);
+      expect(result.current.getFieldError('name')).toBeDefined();
+    });
+
+    test('switching auto-save on or off changes nothing that shows', async () => {
+      const { result, rerender } = renderAutoSave(schema, 'live');
+      await typeZip(result);
+      const error = result.current.errors['address.city'];
+      expect(error).toBeDefined();
+      expect(cityError(result)).toBeUndefined();
+
+      rerender({ autoSave: false });
+      expect(cityError(result)).toBeUndefined();
+
+      rerender({ autoSave: true });
+      expect(result.current.errors['address.city']).toBe(error);
+      expect(cityError(result)).toBeUndefined();
     });
 
     test('a quiet save doesn’t count or mark, and a Save click after it counts and marks as before', async () => {
@@ -565,64 +589,56 @@ describe('with auto-save on, every error shows from the start', () => {
       expect(result.current.touched).toEqual({ name: true, rows: true });
     });
 
-    test('switched off before any save, an error on an untouched field waits for a touch again', async () => {
-      const { result, rerender, onSubmit } = renderAutoSave(schema, 'live');
-      await typeZip(result);
-      const error = result.current.errors['address.city'];
-      expect(error).toBeDefined();
-      expect(cityError(result)).toBe(error);
-
-      rerender({ autoSave: false });
-
-      expect(onSubmit).not.toHaveBeenCalled();
-      expect(result.current.errors['address.city']).toBe(error);
-      expect(cityError(result)).toBeUndefined();
-    });
-
-    test('switched off after a quiet save, an error on an untouched field waits for a touch again too', async () => {
-      const { result, rerender, onSubmit } = renderAutoSave(schema, 'live', saveDelay);
-      await quietSave(result, onSubmit);
-      await typeZip(result);
-      const error = result.current.errors['address.city'];
-      expect(error).toBeDefined();
-      expect(cityError(result)).toBe(error);
-
-      rerender({ autoSave: false });
-
-      expect(onSubmit).toHaveBeenCalledTimes(1);
-      expect(result.current.submitCount).toBe(0);
-      expect(result.current.errors['address.city']).toBe(error);
-      expect(cityError(result)).toBeUndefined();
-    });
-
-    test('a quiet save that passes answers a Save click that failed: once auto-save is off, a row added waits', async () => {
-      const onSubmit = mock((values: Values): Promise<Result<Values, S.ValidationError[]>> =>
-        Promise.resolve(ok(values)),
-      );
-      const { result, rerender } = renderHook(
-        ({ autoSave }: { autoSave: boolean }) =>
-          useForm(schema, {
-            initialValues: nameless,
-            validationMode: 'live',
-            onSubmit,
-            ...(autoSave && { autoSave: { delay: saveDelay } }),
-          }),
-        { initialProps: { autoSave: true } },
-      );
-      // The click fails on the name, so the attempt is unanswered
+    test('a Save click is a submit attempt: every error shows until a save passes', async () => {
+      const { result } = renderAutoSave(schema, 'live', noSaveDelay, undefined, nameless);
       await submit(result);
-      expect(result.current.submitCount).toBe(1);
-      await quietSave(result, onSubmit);
+      await typeZip(result);
 
-      rerender({ autoSave: false });
+      expect(result.current.getFieldError('name')).toBe(result.current.errors['name']);
+      expect(cityError(result)).toBe(result.current.errors['address.city']);
+      expect(cityError(result)).toBeDefined();
+      expect(result.current.hiddenErrors).toEqual({});
+    });
+
+    test('a Save click that joins a quiet save already running counts at the click, and that save passing answers it', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<Values>();
+      const { result } = renderHook(() =>
+        useForm(schema, { initialValues: valid, validationMode: 'live', onSubmit, autoSave: { delay: saveDelay } }),
+      );
+      act(() => result.current.getFieldProps('name').onChange({ target: { value: 'Grace' } } as never));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      let clicked!: ReturnType<typeof result.current.handleSubmit>;
+      act(() => {
+        clicked = result.current.handleSubmit();
+      });
+      expect(result.current.submitCount).toBe(1);
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await clicked;
+      });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+
       await addRow(result);
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
       expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
     });
 
-    test('a quiet save that fails marks the field its error is on, and that error stays shown once auto-save is off', async () => {
-      const { result, rerender, onSubmit } = renderAutoSave(schema, 'live', saveDelay, [
+    test('a quiet save that passes answers a Save click that failed: a row added after it waits', async () => {
+      const { result, onSubmit } = renderAutoSave(schema, 'live', saveDelay, undefined, nameless);
+      // The click fails on the name, so the attempt is unanswered
+      await submit(result);
+      expect(result.current.submitCount).toBe(1);
+      await quietSave(result, onSubmit);
+
+      await addRow(result);
+
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+    });
+
+    test('a quiet save that fails marks the field its error is on, so that error shows', async () => {
+      const { result, onSubmit } = renderAutoSave(schema, 'live', saveDelay, [
         { path: ['rows'], message: 'Too many rows' },
       ]);
       await quietSave(result, onSubmit);
@@ -630,14 +646,24 @@ describe('with auto-save on, every error shows from the start', () => {
       // Marked as setServerErrors marks one. The save is still no submit attempt.
       expect(result.current.submitCount).toBe(0);
       expect(result.current.touched).toEqual({ name: true, rows: true });
+      expect(result.current.getFieldError('rows')).toBe('Too many rows');
 
       await typeZip(result);
-      expect(result.current.errors['address.city']).toBeDefined();
-      rerender({ autoSave: false });
 
-      expect(result.current.getFieldError('rows')).toBe('Too many rows');
       // An error on a field nobody touched waits for a touch
+      expect(result.current.errors['address.city']).toBeDefined();
       expect(cityError(result)).toBeUndefined();
+    });
+
+    test('in mount mode every error shows from the start, as without auto-save', async () => {
+      const { result } = renderAutoSave(schema, 'mount', noSaveDelay, undefined, {
+        ...valid,
+        address: { zip: '0150' } as never,
+      });
+      await settle();
+
+      expect(cityError(result)).toBe(result.current.errors['address.city']);
+      expect(cityError(result)).toBeDefined();
     });
   });
 });
