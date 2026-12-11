@@ -52,6 +52,31 @@ export const createInitialFormState = <TValues extends Record<string, unknown>>(
 });
 
 /**
+ * The form's errors, merged from their four sources: schema (client) errors, then field validators', then per-path
+ * server errors, then the submit error at the root key. Each later source wins at a key, so a field validator's error
+ * wins unless a server error does. Built from entries, so a path named `__proto__` stays an own key, as `errorsByPath`
+ * keeps it. `errors` is this merge, and a save that answers an attempt marks the paths it holds.
+ *
+ * @param clientErrors - The schema check's errors
+ * @param fieldErrors - The field validators' errors
+ * @param serverErrors - The per-path server errors
+ * @param submitError - The submit error, kept at the root key, or undefined
+ * @returns The merged errors, by path
+ */
+export const mergedErrors = (
+  clientErrors: Readonly<Record<FieldPath, string>>,
+  fieldErrors: Readonly<Record<FieldPath, string>>,
+  serverErrors: Readonly<Record<FieldPath, string>>,
+  submitError: string | undefined,
+): Readonly<Record<FieldPath, string>> =>
+  Object.fromEntries([
+    ...Object.entries(clientErrors),
+    ...Object.entries(fieldErrors),
+    ...Object.entries(serverErrors),
+    ...(submitError === undefined ? [] : [[ROOT_ERROR_KEY, submitError] as const]),
+  ]);
+
+/**
  * Whether the form is valid: no client, field-validator or per-path server errors. The submit error never counts.
  *
  * @param state - The form state
@@ -152,7 +177,7 @@ const withEdit = <TValues extends Record<string, unknown>>(
  * The errors, or the shared {@link EMPTY} map when there are none, so values derived from them, like `errors`, keep
  * their identity.
  */
-const sharedWhenEmpty = (errors: Readonly<Record<FieldPath, string>>): Readonly<Record<FieldPath, string>> =>
+export const sharedWhenEmpty = (errors: Readonly<Record<FieldPath, string>>): Readonly<Record<FieldPath, string>> =>
   Object.keys(errors).length === 0 ? EMPTY : errors;
 
 /**
@@ -332,14 +357,10 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'SUBMISSION_PASSED': {
       if (!state.unansweredAttempt) return state;
       // Every error showed while the attempt was unanswered, such as one on a row added while the save ran: marked, as
-      // a submit attempt marks the errors already there, they stay shown once it is answered. The submit error is kept
-      // apart from the server errors, at the root key `errors` shows it under.
-      const shown = [
-        ...Object.keys(state.clientErrors),
-        ...Object.keys(fieldErrorsOf(state.checks.fields)),
-        ...Object.keys(state.serverErrors),
-        ...(state.submitError === undefined ? [] : [ROOT_ERROR_KEY]),
-      ];
+      // a submit attempt marks the errors already there, they stay shown once it is answered
+      const shown = Object.keys(
+        mergedErrors(state.clientErrors, fieldErrorsOf(state.checks.fields), state.serverErrors, state.submitError),
+      );
       return {
         ...state,
         unansweredAttempt: false,

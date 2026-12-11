@@ -38,7 +38,14 @@ import {
   gatedFieldsOf,
   waitingFieldChecksOf,
 } from './formChecks';
-import { createInitialFormState, formReducer, isValidState, isValidatingState } from './formReducer';
+import {
+  createInitialFormState,
+  formReducer,
+  isValidState,
+  isValidatingState,
+  mergedErrors,
+  sharedWhenEmpty,
+} from './formReducer';
 import { createFormStore, type FormStore } from './formStore';
 import { createRefusals, type ItemField } from './refusals';
 import { schemaFieldsOf } from './schemaFields';
@@ -63,6 +70,7 @@ import {
   own,
   inputAt,
   inputsAt,
+  withoutPaths,
 } from './utils';
 import { listedFieldsOf } from './withDeps';
 
@@ -374,9 +382,6 @@ const checkFieldsForSubmit = async <TValues extends Record<string, unknown>>(
  * every such field shares, and typed `readonly never[]`, a read-only list of any item type, as `values` is typed.
  */
 const NO_ITEMS: readonly never[] = Object.freeze([]);
-
-/** The one empty map `hiddenErrors` gives while it holds no error, so it keeps its identity. */
-const NO_ERRORS: Readonly<Record<FieldPath, string>> = Object.freeze({});
 
 /**
  * Places server errors on the form: an error at path `[]` becomes the submit error, and every other
@@ -712,23 +717,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const fieldErrorReads = useMemo(() => fieldErrorReadsOf(formState.checks.fields), [formState.checks.fields]);
   const validatingFields = useMemo(() => validatingFieldsOf(formState.checks.fields), [formState.checks.fields]);
 
-  // Combined errors: client, then field validators, then per-path server errors, then the submit error.
-  // Each later source wins. shownError relies on this order: a field validator's error wins unless a server error does.
-  const errors = useMemo(() => {
-    // Built from entries, so a path named `__proto__` stays an own key, as `errorsByPath` keeps it
-    const submit: [FieldPath, string][] =
-      formState.submitError === undefined ? [] : [[ROOT_ERROR_KEY, formState.submitError]];
-    return Object.fromEntries([
-      // Schema errors (base)
-      ...Object.entries(formState.clientErrors),
-      // Field validator errors (override schema for same field)
-      ...Object.entries(fieldErrors),
-      // Server errors (highest priority)
-      ...Object.entries(formState.serverErrors),
-      // Submit error (describes the attempt, not a field)
-      ...submit,
-    ]);
-  }, [formState.clientErrors, fieldErrors, formState.serverErrors, formState.submitError]);
+  // Combined errors (mergedErrors): client, then field validators, then per-path server errors, then the submit error.
+  // Each later source wins. isShown relies on this order: a field validator's error wins unless a server error does.
+  const errors = useMemo(
+    () => mergedErrors(formState.clientErrors, fieldErrors, formState.serverErrors, formState.submitError),
+    [formState.clientErrors, fieldErrors, formState.serverErrors, formState.submitError],
+  );
 
   // Public view of server errors: per-path errors plus the submit error at the root key
   const serverErrors = useMemo(
@@ -2075,21 +2069,27 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const reach = useMemo(() => touchedReach(formState.touched), [formState.touched]);
 
   /**
-   * The error at `key` while it shows: every error while the form shows them all ({@link showsEveryError}), and
-   * otherwise once a touched path is at or below any path the error describes. Those are `key` when a server error wins
-   * there, and otherwise `key` and the fields its field validator's check read. `getFieldError`, the array helpers'
-   * `getFieldError` and `hiddenErrors` all follow this one rule.
+   * Whether the error at `key` shows: every error while the form shows them all ({@link showsEveryError}), and
+   * otherwise once a touched path is at or below a path the error describes. Those are `key`, and unless a server error
+   * wins there, the fields its field validator's check read. `getFieldError`, the array helpers' `getFieldError` and
+   * `hiddenErrors` all follow this one rule.
    */
+  const isShown = useCallback(
+    (key: FieldPath): boolean =>
+      showsEveryError ||
+      reach.has(key) ||
+      (own(formState.serverErrors, key) === undefined &&
+        (own(fieldErrorReads, key)?.some((path) => reach.has(path)) ?? false)),
+    [showsEveryError, reach, formState.serverErrors, fieldErrorReads],
+  );
+
+  /** The error at `key` while it shows ({@link isShown}). */
   const shownError = useCallback(
     (key: FieldPath): string | undefined => {
       const error = own(errors, key);
-      if (error === undefined) return undefined;
-      if (showsEveryError) return error;
-      const described =
-        own(formState.serverErrors, key) === undefined ? [key, ...(own(fieldErrorReads, key) ?? [])] : [key];
-      return described.some((path) => reach.has(path)) ? error : undefined;
+      return error !== undefined && isShown(key) ? error : undefined;
     },
-    [showsEveryError, reach, formState.serverErrors, fieldErrorReads, errors],
+    [errors, isShown],
   );
 
   /**
@@ -2136,12 +2136,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     [shownError],
   );
 
-  // The errors shownError doesn't show, under their keys in `errors`. The shared empty map while there are none, so it
-  // keeps its identity, as while every error shows.
-  const hiddenErrors = useMemo(() => {
-    const hidden = Object.entries(errors).filter(([key]) => shownError(key) === undefined);
-    return hidden.length === 0 ? NO_ERRORS : Object.fromEntries(hidden);
-  }, [errors, shownError]);
+  // The errors that don't show ({@link isShown}), under their keys in `errors`: `errors` itself while none shows, and
+  // the shared empty map while there are none, so it keeps its identity, as while every error shows
+  const hiddenErrors = useMemo(() => sharedWhenEmpty(withoutPaths(errors, isShown)), [errors, isShown]);
 
   // ===========================================================================
   // ID Helper
