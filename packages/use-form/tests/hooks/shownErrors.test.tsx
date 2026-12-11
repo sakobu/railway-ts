@@ -69,6 +69,15 @@ const addRow = async (result: Form): Promise<void> => {
   await settle();
 };
 const cityError = (result: Form): string | undefined => result.current.getFieldError('address.city');
+/** What getFieldError shows for a row's label: the rows are an array, so its path isn't one the types offer. */
+const labelError = (result: Form, index = 0): string | undefined =>
+  result.current.getFieldError(`rows.${index}.label` as never);
+/** Checks the values now: no submit, and in `mount` and `submit` modes the app asks for it. */
+const validate = async (result: Form): Promise<void> => {
+  await act(async () => {
+    await result.current.validateForm(result.current.values);
+  });
+};
 
 type Answer = 'saves' | 'refuses' | 'throws';
 /** A form whose `onSubmit` saves, refuses with a root error as a server that is down does, or throws. */
@@ -145,7 +154,7 @@ describe('after a submit attempt, until a save passes, every error shows as soon
 
       const error = result.current.errors['rows.0.label'];
       expect(error).toBeDefined();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+      expect(labelError(result)).toBe(error);
       expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBe(error);
     });
 
@@ -167,16 +176,32 @@ describe('after a submit attempt, until a save passes, every error shows as soon
       await settle();
       await addRow(result);
       // mount mode doesn't check on a change: the app asks
-      await act(async () => {
-        await result.current.validateForm(result.current.values);
-      });
+      await validate(result);
 
       expect(result.current.submitCount).toBe(0);
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
+      expect(labelError(result)).toBe(result.current.errors['rows.0.label']);
     });
   });
 });
+
+/** A live-mode form with a Save of valid values running, whose `onSubmit` waits until `pass()` lets it succeed. */
+const saveRunning = async (schema: Schema) => {
+  const { saves, onSubmit } = createGatedOnSubmit<Values>();
+  const { result } = renderHook(() => useForm(schema, { initialValues: valid, validationMode: 'live', onSubmit }));
+  let saving!: ReturnType<typeof result.current.handleSubmit>;
+  act(() => {
+    saving = result.current.handleSubmit();
+  });
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  const pass = async (): Promise<void> => {
+    await act(async () => {
+      saves[0]!.resolve(undefined);
+      await saving;
+    });
+  };
+  return { result, pass };
+};
 
 describe('a save that passes answers the attempt: an error then waits for a touch, as before the first submit', () => {
   describe.each(schemas)('with %s', (_name, schema) => {
@@ -192,13 +217,13 @@ describe('a save that passes answers the attempt: an error then waits for a touc
 
         const error = result.current.errors['rows.0.label'];
         expect(error).toBeDefined();
-        expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+        expect(labelError(result)).toBeUndefined();
         expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBeUndefined();
         expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
 
         await submit(result);
 
-        expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+        expect(labelError(result)).toBe(error);
         expect(result.current.hiddenErrors).toEqual({});
       },
     );
@@ -224,7 +249,7 @@ describe('a save that passes answers the attempt: an error then waits for a touc
 
       expect(result.current.submitCount).toBe(2);
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(labelError(result)).toBeUndefined();
     });
 
     test('with no onSubmit, a Save whose checks pass answers it', async () => {
@@ -233,7 +258,7 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       await addRow(result);
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(labelError(result)).toBeUndefined();
     });
 
     test.each(['refuses', 'throws'] as const)(
@@ -246,8 +271,8 @@ describe('a save that passes answers the attempt: an error then waits for a touc
           expect(result.current.errors._root).toBeDefined();
           await addRow(result);
 
-          expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
-          expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+          expect(labelError(result)).toBe(result.current.errors['rows.0.label']);
+          expect(labelError(result)).toBeDefined();
         } finally {
           consoleError.mockRestore();
         }
@@ -260,11 +285,11 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       await addRow(result);
       act(() => result.current.setFieldTouched('rows.0.label', true, false));
       const error = result.current.errors['rows.0.label'];
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+      expect(labelError(result)).toBe(error);
 
       act(() => result.current.setFieldTouched('rows.0.label', false, false));
 
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(labelError(result)).toBeUndefined();
       expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
     });
 
@@ -281,22 +306,20 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       expect(result.current.fieldErrors).toEqual({ name: 'Taken' });
       await addRow(result);
 
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+      expect(labelError(result)).toBe(result.current.errors['rows.0.label']);
+      expect(labelError(result)).toBeDefined();
     });
 
     test('validateForm() answers nothing, even when it passes: no save went out', async () => {
       const { result } = renderSaving(schema, 'live', 'saves', nameless);
       await submit(result);
       act(() => result.current.setFieldValue('name', 'Ada'));
-      await act(async () => {
-        await result.current.validateForm(result.current.values);
-      });
+      await validate(result);
       expect(result.current.errors).toEqual({});
       await addRow(result);
 
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+      expect(labelError(result)).toBe(result.current.errors['rows.0.label']);
+      expect(labelError(result)).toBeDefined();
     });
 
     test('in mount mode every error still shows after a Save that passed', async () => {
@@ -304,55 +327,35 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       await submit(result);
       await addRow(result);
       // mount mode doesn't check on a change: the app asks
-      await act(async () => {
-        await result.current.validateForm(result.current.values);
-      });
+      await validate(result);
 
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+      expect(labelError(result)).toBe(result.current.errors['rows.0.label']);
+      expect(labelError(result)).toBeDefined();
     });
 
     test('a row added while a Save runs keeps showing its errors once that save passes, and one added after waits', async () => {
-      const { saves, onSubmit } = createGatedOnSubmit<Values>();
-      const { result } = renderHook(() => useForm(schema, { initialValues: valid, validationMode: 'live', onSubmit }));
-      let saving!: ReturnType<typeof result.current.handleSubmit>;
-      act(() => {
-        saving = result.current.handleSubmit();
-      });
-      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      const { result, pass } = await saveRunning(schema);
       await addRow(result);
       const error = result.current.errors['rows.0.label'];
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+      expect(labelError(result)).toBe(error);
 
-      await act(async () => {
-        saves[0]!.resolve(undefined);
-        await saving;
-      });
+      await pass();
 
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+      expect(labelError(result)).toBe(error);
       expect(result.current.touched['rows.0.label']).toBe(true);
 
       await addRow(result);
 
       expect(result.current.errors['rows.1.label']).toBeDefined();
-      expect(result.current.getFieldError('rows.1.label' as never)).toBeUndefined();
+      expect(labelError(result, 1)).toBeUndefined();
     });
 
     test('a root error set while a Save runs keeps showing once that save passes', async () => {
-      const { saves, onSubmit } = createGatedOnSubmit<Values>();
-      const { result } = renderHook(() => useForm(schema, { initialValues: valid, validationMode: 'live', onSubmit }));
-      let saving!: ReturnType<typeof result.current.handleSubmit>;
-      act(() => {
-        saving = result.current.handleSubmit();
-      });
-      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      const { result, pass } = await saveRunning(schema);
       act(() => result.current.setServerErrors([{ path: [], message: 'Quota low' }]));
       expect(result.current.getFieldError('_root' as never)).toBe('Quota low');
 
-      await act(async () => {
-        saves[0]!.resolve(undefined);
-        await saving;
-      });
+      await pass();
 
       expect(result.current.errors._root).toBe('Quota low');
       expect(result.current.getFieldError('_root' as never)).toBe('Quota low');
@@ -383,8 +386,8 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       });
       await addRow(result);
 
-      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+      expect(labelError(result)).toBe(result.current.errors['rows.0.label']);
+      expect(labelError(result)).toBeDefined();
     });
 
     test('a Save button disabled only while no error is hidden stays enabled until a click shows them', async () => {
@@ -397,7 +400,7 @@ describe('a save that passes answers the attempt: an error then waits for a touc
 
       await submit(result);
 
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+      expect(labelError(result)).toBeDefined();
       expect(disabled()).toBe(true);
     });
   });
@@ -407,7 +410,6 @@ describe('touched follows the rows through insert, remove and swap', () => {
   describe.each(schemas)('with %s', (_name, schema) => {
     const twoRows: Values = { ...valid, rows: [{ label: 'a' }, { label: 'b' }] };
     const blank = {} as never;
-    const labelShown = (result: Form, index: number) => result.current.getFieldError(`rows.${index}.label` as never);
     const typeInRow = (result: Form, index: number, value: string) =>
       act(() =>
         result.current
@@ -423,7 +425,7 @@ describe('touched follows the rows through insert, remove and swap', () => {
       await settle();
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(labelShown(result, 0)).toBeUndefined();
+      expect(labelError(result, 0)).toBeUndefined();
       expect(result.current.touched['rows.1.label']).toBe(true);
       expect(result.current.touched['rows.2.label']).toBe(true);
     });
@@ -438,7 +440,7 @@ describe('touched follows the rows through insert, remove and swap', () => {
       await settle();
 
       expect(result.current.errors['rows.1.label']).toBeDefined();
-      expect(labelShown(result, 1)).toBeUndefined();
+      expect(labelError(result, 1)).toBeUndefined();
     });
 
     test('after a Save that passed, a row pushed onto a list a whole write cleared waits for a touch', async () => {
@@ -449,7 +451,7 @@ describe('touched follows the rows through insert, remove and swap', () => {
       await settle();
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(labelShown(result, 0)).toBeUndefined();
+      expect(labelError(result, 0)).toBeUndefined();
     });
 
     test('after a Save that passed, a row pushed onto a shorter record the form followed waits for a touch', async () => {
@@ -462,7 +464,7 @@ describe('touched follows the rows through insert, remove and swap', () => {
       await settle();
 
       expect(result.current.errors['rows.1.label']).toBeDefined();
-      expect(labelShown(result, 1)).toBeUndefined();
+      expect(labelError(result, 1)).toBeUndefined();
     });
 
     test('before a Save, a row inserted above one the user typed in waits, and the typed row keeps its touch', async () => {
@@ -471,7 +473,7 @@ describe('touched follows the rows through insert, remove and swap', () => {
       act(() => result.current.arrayHelpers('rows').insert(0, blank));
       await settle();
 
-      expect(labelShown(result, 0)).toBeUndefined();
+      expect(labelError(result, 0)).toBeUndefined();
       expect(result.current.touched['rows.0.label']).toBeUndefined();
       expect(result.current.touched['rows.1.label']).toBe(true);
     });
@@ -481,13 +483,13 @@ describe('touched follows the rows through insert, remove and swap', () => {
       typeInRow(result, 0, 'aa');
       act(() => result.current.arrayHelpers('rows').replace(1, blank));
       await settle();
-      expect(labelShown(result, 1)).toBeUndefined();
+      expect(labelError(result, 1)).toBeUndefined();
 
       act(() => result.current.arrayHelpers('rows').swap(0, 1));
       await settle();
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(labelShown(result, 0)).toBeUndefined();
+      expect(labelError(result, 0)).toBeUndefined();
       expect(result.current.touched['rows.1.label']).toBe(true);
     });
 
@@ -499,7 +501,7 @@ describe('touched follows the rows through insert, remove and swap', () => {
       await settle();
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(labelShown(result, 0)).toBeUndefined();
+      expect(labelError(result, 0)).toBeUndefined();
       expect(result.current.touched['rows.0.label']).toBeUndefined();
     });
   });
@@ -513,9 +515,7 @@ describe('hiddenErrors', () => {
     const { result } = renderHook(() =>
       useForm(emptyMessage, { initialValues: { ...valid, name: '' }, validationMode: 'live', onSubmit: () => {} }),
     );
-    await act(async () => {
-      await result.current.validateForm(result.current.values);
-    });
+    await validate(result);
     expect(result.current.errors).toEqual({ name: '' });
     expect(result.current.hiddenErrors).toEqual({ name: '' });
 
@@ -639,12 +639,10 @@ describe('before a submit, an error shows on a touched field only, as before', (
     test('a row added leaves its label’s error hidden, and validateForm() is no submit', async () => {
       const { result } = render(schema, 'live');
       await addRow(result);
-      await act(async () => {
-        await result.current.validateForm(result.current.values);
-      });
+      await validate(result);
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(labelError(result)).toBeUndefined();
       expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBeUndefined();
     });
   });
@@ -687,9 +685,7 @@ describe('a reset starts over', () => {
       // The record comes back from the server with a zip and no city, and the form follows it
       rerender({ values: { ...valid, address: { zip: '0150' } as never }, key: undefined });
       await settle();
-      await act(async () => {
-        await result.current.validateForm(result.current.values);
-      });
+      await validate(result);
 
       expect(result.current.values.address).toEqual({ zip: '0150' } as never);
       expect(result.current.submitCount).toBe(1);
@@ -743,12 +739,11 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
   /** Short enough to wait for a save. */
   const saveDelay = 20;
 
+  type AutoSaveSetup = { delay?: number; answer?: S.ValidationError[]; initialValues?: Values };
   const renderAutoSave = (
     schema: Schema,
     validationMode: ValidationMode,
-    delay = noSaveDelay,
-    answer?: S.ValidationError[],
-    initialValues: Values = valid,
+    { delay = noSaveDelay, answer, initialValues = valid }: AutoSaveSetup = {},
   ) => {
     // Saves, or with an answer, fails with it, as a server that rejects the save does
     const onSubmit = mock((values: Values): Promise<Result<Values, S.ValidationError[]>> =>
@@ -782,7 +777,7 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
       const error = result.current.errors['rows.0.label'];
       expect(error).toBeDefined();
       expect(onSubmit).not.toHaveBeenCalled();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(labelError(result)).toBeUndefined();
       expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBeUndefined();
       expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
     });
@@ -790,7 +785,7 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
     test.each(['live', 'blur', 'submit'] as const)(
       'a form that starts blank: once the delay passes, the save waits on errors nobody sees, and hiddenErrors names them, %s mode',
       async (mode) => {
-        const { result, onSubmit } = renderAutoSave(schema, mode, saveDelay, undefined, nameless);
+        const { result, onSubmit } = renderAutoSave(schema, mode, { delay: saveDelay, initialValues: nameless });
         await typeZip(result);
         await pastSaveDelay();
 
@@ -804,7 +799,7 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
     );
 
     test('a field the person touched shows its error', async () => {
-      const { result } = renderAutoSave(schema, 'blur', saveDelay, undefined, nameless);
+      const { result } = renderAutoSave(schema, 'blur', { delay: saveDelay, initialValues: nameless });
       act(() => result.current.getFieldProps('name').onBlur());
       await settle();
 
@@ -828,7 +823,7 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
     });
 
     test('a quiet save doesn’t count or mark, and a Save click after it counts and marks as before', async () => {
-      const { result, onSubmit } = renderAutoSave(schema, 'live', saveDelay);
+      const { result, onSubmit } = renderAutoSave(schema, 'live', { delay: saveDelay });
       await quietSave(result, onSubmit);
 
       expect(result.current.submitCount).toBe(0);
@@ -843,7 +838,7 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
     });
 
     test('a Save click is a submit attempt: every error shows until a save passes', async () => {
-      const { result } = renderAutoSave(schema, 'live', noSaveDelay, undefined, nameless);
+      const { result } = renderAutoSave(schema, 'live', { initialValues: nameless });
       await submit(result);
       await typeZip(result);
 
@@ -874,11 +869,11 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
       await addRow(result);
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(labelError(result)).toBeUndefined();
     });
 
     test('a quiet save that passes answers a Save click that failed: a row added after it waits', async () => {
-      const { result, onSubmit } = renderAutoSave(schema, 'live', saveDelay, undefined, nameless);
+      const { result, onSubmit } = renderAutoSave(schema, 'live', { delay: saveDelay, initialValues: nameless });
       // The click fails on the name, so the attempt is unanswered
       await submit(result);
       expect(result.current.submitCount).toBe(1);
@@ -887,13 +882,14 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
       await addRow(result);
 
       expect(result.current.errors['rows.0.label']).toBeDefined();
-      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(labelError(result)).toBeUndefined();
     });
 
     test('a quiet save that fails marks the field its error is on, so that error shows', async () => {
-      const { result, onSubmit } = renderAutoSave(schema, 'live', saveDelay, [
-        { path: ['rows'], message: 'Too many rows' },
-      ]);
+      const { result, onSubmit } = renderAutoSave(schema, 'live', {
+        delay: saveDelay,
+        answer: [{ path: ['rows'], message: 'Too many rows' }],
+      });
       await quietSave(result, onSubmit);
 
       // Marked as setServerErrors marks one. The save is still no submit attempt.
@@ -925,7 +921,7 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
         const error = result.current.errors['rows.0.label'];
         expect(error).toBeDefined();
         expect(result.current.isValid).toBe(false);
-        expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+        expect(labelError(result)).toBeUndefined();
         expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
       },
     );
@@ -954,9 +950,8 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
     );
 
     test('in mount mode every error shows from the start, as without auto-save', async () => {
-      const { result } = renderAutoSave(schema, 'mount', noSaveDelay, undefined, {
-        ...valid,
-        address: { zip: '0150' } as never,
+      const { result } = renderAutoSave(schema, 'mount', {
+        initialValues: { ...valid, address: { zip: '0150' } as never },
       });
       await settle();
 

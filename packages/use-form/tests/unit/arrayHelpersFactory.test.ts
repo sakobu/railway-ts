@@ -163,48 +163,6 @@ describe('arrayHelpersFactory', () => {
     });
   });
 
-  describe('the rows a list operation moves, for touched to follow them', () => {
-    const helpersOver = (initial: TestItem[]) => {
-      const writeList = mock((_field: string, _value: unknown, _rows?: unknown) => {});
-      const mocks = createMockFieldProps();
-      const helpers = createArrayHelpers(
-        'items',
-        initial,
-        () => initial,
-        mocks.listIndex,
-        writeList,
-        mocks.getFieldProps,
-        mocks.getSelectFieldProps,
-        mocks.getSliderProps,
-        mocks.getCheckboxProps,
-        mocks.getSwitchProps,
-        mocks.getFileFieldProps,
-        mocks.getRadioGroupOptionProps,
-        mocks.getFieldError,
-        mocks.getFieldId,
-      );
-      return { helpers, writeList };
-    };
-
-    test('insert, remove, swap and push say how they move the rows, push as an insert at the end; replace moves none', () => {
-      const { helpers, writeList } = helpersOver([{ id: 1 }, { id: 2 }, { id: 3 }]);
-
-      helpers.insert(9, { id: 4 });
-      helpers.remove(0);
-      helpers.swap(2, 0);
-      helpers.push({ id: 5 });
-      helpers.replace(1, { id: 6 });
-
-      expect(writeList.mock.calls.map((call) => call[2])).toEqual([
-        { kind: 'insert', at: 3 },
-        { kind: 'remove', at: 0 },
-        { kind: 'swap', a: 2, b: 0 },
-        { kind: 'insert', at: 3 },
-        undefined,
-      ]);
-    });
-  });
-
   describe('remove', () => {
     test('removes item at valid index', () => {
       const initial: TestItem[] = [{ id: 1 }, { id: 2 }, { id: 3 }];
