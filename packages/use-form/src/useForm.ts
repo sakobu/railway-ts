@@ -87,6 +87,7 @@ import type {
   NativeFieldProps,
   NativeFileFieldProps,
   NativeRadioGroupOptionProps,
+  RowMove,
   UseFormReturn,
 } from './types';
 
@@ -1321,17 +1322,21 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *   form.setFieldValue("code", formatted);
    * };
    */
-  const setFieldValue = useCallback(
-    <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void => {
+  const writeField = useCallback(
+    (field: FieldPath, value: unknown, shouldValidate: boolean, rows: RowMove | undefined): void => {
       // What the schema says of each parent on the way, so a parent the write creates is created as that, or
-      // undefined when the write is refused
+      // undefined when the write is refused, which then moves no row either
       const parents = refusals.parentsToWrite(field, fields);
       if (parents === undefined) return;
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
         // the values as they are after any onFieldChange cascade.
-        applyEdit({ type: 'SET_FIELD_VALUE', field, value, parents }, requestCheck, shouldValidate ? [key] : undefined);
+        applyEdit(
+          { type: 'SET_FIELD_VALUE', field, value, parents, ...(rows !== undefined && { rows }) },
+          requestCheck,
+          shouldValidate ? [key] : undefined,
+        );
 
         onFieldChangeRef.current?.(field, value, store.getState().values);
 
@@ -1341,7 +1346,20 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         }
       });
     },
-    [store, dispatch, runEvent, applyEdit, refusals, fields, validateOnChange, touchOnChange],
+    [store, dispatch, runEvent, applyEdit, refusals, fields, touchOnChange],
+  );
+
+  const setFieldValue = useCallback(
+    <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void =>
+      writeField(field, value, shouldValidate, undefined),
+    [writeField, validateOnChange],
+  );
+
+  // The array helpers' writer: a list write as setFieldValue makes it, with how it moves the rows, so `touched` follows
+  // them through an insert, a remove and a swap
+  const writeList = useCallback(
+    (field: FieldPath, value: unknown, rows?: RowMove): void => writeField(field, value, validateOnChange, rows),
+    [writeField, validateOnChange],
   );
 
   /**
@@ -2450,7 +2468,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         Array.isArray(held) ? held : NO_ITEMS,
         listForWrite,
         refusals.listIndex,
-        setFieldValue,
+        writeList,
         getFieldPropsAt,
         getSelectFieldPropsAt,
         getSliderPropsAt,
@@ -2462,7 +2480,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         fieldId,
       );
     },
-    [store, formState.values, shownError, setFieldValue, setFieldTouched, refusals],
+    [store, formState.values, shownError, setFieldValue, writeList, setFieldTouched, refusals],
   );
 
   // ===========================================================================

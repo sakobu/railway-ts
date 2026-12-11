@@ -3,7 +3,7 @@ import { describe, test, expect } from 'bun:test';
 import { endOutdatedChecks } from '../../src/formChecks';
 import { createInitialFormState, formReducer } from '../../src/formReducer';
 
-import type { FormAction, FormState, ResetKey } from '../../src/types';
+import type { FormAction, FormState, ResetKey, RowMove } from '../../src/types';
 
 const v1 = { name: 'John', email: 'john@example.com' };
 const v2 = { name: 'John', email: 'new@example.com' };
@@ -627,6 +627,85 @@ describe('formReducer', () => {
 
       expect(next).toBe(initialState);
     });
+  });
+});
+
+describe('SET_FIELD_VALUE that moves rows', () => {
+  const values = { name: 'x', rows: [{ label: 'a' }, { label: 'b' }, { label: 'c' }], rows2: [{ label: 'z' }] };
+  const start = {
+    ...createInitialFormState(values, 'a'),
+    touched: {
+      name: true,
+      rows: true,
+      'rows.0.label': true,
+      'rows.1': true,
+      'rows.1.label': true,
+      'rows.2.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    },
+  };
+  const write = (rows: { label: string }[], move: RowMove) =>
+    formReducer(start, { type: 'SET_FIELD_VALUE', field: 'rows', value: rows, parents: [], rows: move }, values);
+
+  test('insert moves the touches of each row at or after the index up by one', () => {
+    const result = write([{ label: 'a' }, { label: '' }, { label: 'b' }, { label: 'c' }], { kind: 'insert', at: 1 });
+
+    expect(result.touched).toEqual({
+      name: true,
+      rows: true,
+      'rows.0.label': true,
+      'rows.2': true,
+      'rows.2.label': true,
+      'rows.3.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    });
+  });
+
+  test('remove drops the touches of the removed row and moves those after it down by one', () => {
+    const result = write([{ label: 'b' }, { label: 'c' }], { kind: 'remove', at: 0 });
+
+    expect(result.touched).toEqual({
+      name: true,
+      rows: true,
+      'rows.0': true,
+      'rows.0.label': true,
+      'rows.1.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    });
+  });
+
+  test('swap exchanges the touches of the two rows', () => {
+    const result = write([{ label: 'a' }, { label: 'c' }, { label: 'b' }], { kind: 'swap', a: 1, b: 2 });
+
+    expect(result.touched).toEqual({
+      name: true,
+      rows: true,
+      'rows.0.label': true,
+      'rows.2': true,
+      'rows.2.label': true,
+      'rows.1.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    });
+  });
+
+  test('a write that changes nothing moves nothing', () => {
+    expect(
+      formReducer(
+        start,
+        {
+          type: 'SET_FIELD_VALUE',
+          field: 'rows',
+          value: start.values.rows,
+          parents: [],
+          rows: { kind: 'remove', at: 0 },
+        },
+        values,
+      ),
+    ).toBe(start);
   });
 });
 

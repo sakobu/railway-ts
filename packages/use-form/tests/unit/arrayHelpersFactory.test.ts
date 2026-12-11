@@ -163,6 +163,48 @@ describe('arrayHelpersFactory', () => {
     });
   });
 
+  describe('the rows a list operation moves, for touched to follow them', () => {
+    const helpersOver = (initial: TestItem[]) => {
+      const writeList = mock((_field: string, _value: unknown, _rows?: unknown) => {});
+      const mocks = createMockFieldProps();
+      const helpers = createArrayHelpers(
+        'items',
+        initial,
+        () => initial,
+        mocks.listIndex,
+        writeList,
+        mocks.getFieldProps,
+        mocks.getSelectFieldProps,
+        mocks.getSliderProps,
+        mocks.getCheckboxProps,
+        mocks.getSwitchProps,
+        mocks.getFileFieldProps,
+        mocks.getRadioGroupOptionProps,
+        mocks.getFieldError,
+        mocks.getFieldId,
+      );
+      return { helpers, writeList };
+    };
+
+    test('insert, remove and swap say how they move the rows; push and replace move none', () => {
+      const { helpers, writeList } = helpersOver([{ id: 1 }, { id: 2 }, { id: 3 }]);
+
+      helpers.insert(9, { id: 4 });
+      helpers.remove(0);
+      helpers.swap(2, 0);
+      helpers.push({ id: 5 });
+      helpers.replace(1, { id: 6 });
+
+      expect(writeList.mock.calls.map((call) => call[2])).toEqual([
+        { kind: 'insert', at: 3 },
+        { kind: 'remove', at: 0 },
+        { kind: 'swap', a: 2, b: 0 },
+        undefined,
+        undefined,
+      ]);
+    });
+  });
+
   describe('remove', () => {
     test('removes item at valid index', () => {
       const initial: TestItem[] = [{ id: 1 }, { id: 2 }, { id: 3 }];
@@ -188,7 +230,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.remove(1);
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 3 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 3 }], { kind: 'remove', at: 1 });
     });
 
     test('removes first item (index 0)', () => {
@@ -215,7 +257,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.remove(0);
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 2 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 2 }], { kind: 'remove', at: 0 });
     });
 
     test('removes last item', () => {
@@ -242,7 +284,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.remove(2);
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }], { kind: 'remove', at: 2 });
     });
 
     test('no-op with negative index', () => {
@@ -380,7 +422,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.insert(0, { id: 1 });
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }], { kind: 'insert', at: 0 });
     });
 
     test('inserts in middle', () => {
@@ -407,7 +449,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.insert(1, { id: 2 });
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }, { id: 3 }], { kind: 'insert', at: 1 });
     });
 
     test('inserts at end (index === length)', () => {
@@ -434,7 +476,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.insert(1, { id: 2 });
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }], { kind: 'insert', at: 1 });
     });
 
     test('clamps negative index to 0', () => {
@@ -461,7 +503,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.insert(-5, { id: 1 });
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }], { kind: 'insert', at: 0 });
     });
 
     test('clamps index > length to length', () => {
@@ -488,7 +530,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.insert(100, { id: 2 });
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }, { id: 2 }], { kind: 'insert', at: 1 });
     });
 
     test('works with empty array', () => {
@@ -515,7 +557,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.insert(0, { id: 1 });
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 1 }], { kind: 'insert', at: 0 });
     });
 
     test('maintains immutability', () => {
@@ -572,7 +614,11 @@ describe('arrayHelpersFactory', () => {
 
       helpers.swap(0, 2);
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 3 }, { id: 2 }, { id: 1 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 3 }, { id: 2 }, { id: 1 }], {
+        kind: 'swap',
+        a: 0,
+        b: 2,
+      });
     });
 
     test('swaps first and last items', () => {
@@ -599,7 +645,11 @@ describe('arrayHelpersFactory', () => {
 
       helpers.swap(0, 2);
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 3 }, { id: 2 }, { id: 1 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 3 }, { id: 2 }, { id: 1 }], {
+        kind: 'swap',
+        a: 0,
+        b: 2,
+      });
     });
 
     test('swaps adjacent items', () => {
@@ -626,7 +676,7 @@ describe('arrayHelpersFactory', () => {
 
       helpers.swap(0, 1);
 
-      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 2 }, { id: 1 }]);
+      expect(setFieldValue).toHaveBeenCalledWith('items', [{ id: 2 }, { id: 1 }], { kind: 'swap', a: 0, b: 1 });
     });
 
     test('no-op when indices are equal', () => {

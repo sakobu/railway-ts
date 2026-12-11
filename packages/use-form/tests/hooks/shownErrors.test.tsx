@@ -403,6 +403,84 @@ describe('a save that passes answers the attempt: an error then waits for a touc
   });
 });
 
+describe('touched follows the rows through insert, remove and swap', () => {
+  describe.each(schemas)('with %s', (_name, schema) => {
+    const twoRows: Values = { ...valid, rows: [{ label: 'a' }, { label: 'b' }] };
+    const blank = {} as never;
+    const labelShown = (result: Form, index: number) => result.current.getFieldError(`rows.${index}.label` as never);
+    const typeInRow = (result: Form, index: number, value: string) =>
+      act(() =>
+        result.current
+          .arrayHelpers('rows')
+          .getFieldProps(index, 'label')
+          .onChange({ target: { value } } as never),
+      );
+
+    test('after a Save that passed, a row inserted at the top waits for a touch', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves', twoRows);
+      await submit(result);
+      act(() => result.current.arrayHelpers('rows').insert(0, blank));
+      await settle();
+
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(labelShown(result, 0)).toBeUndefined();
+      expect(result.current.touched['rows.1.label']).toBe(true);
+      expect(result.current.touched['rows.2.label']).toBe(true);
+    });
+
+    test('after a Save that passed, a row pushed after one is removed waits for a touch', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves', twoRows);
+      await submit(result);
+      act(() => {
+        result.current.arrayHelpers('rows').remove(1);
+        result.current.arrayHelpers('rows').push(blank);
+      });
+      await settle();
+
+      expect(result.current.errors['rows.1.label']).toBeDefined();
+      expect(labelShown(result, 1)).toBeUndefined();
+    });
+
+    test('before a Save, a row inserted above one the user typed in waits, and the typed row keeps its touch', async () => {
+      const { result } = render(schema, 'live', { ...valid, rows: [{ label: 'a' }] });
+      typeInRow(result, 0, 'aa');
+      act(() => result.current.arrayHelpers('rows').insert(0, blank));
+      await settle();
+
+      expect(labelShown(result, 0)).toBeUndefined();
+      expect(result.current.touched['rows.0.label']).toBeUndefined();
+      expect(result.current.touched['rows.1.label']).toBe(true);
+    });
+
+    test('swap moves each row’s touches with it', async () => {
+      const { result } = render(schema, 'live', twoRows);
+      typeInRow(result, 0, 'aa');
+      act(() => result.current.arrayHelpers('rows').replace(1, blank));
+      await settle();
+      expect(labelShown(result, 1)).toBeUndefined();
+
+      act(() => result.current.arrayHelpers('rows').swap(0, 1));
+      await settle();
+
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(labelShown(result, 0)).toBeUndefined();
+      expect(result.current.touched['rows.1.label']).toBe(true);
+    });
+
+    test('remove drops the removed row’s touches, so the row that takes its place has none', async () => {
+      const { result } = render(schema, 'live', twoRows);
+      typeInRow(result, 0, 'aa');
+      act(() => result.current.arrayHelpers('rows').remove(0));
+      act(() => result.current.arrayHelpers('rows').replace(0, blank));
+      await settle();
+
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(labelShown(result, 0)).toBeUndefined();
+      expect(result.current.touched['rows.0.label']).toBeUndefined();
+    });
+  });
+});
+
 describe('hiddenErrors', () => {
   test('an error whose message is empty follows the rule too: hidden before a submit, shown after a Save that failed', async () => {
     // A validator of your own whose error has no words

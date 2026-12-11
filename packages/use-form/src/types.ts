@@ -269,6 +269,15 @@ export type ChecksState = {
  * happens, so the choice comes from what that follow changed. Several follows merge into one, whose size is the
  * form's, not their number.
  */
+/**
+ * How an array helper's write of a whole list moves its rows: an item inserted at `at`, the item at `at` removed, or
+ * the items at `a` and `b` swapped. The form moves the touches under each row with it, so a row's touches stay its own.
+ */
+export type RowMove =
+  | { readonly kind: 'insert'; readonly at: number }
+  | { readonly kind: 'remove'; readonly at: number }
+  | { readonly kind: 'swap'; readonly a: number; readonly b: number };
+
 export type FollowChecks = {
   /**
    * Whether it asks for a check: as the mode calls for, while auto-save is on, once a field was touched in `blur` mode,
@@ -1149,7 +1158,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   push: (value: TItem) => void;
 
   /**
-   * Removes an item at the specified index. An index out of range, such as `-1`, changes nothing.
+   * Removes an item at the specified index. An index out of range, such as `-1`, changes nothing. The removed row's
+   * touches go with it, and those of each row after it move down with their row, so a row's touches stay its own.
    *
    * @param index - The zero-based index of the item to remove. It must be a whole number: one that isn't, such as
    *   `NaN`, `1.5` or `undefined`, makes the call do nothing and log
@@ -1162,8 +1172,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   remove: (index: number) => void;
 
   /**
-   * Inserts an item at the specified index. Items at and after the index shift to the right. An index out of range
-   * adds the item at the nearer end.
+   * Inserts an item at the specified index. Items at and after the index shift to the right, their touches with them,
+   * so the new item starts untouched. An index out of range adds the item at the nearer end.
    *
    * @param index - The zero-based insertion position. It must be a whole number, as for `remove`, or the call does
    *   nothing and logs once per form.
@@ -1175,7 +1185,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   insert: (index: number, value: TItem) => void;
 
   /**
-   * Swaps the positions of two items. Useful for drag-and-drop reordering. An index out of range changes nothing.
+   * Swaps the positions of two items, and their touches with them. Useful for drag-and-drop reordering. An index out of
+   * range changes nothing.
    *
    * @param indexA - The index of the first item. Each index must be a whole number, as for `remove`, or the call does
    *   nothing and logs once per form.
@@ -1470,6 +1481,8 @@ export type FormAction<TValues extends Record<string, unknown>> =
       parents?: ParentKinds;
       /** Whether to trigger validation after setting the value */
       shouldValidate?: boolean;
+      /** How a list write moves its rows, for `touched` to follow them: an array helper's insert, remove or swap */
+      rows?: RowMove;
     }
   | {
       /** Updates multiple field values at once and optionally triggers validation */

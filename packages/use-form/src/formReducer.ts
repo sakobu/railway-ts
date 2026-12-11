@@ -17,7 +17,7 @@ import {
 } from './formChecks';
 import { deepEqual, deepMerge, getValueByPath, normalizePath, outdatedBy, setValueByPath, withoutPaths } from './utils';
 
-import type { ChecksState, FieldPath, FormAction, FormState, ResetKey } from './types';
+import type { ChecksState, FieldPath, FormAction, FormState, ResetKey, RowMove } from './types';
 
 /**
  * The one empty map shared by a fresh state's maps, a follow's server errors, cleared server errors and a valid
@@ -199,6 +199,60 @@ const withTouched = (
   ...Object.fromEntries(fields.map((path) => [normalizePath(path), true])),
 });
 
+/** A list index as the form keys it: a whole number from 0 up, written without a leading zero. */
+const ROW_INDEX = /^(?:0|[1-9]\d*)$/;
+
+/**
+ * Where a row's touches go when `move` moves the rows of a list: its new index, or undefined for a removed row.
+ *
+ * @param index - The row's index before the move
+ * @param move - The move
+ */
+const movedRow = (index: number, move: RowMove): number | undefined => {
+  switch (move.kind) {
+    case 'insert':
+      return index >= move.at ? index + 1 : index;
+    case 'remove':
+      return index === move.at ? undefined : index > move.at ? index - 1 : index;
+    case 'swap':
+      return index === move.a ? move.b : index === move.b ? move.a : index;
+  }
+};
+
+/**
+ * The touched map with the touches under each row of `list` moved as `move` moves the rows: `list.3.name` goes where
+ * row 3 goes, and the touches of a removed row go with it. Every other key stays, `list` itself included. Built from
+ * entries, so a path named `__proto__` stays an own key.
+ *
+ * @param touched - The touched map
+ * @param list - The list's normalized path
+ * @param move - How the write moved the rows
+ */
+const withRowsMoved = (
+  touched: Record<FieldPath, boolean>,
+  list: FieldPath,
+  move: RowMove,
+): Record<FieldPath, boolean> => {
+  const prefix = `${list}.`;
+  const entries: [FieldPath, boolean][] = [];
+  for (const [key, isTouched] of Object.entries(touched)) {
+    if (!key.startsWith(prefix)) {
+      entries.push([key, isTouched]);
+      continue;
+    }
+    const rest = key.slice(prefix.length);
+    const dot = rest.indexOf('.');
+    const segment = dot === -1 ? rest : rest.slice(0, dot);
+    if (!ROW_INDEX.test(segment)) {
+      entries.push([key, isTouched]);
+      continue;
+    }
+    const to = movedRow(Number(segment), move);
+    if (to !== undefined) entries.push([`${prefix}${to}${rest.slice(segment.length)}`, isTouched]);
+  }
+  return Object.fromEntries(entries);
+};
+
 /** Sets the checks. Checks a rule left unchanged keep the state itself, so the store skips notifying. */
 const withChecks = <TValues extends Record<string, unknown>>(
   state: FormState<TValues>,
@@ -215,7 +269,10 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'SET_FIELD_VALUE': {
       if (getValueByPath(state.values, action.field) === action.value) return state;
 
-      return withEdit(state, setValueByPath(state.values, action.field, action.value, action.parents));
+      const edited = withEdit(state, setValueByPath(state.values, action.field, action.value, action.parents));
+      return action.rows === undefined
+        ? edited
+        : { ...edited, touched: withRowsMoved(edited.touched, normalizePath(action.field), action.rows) };
     }
 
     case 'SET_VALUES':
