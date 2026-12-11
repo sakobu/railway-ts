@@ -3,7 +3,7 @@ import { describe, test, expect, mock, spyOn, afterEach } from 'bun:test';
 import { ok, err, type Result } from '@railway-ts/pipelines/result';
 import { validate, type MaybeAsyncValidator, type ValidationError } from '@railway-ts/pipelines/schema';
 import { render, renderHook, act, waitFor } from '@testing-library/react';
-import { Activity, StrictMode, useState } from 'react';
+import { Activity, StrictMode, useLayoutEffect, useState } from 'react';
 
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
@@ -711,6 +711,47 @@ describe('autoSave', () => {
           await nextTask();
         });
         rerender(<View mode="visible" values={arriving} />);
+        await act(async () => {});
+
+        expect(latest.form?.values).toEqual(arriving);
+        expect(latest.form?.errors).toEqual({ name: 'Name is required' });
+        expect(latest.form?.isValid).toBe(false);
+      },
+    );
+
+    test.each(['submit', 'blur'] as const)(
+      'through an edit a layout effect makes in the commit that switches auto-save on, %s mode',
+      async (validationMode) => {
+        const latest: { form?: UseFormReturn<UserForm> } = {};
+        // Undoes the last edit once, so the form follows the record that arrived under it
+        const Undo = ({
+          setFieldValue,
+          undo,
+        }: {
+          setFieldValue: UseFormReturn<UserForm>['setFieldValue'];
+          undo: boolean;
+        }) => {
+          useLayoutEffect(() => {
+            if (undo) setFieldValue('name', 'John');
+          }, [setFieldValue, undo]);
+          return null;
+        };
+        const Form = ({ values, autoSave, undo }: { values: UserForm; autoSave: boolean; undo: boolean }) => {
+          const form = useForm(userValidator, {
+            initialValues: values,
+            validationMode,
+            onSubmit: saving(),
+            ...(autoSave && { autoSave: { delay: 10 * delay } }),
+          });
+          latest.form = form;
+          return <Undo setFieldValue={form.setFieldValue} undo={undo} />;
+        };
+        const { rerender } = render(<Form values={initial} autoSave={false} undo={false} />);
+        act(() => latest.form?.setFieldValue('name', 'Janet'));
+        rerender(<Form values={arriving} autoSave={false} undo={false} />);
+        expect(latest.form?.isStale).toBe(true);
+
+        rerender(<Form values={arriving} autoSave={true} undo={true} />);
         await act(async () => {});
 
         expect(latest.form?.values).toEqual(arriving);
