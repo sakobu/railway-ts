@@ -496,7 +496,7 @@ helpers.values.forEach((_, index) => {
 });
 ```
 
-**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. After a Save that passed, a new row's errors wait until the user touches its fields or saves again, as before the first Save. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
+**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. After a Save that passed, a new row's errors wait until the user touches its fields or saves again: the Save marked only the fields the values held then. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
 
 ---
 
@@ -1618,7 +1618,7 @@ function MuiForm() {
         margin="normal"
       />
 
-      <Button type="submit" variant="contained" disabled={form.isSubmitting || !form.isValid}>
+      <Button type="submit" variant="contained" disabled={form.isSubmitting}>
         Submit
       </Button>
     </form>
@@ -1658,7 +1658,7 @@ function ChakraForm() {
         <Field.ErrorText>{form.errors.email}</Field.ErrorText>
       </Field.Root>
 
-      <Button type="submit" loading={form.isSubmitting} disabled={!form.isValid}>
+      <Button type="submit" loading={form.isSubmitting}>
         Submit
       </Button>
     </form>
@@ -1704,7 +1704,7 @@ function ShadcnForm() {
         {form.getFieldError('password') && <p className="text-sm text-destructive">{form.getFieldError('password')}</p>}
       </div>
 
-      <Button type="submit" disabled={form.isSubmitting || !form.isValid}>
+      <Button type="submit" disabled={form.isSubmitting}>
         Submit
       </Button>
     </form>

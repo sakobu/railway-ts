@@ -506,8 +506,10 @@ Type: `boolean`
 
 True when there are no validation errors. The submit error (a server error at path `[]`) is not a validation error and does not count: a form whose submission failed stays valid, so the user can retry.
 
+A Save button disabled on `!form.isValid` alone stays disabled with nothing on screen to say why while an error waits for a touch, such as on a row added after a Save that passed. Disable it only while every error shows (see [`hiddenErrors`](#hiddenerrors)):
+
 ```typescript
-<button disabled={!form.isValid}>Submit</button>
+<button disabled={!form.isValid && Object.keys(form.hiddenErrors).length === 0}>Submit</button>
 ```
 
 ### isDirty
@@ -555,7 +557,7 @@ Type: `boolean`
 Derived property. True when **any** async validation is in progress -- form-level (from an async schema like `chainAsync`), a submission's, or field-level (from `fieldValidators`). A field check counts from when it starts, while it waits for the schema's result too, and a submit's field checks count while they run, unless an edit, a follow or a reset changes the values they check: such a check ends in the form at once, and the submit still waits for it. A newer schema check of the values the form held when it started moves a waiting field check on with its result when it ends, so a schema call that never settles, such as one a debouncer dropped, doesn't keep `isValidating` true. Use this to disable the submit button during any async check.
 
 ```typescript
-<button disabled={form.isSubmitting || form.isValidating || !form.isValid}>
+<button disabled={form.isSubmitting || form.isValidating}>
   Submit
 </button>
 ```
@@ -859,7 +861,7 @@ It resets to the `initialValues` passed in the latest render, and sets `submitCo
 
 Returns the error message for a field path, while it shows.
 
-**After a submit attempt, until a save passes, every error shows as soon as it exists**: also one on a field the values didn't hold when the submit ran, such as a required `address.city` once only the zip was typed, and one on a row added since. A submit attempt is a submission the app asked for with [`handleSubmit()`](#handlesubmit). An auto-save's save is not one (see [`submitCount`](#submitcount)). A save that passes answers the attempt: `onSubmit` returns `ok` or nothing, or with no `onSubmit`, the checks pass, whether a Save click or auto-save made the save. A check that fails, an `err` from `onSubmit`, a throw, and a save that a newer version of the record overtook leave it unanswered. `resetForm()` and a [`resetKey`](#resetkey) change end it too; a follow of new `initialValues` doesn't. Once a save passes, an error waits for a touch again, as before the first submit, so a row added after a Save that passed shows its errors once the user touches it or saves again. Every error also shows from the start in `mount` mode, which shows a record's errors upfront. [`autoSave`](#autosave) adds nothing: on an auto-save form an error waits for a touch as on any other, and [`hiddenErrors`](#hiddenerrors) holds it. This holds with every schema.
+**After a submit attempt, until a save passes, every error shows as soon as it exists**: also one on a field the values didn't hold when the submit ran, such as a required `address.city` once only the zip was typed, and one on a row added since. A submit attempt is a submission the app asked for with [`handleSubmit()`](#handlesubmit). An auto-save's save is not one (see [`submitCount`](#submitcount)). A save that passes answers the attempt: `onSubmit` returns `ok` or nothing, or with no `onSubmit`, the checks pass, whether a Save click or auto-save made the save. A check that fails, an `err` from `onSubmit`, a throw, and a save that a newer version of the record overtook leave it unanswered. `resetForm()` and a [`resetKey`](#resetkey) change end it too; a follow of new `initialValues` doesn't. Once a save passes, an error waits for a touch again, as before the first submit: the fields that Save marked stay touched, so an error on one of them shows at once, while one on a path it didn't mark, such as a row added since, shows once the user touches it or saves again. Every error also shows from the start in `mount` mode, which shows a record's errors upfront. [`autoSave`](#autosave) adds nothing: on an auto-save form an error waits for a touch as on any other, and [`hiddenErrors`](#hiddenerrors) holds it. This holds with every schema.
 
 **The root error follows the same rule.** The form's own error, at `errors._root` (`ROOT_ERROR_KEY`), is a whole-form schema error, a server error at path `[]` or a submit error. `getFieldError('_root')` shows it by the rule above, though the types don't offer `'_root'` as a field path: after a submit attempt until a save passes, in `mount` mode, or once `'_root'` is touched. Otherwise it waits, and `hiddenErrors._root` holds it, as for a failed auto-save's root error. Read it from `errors._root`, which holds it whenever it exists.
 
@@ -913,9 +915,9 @@ const schema = S.chain(
   S.refineAt('confirm', (v) => v.password === v.confirm, 'Passwords must match'),
 );
 
-// In a fieldset that owns both inputs: before a submit, in `submit`, `blur` or
-// `live` mode without auto-save, the error shows once `confirm`, or any field
-// below it, is touched. After a submit attempt until a save passes, or in
+// In a fieldset that owns both inputs: with auto-save on or off, before a
+// submit or after a save that passed, the error shows once `confirm`, or any
+// field below it, is touched. After a submit attempt until a save passes, or in
 // `mount` mode, it shows as soon as the form has it.
 {form.getFieldError('confirm') && <p className="err">{form.getFieldError('confirm')}</p>}
 ```
@@ -1842,7 +1844,7 @@ type Props = {
 
 function SubmitButton({ form }: Props) {
   return (
-    <button disabled={form.isSubmitting || !form.isValid}>
+    <button disabled={form.isSubmitting}>
       Submit
     </button>
   );
@@ -1920,7 +1922,7 @@ type FieldPath = string;
 ```
 
 **Canonical form is dot notation.** Form state — `form.touched`, `form.errors`,
-`form.clientErrors`, `form.serverErrors`, `form.fieldErrors`,
+`form.hiddenErrors`, `form.clientErrors`, `form.serverErrors`, `form.fieldErrors`,
 `form.validatingFields` — is always keyed in dot form, including numeric array
 and tuple indices:
 
