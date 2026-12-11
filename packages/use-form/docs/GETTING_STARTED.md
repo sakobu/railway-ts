@@ -95,7 +95,7 @@ function LoginForm() {
 }
 ```
 
-`getFieldError(field)` returns a field's error while it should show, which depends on the mode. In `live`, `blur` and `submit` modes with `autoSave` off, that's once the user has interacted with the field (it checks `touched` internally), which prevents a wall of errors before they've typed anything, and once they submit, every error as soon as it exists. In `mount` mode, and while `autoSave` is on, every error shows from the start.
+`getFieldError(field)` returns a field's error while it should show, which depends on the mode. In `live`, `blur` and `submit` modes with `autoSave` off, that's once the user has interacted with the field (it checks `touched` internally), which prevents a wall of errors before they've typed anything, and once they submit, every error as soon as it exists, until a save passes. In `mount` mode, and while `autoSave` is on, every error shows from the start.
 
 There are specialized binding helpers for other input types:
 
@@ -185,7 +185,7 @@ const form = useForm(validator, {
 
 ## Step 5: Submission and Server Errors
 
-When the user submits, `handleSubmit` marks touched the fields the values hold and the paths of the schema and server errors the form already has, validates the form, and calls your `onSubmit` callback if validation passes. From then on `getFieldError` shows every error as soon as it exists, also on a field added since. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
+When the user submits, `handleSubmit` marks touched the fields the values hold and the paths of the schema and server errors the form already has, validates the form, and calls your `onSubmit` callback if validation passes. Until a save passes, `getFieldError` then shows every error as soon as it exists, also on a field added since. Once one passes, an error waits for a touch again, so a row added after a Save that passed shows its errors once the user touches it or saves again. `onSubmit` can return a `Result`: an `err` of `ValidationError[]` lands on the form and displays through the same `form.errors` object:
 
 ```tsx
 import { err, ok } from '@railway-ts/pipelines/result';

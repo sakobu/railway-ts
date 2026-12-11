@@ -56,6 +56,7 @@ import {
   collectFieldPaths,
   isPathAffected,
   isPromiseLike,
+  touchedReach,
   mapAnswer,
   normalizePath,
   overlapsAny,
@@ -372,6 +373,9 @@ const checkFieldsForSubmit = async <TValues extends Record<string, unknown>>(
  * every such field shares, and typed `readonly never[]`, a read-only list of any item type, as `values` is typed.
  */
 const NO_ITEMS: readonly never[] = Object.freeze([]);
+
+/** The one empty map `hiddenErrors` gives while it holds no error, so it keeps its identity. */
+const NO_ERRORS: Readonly<Record<FieldPath, string>> = Object.freeze({});
 
 /**
  * Places server errors on the form: an error at path `[]` becomes the submit error, and every other
@@ -1683,6 +1687,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           // coming back. Inside the try, so isSubmitting stays true until the finally. A dropped write leaves the
           // epoch as it was, so nothing follows.
           const settleSuccess = (result: TResult) => {
+            // The save passed: it answers a submit attempt, this one's or one an earlier submission left
+            send({ type: 'SUBMISSION_PASSED' });
             let saved: TValues | undefined;
             try {
               saved = savedValues?.(result);
@@ -1717,6 +1723,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           send({ type: 'SUBMISSION_WENT_OUT', values });
 
           if (!onSubmit) {
+            // Every check passed, which answers a submit attempt as a save that passed does
+            send({ type: 'SUBMISSION_PASSED' });
             // Nothing was saved, so the values stay edits: a newer version arriving later doesn't replace them.
             // Cast: without an onSubmit TResult defaults to TValues, so the validated values are the success value.
             // The one hole is an explicit useForm<T, U> with no onSubmit at all.
@@ -2010,21 +2018,29 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // Error Helper
   // ===========================================================================
 
-  // The form shows every error it has once the app attempted a submit, until a reset, always in `mount` mode, and
-  // always while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody sees stops it
-  // saving. An auto-save's own save is no submit attempt (countAttempt), so once auto-save is switched off, an error
-  // waits for a touch again unless the app attempted a submit: a field error that onSubmit returned is on a field the
-  // save marked, and stays shown, while one auto-save's own check found, a field validator's included, waits. Otherwise
-  // an error waits for a touch. No list of touched fields decides it when every error shows, so one shows on a field
-  // the values didn't hold when the submit ran, or that only came to exist later, with any schema.
-  const showsEveryError = validateOnMount || autoSaveOn || formState.submitCount > 0;
+  // The form shows every error it has after a submit attempt until a save passes (unansweredAttempt), always in `mount`
+  // mode, and always while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody
+  // sees stops it saving. A save that passes answers the attempt, so an error that comes to exist after it, such as one
+  // on a row added since, waits for a touch or the next submit, as before the first. An auto-save's own save is no
+  // submit attempt (countAttempt), so once auto-save is switched off, an error waits for a touch again unless an
+  // attempt is unanswered: a field error that onSubmit returned is on a field the save marked, and stays shown, while
+  // one auto-save's own check found, a field validator's included, waits. Otherwise an error waits for a touch. No list
+  // of touched fields decides it when every error shows, so one shows on a field the values didn't hold when the
+  // submit ran, or that only came to exist later, with any schema.
+  const showsEveryError = validateOnMount || autoSaveOn || formState.unansweredAttempt;
 
   /**
    * The error at `key` while it shows: every error while the form shows them all ({@link showsEveryError}), and
    * otherwise once a touched path is at or below any path the error describes. Those are `key` when a server error wins
-   * there, and otherwise `key` and the fields its field validator's check read. `getFieldError` and the array helpers'
-   * `getFieldError` both show errors by this one rule.
+   * there, and otherwise `key` and the fields its field validator's check read. `getFieldError`, the array helpers'
+   * `getFieldError` and `hiddenErrors` all follow this one rule.
    */
+  // The touched paths and their parents, read once per change of `touched`, so each error asks one lookup per path it
+  // describes, however many fields are touched: hiddenErrors asks of every error on every render that changes them.
+  // Every path an error describes is normalized already: its key, as `errors` keeps it and getFieldError normalizes
+  // what it is given, and the fields its check read, which fieldCheckOf normalizes.
+  const reach = useMemo(() => touchedReach(formState.touched), [formState.touched]);
+
   const shownError = useCallback(
     (key: FieldPath): string | undefined => {
       const error = own(errors, key);
@@ -2032,20 +2048,18 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       if (showsEveryError) return error;
       const described =
         own(formState.serverErrors, key) === undefined ? [key, ...(own(fieldErrorReads, key) ?? [])] : [key];
-      for (const touchedKey in formState.touched) {
-        if (formState.touched[touchedKey] && described.some((path) => isPathAffected(touchedKey, path))) return error;
-      }
-      return undefined;
+      return described.some((path) => reach.has(path)) ? error : undefined;
     },
-    [showsEveryError, formState.touched, formState.serverErrors, fieldErrorReads, errors],
+    [showsEveryError, reach, formState.serverErrors, fieldErrorReads, errors],
   );
 
   /**
    * Returns the error message for a field path, while it shows.
    *
-   * Once a submit was attempted, every error shows as soon as it exists, until `resetForm()` or a `resetKey` change:
-   * also one on a field the values didn't hold when the submit ran, or on a row added since. In `mount` mode, and
-   * while `autoSave` is on, every error shows from the start. Otherwise an error is gated on user interaction:
+   * After a submit attempt, until a save passes, every error shows as soon as it exists: also one on a field the values
+   * didn't hold when the submit ran, or on a row added since. `resetForm()` and a `resetKey` change end it too. In
+   * `mount` mode, and while `autoSave` is on, every error shows from the start. Otherwise an error is gated on user
+   * interaction:
    *
    * - Leaf paths: returns the error once the field itself has been touched.
    * - Group / parent paths: returns the error iff *any* descendant field has
@@ -2081,6 +2095,13 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     <TField extends ExtractFieldPaths<TValues>>(field: TField): string | undefined => shownError(normalizePath(field)),
     [shownError],
   );
+
+  // The errors shownError doesn't show, under their keys in `errors`. The shared empty map while there are none, so it
+  // keeps its identity, as while every error shows.
+  const hiddenErrors = useMemo(() => {
+    const hidden = Object.entries(errors).filter(([key]) => shownError(key) === undefined);
+    return hidden.length === 0 ? NO_ERRORS : Object.fromEntries(hidden);
+  }, [errors, shownError]);
 
   // ===========================================================================
   // ID Helper
@@ -2440,6 +2461,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     values: formState.values,
     touched: formState.touched,
     errors,
+    hiddenErrors,
     clientErrors: formState.clientErrors,
     serverErrors,
     fieldErrors,

@@ -717,6 +717,34 @@ describe('saving', () => {
     expect(result.current.values.title).toBe('Mine');
   });
 
+  test('a save a newer version overtook leaves the submit attempt unanswered: every error still shows', async () => {
+    const { result, rerender, pending } = renderGatedForm(() => {});
+
+    act(() => result.current.setFieldValue('title', 'Mine'));
+    let submitting!: ReturnType<typeof result.current.handleSubmit>;
+    act(() => {
+      submitting = result.current.handleSubmit();
+    });
+    rerender({ initial: { ...draft, status: 'published' } });
+    await act(async () => {
+      pending[0]!.resolve(ok({ ...draft, title: 'Mine' }));
+      await submitting;
+    });
+    // A check then finds an error on a path the values don't hold, so no touch shows it
+    let checking!: ReturnType<typeof result.current.validateForm>;
+    act(() => {
+      checking = result.current.validateForm(result.current.values);
+    });
+    await act(async () => {
+      pending[1]!.resolve(err([{ path: ['notes'], message: 'Add a note' }]));
+      await checking;
+    });
+
+    expect(result.current.errors['notes']).toBe('Add a note');
+    expect(result.current.getFieldError('notes' as never)).toBe('Add a note');
+    expect(result.current.hiddenErrors).toEqual({});
+  });
+
   test('resetForm() while the save validates lets it go out, with initialValues built inline', async () => {
     const gate = createGatedValidator<PublishForm>();
     const onSubmit = mock((_values: PublishForm) => {});

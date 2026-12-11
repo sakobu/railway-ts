@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, mock, spyOn, test } from 'bun:test';
 
 import { err, ok, type Result } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
@@ -6,12 +6,14 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { z } from 'zod';
 
 import { useForm } from '../../src/useForm';
+import { withDeps } from '../../src/withDeps';
 
 type ValidationMode = 'live' | 'blur' | 'mount' | 'submit';
 
-// When an error shows. Before a submit, on a touched field. Once a submit was attempted, until a reset, always in
-// mount mode, and always while auto-save is on, as soon as it exists: also on a field the values didn't hold, which no
-// list of touched fields names. A submit attempt is a submission the app asked for: an auto-save's save is not one.
+// When an error shows. Before a submit, on a touched field. After a submit attempt until a save passes or a reset,
+// always in mount mode, and always while auto-save is on, as soon as it exists: also on a field the values didn't
+// hold, which no list of touched fields names. A submit attempt is a submission the app asked for: an auto-save's save
+// is not one. `hiddenErrors` holds the errors this rule doesn't show.
 // The rule needs nothing from the schema, so every case runs with a railway schema and a Zod schema, and compares a
 // message with the form's own `errors` entry, since the two word their messages differently.
 
@@ -66,6 +68,20 @@ const addRow = async (result: Form): Promise<void> => {
 };
 const cityError = (result: Form): string | undefined => result.current.getFieldError('address.city');
 
+type Answer = 'saves' | 'refuses' | 'throws';
+/** A form whose `onSubmit` saves, refuses with a root error as a server that is down does, or throws. */
+const renderSaving = (schema: Schema, validationMode: ValidationMode, answer: Answer, initialValues: Values = valid) =>
+  renderHook(() =>
+    useForm(schema, {
+      initialValues,
+      validationMode,
+      onSubmit: (values: Values): Promise<Result<Values, S.ValidationError[]>> => {
+        if (answer === 'throws') throw new Error('Network down');
+        return Promise.resolve(answer === 'refuses' ? err([{ path: [], message: 'Server down' }]) : ok(values));
+      },
+    }),
+  );
+
 describe('an error a submit finds on a field the values don’t hold', () => {
   describe.each(schemas)('with %s', (_name, schema) => {
     test.each(['submit', 'blur', 'live'] as const)('shows after the first submit, %s mode', async (mode) => {
@@ -106,7 +122,7 @@ describe('an error a submit finds on a field the values don’t hold', () => {
   });
 });
 
-describe('once a submit was attempted, every error shows as soon as it exists', () => {
+describe('after a submit attempt, until a save passes, every error shows as soon as it exists', () => {
   describe.each(schemas)('with %s', (_name, schema) => {
     test('one that appears later on a field the values didn’t hold', async () => {
       const { result } = render(schema, 'live', nameless);
@@ -131,17 +147,7 @@ describe('once a submit was attempted, every error shows as soon as it exists', 
       expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBe(error);
     });
 
-    test('a submit that passed counts too', async () => {
-      const { result } = render(schema, 'live');
-      await submit(result);
-      expect(result.current.errors).toEqual({});
-
-      await typeZip(result);
-
-      expect(cityError(result)).toBeDefined();
-    });
-
-    test('setFieldTouched(field, false) no longer hides an error', async () => {
+    test('after a Save that failed, setFieldTouched(field, false) doesn’t hide an error', async () => {
       const { result } = render(schema, 'live', nameless);
       await submit(result);
       const error = result.current.errors['name'];
@@ -170,6 +176,186 @@ describe('once a submit was attempted, every error shows as soon as it exists', 
   });
 });
 
+describe('a save that passes answers the attempt: an error then waits for a touch, as before the first submit', () => {
+  describe.each(schemas)('with %s', (_name, schema) => {
+    test.each(['live', 'blur'] as const)(
+      'a row added after a Save that passed waits, and the next Save shows it, %s mode',
+      async (mode) => {
+        const { result } = renderSaving(schema, mode, 'saves');
+        await submit(result);
+        await addRow(result);
+        // blur mode checks on a blur, here of another field
+        act(() => result.current.getFieldProps('name').onBlur());
+        await settle();
+
+        const error = result.current.errors['rows.0.label'];
+        expect(error).toBeDefined();
+        expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+        expect(result.current.arrayHelpers('rows').getFieldError(0, 'label')).toBeUndefined();
+        expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
+
+        await submit(result);
+
+        expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+        expect(result.current.hiddenErrors).toEqual({});
+      },
+    );
+
+    test('an error the next edit finds after a Save that passed waits too', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves');
+      await submit(result);
+      await typeZip(result);
+
+      expect(result.current.submitCount).toBe(1);
+      expect(result.current.errors['address.city']).toBeDefined();
+      expect(cityError(result)).toBeUndefined();
+    });
+
+    test('a Save that failed and then passed: a row added after it waits', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves', nameless);
+      await submit(result);
+      expect(result.current.getFieldError('name')).toBe(result.current.errors['name']);
+
+      act(() => result.current.setFieldValue('name', 'Ada'));
+      await submit(result);
+      await addRow(result);
+
+      expect(result.current.submitCount).toBe(2);
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+    });
+
+    test('with no onSubmit, a Save whose checks pass answers it', async () => {
+      const { result } = render(schema, 'live');
+      await submit(result);
+      await addRow(result);
+
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+    });
+
+    test.each(['refuses', 'throws'] as const)(
+      'a Save whose onSubmit %s leaves it unanswered: a row added after it shows at once',
+      async (answer) => {
+        const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const { result } = renderSaving(schema, 'live', answer);
+          await submit(result);
+          expect(result.current.errors._root).toBeDefined();
+          await addRow(result);
+
+          expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
+          expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+        } finally {
+          consoleError.mockRestore();
+        }
+      },
+    );
+
+    test('after a Save that passed, setFieldTouched(field, false) hides an error again', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves');
+      await submit(result);
+      await addRow(result);
+      act(() => result.current.setFieldTouched('rows.0.label', true, false));
+      const error = result.current.errors['rows.0.label'];
+      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+
+      act(() => result.current.setFieldTouched('rows.0.label', false, false));
+
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+      expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
+    });
+
+    test('a field validator that fails at submit leaves it unanswered', async () => {
+      const { result } = renderHook(() =>
+        useForm(schema, {
+          initialValues: valid,
+          validationMode: 'live',
+          onSubmit: () => {},
+          fieldValidators: { name: (name) => (name === 'Ada' ? 'Taken' : undefined) },
+        }),
+      );
+      await submit(result);
+      expect(result.current.fieldErrors).toEqual({ name: 'Taken' });
+      await addRow(result);
+
+      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+    });
+
+    test('validateForm() answers nothing, even when it passes: no save went out', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves', nameless);
+      await submit(result);
+      act(() => result.current.setFieldValue('name', 'Ada'));
+      await act(async () => {
+        await result.current.validateForm(result.current.values);
+      });
+      expect(result.current.errors).toEqual({});
+      await addRow(result);
+
+      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+    });
+
+    test('in mount mode every error still shows after a Save that passed', async () => {
+      const { result } = renderSaving(schema, 'mount', 'saves');
+      await submit(result);
+      await addRow(result);
+      // mount mode doesn't check on a change: the app asks
+      await act(async () => {
+        await result.current.validateForm(result.current.values);
+      });
+
+      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+    });
+
+    test('a Save button disabled only while no error is hidden stays enabled until a click shows them', async () => {
+      const { result } = renderSaving(schema, 'live', 'saves');
+      const disabled = () => !result.current.isValid && Object.keys(result.current.hiddenErrors).length === 0;
+      await submit(result);
+      await addRow(result);
+      expect(result.current.isValid).toBe(false);
+      expect(disabled()).toBe(false);
+
+      await submit(result);
+
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+      expect(disabled()).toBe(true);
+    });
+  });
+});
+
+describe('hiddenErrors', () => {
+  describe.each(schemas)('with %s', (_name, schema) => {
+    test('holds the errors getFieldError doesn’t show, under their keys in errors', async () => {
+      const { result } = render(schema, 'live');
+      await typeZip(result);
+      const error = result.current.errors['address.city'];
+      expect(error).toBeDefined();
+
+      expect(result.current.hiddenErrors).toEqual({ 'address.city': error! });
+
+      act(() => result.current.setFieldTouched('address.city', true, false));
+
+      expect(cityError(result)).toBe(error);
+      expect(result.current.hiddenErrors).toEqual({});
+    });
+
+    test('is one frozen empty object while it holds no error, the same before a check and once every error shows', async () => {
+      const { result } = render(schema, 'live', nameless);
+      const empty = result.current.hiddenErrors;
+      expect(empty).toEqual({});
+      expect(Object.isFrozen(empty)).toBe(true);
+
+      await submit(result);
+
+      expect(result.current.errors['name']).toBeDefined();
+      expect(result.current.hiddenErrors).toBe(empty);
+    });
+  });
+});
+
 describe('before a submit, an error shows on a touched field only, as before', () => {
   describe.each(schemas)('with %s', (_name, schema) => {
     test('typing the zip leaves the city’s error hidden', async () => {
@@ -178,6 +364,22 @@ describe('before a submit, an error shows on a touched field only, as before', (
 
       expect(Object.keys(result.current.errors)).toEqual(['address.city']);
       expect(cityError(result)).toBeUndefined();
+    });
+
+    test('a field validator that lists a field in bracket notation shows its error once that field is touched', async () => {
+      const { result } = renderHook(() =>
+        useForm(schema, {
+          initialValues: { ...valid, rows: [{ label: 'x' }] },
+          validationMode: 'live',
+          fieldValidators: { name: withDeps(['rows[0].label'] as never, () => 'Taken in this row') },
+        }),
+      );
+      act(() => result.current.getFieldProps('rows.0.label' as never).onChange({ target: { value: 'y' } } as never));
+      await settle();
+
+      expect(result.current.fieldErrors).toEqual({ name: 'Taken in this row' });
+      expect(result.current.touched['name']).toBeUndefined();
+      expect(result.current.getFieldError('name')).toBe('Taken in this row');
     });
 
     test('a row added leaves its label’s error hidden, and validateForm() is no submit', async () => {
@@ -197,7 +399,7 @@ describe('before a submit, an error shows on a touched field only, as before', (
 describe('a reset starts over', () => {
   describe.each(schemas)('with %s', (_name, schema) => {
     test('after resetForm(), an error shows on a touched field only, until the next submit', async () => {
-      const { result } = render(schema, 'live');
+      const { result } = render(schema, 'live', nameless);
       await submit(result);
       act(() => result.current.resetForm());
       expect(result.current.submitCount).toBe(0);
@@ -211,10 +413,10 @@ describe('a reset starts over', () => {
     });
 
     test('after a resetKey change too', async () => {
-      const { result, rerender } = render(schema, 'live', valid, 'a');
+      const { result, rerender } = render(schema, 'live', nameless, 'a');
       await submit(result);
 
-      rerender({ values: valid, key: 'b' });
+      rerender({ values: nameless, key: 'b' });
       await settle();
       expect(result.current.submitCount).toBe(0);
 
@@ -224,7 +426,8 @@ describe('a reset starts over', () => {
     });
 
     test('a follow of new initialValues is no reset: the errors keep showing', async () => {
-      const { result, rerender } = render(schema, 'live');
+      const { result, rerender } = render(schema, 'live', nameless);
+      // Fails on the name, so the attempt is unanswered
       await submit(result);
 
       // The record comes back from the server with a zip and no city, and the form follows it
@@ -250,9 +453,10 @@ describe('`touched` is what it was', () => {
       await submit(result);
 
       expect(result.current.touched).toEqual({ name: true, rows: true, address: true, 'address.zip': true });
-      // so a gate of your own needs the count as well
+      // so a gate of your own reads hiddenErrors
       expect(result.current.touched['address.city']).toBeUndefined();
-      expect(result.current.submitCount > 0 && result.current.errors['address.city'] !== undefined).toBe(true);
+      expect(result.current.errors['address.city']).toBeDefined();
+      expect(result.current.hiddenErrors['address.city']).toBeUndefined();
     });
 
     test('a submit also marks the path of an error the form had before it', async () => {
@@ -389,6 +593,32 @@ describe('with auto-save on, every error shows from the start', () => {
       expect(result.current.submitCount).toBe(0);
       expect(result.current.errors['address.city']).toBe(error);
       expect(cityError(result)).toBeUndefined();
+    });
+
+    test('a quiet save that passes answers a Save click that failed: once auto-save is off, a row added waits', async () => {
+      const onSubmit = mock((values: Values): Promise<Result<Values, S.ValidationError[]>> =>
+        Promise.resolve(ok(values)),
+      );
+      const { result, rerender } = renderHook(
+        ({ autoSave }: { autoSave: boolean }) =>
+          useForm(schema, {
+            initialValues: nameless,
+            validationMode: 'live',
+            onSubmit,
+            ...(autoSave && { autoSave: { delay: saveDelay } }),
+          }),
+        { initialProps: { autoSave: true } },
+      );
+      // The click fails on the name, so the attempt is unanswered
+      await submit(result);
+      expect(result.current.submitCount).toBe(1);
+      await quietSave(result, onSubmit);
+
+      rerender({ autoSave: false });
+      await addRow(result);
+
+      expect(result.current.errors['rows.0.label']).toBeDefined();
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
     });
 
     test('a quiet save that fails marks the field its error is on, and that error stays shown once auto-save is off', async () => {

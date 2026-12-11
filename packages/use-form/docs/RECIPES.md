@@ -22,7 +22,7 @@ Patterns and techniques. Each recipe is self-contained.
 14. [Programmatic Field Updates](#programmatic-field-updates)
 15. [Syncing Values to External State](#syncing-values-to-external-state)
 16. [Reacting to Individual Field Changes](#reacting-to-individual-field-changes)
-17. [submitCount Patterns](#submitcount-patterns)
+17. [Disabling Save While Errors Show](#disabling-save-while-errors-show)
 18. [Understanding Error Priority](#understanding-error-priority)
 19. [Standard Schema: Bring Your Own Validator](#standard-schema-bring-your-own-validator)
 20. [Per-Field Async Validation (fieldValidators)](#per-field-async-validation-fieldvalidators)
@@ -495,6 +495,8 @@ helpers.values.forEach((_, index) => {
   form.setFieldValue(`todos.${index}.done`, true);
 });
 ```
+
+**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. After a Save that passed, a new row's errors wait until the user touches its fields or saves again, as before the first Save. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
 
 ---
 
@@ -1121,22 +1123,22 @@ change — use `onValuesChange` for those.
 
 ---
 
-## submitCount Patterns
+## Disabling Save While Errors Show
 
-**Problem:** In `submit` validation mode, the submit button starts disabled even though the user hasn't tried submitting yet.
+**Problem:** A Save button disabled while `!form.isValid` stays disabled with nothing on screen to say why, whenever an error waits for a touch: in `live` mode as soon as a check finds one on a field the user hasn't reached, or on a row added after a Save that passed.
 
-**Solution:** Use `submitCount` to distinguish "hasn't submitted yet" from "submitted with errors." Before the first submit, keep the button enabled; after a failed submit, disable until errors are fixed.
+**Solution:** disable it only while every error shows. [`hiddenErrors`](./API.md#hiddenerrors) holds the errors that wait for a touch, so a click can still reveal them, and once it has, the button stays disabled until they are fixed.
 
 ```tsx
 const form = useForm(schema, {
   initialValues: {/* ... */},
-  validationMode: 'submit',
+  validationMode: 'live',
 });
 
-// Before first submit: button is enabled (haven't validated yet)
-// After failed submit: button is disabled until errors are fixed
-<button type="submit" disabled={form.submitCount > 0 && !form.isValid}>
-  Submit
+// Enabled while an error is hidden: a click shows it
+// Disabled once every error shows, until they are fixed
+<button type="submit" disabled={!form.isValid && Object.keys(form.hiddenErrors).length === 0}>
+  Save
 </button>;
 ```
 

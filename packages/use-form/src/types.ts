@@ -87,8 +87,9 @@ export interface FormState<TValues extends Record<string, unknown>> {
    * values hold then and the paths of the schema and server errors the form already has,
    * and `mount` mode marks the fields the values hold. An auto-save's save marks no field,
    * apart from the paths where field errors `onSubmit` returns land, which every save marks, as
-   * `setServerErrors` does. It isn't what decides whether an error shows once a submit was
-   * attempted, in `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
+   * `setServerErrors` does. It isn't what decides whether an error shows after a submit attempt
+   * until a save passes, in `mount` mode, or while `autoSave` is on: `getFieldError` then shows every
+   * error.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -138,10 +139,17 @@ export interface FormState<TValues extends Record<string, unknown>> {
    * The number of submit attempts: submissions the app asked for with `handleSubmit`, whatever their
    * outcome, each counted as it starts. Calls that share a submission count once. An auto-save's save
    * doesn't count, unless a `handleSubmit` call shares it while it runs: it then counts at that call.
-   * Back to 0 on `resetForm()` or a `resetKey` change. Once it is above 0, `getFieldError` shows every error.
-   * Useful in submit mode for patterns like `submitCount === 0 || form.isValid`.
+   * Back to 0 on `resetForm()` or a `resetKey` change.
    */
   submitCount: number;
+
+  /**
+   * Whether a submit attempt is unanswered: the app asked for a submission, and no save has passed since. While it is,
+   * `getFieldError` shows every error. A submission that passes every check answers it once its save succeeds, or
+   * with no `onSubmit` at once, whether a Save click or auto-save made it. Back to false on `resetForm()` or a
+   * `resetKey` change.
+   */
+  unansweredAttempt: boolean;
 
   /** The last `initialValues` synced, compared by content. */
   lastVersion: TValues;
@@ -497,7 +505,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *
    * - **"submit"**: Validate when a submit is attempted; besides, auto-save checks before it saves, and a record that
    *   arrives is checked as `initialValues` describes. A submit marks touched the fields the values hold and the
-   *   paths of the schema and server errors the form already has. From then on every error shows.
+   *   paths of the schema and server errors the form already has. From then on every error shows, until a save
+   *   passes.
    *   Best for simple forms where you want minimal interruption during data entry.
    *
    * @default "live"
@@ -1294,9 +1303,10 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
 
   /**
    * Returns the validation error for a field within an array item, shown by the
-   * same rules as `form.getFieldError`: every error once a submit was attempted,
-   * in `mount` mode or with `autoSave` on, and otherwise once the field, a field
-   * inside it, or for a field-validator error a field its check read, is touched.
+   * same rules as `form.getFieldError`: every error after a submit attempt until
+   * a save passes, in `mount` mode or with `autoSave` on, and otherwise once the
+   * field, a field inside it, or for a field-validator error a field its check
+   * read, is touched.
    *
    * @param index - The zero-based index of the array item
    * @param subField - Field path within the array item (type-safe)
@@ -1514,8 +1524,12 @@ export type FormAction<TValues extends Record<string, unknown>> =
       isSubmitting: boolean;
     }
   | {
-      /** Increments the submit attempt counter without changing isSubmitting */
+      /** Counts a submit attempt, which stays unanswered until a submission passes. Leaves isSubmitting as it is. */
       type: 'INCREMENT_SUBMIT_COUNT';
+    }
+  | {
+      /** A submission passed every check, and its save, if it had one, succeeded: it answers any submit attempt. */
+      type: 'SUBMISSION_PASSED';
     }
   | {
       /** Sets whether a submission's validation is in progress */
@@ -1560,13 +1574,22 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * Record of which fields have been interacted with by the user. A submit marks the fields the values hold then and
    * the paths of the schema and server errors the form already has, and `mount` mode marks the fields the values hold.
    * An auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns land, which every
-   * save marks, as `setServerErrors` does. It isn't what decides whether an error shows once a submit was attempted, in
-   * `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
+   * save marks, as `setServerErrors` does. It isn't what decides whether an error shows after a submit attempt until a
+   * save passes, in `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
    */
   touched: Readonly<Record<FieldPath, boolean>>;
 
   /** Merged validation errors (server errors take precedence over field errors, which take precedence over client errors). */
   errors: Readonly<Record<FieldPath, string>>;
+
+  /**
+   * The entries of `errors` that `getFieldError` doesn't show, under the same keys: the errors waiting for a touch.
+   * Empty after a submit attempt until a save passes, in `mount` mode, and while `autoSave` is on, since every error
+   * shows then. The same empty object while there are none. Show them in one place, such as a line that says why the
+   * form can't be saved yet, and let a Save click reveal them: disable Save only while
+   * `!form.isValid && Object.keys(form.hiddenErrors).length === 0`.
+   */
+  hiddenErrors: Readonly<Record<FieldPath, string>>;
 
   /** Validation errors from client-side (schema) validation only. */
   clientErrors: Readonly<Record<FieldPath, string>>;
@@ -1631,7 +1654,7 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * The number of submit attempts: submissions the app asked for with `handleSubmit`, whatever their outcome. Calls
    * that share a submission count once, and an auto-save's save doesn't count unless a `handleSubmit` call shares it.
-   * Once it is above 0, `getFieldError` shows every error.
+   * After an attempt, until a save passes, `getFieldError` shows every error.
    */
   submitCount: number;
 
@@ -1750,11 +1773,12 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Returns the error message for a field while it shows, otherwise `undefined`.
    *
-   * Once a submit was attempted (`submitCount > 0`), every error shows as soon as it exists, until `resetForm()` or a
-   * `resetKey` change: also one on a field the values didn't hold when the submit ran, or on a row added since. A
-   * submit attempt is a submission the app asked for with `handleSubmit`; an auto-save's save is not one. Every error
-   * also shows from the start in `mount` mode, which shows a record's errors upfront, and while `autoSave` is on, since
-   * an auto-save form has no Save press to reveal one.
+   * After a submit attempt, until a save passes, every error shows as soon as it exists: also one on a field the values
+   * didn't hold when the submit ran, or on a row added since. A submit attempt is a submission the app asked for with
+   * `handleSubmit`; an auto-save's save is not one. A save that passes answers it, a Save click's or an auto-save's, and
+   * so do `resetForm()` and a `resetKey` change. A failed check, an `err` from `onSubmit`, a throw, or a save a newer
+   * version overtook leave it unanswered. Every error also shows from the start in `mount` mode, which shows a
+   * record's errors upfront, and while `autoSave` is on, since an auto-save form has no Save press to reveal one.
    *
    * Otherwise an error shows once the field or a field inside it is touched. A field validator's error also shows
    * once any field its check read is touched, its own or one it lists with `withDeps`. A schema or server error at the

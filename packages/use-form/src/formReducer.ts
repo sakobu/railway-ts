@@ -37,6 +37,7 @@ export const createInitialFormState = <TValues extends Record<string, unknown>>(
   isSubmitting: false,
   isSubmitValidating: false,
   submitCount: 0,
+  unansweredAttempt: false,
   lastVersion: initialValues,
   cleanValues: initialValues,
   baseVersion: initialValues,
@@ -262,7 +263,10 @@ const reduce = <TValues extends Record<string, unknown>>(
       };
 
     case 'INCREMENT_SUBMIT_COUNT':
-      return { ...state, submitCount: state.submitCount + 1 };
+      return { ...state, submitCount: state.submitCount + 1, unansweredAttempt: true };
+
+    case 'SUBMISSION_PASSED':
+      return state.unansweredAttempt ? { ...state, unansweredAttempt: false } : state;
 
     case 'SET_SUBMIT_VALIDATING':
       return { ...state, isSubmitValidating: action.isSubmitValidating };

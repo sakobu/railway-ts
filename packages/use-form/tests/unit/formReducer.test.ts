@@ -459,6 +459,35 @@ describe('formReducer', () => {
 
       expect(result.isSubmitting).toBe(false);
     });
+
+    test('leaves the attempt unanswered', () => {
+      expect(initialState.unansweredAttempt).toBe(false);
+
+      const result = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      expect(result.unansweredAttempt).toBe(true);
+    });
+  });
+
+  describe('SUBMISSION_PASSED', () => {
+    test('answers the attempt, and keeps the count', () => {
+      const attempted = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      const result = formReducer(attempted, { type: 'SUBMISSION_PASSED' }, initialValues);
+
+      expect(result.unansweredAttempt).toBe(false);
+      expect(result.submitCount).toBe(1);
+    });
+
+    test('returns the same state when no attempt is unanswered', () => {
+      expect(formReducer(initialState, { type: 'SUBMISSION_PASSED' }, initialValues)).toBe(initialState);
+    });
+
+    test('a reset answers it too', () => {
+      const attempted = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      expect(formReducer(attempted, { type: 'RESET_FORM' }, initialValues).unansweredAttempt).toBe(false);
+    });
   });
 
   describe('RESET_FORM', () => {
@@ -1358,6 +1387,7 @@ describe('checks', () => {
       CLEAR_SERVER_ERRORS: [{ type: 'CLEAR_SERVER_ERRORS' }],
       SET_SUBMITTING: [{ type: 'SET_SUBMITTING', isSubmitting: true }],
       INCREMENT_SUBMIT_COUNT: [{ type: 'INCREMENT_SUBMIT_COUNT' }],
+      SUBMISSION_PASSED: [{ type: 'SUBMISSION_PASSED' }],
       SET_SUBMIT_VALIDATING: [{ type: 'SET_SUBMIT_VALIDATING', isSubmitValidating: true }],
       RESET_FORM: [{ type: 'RESET_FORM' }],
       MARK_ALL_TOUCHED: [{ type: 'MARK_ALL_TOUCHED', fields: ['name'] }],
