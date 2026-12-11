@@ -673,14 +673,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     onFieldChangeRef.current = onFieldChange;
   });
 
-  // Whether auto-save is on, as the latest commit says, for the form to check a record it follows while it is on. Set
-  // in an insertion effect before the syncs (Following initialValues, below), so every follow reads one answer: the
-  // sync's in the commit that switches it, one a layout effect of that commit makes, and a save's answer that settles
-  // while the form is hidden in an `<Activity>`, where auto-save's own effect (effect A) isn't running.
+  // Whether auto-save is on, as the latest commit says, for the form to check a record it follows while it is on. The
+  // syncs' insertion effect (Following initialValues, below) sets it before it syncs, so every follow reads one answer:
+  // the sync's in the commit that switches it, one a layout effect of that commit makes, and a save's answer that
+  // settles while the form is hidden in an `<Activity>`, where auto-save's own effect (effect A) isn't running.
   const autoSaveOnRef = useRef(autoSaveOn);
-  useInsertionEffect(() => {
-    autoSaveOnRef.current = autoSaveOn;
-  });
 
   // Auto-save's view of the submissions (Auto-save, below), set up before the first submit scheduler. Every
   // scheduler, the one a resetKey reset makes included, reports each settle here, so auto-save decides again once no
@@ -1190,10 +1187,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
 
   // The store catches up with the synced state this render showed before any layout effect of the commit runs, a
   // child's included, so a child's write or submit acts on that state. Only the parts that run no app code are
-  // here: the syncs, in the render's order, field validators first, and on a resetKey reset, the switch to a fresh
-  // submit scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the
+  // here: auto-save's switch, which every follow reads (autoSaveOnRef), then the syncs, in the render's order, field
+  // validators first, and on a resetKey reset, the switch to a fresh submit scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the
   // store (State Store, above) notifies.
   useInsertionEffect(() => {
+    autoSaveOnRef.current = autoSaveOn;
     fieldValidatorsRef.current = byPath;
     store.dispatchQuietly({ type: 'SYNC_FIELD_VALIDATORS', fields: onFields });
     const prev = store.getState();
