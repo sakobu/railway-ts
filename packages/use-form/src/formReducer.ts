@@ -15,7 +15,16 @@ import {
   startSchemaCheck,
   syncValidators,
 } from './formChecks';
-import { deepEqual, deepMerge, getValueByPath, normalizePath, outdatedBy, setValueByPath, withoutPaths } from './utils';
+import {
+  deepEqual,
+  deepMerge,
+  getValueByPath,
+  normalizePath,
+  outdatedBy,
+  own,
+  setValueByPath,
+  withoutPaths,
+} from './utils';
 
 import type { ChecksState, FieldPath, FormAction, FormState, ResetKey, RowMove } from './types';
 
@@ -307,14 +316,13 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'SET_VALUES':
       return withEdit(state, deepMerge(state.values, action.values));
 
-    case 'SET_FIELD_TOUCHED':
-      return {
-        ...state,
-        touched: {
-          ...state.touched,
-          [normalizePath(action.field)]: action.isTouched,
-        },
-      };
+    case 'SET_FIELD_TOUCHED': {
+      const key = normalizePath(action.field);
+      // A touch that changes nothing, as a blur of a field already touched is, keeps the state, so nothing derived
+      // from touched is computed again
+      if (own(state.touched, key) === action.isTouched) return state;
+      return { ...state, touched: { ...state.touched, [key]: action.isTouched } };
+    }
 
     case 'SET_SERVER_ERRORS': {
       const { submitError: _submitError, ...rest } = state;

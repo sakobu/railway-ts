@@ -242,6 +242,22 @@ describe('formReducer', () => {
   });
 
   describe('SET_FIELD_TOUCHED', () => {
+    test('a touch that changes nothing returns the same state, and an untouch of a field never touched is kept', () => {
+      const touched = formReducer(
+        initialState,
+        { type: 'SET_FIELD_TOUCHED', field: 'name', isTouched: true },
+        initialValues,
+      );
+
+      expect(formReducer(touched, { type: 'SET_FIELD_TOUCHED', field: 'name', isTouched: true }, initialValues)).toBe(
+        touched,
+      );
+      expect(
+        formReducer(initialState, { type: 'SET_FIELD_TOUCHED', field: 'email', isTouched: false }, initialValues)
+          .touched,
+      ).toEqual({ email: false });
+    });
+
     test('marks field as touched', () => {
       const result = formReducer(
         initialState,
