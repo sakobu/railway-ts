@@ -2056,7 +2056,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const shownError = useCallback(
     (key: FieldPath): string | undefined => {
       const error = own(errors, key);
-      if (!error) return undefined;
+      if (error === undefined) return undefined;
       if (showsEveryError) return error;
       const described =
         own(formState.serverErrors, key) === undefined ? [key, ...(own(fieldErrorReads, key) ?? [])] : [key];
@@ -2069,9 +2069,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * Returns the error message for a field path, while it shows.
    *
    * After a submit attempt, until a save passes, every error shows as soon as it exists: also one on a field the values
-   * didn't hold when the submit ran, or on a row added since. `resetForm()` and a `resetKey` change end it too. In
-   * `mount` mode every error shows from the start. Otherwise, with `autoSave` on too, an error is gated on user
-   * interaction:
+   * didn't hold when the submit ran, or on a row added since. `resetForm()` and a `resetKey` change end it too. An
+   * error that showed while the save ran keeps showing once it passes: the save marks the paths of the errors the form
+   * has then touched. In `mount` mode every error shows from the start. Otherwise, with `autoSave` on too, an error is
+   * gated on user interaction:
    *
    * - Leaf paths: returns the error once the field itself has been touched.
    * - Group / parent paths: returns the error iff *any* descendant field has

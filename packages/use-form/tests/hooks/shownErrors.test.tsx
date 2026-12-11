@@ -338,6 +338,27 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       expect(result.current.getFieldError('rows.1.label' as never)).toBeUndefined();
     });
 
+    test('a root error set while a Save runs keeps showing once that save passes', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<Values>();
+      const { result } = renderHook(() => useForm(schema, { initialValues: valid, validationMode: 'live', onSubmit }));
+      let saving!: ReturnType<typeof result.current.handleSubmit>;
+      act(() => {
+        saving = result.current.handleSubmit();
+      });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      act(() => result.current.setServerErrors([{ path: [], message: 'Quota low' }]));
+      expect(result.current.getFieldError('_root' as never)).toBe('Quota low');
+
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await saving;
+      });
+
+      expect(result.current.errors._root).toBe('Quota low');
+      expect(result.current.getFieldError('_root' as never)).toBe('Quota low');
+      expect(result.current.hiddenErrors).toEqual({});
+    });
+
     test('after a resetKey switch, a save of the previous record that passes answers nothing of the new record', async () => {
       const { saves, onSubmit } = createGatedOnSubmit<Values>();
       const { result, rerender } = renderHook(
@@ -383,6 +404,25 @@ describe('a save that passes answers the attempt: an error then waits for a touc
 });
 
 describe('hiddenErrors', () => {
+  test('an error whose message is empty follows the rule too: hidden before a submit, shown after a Save that failed', async () => {
+    // A validator of your own whose error has no words
+    const emptyMessage = (input: unknown): Result<Values, S.ValidationError[]> =>
+      (input as Values).name === '' ? err([{ path: ['name'], message: '' }]) : ok(input as Values);
+    const { result } = renderHook(() =>
+      useForm(emptyMessage, { initialValues: { ...valid, name: '' }, validationMode: 'live', onSubmit: () => {} }),
+    );
+    await act(async () => {
+      await result.current.validateForm(result.current.values);
+    });
+    expect(result.current.errors).toEqual({ name: '' });
+    expect(result.current.hiddenErrors).toEqual({ name: '' });
+
+    await submit(result);
+
+    expect(result.current.getFieldError('name')).toBe('');
+    expect(result.current.hiddenErrors).toEqual({});
+  });
+
   describe.each(schemas)('with %s', (_name, schema) => {
     test('holds the errors getFieldError doesn’t show, under their keys in errors', async () => {
       const { result } = render(schema, 'live');

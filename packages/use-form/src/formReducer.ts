@@ -1,3 +1,5 @@
+import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
+
 import {
   NO_CHECKS,
   endFieldCheck,
@@ -269,11 +271,13 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'SUBMISSION_PASSED': {
       if (!state.unansweredAttempt) return state;
       // Every error showed while the attempt was unanswered, such as one on a row added while the save ran: marked, as
-      // a submit attempt marks the errors already there, they stay shown once it is answered
+      // a submit attempt marks the errors already there, they stay shown once it is answered. The submit error is kept
+      // apart from the server errors, at the root key `errors` shows it under.
       const shown = [
         ...Object.keys(state.clientErrors),
         ...Object.keys(fieldErrorsOf(state.checks.fields)),
         ...Object.keys(state.serverErrors),
+        ...(state.submitError === undefined ? [] : [ROOT_ERROR_KEY]),
       ];
       return {
         ...state,

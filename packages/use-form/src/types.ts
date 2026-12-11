@@ -271,8 +271,8 @@ export type ChecksState = {
  */
 export type FollowChecks = {
   /**
-   * Whether it asks for a check: as the mode calls for, once a field was touched in `blur` mode, after a submit
-   * attempt, which an auto-save's save is not, or while the form has errors or a check runs
+   * Whether it asks for a check: as the mode calls for, while auto-save is on, once a field was touched in `blur` mode,
+   * after a submit attempt, which an auto-save's save is not, or while the form has errors or a check runs
    */
   readonly check: boolean;
   /**
@@ -1302,7 +1302,7 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
    * same rules as `form.getFieldError`: every error after a submit attempt until
    * a save passes or in `mount` mode, and otherwise once the field, a field
    * inside it, or for a field-validator error a field its check read, is
-   * touched.
+   * touched. A save that passes marks the paths of the errors it showed.
    *
    * @param index - The zero-based index of the array item
    * @param subField - Field path within the array item (type-safe)
@@ -1776,8 +1776,9 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * didn't hold when the submit ran, or on a row added since. A submit attempt is a submission the app asked for with
    * `handleSubmit`; an auto-save's save is not one. A save that passes answers it, a Save click's or an auto-save's,
    * and so do `resetForm()` and a `resetKey` change. A failed check, an `err` from `onSubmit`, a throw, or a save a
-   * newer version overtook leave it unanswered. Every error also shows from the start in `mount` mode, which shows a
-   * record's errors upfront.
+   * newer version overtook leave it unanswered. An error that showed while the save ran keeps showing once it passes:
+   * the save marks the paths of the errors the form has then touched. Every error also shows from the start in `mount`
+   * mode, which shows a record's errors upfront.
    *
    * Otherwise, with `autoSave` on too, an error shows once the field or a field inside it is touched. A field
    * validator's error also shows once any field its check read is touched, its own or one it lists with `withDeps`. A
