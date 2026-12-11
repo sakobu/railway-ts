@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { isErr, isOk, ok, err } from '@/result';
+import { object, required } from '@/schema/core';
 import {
   parseNumber,
   parseBigInt,
@@ -12,6 +13,7 @@ import {
   parseISODate,
   parseURL,
 } from '@/schema/parsers';
+import { validate } from '@/schema/utils';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
@@ -376,6 +378,73 @@ describe('parsers', () => {
         const parser = parseEnum(NumericEnum);
         expect(isErr(parser(3))).toBe(true);
         expect(isErr(parser(-1))).toBe(true);
+      });
+
+      test("a member's value counts only as the text String() writes, so an empty or blank string fails", () => {
+        enum Level {
+          Low = 0,
+          High = 1,
+          Half = 0.5,
+          Below = -1,
+        }
+        const parser = parseEnum(Level);
+
+        expect([parser('0'), parser('1'), parser('0.5'), parser('-1')]).toEqual([
+          ok(Level.Low),
+          ok(Level.High),
+          ok(Level.Half),
+          ok(Level.Below),
+        ]);
+        for (const text of [
+          '',
+          ' ',
+          '\t\n',
+          '0x1',
+          '0b1',
+          '0o1',
+          '1e0',
+          '1.0',
+          ' 1 ',
+          '+1',
+          '01',
+          '.5',
+          '-0',
+          '5e-1',
+        ]) {
+          expect([text, parser(text)]).toEqual([text, err([{ path: [], message: 'Must be a valid enum value' }])]);
+        }
+      });
+
+      test('a select left on its empty option fails, under required() too, where it gave the member whose value is 0', () => {
+        const schema = object({ level: required(parseEnum(NumericEnum)) });
+
+        expect(validate({ level: '' }, schema)).toEqual(
+          err([{ path: ['level'], message: 'Must be a valid enum value' }]),
+        );
+        expect(validate({ level: '0' }, schema)).toEqual(ok({ level: NumericEnum.Low }));
+      });
+
+      test("gives the member's own value: -0 gives the member 0, and NaN a member whose value is NaN", () => {
+        enum Odd {
+          Zero = 0,
+          Unknown = Number.NaN,
+        }
+        const zero = parseEnum(NumericEnum)(-0);
+
+        expect(isOk(zero) && Object.is(zero.value, NumericEnum.Low)).toBe(true);
+        expect(parseEnum(Odd)(Number.NaN)).toEqual(ok(Odd.Unknown));
+        expect(parseEnum(Odd)('NaN')).toEqual(ok(Odd.Unknown));
+        expect(parseEnum(NumericEnum)(Number.NaN)).toEqual(err([{ path: [], message: 'Must be a valid enum value' }]));
+      });
+
+      test('a key the enum only inherits is no member, by its name or its value', () => {
+        const inherited: Record<string, number> = Object.assign(Object.create({ Ghost: 9 }), { Real: 1 });
+
+        expect([parseEnum(inherited)('Ghost'), parseEnum(inherited)(9)]).toEqual([
+          err([{ path: [], message: 'Must be a valid enum value' }]),
+          err([{ path: [], message: 'Must be a valid enum value' }]),
+        ]);
+        expect(parseEnum(inherited)('real')).toEqual(ok(1));
       });
     });
 

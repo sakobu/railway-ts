@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { enumValues } from './enum-members';
+import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -9,8 +9,9 @@ import type { Validator } from './core';
  * Create a validator for TypeScript enum values.
  * Works with both string and numeric enums. Of a numeric enum it takes the values only: a name, such as `'Low'` of
  * `enum Level { Low }`, fails, as `parseEnum` reads the enum. Every member counts, whatever its name, such as `'01'`
- * or `200`. The default message lists the values that pass, each once: an excluded value is left out. With every value
- * excluded, it is `No value is allowed`.
+ * or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. The default message lists
+ * the values that pass, each once: an excluded value is left out. With every value excluded, it is
+ * `No value is allowed`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
@@ -34,21 +35,22 @@ export function enumValue<T extends Record<string, string | number>>(
   excludedValues?: T[keyof T][],
 ): Validator<unknown, T[keyof T]> {
   return markValue((value, path = []) => {
-    const values = enumValues(enumObject);
+    const members = enumMembers(enumObject);
+    const member = memberOfValue(members, value);
 
-    if (!values.includes(value as T[keyof T])) {
+    if (member === undefined) {
       // The values that pass, each once: two members can share a value, and an excluded value fails
       const excluded: readonly (string | number)[] = excludedValues ?? [];
-      const passing = [...new Set(values)].filter((member) => !excluded.includes(member));
+      const passing = [...new Set(members.map(([, held]) => held))].filter((held) => !excluded.includes(held));
       const defaultMessage = passing.length > 0 ? `Value must be one of: ${passing.join(', ')}` : 'No value is allowed';
       return err([{ path, message: message || defaultMessage }]);
     }
 
-    if (excludedValues && excludedValues.includes(value as T[keyof T])) {
+    if (excludedValues && excludedValues.includes(member[1])) {
       const defaultMessage = `Selected value is excluded from valid enum values`;
       return err([{ path, message: `${message || defaultMessage}` }]);
     }
 
-    return ok(value as T[keyof T]);
+    return ok(member[1]);
   });
 }

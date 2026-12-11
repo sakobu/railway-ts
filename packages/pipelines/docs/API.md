@@ -1007,7 +1007,7 @@ function parseEnum<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. Supports case-insensitive key matching. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name as a string such as `'200'`, and the name of a numeric member such as `Half = 0.5` gives `0.5`.
+Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. A string is a member's name, then a member's value as `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its case. So of a numeric enum an empty or blank string fails, as a select left on an empty option gives one, and so does any other way to write a member's number, such as `' 1 '`, `'1.0'`, `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name as a string such as `'200'`, and the name of a numeric member such as `Half = 0.5` gives `0.5`. It gives the member's own value: `-0` gives the member `0`.
 
 ```typescript
 enum Status {
@@ -1320,7 +1320,7 @@ function enumValue<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. Supports excluding specific values. The default message lists the values that pass, each once: an excluded value is left out, and so is a second member with the same value. With every value excluded, it is `No value is allowed`.
+Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. Supports excluding specific values. The default message lists the values that pass, each once: an excluded value is left out, and so is a second member with the same value. With every value excluded, it is `No value is allowed`.
 
 #### `oneOf`
 

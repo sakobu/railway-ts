@@ -1,10 +1,11 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
 import { isDate, makeDate, timeOf } from './dates';
-import { enumMembers } from './enum-members';
+import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
+import type { EnumMember } from './enum-members';
 
 /**
  * Create a validator that parses input into a number.
@@ -86,16 +87,45 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
 }
 
 /**
+ * The member a text names: a member's name, then a member's value as `String()` writes it, then a member's name
+ * whatever its case. So a member named `'01'` is found by its name though another member's value is 1, and of a
+ * numeric enum `'1'` gives the member 1 where `''`, `' 1 '`, `'1.0'` or `'0x1'` gives none.
+ *
+ * @param members - The enum's members
+ * @param text - The text
+ * @returns The member, or `undefined`
+ */
+const memberOfText = <V extends string | number>(
+  members: readonly EnumMember<V>[],
+  text: string,
+): EnumMember<V> | undefined => {
+  const lowerText = text.toLowerCase();
+  return (
+    members.find(([key]) => key === text) ??
+    members.find(([, member]) => String(member) === text) ??
+    members.find(([key]) => key.toLowerCase() === lowerText)
+  );
+};
+
+/**
  * Create a validator that parses input into enum values.
- * Handles string/number to enum conversions with flexible matching: a member's value, or its name, gives the member's
- * value. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name
- * as a string such as `'200'`.
+ * A member's value, or its name, gives the member's value: a string is a member's name, then a member's value as
+ * `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its case. So of a numeric
+ * enum an empty or blank string fails, and so does any other way to write a member's number, such as `' 1 '`, `'1.0'`,
+ * `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or
+ * by its name as a string such as `'200'`. It gives the member's own value: `-0` gives the member `0`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
  * const validate = parseEnum(Status);
  * validate("PENDING");  // ok("PENDING")
  * validate("pending");  // ok("PENDING") — case-insensitive key match
+ *
+ * @example
+ * enum Level { Low, High }
+ * const validate = parseEnum(Level);
+ * validate("1"); // ok(1)
+ * validate("");  // err([{ path: [], message: 'Must be a valid enum value' }]) — an empty select
  *
  * @param enumObject - The enum object to parse values into
  * @param message - Custom error message
@@ -107,44 +137,10 @@ export function parseEnum<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]> {
   return markValue((value, path = []) => {
     // The enum's members, without the reverse entries of a numeric enum
-    const enumEntries = enumMembers(enumObject);
-    // eslint-disable-next-line unicorn/prefer-set-has
-    const enumValues = enumEntries.map(([, val]) => val);
-
-    // Already a valid enum value
-    if (enumValues.includes(value as T[keyof T])) {
-      return ok(value as T[keyof T]);
-    }
-
-    // For strings
-    if (typeof value === 'string') {
-      // Try exact key match, before the number the string reads as: a member named '01' is found by its name, though
-      // another member's value is 1
-      const exactEntry = enumEntries.find(([key]) => key === value);
-      if (exactEntry) {
-        return ok(exactEntry[1] as T[keyof T]);
-      }
-
-      // Try parsing as a number for numeric enums
-      const parsed = Number(value);
-      if (!Number.isNaN(parsed) && enumValues.includes(parsed as T[keyof T])) {
-        return ok(parsed as T[keyof T]);
-      }
-
-      // Try case-insensitive key match
-      const lowerValue = value.toLowerCase();
-      const caseInsensitiveEntry = enumEntries.find(([key]) => key.toLowerCase() === lowerValue);
-      if (caseInsensitiveEntry) {
-        return ok(caseInsensitiveEntry[1] as T[keyof T]);
-      }
-    }
-
-    return err([
-      {
-        path,
-        message,
-      },
-    ]);
+    const members = enumMembers(enumObject);
+    const member =
+      memberOfValue(members, value) ?? (typeof value === 'string' ? memberOfText(members, value) : undefined);
+    return member === undefined ? err([{ path, message }]) : ok(member[1]);
   });
 }
 
