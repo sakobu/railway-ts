@@ -294,6 +294,28 @@ const daysFromCivil = (year: number, month: number, day: number): number => {
   return era * 146_097 + dayOfEra - 719_468;
 };
 
+/** A day as `YYYY-MM-DD`, nothing before or after it. */
+const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * The time of midnight UTC on the day a `YYYY-MM-DD` text names, or `undefined` when the text is in no such form, has
+ * something before or after the day, or names a day the calendar doesn't have, such as `2021-02-30`. Worked out with
+ * calendar arithmetic, as {@link dayText} is: no `Date` is made or read, so nothing a test replaces changes it, and
+ * the answer is the same in every time zone.
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text, such as `'2024-03-15'`
+ * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
+ */
+export const timeOfDayText = (text: string): number | undefined => {
+  const parts = DAY_TEXT.exec(text);
+  if (parts === null) return undefined;
+  const days = daysFromCivil(Number(parts[1]), Number(parts[2]), Number(parts[3]));
+  // A day the calendar doesn't have, such as 2021-02-30, is another day's text when worked back
+  return dayText(days) === text ? days * MS_PER_DAY : undefined;
+};
+
 /** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
 type ReadsDay = (time: number) => number;
 

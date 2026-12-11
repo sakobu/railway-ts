@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
-import { err, isOk } from '@/result';
+import { err, isOk, ok } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
 import {
   dateConstructorOf,
@@ -14,6 +14,7 @@ import {
   makeDate,
   nowTime,
   timeOf,
+  timeOfDayText,
   timeReadWith,
   valueOfDates,
 } from '@/schema/dates';
@@ -220,7 +221,8 @@ describe('the constructor of the dates a Date makes', () => {
       // Were now read through the mock, it would be 2100, and a year ahead would be past
       expect(isOk(futureDate()(aYearAhead))).toBe(true);
       expect(isOk(pastDate()(aYearAhead))).toBe(false);
-      // The dates the parsers and the ISO checks make are read with it too: through the mock, an invalid one reads valid
+      // The dates the parsers make are read with it too, and the ISO checks make none: through the mock, an invalid one
+      // would read valid
       expect(parseDate()('nope')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
       expect(parseISODate()('2021-13-45')).toEqual(err([{ path: [], message: 'Must be a valid ISO date string' }]));
       expect(isoDate()('2021-13-45')).toEqual(err([{ path: [], message: 'Invalid ISO date format' }]));
@@ -606,6 +608,67 @@ describe('the day of a Date', () => {
     while (time < 8.64e15) {
       expect([time, dayText(Math.floor(time / MS_PER_DAY))]).toEqual([time, isoDay(time)]);
       time += 1_234_567_890_123;
+    }
+  });
+
+  test('timeOfDayText() is midnight UTC of the day a YYYY-MM-DD text names, as Date.parse reads it, from year 0 to 9999 and around leap days', () => {
+    const texts = [
+      '0000-01-01',
+      '0000-02-29',
+      '1582-10-04',
+      '1582-10-15',
+      '1900-02-28',
+      '1969-12-31',
+      '1970-01-01',
+      '2000-02-29',
+      '2024-02-29',
+      '2100-03-01',
+      '9999-12-31',
+    ];
+    for (const text of texts) {
+      expect([text, timeOfDayText(text)]).toEqual([text, Date.parse(`${text}T00:00:00.000Z`)]);
+    }
+    // A fixed spread over every day from 0000-01-01 to 9999-12-31
+    for (let time = Date.parse('0000-01-01T00:00:00.000Z'); time < 253_402_300_800_000; time += 997 * MS_PER_DAY) {
+      expect([time, timeOfDayText(isoDay(time))]).toEqual([time, time]);
+    }
+  });
+
+  test('timeOfDayText() is undefined for a day the calendar lacks, and for any text that is more or less than the day', () => {
+    const texts = [
+      '',
+      '2021-02-29',
+      '2100-02-29',
+      '2021-00-10',
+      '2021-13-01',
+      '2021-04-31',
+      '2021-04-00',
+      '2021-5-15',
+      '20210515',
+      '+002021-05-15',
+      ' 2021-05-15',
+      '2021-05-15 ',
+      '2021-05-15\n',
+      '2021-05-15 10:00',
+      '2021-05-15T10:00:00',
+      '2021-05-15T01:00:00+05:00',
+    ];
+    for (const text of texts) expect([text, timeOfDayText(text)]).toEqual([text, undefined]);
+  });
+
+  test('isoDate() and isoDateTime() check a day by the calendar, so a mock of toISOString changes nothing', () => {
+    const { toISOString } = Date.prototype;
+    // As jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2030-01-01T00:00:00.000Z') sets it
+    Date.prototype.toISOString = () => '2030-01-01T00:00:00.000Z';
+    try {
+      expect(isoDate()('2024-01-15')).toEqual(ok('2024-01-15'));
+      expect(isoDateTime()('2024-01-15T10:00:00Z')).toEqual(ok('2024-01-15T10:00:00Z'));
+      expect(isoDate()('2030-02-30')).toEqual(err([{ path: [], message: 'Invalid ISO date format' }]));
+      expect(isoDateTime()('2030-02-30T10:00:00Z')).toEqual(
+        err([{ path: [], message: 'Invalid ISO datetime format' }]),
+      );
+    } finally {
+      Date.prototype.toISOString = toISOString;
     }
   });
 

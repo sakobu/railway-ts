@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { makeDate, timeOf } from './dates';
+import { timeOfDayText } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -193,7 +193,8 @@ export function uuid(message: string = 'Invalid UUID format'): Validator<string>
 
 /**
  * Create a validator that ensures a string is a valid ISO 8601 date (YYYY-MM-DD).
- * Validates both format and calendar correctness (e.g., rejects Feb 30).
+ * Validates both format and calendar correctness (e.g., rejects Feb 30), with calendar arithmetic: it makes no `Date`,
+ * so a test double of `Date` or a mock of one of its methods, such as `toISOString`, changes nothing.
  *
  * @example
  * const validate = isoDate();
@@ -204,17 +205,7 @@ export function uuid(message: string = 'Invalid UUID format'): Validator<string>
  * @returns A validator that checks if a string is a valid ISO date
  */
 export function isoDate(message: string = 'Invalid ISO date format'): Validator<string> {
-  const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
-  return (value, path = []) => {
-    if (!isoDateRegex.test(value)) {
-      return err([{ path, message }]);
-    }
-    const date = makeDate(value + 'T00:00:00Z');
-    if (date === undefined || Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== value) {
-      return err([{ path, message }]);
-    }
-    return ok(value);
-  };
+  return (value, path = []) => (timeOfDayText(value) === undefined ? err([{ path, message }]) : ok(value));
 }
 
 /**
@@ -258,7 +249,8 @@ export function isoTime(message: string = 'Invalid ISO time format'): Validator<
 
 /**
  * Create a validator that ensures a string is a valid ISO 8601 / RFC 3339 datetime.
- * Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`.
+ * Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Its day is checked as `isoDate()` checks one, with calendar
+ * arithmetic, so a test double of `Date` or a mock of one of its methods changes nothing.
  *
  * @example
  * const validate = isoDateTime();
@@ -277,10 +269,8 @@ export function isoDateTime(message: string = 'Invalid ISO datetime format'): Va
     if (!match) {
       return err([{ path, message }]);
     }
-    // Validate date via round-trip
-    const datePart = match[1]!;
-    const date = makeDate(datePart + 'T00:00:00Z');
-    if (date === undefined || Number.isNaN(timeOf(date)) || date.toISOString().slice(0, 10) !== datePart) {
+    // A day the calendar has: the text's first ten characters, as the pattern matched them
+    if (timeOfDayText(value.slice(0, 10)) === undefined) {
       return err([{ path, message }]);
     }
     // Validate time bounds
