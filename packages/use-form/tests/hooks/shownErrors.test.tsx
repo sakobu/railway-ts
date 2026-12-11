@@ -636,6 +636,26 @@ describe('before a submit, an error shows on a touched field only, as before', (
       expect(result.current.getFieldError('name')).toBe('Taken in this row');
     });
 
+    test('a server error wins at its field, and waits for a touch of that field, not of one its validator read', async () => {
+      const { result } = renderHook(() =>
+        useForm(schema, {
+          initialValues: { ...valid, rows: [{ label: 'x' }] },
+          validationMode: 'live',
+          fieldValidators: { name: withDeps(['rows.0.label'] as never, () => 'Taken in this row') },
+        }),
+      );
+      act(() => result.current.getFieldProps('rows.0.label' as never).onChange({ target: { value: 'y' } } as never));
+      await settle();
+      expect(result.current.getFieldError('name')).toBe('Taken in this row');
+
+      // Placed and marked as setServerErrors does, then un-touched: the field it read is still touched
+      act(() => result.current.setServerErrors([{ path: ['name'], message: 'Name is reserved' }]));
+      act(() => result.current.setFieldTouched('name', false, false));
+
+      expect(result.current.errors['name']).toBe('Name is reserved');
+      expect(result.current.getFieldError('name')).toBeUndefined();
+    });
+
     test('a row added leaves its label’s error hidden, and validateForm() is no submit', async () => {
       const { result } = render(schema, 'live');
       await addRow(result);
