@@ -657,10 +657,13 @@ function ProductFilters() {
 **Show why a save waits.** A field the person hasn't reached shows no error while they type elsewhere, so a save held back by one would wait with nothing on screen. [`hiddenErrors`](./API.md#hiddenerrors) holds those errors. Name them in one place, beside the form's save status:
 
 ```tsx
-{
-  form.isDirty && Object.keys(form.hiddenErrors).length > 0 && (
-    <p role="status">Not saved: {Object.values(form.hiddenErrors).join(', ')}</p>
-  );
+import type { UseFormReturn } from '@railway-ts/use-form';
+
+// Rendered beside the form: names the errors a save waits on that no field shows yet
+function SaveStatus({ form }: { form: UseFormReturn<Filters> }) {
+  const waitingOn = Object.values(form.hiddenErrors);
+  if (!form.isDirty || waitingOn.length === 0) return null;
+  return <p role="status">Not saved: {waitingOn.join(', ')}</p>;
 }
 ```
 
