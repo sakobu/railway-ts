@@ -79,6 +79,17 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   // of them (itemFieldsOf).
   const itemField = itemFieldsOf(field);
 
+  /**
+   * Writes `list` with `value` inserted at `at`, saying so, so the rows at and after it keep their touches and the new
+   * item starts untouched. `push` inserts at the end, so even touches a list written shorter left past its end move
+   * ahead of the new item.
+   */
+  const insertAt = (list: readonly unknown[], at: number, value: TItem): void => {
+    const newArray = [...list];
+    newArray.splice(at, 0, value);
+    writeList(field, newArray, { kind: 'insert', at });
+  };
+
   /** A list operation's index, judged by `listIndex`, when it is a whole number inside `list`, or else undefined. */
   const indexIn = (list: readonly unknown[], index: number): number | undefined => {
     const at = listIndex(index);
@@ -113,10 +124,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      */
     push: (value: TItem) => {
       const list = listForWrite();
-      if (!list) return;
-      const newArray = [...list, value];
-      // An insert at the end, so the new item starts untouched even where a list written shorter left touches past it
-      writeList(field, newArray, { kind: 'insert', at: list.length });
+      if (list) insertAt(list, list.length, value);
     },
 
     /**
@@ -160,10 +168,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
       if (!list) return;
       const at = listIndex(index);
       if (at === undefined) return;
-      const clamped = Math.max(0, Math.min(at, list.length));
-      const newArray = [...list];
-      newArray.splice(clamped, 0, value);
-      writeList(field, newArray, { kind: 'insert', at: clamped });
+      insertAt(list, Math.max(0, Math.min(at, list.length)), value);
     },
 
     /**

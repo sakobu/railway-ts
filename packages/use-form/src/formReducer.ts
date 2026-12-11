@@ -233,8 +233,11 @@ const withTouched = (
   ...Object.fromEntries(fields.map((path) => [normalizePath(path), true])),
 });
 
-/** A list index as the form keys it: a whole number from 0 up, written without a leading zero. */
-const ROW_INDEX = /^(?:0|[1-9]\d*)$/;
+/**
+ * A touched key's part below a list: a row index as the form keys it, a whole number from 0 up written without a
+ * leading zero, then the rest of the path below that row, if any.
+ */
+const ROW_KEY = /^(0|[1-9]\d*)(\.[\s\S]*)?$/;
 
 /**
  * Where a row's touches go when `move` moves the rows of a list: its new index, or undefined for a removed row.
@@ -272,21 +275,16 @@ const withRowsMoved = (
   const entries: [FieldPath, boolean][] = [];
   let moved = false;
   for (const [key, isTouched] of Object.entries(touched)) {
-    if (!key.startsWith(prefix)) {
+    const row = key.startsWith(prefix) ? ROW_KEY.exec(key.slice(prefix.length)) : null;
+    if (row === null) {
       entries.push([key, isTouched]);
       continue;
     }
-    const rest = key.slice(prefix.length);
-    const dot = rest.indexOf('.');
-    const segment = dot === -1 ? rest : rest.slice(0, dot);
-    if (!ROW_INDEX.test(segment)) {
-      entries.push([key, isTouched]);
-      continue;
-    }
-    const from = Number(segment);
+    const [, index = '', below = ''] = row;
+    const from = Number(index);
     const to = movedRow(from, move);
     if (to !== from) moved = true;
-    if (to !== undefined) entries.push([`${prefix}${to}${rest.slice(segment.length)}`, isTouched]);
+    if (to !== undefined) entries.push([`${prefix}${to}${below}`, isTouched]);
   }
   return moved ? Object.fromEntries(entries) : touched;
 };
