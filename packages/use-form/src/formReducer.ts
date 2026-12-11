@@ -1,8 +1,11 @@
+import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
+
 import {
   NO_CHECKS,
   endFieldCheck,
   endOutdatedChecks,
   endSchemaCheck,
+  fieldErrorsOf,
   hasFieldError,
   hasPendingFieldCheck,
   inputsHeld,
@@ -12,9 +15,18 @@ import {
   startSchemaCheck,
   syncValidators,
 } from './formChecks';
-import { deepEqual, deepMerge, getValueByPath, normalizePath, outdatedBy, setValueByPath, withoutPaths } from './utils';
+import {
+  deepEqual,
+  deepMerge,
+  getValueByPath,
+  normalizePath,
+  outdatedBy,
+  own,
+  setValueByPath,
+  withoutPaths,
+} from './utils';
 
-import type { ChecksState, FieldPath, FormAction, FormState, ResetKey } from './types';
+import type { ChecksState, FieldPath, FormAction, FormState, ResetKey, RowMove } from './types';
 
 /**
  * The one empty map shared by a fresh state's maps, a follow's server errors, cleared server errors and a valid
@@ -37,6 +49,7 @@ export const createInitialFormState = <TValues extends Record<string, unknown>>(
   isSubmitting: false,
   isSubmitValidating: false,
   submitCount: 0,
+  unansweredAttempt: false,
   lastVersion: initialValues,
   cleanValues: initialValues,
   baseVersion: initialValues,
@@ -46,6 +59,31 @@ export const createInitialFormState = <TValues extends Record<string, unknown>>(
   generation: 0,
   baselineEpoch: 0,
 });
+
+/**
+ * The form's errors, merged from their four sources: schema (client) errors, then field validators', then per-path
+ * server errors, then the submit error at the root key. Each later source wins at a key, so a field validator's error
+ * wins unless a server error does. Built from entries, so a path named `__proto__` stays an own key, as `errorsByPath`
+ * keeps it. `errors` is this merge, and a save that answers an attempt marks the paths it holds.
+ *
+ * @param clientErrors - The schema check's errors
+ * @param fieldErrors - The field validators' errors
+ * @param serverErrors - The per-path server errors
+ * @param submitError - The submit error, kept at the root key, or undefined
+ * @returns The merged errors, by path
+ */
+export const mergedErrors = (
+  clientErrors: Readonly<Record<FieldPath, string>>,
+  fieldErrors: Readonly<Record<FieldPath, string>>,
+  serverErrors: Readonly<Record<FieldPath, string>>,
+  submitError: string | undefined,
+): Readonly<Record<FieldPath, string>> =>
+  Object.fromEntries([
+    ...Object.entries(clientErrors),
+    ...Object.entries(fieldErrors),
+    ...Object.entries(serverErrors),
+    ...(submitError === undefined ? [] : [[ROOT_ERROR_KEY, submitError] as const]),
+  ]);
 
 /**
  * Whether the form is valid: no client, field-validator or per-path server errors. The submit error never counts.
@@ -148,7 +186,7 @@ const withEdit = <TValues extends Record<string, unknown>>(
  * The errors, or the shared {@link EMPTY} map when there are none, so values derived from them, like `errors`, keep
  * their identity.
  */
-const sharedWhenEmpty = (errors: Readonly<Record<FieldPath, string>>): Readonly<Record<FieldPath, string>> =>
+export const sharedWhenEmpty = (errors: Readonly<Record<FieldPath, string>>): Readonly<Record<FieldPath, string>> =>
   Object.keys(errors).length === 0 ? EMPTY : errors;
 
 /**
@@ -195,6 +233,62 @@ const withTouched = (
   ...Object.fromEntries(fields.map((path) => [normalizePath(path), true])),
 });
 
+/**
+ * A touched key's part below a list: a row index as the form keys it, a whole number from 0 up written without a
+ * leading zero, then the rest of the path below that row, if any.
+ */
+const ROW_KEY = /^(0|[1-9]\d*)(\.[\s\S]*)?$/;
+
+/**
+ * Where a row's touches go when `move` moves the rows of a list: its new index, or undefined for a removed row.
+ *
+ * @param index - The row's index before the move
+ * @param move - The move
+ */
+const movedRow = (index: number, move: RowMove): number | undefined => {
+  switch (move.kind) {
+    case 'insert':
+      return index >= move.at ? index + 1 : index;
+    case 'remove':
+      return index === move.at ? undefined : index > move.at ? index - 1 : index;
+    case 'swap':
+      return index === move.a ? move.b : index === move.b ? move.a : index;
+  }
+};
+
+/**
+ * The touched map with the touches under each row of `list` moved as `move` moves the rows: `list.3.name` goes where
+ * row 3 goes, and the touches of a removed row go with it. Every other key stays, `list` itself included. Built from
+ * entries, so a path named `__proto__` stays an own key, and the same map when no touch moves, so it keeps its
+ * identity.
+ *
+ * @param touched - The touched map
+ * @param list - The list's normalized path
+ * @param move - How the write moved the rows
+ */
+const withRowsMoved = (
+  touched: Record<FieldPath, boolean>,
+  list: FieldPath,
+  move: RowMove,
+): Record<FieldPath, boolean> => {
+  const prefix = `${list}.`;
+  const entries: [FieldPath, boolean][] = [];
+  let moved = false;
+  for (const [key, isTouched] of Object.entries(touched)) {
+    const row = key.startsWith(prefix) ? ROW_KEY.exec(key.slice(prefix.length)) : null;
+    if (row === null) {
+      entries.push([key, isTouched]);
+      continue;
+    }
+    const [, index = '', below = ''] = row;
+    const from = Number(index);
+    const to = movedRow(from, move);
+    if (to !== from) moved = true;
+    if (to !== undefined) entries.push([`${prefix}${to}${below}`, isTouched]);
+  }
+  return moved ? Object.fromEntries(entries) : touched;
+};
+
 /** Sets the checks. Checks a rule left unchanged keep the state itself, so the store skips notifying. */
 const withChecks = <TValues extends Record<string, unknown>>(
   state: FormState<TValues>,
@@ -211,20 +305,22 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'SET_FIELD_VALUE': {
       if (getValueByPath(state.values, action.field) === action.value) return state;
 
-      return withEdit(state, setValueByPath(state.values, action.field, action.value, action.parents));
+      const edited = withEdit(state, setValueByPath(state.values, action.field, action.value, action.parents));
+      return action.rows === undefined
+        ? edited
+        : { ...edited, touched: withRowsMoved(edited.touched, normalizePath(action.field), action.rows) };
     }
 
     case 'SET_VALUES':
       return withEdit(state, deepMerge(state.values, action.values));
 
-    case 'SET_FIELD_TOUCHED':
-      return {
-        ...state,
-        touched: {
-          ...state.touched,
-          [normalizePath(action.field)]: action.isTouched,
-        },
-      };
+    case 'SET_FIELD_TOUCHED': {
+      const key = normalizePath(action.field);
+      // A touch that changes nothing, as a blur of a field already touched is, keeps the state, so nothing derived
+      // from touched is computed again
+      if (own(state.touched, key) === action.isTouched) return state;
+      return { ...state, touched: { ...state.touched, [key]: action.isTouched } };
+    }
 
     case 'SET_SERVER_ERRORS': {
       const { submitError: _submitError, ...rest } = state;
@@ -262,7 +358,21 @@ const reduce = <TValues extends Record<string, unknown>>(
       };
 
     case 'INCREMENT_SUBMIT_COUNT':
-      return { ...state, submitCount: state.submitCount + 1 };
+      return { ...state, submitCount: state.submitCount + 1, unansweredAttempt: true };
+
+    case 'SUBMISSION_PASSED': {
+      if (!state.unansweredAttempt) return state;
+      // Every error showed while the attempt was unanswered, such as one on a row added while the save ran: marked, as
+      // a submit attempt marks the errors already there, they stay shown once it is answered
+      const shown = Object.keys(
+        mergedErrors(state.clientErrors, fieldErrorsOf(state.checks.fields), state.serverErrors, state.submitError),
+      );
+      return {
+        ...state,
+        unansweredAttempt: false,
+        touched: shown.length === 0 ? state.touched : withTouched(state.touched, shown),
+      };
+    }
 
     case 'SET_SUBMIT_VALIDATING':
       return { ...state, isSubmitValidating: action.isSubmitValidating };

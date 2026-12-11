@@ -22,7 +22,7 @@ Patterns and techniques. Each recipe is self-contained.
 14. [Programmatic Field Updates](#programmatic-field-updates)
 15. [Syncing Values to External State](#syncing-values-to-external-state)
 16. [Reacting to Individual Field Changes](#reacting-to-individual-field-changes)
-17. [submitCount Patterns](#submitcount-patterns)
+17. [Disabling Save While Errors Show](#disabling-save-while-errors-show)
 18. [Understanding Error Priority](#understanding-error-priority)
 19. [Standard Schema: Bring Your Own Validator](#standard-schema-bring-your-own-validator)
 20. [Per-Field Async Validation (fieldValidators)](#per-field-async-validation-fieldvalidators)
@@ -496,6 +496,8 @@ helpers.values.forEach((_, index) => {
 });
 ```
 
+**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. A row added while the Save runs keeps showing the errors it showed by the time that Save passes; one whose check was still running then waits for a touch, as on a row added after. After a Save that passed, a new row's errors wait until the user touches its fields or saves again, wherever it lands: `insert`, `remove` and `swap` move each row's touches with it, and `push` adds an untouched row, so a row added at the top, or after the list was cleared, doesn't take the touches the Save left on the row that was there. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
+
 ---
 
 ## Checkbox and Radio Groups
@@ -602,7 +604,7 @@ Error paths are handled automatically: `object()` constructs the field path (e.g
 
 **Problem:** You want the form to submit automatically when values change -- for search boxes or filter panels.
 
-**Solution:** the `autoSave` option submits the form after a debounce delay, once it's valid. While it is on, `getFieldError` shows every error as soon as it exists, so the person can see why a save is waiting. For manual control, `useDebounce` wraps any callback.
+**Solution:** the `autoSave` option submits the form after a debounce delay, once it's valid. An error on a field the person hasn't touched waits for a touch, as without it, and `hiddenErrors` holds it, so show why a save is waiting in one place (below). For manual control, `useDebounce` wraps any callback.
 
 | Tool                                         | Use case                | How it works                                                                                   |
 | -------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------- |
@@ -649,6 +651,23 @@ function ProductFilters() {
       </select>
     </div>
   );
+}
+```
+
+**Show why a save waits.** A field the person hasn't reached shows no error while they type elsewhere, so a save held back by one would wait with nothing on screen. [`hiddenErrors`](./API.md#hiddenerrors) holds those errors, keyed by the field's path. Name the fields in one place, beside the form's save status:
+
+```tsx
+import type { UseFormReturn } from '@railway-ts/use-form';
+
+// Your names for the fields, by path: the keys of hiddenErrors. A path with none, such as the form's `_root`, shows
+// its message, since a default message such as "Field is required" doesn't say which field.
+const fieldNames: Record<string, string> = { search: 'Search', category: 'Category', minPrice: 'Min price' };
+
+// Rendered beside the form: names the fields a save waits on whose errors no field shows yet
+function SaveStatus({ form }: { form: UseFormReturn<Filters> }) {
+  const waitingOn = Object.entries(form.hiddenErrors).map(([path, message]) => fieldNames[path] ?? message);
+  if (!form.isDirty || waitingOn.length === 0) return null;
+  return <p role="status">Not saved, check: {waitingOn.join(', ')}</p>;
 }
 ```
 
@@ -801,6 +820,11 @@ type RegistrationData = InferSchemaType<typeof registrationSchema>;
 ```
 
 The key insight: `chain` at the **object level** (not the field level) gives `refineAt` access to all fields. The first argument to `refineAt` is the field path where the error should appear.
+
+**A field only the screen holds**, such as `confirmPassword` when the server takes `email` and `password`: a strict `object()` has no field for it, so the form refuses a write to it and logs `useForm: the schema has no field "confirmPassword", so the write was ignored.` once. Its input stays empty, and with the key in `initialValues`, Save fails with `Unexpected field: 'confirmPassword'`. Two ways to hold it:
+
+- **List it in the schema**, as above, when it needs checking. Leave it out of what you send: `onSubmit: ({ confirmPassword: _confirm, ...user }) => saveUser(user)`.
+- **Build the object with `{ strict: false }`**, when it is screen state that needs no check, such as a "show password" toggle. The form takes a write to any other key, and `object()` still outputs only the keys it declares, so `onSubmit` doesn't get it.
 
 ---
 
@@ -1121,22 +1145,22 @@ change — use `onValuesChange` for those.
 
 ---
 
-## submitCount Patterns
+## Disabling Save While Errors Show
 
-**Problem:** In `submit` validation mode, the submit button starts disabled even though the user hasn't tried submitting yet.
+**Problem:** A Save button disabled while `!form.isValid` stays disabled with nothing on screen to say why, whenever an error waits for a touch: in `live` mode as soon as a check finds one on a field the user hasn't reached, or on a row added after a Save that passed.
 
-**Solution:** Use `submitCount` to distinguish "hasn't submitted yet" from "submitted with errors." Before the first submit, keep the button enabled; after a failed submit, disable until errors are fixed.
+**Solution:** disable it only while every error shows. [`hiddenErrors`](./API.md#hiddenerrors) holds the errors that wait for a touch, so a click can still reveal them, and once it has, the button stays disabled until they are fixed.
 
 ```tsx
 const form = useForm(schema, {
   initialValues: {/* ... */},
-  validationMode: 'submit',
+  validationMode: 'live',
 });
 
-// Before first submit: button is enabled (haven't validated yet)
-// After failed submit: button is disabled until errors are fixed
-<button type="submit" disabled={form.submitCount > 0 && !form.isValid}>
-  Submit
+// Enabled while an error is hidden: a click shows it
+// Disabled once every error shows, until they are fixed
+<button type="submit" disabled={!form.isValid && Object.keys(form.hiddenErrors).length === 0}>
+  Save
 </button>;
 ```
 
@@ -1601,7 +1625,7 @@ function MuiForm() {
         margin="normal"
       />
 
-      <Button type="submit" variant="contained" disabled={form.isSubmitting || !form.isValid}>
+      <Button type="submit" variant="contained" disabled={form.isSubmitting}>
         Submit
       </Button>
     </form>
@@ -1641,7 +1665,7 @@ function ChakraForm() {
         <Field.ErrorText>{form.errors.email}</Field.ErrorText>
       </Field.Root>
 
-      <Button type="submit" loading={form.isSubmitting} disabled={!form.isValid}>
+      <Button type="submit" loading={form.isSubmitting}>
         Submit
       </Button>
     </form>
@@ -1687,7 +1711,7 @@ function ShadcnForm() {
         {form.getFieldError('password') && <p className="text-sm text-destructive">{form.getFieldError('password')}</p>}
       </div>
 
-      <Button type="submit" disabled={form.isSubmitting || !form.isValid}>
+      <Button type="submit" disabled={form.isSubmitting}>
         Submit
       </Button>
     </form>

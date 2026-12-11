@@ -38,7 +38,14 @@ import {
   gatedFieldsOf,
   waitingFieldChecksOf,
 } from './formChecks';
-import { createInitialFormState, formReducer, isValidState, isValidatingState } from './formReducer';
+import {
+  createInitialFormState,
+  formReducer,
+  isValidState,
+  isValidatingState,
+  mergedErrors,
+  sharedWhenEmpty,
+} from './formReducer';
 import { createFormStore, type FormStore } from './formStore';
 import { createRefusals, type ItemField } from './refusals';
 import { schemaFieldsOf } from './schemaFields';
@@ -56,12 +63,14 @@ import {
   collectFieldPaths,
   isPathAffected,
   isPromiseLike,
+  touchedReach,
   mapAnswer,
   normalizePath,
   overlapsAny,
   own,
   inputAt,
   inputsAt,
+  withoutPaths,
 } from './utils';
 import { listedFieldsOf } from './withDeps';
 
@@ -86,6 +95,7 @@ import type {
   NativeFieldProps,
   NativeFileFieldProps,
   NativeRadioGroupOptionProps,
+  RowMove,
   UseFormReturn,
 } from './types';
 
@@ -479,7 +489,7 @@ const placeErrorsWith = <TValues extends Record<string, unknown>>(
  *   <input type="email" {...form.getFieldProps("email")} />
  *   {form.getFieldError("email") && <span>{form.getFieldError("email")}</span>}
  *
- *   <button type="submit" disabled={!form.isValid || form.isSubmitting}>
+ *   <button type="submit" disabled={form.isSubmitting}>
  *     {form.isSubmitting ? "Submitting..." : "Submit"}
  *   </button>
  * </form>
@@ -663,6 +673,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     onFieldChangeRef.current = onFieldChange;
   });
 
+  // Whether auto-save is on, as the latest commit says, for the form to check a record it follows while it is on. The
+  // syncs' insertion effect (Following initialValues, below) sets it before it syncs, so every follow reads one answer:
+  // the sync's in the commit that switches it, one a layout effect of that commit makes, and a save's answer that
+  // settles while the form is hidden in an `<Activity>`, where auto-save's own effect (effect A) isn't running.
+  const autoSaveOnRef = useRef(autoSaveOn);
+
   // Auto-save's view of the submissions (Auto-save, below), set up before the first submit scheduler. Every
   // scheduler, the one a resetKey reset makes included, reports each settle here, so auto-save decides again once no
   // submission runs.
@@ -687,6 +703,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const retiredSchedulerRef = useRef<SubmitScheduler<TValues, Result<TResult, ValidationError[]>> | undefined>(
     undefined,
   );
+  // The submission whose save passed last, by its values and record, until the next submission of that record starts.
+  // The scheduler lets a submission go only once its promise settles, after the commit that shows the save, so a
+  // `handleSubmit` an effect of that commit calls can still join it: the save answers that call's attempt too
+  // (submitValues).
+  const passedRef = useRef<{ readonly values: TValues; readonly generation: number } | undefined>(undefined);
 
   // ===========================================================================
   // Computed State
@@ -698,23 +719,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const fieldErrorReads = useMemo(() => fieldErrorReadsOf(formState.checks.fields), [formState.checks.fields]);
   const validatingFields = useMemo(() => validatingFieldsOf(formState.checks.fields), [formState.checks.fields]);
 
-  // Combined errors: client, then field validators, then per-path server errors, then the submit error.
-  // Each later source wins. shownError relies on this order: a field validator's error wins unless a server error does.
-  const errors = useMemo(() => {
-    // Built from entries, so a path named `__proto__` stays an own key, as `errorsByPath` keeps it
-    const submit: [FieldPath, string][] =
-      formState.submitError === undefined ? [] : [[ROOT_ERROR_KEY, formState.submitError]];
-    return Object.fromEntries([
-      // Schema errors (base)
-      ...Object.entries(formState.clientErrors),
-      // Field validator errors (override schema for same field)
-      ...Object.entries(fieldErrors),
-      // Server errors (highest priority)
-      ...Object.entries(formState.serverErrors),
-      // Submit error (describes the attempt, not a field)
-      ...submit,
-    ]);
-  }, [formState.clientErrors, fieldErrors, formState.serverErrors, formState.submitError]);
+  // Combined errors (mergedErrors): client, then field validators, then per-path server errors, then the submit error.
+  // Each later source wins. isShown relies on this order: a field validator's error wins unless a server error does.
+  const errors = useMemo(
+    () => mergedErrors(formState.clientErrors, fieldErrors, formState.serverErrors, formState.submitError),
+    [formState.clientErrors, fieldErrors, formState.serverErrors, formState.submitError],
+  );
 
   // Public view of server errors: per-path errors plus the submit error at the root key
   const serverErrors = useMemo(
@@ -1120,8 +1130,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * were keeps running.
    *
    * It asks for a check when the form checks a record it follows, as `FormOptions.initialValues` says, judged on the
-   * state before the follow. In `live` mode the check reaches each path the follow changed ({@link changedPaths}), so
-   * it re-runs the validators whose inputs it changed, as an edit of them would.
+   * state before the follow. While auto-save is on, as the latest commit says (autoSaveOnRef), it always does: an
+   * auto-save form checks its values on its own, so `isValid` and `errors` describe the record it holds. In `live` mode
+   * the check reaches each path the follow changed ({@link changedPaths}), so it re-runs the validators whose inputs it
+   * changed, as an edit of them would.
    *
    * @param prev - The state before the follow
    * @param after - The state right after the follow
@@ -1135,6 +1147,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         validateOnMount ||
         blurred ||
         prev.submitCount > 0 ||
+        autoSaveOnRef.current ||
         !isValidState(prev) ||
         isValidatingState(prev);
       if (!check) return NO_FOLLOW_CHECKS;
@@ -1179,10 +1192,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
 
   // The store catches up with the synced state this render showed before any layout effect of the commit runs, a
   // child's included, so a child's write or submit acts on that state. Only the parts that run no app code are
-  // here: the syncs, in the render's order, field validators first, and on a resetKey reset, the switch to a fresh
-  // submit scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the
+  // here: auto-save's switch, which every follow reads (autoSaveOnRef), then the syncs, in the render's order, field
+  // validators first, and on a resetKey reset, the switch to a fresh submit scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the
   // store (State Store, above) notifies.
   useInsertionEffect(() => {
+    autoSaveOnRef.current = autoSaveOn;
     fieldValidatorsRef.current = byPath;
     store.dispatchQuietly({ type: 'SYNC_FIELD_VALIDATORS', fields: onFields });
     const prev = store.getState();
@@ -1272,6 +1286,42 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
+   * Writes a field's value: the body of {@link setFieldValue}, and of the array helpers' writer, which also says how a
+   * list write moves its rows. A write the schema refuses changes nothing, and moves no row either.
+   *
+   * @param field - The field path
+   * @param value - The new value
+   * @param shouldValidate - Whether to check after the write
+   * @param rows - How the write moves the list's rows, for `touched` to follow them, or undefined
+   */
+  const writeField = useCallback(
+    (field: FieldPath, value: unknown, shouldValidate: boolean, rows: RowMove | undefined): void => {
+      // What the schema says of each parent on the way, so a parent the write creates is created as that, or
+      // undefined when the write is refused, which then moves no row either
+      const parents = refusals.parentsToWrite(field, fields);
+      if (parents === undefined) return;
+      runEvent((requestCheck) => {
+        const key = normalizePath(field);
+        // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
+        // the values as they are after any onFieldChange cascade.
+        applyEdit(
+          { type: 'SET_FIELD_VALUE', field, value, parents, ...(rows !== undefined && { rows }) },
+          requestCheck,
+          shouldValidate ? [key] : undefined,
+        );
+
+        onFieldChangeRef.current?.(field, value, store.getState().values);
+
+        // Mark touched on first change for immediate error visibility
+        if (touchOnChange && !own(store.getState().touched, key)) {
+          dispatch({ type: 'SET_FIELD_TOUCHED', field, isTouched: true });
+        }
+      });
+    },
+    [store, dispatch, runEvent, applyEdit, refusals, fields, touchOnChange],
+  );
+
+  /**
    * Updates a single field value and optionally triggers validation.
    * Automatically marks the field as touched (in "live" mode) and drops the schema and server errors at, inside or
    * above each path whose value it changed.
@@ -1306,26 +1356,16 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * };
    */
   const setFieldValue = useCallback(
-    <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void => {
-      // What the schema says of each parent on the way, so a parent the write creates is created as that, or
-      // undefined when the write is refused
-      const parents = refusals.parentsToWrite(field, fields);
-      if (parents === undefined) return;
-      runEvent((requestCheck) => {
-        const key = normalizePath(field);
-        // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
-        // the values as they are after any onFieldChange cascade.
-        applyEdit({ type: 'SET_FIELD_VALUE', field, value, parents }, requestCheck, shouldValidate ? [key] : undefined);
+    <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void =>
+      writeField(field, value, shouldValidate, undefined),
+    [writeField, validateOnChange],
+  );
 
-        onFieldChangeRef.current?.(field, value, store.getState().values);
-
-        // Mark touched on first change for immediate error visibility
-        if (touchOnChange && !own(store.getState().touched, key)) {
-          dispatch({ type: 'SET_FIELD_TOUCHED', field, isTouched: true });
-        }
-      });
-    },
-    [store, dispatch, runEvent, applyEdit, refusals, fields, validateOnChange, touchOnChange],
+  // The array helpers' writer: a list write as setFieldValue makes it, with how it moves the rows, so `touched` follows
+  // them through an insert, a remove and a swap
+  const writeList = useCallback(
+    (field: FieldPath, value: unknown, rows?: RowMove): void => writeField(field, value, validateOnChange, rows),
+    [writeField, validateOnChange],
   );
 
   /**
@@ -1601,6 +1641,17 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           return now.isStale || (!isBaseline() && !deepEqual(now.values, values));
         };
 
+        // A submission of this record starts only once the scheduler let the one before it go, so no call joins that
+        // one any more
+        if (passedRef.current?.generation === generation) passedRef.current = undefined;
+
+        // The save passed: it answers a submit attempt, this submission's or one an earlier submission left. Recorded,
+        // so a call that joins it before the scheduler lets it go is answered too (submitValues).
+        const answerAttempts = (): void => {
+          passedRef.current = { values, generation };
+          send({ type: 'SUBMISSION_PASSED' });
+        };
+
         // A submission the app asked for counts at its start, whatever its outcome. One auto-save started counts when
         // the app's call joins it (submitValues), and one only auto-save asked for never does.
         if (asked) countAttempt(send, values);
@@ -1683,6 +1734,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           // coming back. Inside the try, so isSubmitting stays true until the finally. A dropped write leaves the
           // epoch as it was, so nothing follows.
           const settleSuccess = (result: TResult) => {
+            answerAttempts();
             let saved: TValues | undefined;
             try {
               saved = savedValues?.(result);
@@ -1717,6 +1769,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           send({ type: 'SUBMISSION_WENT_OUT', values });
 
           if (!onSubmit) {
+            // Every check passed, which answers a submit attempt as a save that passed does
+            answerAttempts();
             // Nothing was saved, so the values stay edits: a newer version arriving later doesn't replace them.
             // Cast: without an onSubmit TResult defaults to TValues, so the validated values are the success value.
             // The one hole is an explicit useForm<T, U> with no onSubmit at all.
@@ -1790,8 +1844,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * Submits the values the form holds now through the submit scheduler, which shares or follows a submission that is
    * running. The app's `handleSubmit` asks for its submission, so it counts as a submit attempt (`countAttempt`):
    * at its start, or, for one auto-save started, at the call that joins it. Auto-save doesn't ask, so its saves
-   * never count. The count made at a join can't make `handleSubmit` throw: a throw from the count is logged, and the
-   * call still shares the submission.
+   * never count. A call that joins a submission whose save already passed, as an effect of the commit that shows the
+   * save can before the scheduler lets it go, is answered at once (passedRef). The count made at a join can't make
+   * `handleSubmit` throw: a throw from the count is logged, and the call still shares the submission.
    *
    * @param asks - Whether the app asked: `handleSubmit` does, auto-save doesn't
    * @returns Promise<Result<TResult, ValidationError[]>> - What the submission this call started or joined resolves to
@@ -1808,7 +1863,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       // submission logs one.
       const countJoined = (values: TValues): void => {
         try {
-          countAttempt(dispatchIn(generation), values);
+          const send = dispatchIn(generation);
+          countAttempt(send, values);
+          // A submission whose save already passed, which the scheduler hasn't let go of yet, answers the call at once
+          const passed = passedRef.current;
+          if (passed?.values === values && passed.generation === generation) send({ type: 'SUBMISSION_PASSED' });
         } catch (error) {
           logSubmissionError(error);
         }
@@ -2010,42 +2069,45 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // Error Helper
   // ===========================================================================
 
-  // The form shows every error it has once the app attempted a submit, until a reset, always in `mount` mode, and
-  // always while auto-save is on: an auto-save form has no Save press to reveal an error, and one nobody sees stops it
-  // saving. An auto-save's own save is no submit attempt (countAttempt), so once auto-save is switched off, an error
-  // waits for a touch again unless the app attempted a submit: a field error that onSubmit returned is on a field the
-  // save marked, and stays shown, while one auto-save's own check found, a field validator's included, waits. Otherwise
-  // an error waits for a touch. No list of touched fields decides it when every error shows, so one shows on a field
-  // the values didn't hold when the submit ran, or that only came to exist later, with any schema.
-  const showsEveryError = validateOnMount || autoSaveOn || formState.submitCount > 0;
+  // Every error shows in `mount` mode and while a submit attempt is unanswered (unansweredAttempt): no list of touched
+  // fields decides it then, so one shows on a field the values didn't hold, with any schema. Otherwise an error waits
+  // for a touch (isShown); auto-save's own saves are no attempt, and the rule's history is in the changeset.
+  const showsEveryError = validateOnMount || formState.unansweredAttempt;
+
+  // The touched paths and their parents, read once per change of `touched`, so each error asks one lookup per path it
+  // describes, however many fields are touched: hiddenErrors asks of every error on every render that changes them.
+  // Every path an error describes is normalized already: its key, as `errors` keeps it and getFieldError normalizes
+  // what it is given, and the fields its check read, which fieldCheckOf normalizes.
+  const reach = useMemo(() => touchedReach(formState.touched), [formState.touched]);
 
   /**
-   * The error at `key` while it shows: every error while the form shows them all ({@link showsEveryError}), and
-   * otherwise once a touched path is at or below any path the error describes. Those are `key` when a server error wins
-   * there, and otherwise `key` and the fields its field validator's check read. `getFieldError` and the array helpers'
-   * `getFieldError` both show errors by this one rule.
+   * Whether the error at `key` shows: every error while the form shows them all ({@link showsEveryError}), and
+   * otherwise once a touched path is at or below a path the error describes. Those are `key`, and unless a server error
+   * wins there, the fields its field validator's check read. `getFieldError`, the array helpers' `getFieldError` and
+   * `hiddenErrors` all follow this one rule.
    */
+  const isShown = useCallback(
+    (key: FieldPath): boolean =>
+      showsEveryError ||
+      reach.has(key) ||
+      (own(formState.serverErrors, key) === undefined &&
+        (own(fieldErrorReads, key)?.some((path) => reach.has(path)) ?? false)),
+    [showsEveryError, reach, formState.serverErrors, fieldErrorReads],
+  );
+
+  /** The error at `key` while it shows ({@link isShown}). */
   const shownError = useCallback(
     (key: FieldPath): string | undefined => {
       const error = own(errors, key);
-      if (!error) return undefined;
-      if (showsEveryError) return error;
-      const described =
-        own(formState.serverErrors, key) === undefined ? [key, ...(own(fieldErrorReads, key) ?? [])] : [key];
-      for (const touchedKey in formState.touched) {
-        if (formState.touched[touchedKey] && described.some((path) => isPathAffected(touchedKey, path))) return error;
-      }
-      return undefined;
+      return error !== undefined && isShown(key) ? error : undefined;
     },
-    [showsEveryError, formState.touched, formState.serverErrors, fieldErrorReads, errors],
+    [errors, isShown],
   );
 
   /**
-   * Returns the error message for a field path, while it shows.
-   *
-   * Once a submit was attempted, every error shows as soon as it exists, until `resetForm()` or a `resetKey` change:
-   * also one on a field the values didn't hold when the submit ran, or on a row added since. In `mount` mode, and
-   * while `autoSave` is on, every error shows from the start. Otherwise an error is gated on user interaction:
+   * Returns the error message for a field path, while it shows: the rule {@link UseFormReturn.getFieldError} states.
+   * After a submit attempt until a save passes, and in `mount` mode, every error shows; otherwise an error is gated on
+   * user interaction:
    *
    * - Leaf paths: returns the error once the field itself has been touched.
    * - Group / parent paths: returns the error iff *any* descendant field has
@@ -2081,6 +2143,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     <TField extends ExtractFieldPaths<TValues>>(field: TField): string | undefined => shownError(normalizePath(field)),
     [shownError],
   );
+
+  // The errors that don't show ({@link isShown}), under their keys in `errors`: `errors` itself while none shows, and
+  // the shared empty map while there are none, so it keeps its identity, as while every error shows
+  const hiddenErrors = useMemo(() => sharedWhenEmpty(withoutPaths(errors, isShown)), [errors, isShown]);
 
   // ===========================================================================
   // ID Helper
@@ -2416,7 +2482,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         Array.isArray(held) ? held : NO_ITEMS,
         listForWrite,
         refusals.listIndex,
-        setFieldValue,
+        writeList,
         getFieldPropsAt,
         getSelectFieldPropsAt,
         getSliderPropsAt,
@@ -2428,7 +2494,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         fieldId,
       );
     },
-    [store, formState.values, shownError, setFieldValue, setFieldTouched, refusals],
+    [store, formState.values, shownError, setFieldValue, writeList, setFieldTouched, refusals],
   );
 
   // ===========================================================================
@@ -2440,6 +2506,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     values: formState.values,
     touched: formState.touched,
     errors,
+    hiddenErrors,
     clientErrors: formState.clientErrors,
     serverErrors,
     fieldErrors,

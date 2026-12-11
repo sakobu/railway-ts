@@ -2,8 +2,8 @@ import { describe, test, expect, mock, spyOn, afterEach } from 'bun:test';
 
 import { ok, err, type Result } from '@railway-ts/pipelines/result';
 import { validate, type MaybeAsyncValidator, type ValidationError } from '@railway-ts/pipelines/schema';
-import { renderHook, act, waitFor } from '@testing-library/react';
-import { StrictMode, useState } from 'react';
+import { render, renderHook, act, waitFor } from '@testing-library/react';
+import { Activity, StrictMode, useLayoutEffect, useState } from 'react';
 
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
@@ -22,7 +22,7 @@ import {
   type UserForm,
 } from '../fixtures/validators';
 
-import type { FormOptions } from '../../src/types';
+import type { FormOptions, UseFormReturn } from '../../src/types';
 
 const initial: UserForm = { name: 'John', email: 'john@example.com', age: 25 };
 
@@ -646,22 +646,17 @@ describe('autoSave', () => {
 
     describe.each(ways)('that arrives %s', (_name, follow) => {
       test.each(['submit', 'blur'] as const)(
-        '%s mode, nothing touched: no check is asked for, and no error exists until the next edit',
+        '%s mode, nothing touched: it is checked as it arrives, so isValid is false, and its error waits for a touch',
         async (mode) => {
           const { result, schema, checks } = await follow(mode, noError);
           expect(result.current.values).toEqual(arriving);
           expect(result.current.touched).toEqual({});
 
-          await sleep(3 * delay);
-          expect(schema).toHaveBeenCalledTimes(checks);
-          expect(result.current.errors).toEqual({});
-
-          act(() => {
-            result.current.setFieldValue('age', 30);
-          });
-          await sleep(3 * delay);
-          // Auto-save's own check of the edit
-          expect(result.current.errors.name).toBe('Name is required');
+          expect(schema).toHaveBeenCalledTimes(checks + 1);
+          expect(result.current.errors).toEqual({ name: 'Name is required' });
+          expect(result.current.isValid).toBe(false);
+          expect(result.current.getFieldError('name')).toBeUndefined();
+          expect(result.current.hiddenErrors).toEqual({ name: 'Name is required' });
         },
       );
 
@@ -681,6 +676,89 @@ describe('autoSave', () => {
         expect(result.current.errors).toEqual({ name: 'Name is required' });
       });
     });
+  });
+
+  describe('a record that arrives while it is on is checked, wherever the form follows it', () => {
+    const arriving: UserForm = { ...initial, name: '' };
+
+    test.each(['submit', 'blur'] as const)(
+      "as a save's answer that settles while the form is hidden in <Activity>, %s mode",
+      async (validationMode) => {
+        const { saves, onSubmit } = createGatedOnSubmit<UserForm>();
+        const latest: { form?: UseFormReturn<UserForm> } = {};
+        const Form = ({ values }: { values: UserForm }) => {
+          latest.form = useForm(userValidator, {
+            initialValues: values,
+            validationMode,
+            onSubmit,
+            autoSave: { delay },
+          });
+          return null;
+        };
+        const View = ({ mode, values }: { mode: 'visible' | 'hidden'; values: UserForm }) => (
+          <Activity mode={mode}>
+            <Form values={values} />
+          </Activity>
+        );
+        const { rerender } = render(<View mode="visible" values={initial} />);
+        act(() => latest.form?.setFieldValue('name', 'Jane'));
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+        // The record arrives during the save, and the form follows it when the save succeeds, hidden by then
+        rerender(<View mode="visible" values={arriving} />);
+        rerender(<View mode="hidden" values={arriving} />);
+        await act(async () => {
+          saves[0]!.resolve(undefined);
+          await nextTask();
+        });
+        rerender(<View mode="visible" values={arriving} />);
+        await act(async () => {});
+
+        expect(latest.form?.values).toEqual(arriving);
+        expect(latest.form?.errors).toEqual({ name: 'Name is required' });
+        expect(latest.form?.isValid).toBe(false);
+      },
+    );
+
+    test.each(['submit', 'blur'] as const)(
+      'through an edit a layout effect makes in the commit that switches auto-save on, %s mode',
+      async (validationMode) => {
+        const latest: { form?: UseFormReturn<UserForm> } = {};
+        // Undoes the last edit once, so the form follows the record that arrived under it
+        const Undo = ({
+          setFieldValue,
+          undo,
+        }: {
+          setFieldValue: UseFormReturn<UserForm>['setFieldValue'];
+          undo: boolean;
+        }) => {
+          useLayoutEffect(() => {
+            if (undo) setFieldValue('name', 'John');
+          }, [setFieldValue, undo]);
+          return null;
+        };
+        const Form = ({ values, autoSave, undo }: { values: UserForm; autoSave: boolean; undo: boolean }) => {
+          const form = useForm(userValidator, {
+            initialValues: values,
+            validationMode,
+            onSubmit: saving(),
+            ...(autoSave && { autoSave: { delay: 10 * delay } }),
+          });
+          latest.form = form;
+          return <Undo setFieldValue={form.setFieldValue} undo={undo} />;
+        };
+        const { rerender } = render(<Form values={initial} autoSave={false} undo={false} />);
+        act(() => latest.form?.setFieldValue('name', 'Janet'));
+        rerender(<Form values={arriving} autoSave={false} undo={false} />);
+        expect(latest.form?.isStale).toBe(true);
+
+        rerender(<Form values={arriving} autoSave={true} undo={true} />);
+        await act(async () => {});
+
+        expect(latest.form?.values).toEqual(arriving);
+        expect(latest.form?.errors).toEqual({ name: 'Name is required' });
+        expect(latest.form?.isValid).toBe(false);
+      },
+    );
   });
 
   describe('its own check', () => {

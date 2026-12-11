@@ -11,6 +11,7 @@ import type {
   NativeSwitchProps,
   NativeFileFieldProps,
   NativeRadioGroupOptionProps,
+  RowMove,
 } from './types';
 
 /**
@@ -32,7 +33,8 @@ import type {
  *   no segment or a field that holds no list
  * @param listIndex - A list operation's index as a number, or undefined when it is no whole number: the call is then
  *   ignored, and logged once per form
- * @param setFieldValue - Function to update a field value in the form
+ * @param writeList - Writes the field's new list, as `setFieldValue` does, with how the write moves the rows for a
+ *   push, an insert, a remove and a swap, so the form moves each row's touches with it
  * @param getFieldProps - Function to get props for native text inputs. Each binding getter is given the field an item
  *   names, or why it names none ({@link itemFieldsOf}): one that names none reads as a missing field, and its change
  *   and blur are ignored and logged with the line for why.
@@ -62,7 +64,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   arrayValue: readonly TItem[],
   listForWrite: () => readonly unknown[] | undefined,
   listIndex: (index: number) => number | undefined,
-  setFieldValue: (field: FieldPath, value: unknown) => void,
+  writeList: (field: FieldPath, value: unknown, rows?: RowMove) => void,
   getFieldProps: (item: ItemField) => NativeFieldProps,
   getSelectFieldProps: (item: ItemField) => NativeSelectProps,
   getSliderProps: (item: ItemField) => NativeSliderProps,
@@ -76,6 +78,17 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   // Each item member is given the field its item names, or why it names none, the list path being judged once for all
   // of them (itemFieldsOf).
   const itemField = itemFieldsOf(field);
+
+  /**
+   * Writes `list` with `value` inserted at `at`, saying so, so the rows at and after it keep their touches and the new
+   * item starts untouched. `push` inserts at the end, so even touches a list written shorter left past its end move
+   * ahead of the new item.
+   */
+  const insertAt = (list: readonly unknown[], at: number, value: TItem): void => {
+    const newArray = [...list];
+    newArray.splice(at, 0, value);
+    writeList(field, newArray, { kind: 'insert', at });
+  };
 
   /** A list operation's index, judged by `listIndex`, when it is a whole number inside `list`, or else undefined. */
   const indexIn = (list: readonly unknown[], index: number): number | undefined => {
@@ -99,7 +112,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
     values: arrayValue,
 
     /**
-     * Adds a new item to the end of the array.
+     * Adds a new item to the end of the array, untouched, as an inserted item is.
      * The form state is updated immutably and all subscribed components re-render.
      *
      * @param value - The item to add to the array
@@ -111,15 +124,13 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
      */
     push: (value: TItem) => {
       const list = listForWrite();
-      if (!list) return;
-      const newArray = [...list, value];
-      setFieldValue(field, newArray);
+      if (list) insertAt(list, list.length, value);
     },
 
     /**
      * Removes an item at the specified index from the array.
      * If the index is out of bounds, no action is taken.
-     * The form state is updated immutably.
+     * The form state is updated immutably. The removed row's touches go with it, and the rows after it keep theirs.
      *
      * @param index - The zero-based index of the item to remove: a whole number, or the call is ignored and logged
      *   once per form
@@ -136,12 +147,12 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
       if (at === undefined) return;
       const newArray = [...list];
       newArray.splice(at, 1);
-      setFieldValue(field, newArray);
+      writeList(field, newArray, { kind: 'remove', at });
     },
 
     /**
      * Inserts an item at the specified index in the array.
-     * Items at and after the index are shifted to the right.
+     * Items at and after the index are shifted to the right, their touches with them, so the new item starts untouched.
      * If the index is out of bounds, it's clamped to valid range [0, length].
      *
      * @param index - The zero-based insertion position: a whole number, or the call is ignored and logged once per form
@@ -157,14 +168,11 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
       if (!list) return;
       const at = listIndex(index);
       if (at === undefined) return;
-      const clamped = Math.max(0, Math.min(at, list.length));
-      const newArray = [...list];
-      newArray.splice(clamped, 0, value);
-      setFieldValue(field, newArray);
+      insertAt(list, Math.max(0, Math.min(at, list.length)), value);
     },
 
     /**
-     * Swaps the positions of two items in the array.
+     * Swaps the positions of two items in the array, and their touches with them.
      * If either index is out of bounds or they are equal, no action is taken.
      * Useful for drag-and-drop reordering interfaces.
      *
@@ -196,7 +204,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
       if (a === undefined || b === undefined) return;
       newArray[atA] = b;
       newArray[atB] = a;
-      setFieldValue(field, newArray);
+      writeList(field, newArray, { kind: 'swap', a: atA, b: atB });
     },
 
     /**
@@ -219,7 +227,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
       if (at === undefined) return;
       const newArray = [...list];
       newArray[at] = value;
-      setFieldValue(field, newArray);
+      writeList(field, newArray);
     },
 
     /**

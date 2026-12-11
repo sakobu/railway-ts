@@ -4,7 +4,7 @@
 
 Schema-first React forms with full TypeScript safety, composable validation, and native HTML bindings.
 
-**~11.0 kB** minified + brotli (under 20 kB with [@railway-ts/pipelines](https://github.com/sakobu/railway-ts/tree/main/packages/pipelines) -- [smallest schema bundle on the benchmark](https://schemabenchmarks.dev))
+**~11.5 kB** minified + brotli (under 21 kB with [@railway-ts/pipelines](https://github.com/sakobu/railway-ts/tree/main/packages/pipelines) -- [smallest schema bundle on the benchmark](https://schemabenchmarks.dev))
 
 ## Why?
 
@@ -33,6 +33,8 @@ bun add @railway-ts/use-form @railway-ts/pipelines  # or npm, pnpm, yarn
 ```
 
 Requires React 19, TypeScript 6.0+, Node.js 22.12+ and @railway-ts/pipelines 0.11.
+
+Install the pipelines minor that use-form's peer range names. npm refuses another (`ERESOLVE`), and another package manager may install it with a warning or with none, as bun does. Forced past npm's check, as with `--legacy-peer-deps`, or installed by such a manager, the form can fail as it loads, importing what an older pipelines doesn't export, or run by that version's rules. Upgrading from an earlier use-form: see [Upgrading](./docs/UPGRADING.md).
 
 ## Quick Start
 
@@ -235,6 +237,7 @@ See [Recipes: Standard Schema](./docs/RECIPES.md#standard-schema-bring-your-own-
 - **[Getting Started](docs/GETTING_STARTED.md)** -- Step-by-step from first form to arrays
 - **[Recipes](./docs/RECIPES.md)** -- Patterns and techniques, each recipe self-contained
 - **[API Reference](./docs/API.md)** -- Complete API documentation
+- **[Upgrading](./docs/UPGRADING.md)** -- What changes for an app written for an earlier version, and what to do
 
 ## Examples
 

@@ -7,6 +7,8 @@ import {
   getValueByPath,
   setValueByPath,
   isPathAffected,
+  normalizePath,
+  touchedReach,
   pathsOverlap,
   collectFieldPaths,
   changedPaths,
@@ -517,6 +519,50 @@ describe('setValueByPath', () => {
       expect(setValueByPath(given, 'a.5.7', 'x', ['object', 'object'])).toEqual({ a: { '5': { '7': 'x' } } });
       expect(setValueByPath(given, 'a.5.0', 'x', ['object', 'list'])).toEqual({ a: { '5': ['x'] } });
     });
+  });
+});
+
+describe('touchedReach', () => {
+  const touchedPaths = ['r2', 'items[0].label', 'a..b', '', '.', '__proto__', 'constructor.name', 'x.y.z', 'n.0'];
+  const asked = [
+    ...touchedPaths,
+    'r20',
+    'r',
+    'items',
+    'items.0',
+    'items[0]',
+    'items.0.label',
+    'items.1',
+    'a',
+    'a.',
+    'a..b.c',
+    'x',
+    'x.y',
+    'x.y.z.w',
+    'x.yz',
+    'n',
+    'n[0]',
+    'constructor',
+    'toString',
+    'zz',
+  ];
+
+  test('has a path exactly when a touched path is at or below it, as isPathAffected says', () => {
+    for (const touchedPath of touchedPaths) {
+      const touched = Object.fromEntries([
+        [touchedPath, true],
+        ['untouched.path', false],
+      ]);
+      const reach = touchedReach(touched);
+      for (const path of asked) {
+        const affected = Object.entries(touched).some(([key, isTouched]) => isTouched && isPathAffected(key, path));
+        expect([touchedPath, path, reach.has(normalizePath(path))]).toEqual([touchedPath, path, affected]);
+      }
+    }
+  });
+
+  test('counts only true entries', () => {
+    expect([...touchedReach({ 'a.b': false, c: true })]).toEqual(['c']);
   });
 });
 

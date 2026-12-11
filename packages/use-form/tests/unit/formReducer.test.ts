@@ -3,7 +3,7 @@ import { describe, test, expect } from 'bun:test';
 import { endOutdatedChecks } from '../../src/formChecks';
 import { createInitialFormState, formReducer } from '../../src/formReducer';
 
-import type { FormAction, FormState, ResetKey } from '../../src/types';
+import type { FormAction, FormState, ResetKey, RowMove } from '../../src/types';
 
 const v1 = { name: 'John', email: 'john@example.com' };
 const v2 = { name: 'John', email: 'new@example.com' };
@@ -242,6 +242,22 @@ describe('formReducer', () => {
   });
 
   describe('SET_FIELD_TOUCHED', () => {
+    test('a touch that changes nothing returns the same state, and an untouch of a field never touched is kept', () => {
+      const touched = formReducer(
+        initialState,
+        { type: 'SET_FIELD_TOUCHED', field: 'name', isTouched: true },
+        initialValues,
+      );
+
+      expect(formReducer(touched, { type: 'SET_FIELD_TOUCHED', field: 'name', isTouched: true }, initialValues)).toBe(
+        touched,
+      );
+      expect(
+        formReducer(initialState, { type: 'SET_FIELD_TOUCHED', field: 'email', isTouched: false }, initialValues)
+          .touched,
+      ).toEqual({ email: false });
+    });
+
     test('marks field as touched', () => {
       const result = formReducer(
         initialState,
@@ -459,6 +475,54 @@ describe('formReducer', () => {
 
       expect(result.isSubmitting).toBe(false);
     });
+
+    test('leaves the attempt unanswered', () => {
+      expect(initialState.unansweredAttempt).toBe(false);
+
+      const result = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      expect(result.unansweredAttempt).toBe(true);
+    });
+  });
+
+  describe('SUBMISSION_PASSED', () => {
+    test('answers the attempt, and keeps the count', () => {
+      const attempted = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      const result = formReducer(attempted, { type: 'SUBMISSION_PASSED' }, initialValues);
+
+      expect(result.unansweredAttempt).toBe(false);
+      expect(result.submitCount).toBe(1);
+    });
+
+    test('returns the same state when no attempt is unanswered', () => {
+      expect(formReducer(initialState, { type: 'SUBMISSION_PASSED' }, initialValues)).toBe(initialState);
+    });
+
+    test('keeps touched as it was when no error showed', () => {
+      const attempted = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      expect(formReducer(attempted, { type: 'SUBMISSION_PASSED' }, initialValues).touched).toBe(attempted.touched);
+    });
+
+    test('a reset answers it too', () => {
+      const attempted = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      expect(formReducer(attempted, { type: 'RESET_FORM' }, initialValues).unansweredAttempt).toBe(false);
+    });
+
+    test('marks touched the paths of the errors it showed, so they stay shown: the schema’s and the server’s', () => {
+      const withErrors = {
+        ...initialState,
+        clientErrors: { 'rows[0].label': 'Required' },
+        serverErrors: { email: 'Taken' },
+      };
+      const attempted = formReducer(withErrors, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      const result = formReducer(attempted, { type: 'SUBMISSION_PASSED' }, initialValues);
+
+      expect(result.touched).toEqual({ 'rows.0.label': true, email: true });
+    });
   });
 
   describe('RESET_FORM', () => {
@@ -579,6 +643,92 @@ describe('formReducer', () => {
 
       expect(next).toBe(initialState);
     });
+  });
+});
+
+describe('SET_FIELD_VALUE that moves rows', () => {
+  const values = { name: 'x', rows: [{ label: 'a' }, { label: 'b' }, { label: 'c' }], rows2: [{ label: 'z' }] };
+  const start = {
+    ...createInitialFormState(values, 'a'),
+    touched: {
+      name: true,
+      rows: true,
+      'rows.0.label': true,
+      'rows.1': true,
+      'rows.1.label': true,
+      'rows.2.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    },
+  };
+  const write = (rows: { label: string }[], move: RowMove, from: FormState<typeof values> = start, field = 'rows') =>
+    formReducer(from, { type: 'SET_FIELD_VALUE', field, value: rows, parents: [], rows: move }, values);
+
+  test('insert moves the touches of each row at or after the index up by one', () => {
+    const result = write([{ label: 'a' }, { label: '' }, { label: 'b' }, { label: 'c' }], { kind: 'insert', at: 1 });
+
+    expect(result.touched).toEqual({
+      name: true,
+      rows: true,
+      'rows.0.label': true,
+      'rows.2': true,
+      'rows.2.label': true,
+      'rows.3.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    });
+  });
+
+  test('remove drops the touches of the removed row and moves those after it down by one', () => {
+    const result = write([{ label: 'b' }, { label: 'c' }], { kind: 'remove', at: 0 });
+
+    expect(result.touched).toEqual({
+      name: true,
+      rows: true,
+      'rows.0': true,
+      'rows.0.label': true,
+      'rows.1.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    });
+  });
+
+  test('swap exchanges the touches of the two rows', () => {
+    const result = write([{ label: 'a' }, { label: 'c' }, { label: 'b' }], { kind: 'swap', a: 1, b: 2 });
+
+    expect(result.touched).toEqual({
+      name: true,
+      rows: true,
+      'rows.0.label': true,
+      'rows.2': true,
+      'rows.2.label': true,
+      'rows.1.label': false,
+      'rows.meta': true,
+      'rows2.0.label': true,
+    });
+  });
+
+  test('a move that moves no touch keeps touched as it was', () => {
+    const quiet = { ...start, touched: { name: true, rows: true } };
+
+    expect(write([{ label: 'b' }, { label: 'c' }], { kind: 'remove', at: 0 }, quiet).touched).toBe(quiet.touched);
+  });
+
+  test('a move of an outer list carries the touches of its rows’ inner lists, and an inner move leaves the other rows alone', () => {
+    const nested = { ...start, touched: { 'rows.0.items.1.x': true, 'rows.1.items.0.x': true } };
+
+    expect(write([], { kind: 'insert', at: 0 }, nested).touched).toEqual({
+      'rows.1.items.1.x': true,
+      'rows.2.items.0.x': true,
+    });
+    expect(write([], { kind: 'remove', at: 0 }, nested, 'rows[0].items').touched).toEqual({
+      'rows.0.items.0.x': true,
+      'rows.1.items.0.x': true,
+    });
+  });
+
+  test('a write that changes nothing moves nothing', () => {
+    expect(write(start.values.rows, { kind: 'remove', at: 0 })).toBe(start);
   });
 });
 
@@ -1314,6 +1464,15 @@ describe('checks', () => {
     expect(started.checks.fields.name?.status).toBe('done');
   });
 
+  test('a save that answers an attempt marks the path of a field validator’s error it showed', () => {
+    const checked = apply(start, on('name'), ...check('name', { name: 'John' }), { type: 'INCREMENT_SUBMIT_COUNT' });
+    expect(checked.touched).toEqual({});
+
+    const result = formReducer(checked, { type: 'SUBMISSION_PASSED' }, v1);
+
+    expect(result.touched).toEqual({ name: true });
+  });
+
   test('an edit that leaves every input held returns the same checks', () => {
     const checked = apply(start, on('name'), ...check('name', { name: 'John' }));
 
@@ -1358,6 +1517,7 @@ describe('checks', () => {
       CLEAR_SERVER_ERRORS: [{ type: 'CLEAR_SERVER_ERRORS' }],
       SET_SUBMITTING: [{ type: 'SET_SUBMITTING', isSubmitting: true }],
       INCREMENT_SUBMIT_COUNT: [{ type: 'INCREMENT_SUBMIT_COUNT' }],
+      SUBMISSION_PASSED: [{ type: 'SUBMISSION_PASSED' }],
       SET_SUBMIT_VALIDATING: [{ type: 'SET_SUBMIT_VALIDATING', isSubmitValidating: true }],
       RESET_FORM: [{ type: 'RESET_FORM' }],
       MARK_ALL_TOUCHED: [{ type: 'MARK_ALL_TOUCHED', fields: ['name'] }],

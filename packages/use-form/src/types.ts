@@ -81,14 +81,8 @@ export interface FormState<TValues extends Record<string, unknown>> {
   values: TValues;
 
   /**
-   * Record of which fields have been interacted with by the user.
-   * A field is marked as touched when it loses focus (onBlur) or when the user
-   * changes its value, depending on the validation mode. A submit marks the fields the
-   * values hold then and the paths of the schema and server errors the form already has,
-   * and `mount` mode marks the fields the values hold. An auto-save's save marks no field,
-   * apart from the paths where field errors `onSubmit` returns land, which every save marks, as
-   * `setServerErrors` does. It isn't what decides whether an error shows once a submit was
-   * attempted, in `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
+   * Which fields have been interacted with, by normalized path: every writer of it normalizes its keys. What marks a
+   * field, and what moves its touches, is in {@link UseFormReturn.touched}.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -138,10 +132,17 @@ export interface FormState<TValues extends Record<string, unknown>> {
    * The number of submit attempts: submissions the app asked for with `handleSubmit`, whatever their
    * outcome, each counted as it starts. Calls that share a submission count once. An auto-save's save
    * doesn't count, unless a `handleSubmit` call shares it while it runs: it then counts at that call.
-   * Back to 0 on `resetForm()` or a `resetKey` change. Once it is above 0, `getFieldError` shows every error.
-   * Useful in submit mode for patterns like `submitCount === 0 || form.isValid`.
+   * Back to 0 on `resetForm()` or a `resetKey` change.
    */
   submitCount: number;
+
+  /**
+   * Whether a submit attempt is unanswered: the app asked for a submission, and no save has passed since. While it is,
+   * `getFieldError` shows every error. A submission that passes every check answers it once its save succeeds, or
+   * with no `onSubmit` at once, whether a Save click or auto-save made it, and marks touched the paths of the errors
+   * the form has then, so they stay shown. Back to false on `resetForm()` or a `resetKey` change.
+   */
+  unansweredAttempt: boolean;
 
   /** The last `initialValues` synced, compared by content. */
   lastVersion: TValues;
@@ -259,14 +260,24 @@ export type ChecksState = {
 };
 
 /**
+ * How an array helper's write of a whole list moves its rows: an item inserted at `at` (`push` inserts at the end), the
+ * item at `at` removed, or the items at `a` and `b` swapped. The form moves the touches under each row with it, so a
+ * row's touches stay its own.
+ */
+export type RowMove =
+  | { readonly kind: 'insert'; readonly at: number }
+  | { readonly kind: 'remove'; readonly at: number }
+  | { readonly kind: 'swap'; readonly a: number; readonly b: number };
+
+/**
  * What a follow of new `initialValues` asks its event to check, taken from the states before and right after it as it
  * happens, so the choice comes from what that follow changed. Several follows merge into one, whose size is the
  * form's, not their number.
  */
 export type FollowChecks = {
   /**
-   * Whether it asks for a check: as the mode calls for, once a field was touched in `blur` mode, after a submit
-   * attempt, which an auto-save's save is not, or while the form has errors or a check runs
+   * Whether it asks for a check: as the mode calls for, while auto-save is on, once a field was touched in `blur` mode,
+   * after a submit attempt, which an auto-save's save is not, or while the form has errors or a check runs
    */
   readonly check: boolean;
   /**
@@ -334,11 +345,10 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * `initialValues` count as having no edits, except while `isSubmitting`, when the version may be an
    * optimistic write.
    *
-   * A record the form follows is checked when the mode calls for it (`live`, `mount`), in `blur` mode once a field
-   * was touched, after a submit attempt, or while the form has errors or a check is running. An auto-save's save is no
-   * submit attempt, so in `submit` mode, and in `blur` mode with no field touched, a form that is valid, has no check
-   * running and has only saved quietly doesn't check it, and its errors appear with the next check, such as
-   * auto-save's after the next edit.
+   * A record the form follows is checked when the mode calls for it (`live`, `mount`), while `autoSave` is on, in
+   * `blur` mode once a field was touched, after a submit attempt, or while the form has errors or a check is running.
+   * Its errors then show by `getFieldError`'s rule: in `mount` mode at once, and otherwise once a field is touched or
+   * after a submit attempt until a save passes.
    *
    * New values are compared by content, so an inline object is fine as long as it's built from the same
    * data the same way on every render.
@@ -434,7 +444,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
   /**
    * Saves the form on its own as the user edits, with the submission a Save click (`handleSubmit`) runs, except that
    * its saves aren't submit attempts: they don't raise `submitCount`, and mark no field touched apart from the paths
-   * where field errors `onSubmit` returns land, as `setServerErrors` marks them. Off by default.
+   * where field errors `onSubmit` returns land, as `setServerErrors` marks them, and, when one answers a Save click's
+   * attempt, the paths of the errors the form has then. Off by default.
    * `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
    *
    * 1. It saves the current values as soon as the last of these holds: they have unsaved edits, they haven't gone out
@@ -460,17 +471,15 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *    user clicked still goes out. To keep the last edits, disable switching records while
    *    `form.isDirty || form.isSubmitting`.
    * 8. A new `delay` applies from the next change, and a delay already running keeps its length.
-   * 9. While it is on, `getFieldError` shows every error as soon as it exists, as in `mount` mode. A form that saves
-   *    on its own has no Save press to reveal an error, and an error nobody sees stops it saving. Once it is switched
-   *    off, an error waits for a touch again in `submit`, `blur` and `live` modes, unless the app attempted a submit.
-   *    A field error that `onSubmit` returned (the server's answer) stays marked and shown. An error auto-save's own
-   *    check found, a field validator's included, waits for a touch again once auto-save is off.
-   * 10. A record that arrives, as new `initialValues` or as a save's answer, is checked when the mode calls for it
-   *    (`live`, `mount`), in `blur` mode once a field was touched, after a submit attempt, or while the form has errors
-   *    or a check is running. Its saves aren't submit attempts, so in `submit` mode, and in `blur` mode with no field
-   *    touched, a form that is valid, has no check running and has only saved quietly doesn't check it, and its errors
-   *    appear with the next check, such as auto-save's after the next edit. In `live` and `mount` modes they show as
-   *    it arrives.
+   * 9. It adds nothing to when an error shows: an error on a field the user hasn't touched waits for a touch, as
+   *    without it, so a field the user hasn't reached shows no error while they type elsewhere. `hiddenErrors` holds
+   *    such errors: show why a save waits in one place, while `form.isDirty && Object.keys(form.hiddenErrors).length
+   *    > 0`. A field error that `onSubmit` returned (the server's answer) is on a field the save marked, so it
+   *    shows.
+   * 10. A record that arrives while it is on, as new `initialValues` or as a save's answer, is checked in every mode,
+   *    so `isValid` and `errors` describe it. Its errors wait for a touch as any error does, and `hiddenErrors` holds
+   *    them; in `mount` mode they show as it arrives. The record the form starts with is checked as the mode says: in
+   *    `submit` and `blur` modes, with auto-save's first check after an edit.
    *
    * @example
    * // Saves half a second after the user stops typing. The saved record comes back as initialValues.
@@ -497,7 +506,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *
    * - **"submit"**: Validate when a submit is attempted; besides, auto-save checks before it saves, and a record that
    *   arrives is checked as `initialValues` describes. A submit marks touched the fields the values hold and the
-   *   paths of the schema and server errors the form already has. From then on every error shows.
+   *   paths of the schema and server errors the form already has. From then on every error shows, until a save
+   *   passes.
    *   Best for simple forms where you want minimal interruption during data entry.
    *
    * @default "live"
@@ -1134,7 +1144,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   values: readonly TItem[];
 
   /**
-   * Adds a new item to the end of the array.
+   * Adds a new item to the end of the array, untouched, as an inserted item is: touches a list written shorter left
+   * past its end move ahead of it.
    *
    * @param value - The item to add
    *
@@ -1144,7 +1155,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   push: (value: TItem) => void;
 
   /**
-   * Removes an item at the specified index. An index out of range, such as `-1`, changes nothing.
+   * Removes an item at the specified index. An index out of range, such as `-1`, changes nothing. The removed row's
+   * touches go with it, and those of each row after it move down with their row, so a row's touches stay its own.
    *
    * @param index - The zero-based index of the item to remove. It must be a whole number: one that isn't, such as
    *   `NaN`, `1.5` or `undefined`, makes the call do nothing and log
@@ -1157,8 +1169,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   remove: (index: number) => void;
 
   /**
-   * Inserts an item at the specified index. Items at and after the index shift to the right. An index out of range
-   * adds the item at the nearer end.
+   * Inserts an item at the specified index. Items at and after the index shift to the right, their touches with them,
+   * so the new item starts untouched. An index out of range adds the item at the nearer end.
    *
    * @param index - The zero-based insertion position. It must be a whole number, as for `remove`, or the call does
    *   nothing and logs once per form.
@@ -1170,7 +1182,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
   insert: (index: number, value: TItem) => void;
 
   /**
-   * Swaps the positions of two items. Useful for drag-and-drop reordering. An index out of range changes nothing.
+   * Swaps the positions of two items, and their touches with them. Useful for drag-and-drop reordering. An index out of
+   * range changes nothing.
    *
    * @param indexA - The index of the first item. Each index must be a whole number, as for `remove`, or the call does
    *   nothing and logs once per form.
@@ -1294,9 +1307,10 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
 
   /**
    * Returns the validation error for a field within an array item, shown by the
-   * same rules as `form.getFieldError`: every error once a submit was attempted,
-   * in `mount` mode or with `autoSave` on, and otherwise once the field, a field
-   * inside it, or for a field-validator error a field its check read, is touched.
+   * same rules as `form.getFieldError`: every error after a submit attempt until
+   * a save passes or in `mount` mode, and otherwise once the field, a field
+   * inside it, or for a field-validator error a field its check read, is
+   * touched. A save that passes marks the paths of the errors it showed.
    *
    * @param index - The zero-based index of the array item
    * @param subField - Field path within the array item (type-safe)
@@ -1464,6 +1478,8 @@ export type FormAction<TValues extends Record<string, unknown>> =
       parents?: ParentKinds;
       /** Whether to trigger validation after setting the value */
       shouldValidate?: boolean;
+      /** How a list write moves its rows, for `touched` to follow them: an array helper's insert, remove or swap */
+      rows?: RowMove;
     }
   | {
       /** Updates multiple field values at once and optionally triggers validation */
@@ -1514,8 +1530,12 @@ export type FormAction<TValues extends Record<string, unknown>> =
       isSubmitting: boolean;
     }
   | {
-      /** Increments the submit attempt counter without changing isSubmitting */
+      /** Counts a submit attempt, which stays unanswered until a submission passes. Leaves isSubmitting as it is. */
       type: 'INCREMENT_SUBMIT_COUNT';
+    }
+  | {
+      /** A submission passed every check, and its save, if it had one, succeeded: it answers any submit attempt. */
+      type: 'SUBMISSION_PASSED';
     }
   | {
       /** Sets whether a submission's validation is in progress */
@@ -1559,14 +1579,27 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Record of which fields have been interacted with by the user. A submit marks the fields the values hold then and
    * the paths of the schema and server errors the form already has, and `mount` mode marks the fields the values hold.
-   * An auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns land, which every
-   * save marks, as `setServerErrors` does. It isn't what decides whether an error shows once a submit was attempted, in
-   * `mount` mode, or while `autoSave` is on: `getFieldError` then shows every error.
+   * A save that answers a submit attempt, a Save click's or auto-save's, marks the paths of the errors the form has
+   * then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns
+   * land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after a
+   * submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error. The array helpers'
+   * `push`, `insert`, `remove` and `swap` move the touches under each row with it.
    */
   touched: Readonly<Record<FieldPath, boolean>>;
 
   /** Merged validation errors (server errors take precedence over field errors, which take precedence over client errors). */
   errors: Readonly<Record<FieldPath, string>>;
+
+  /**
+   * The entries of `errors` that `getFieldError` doesn't show, under the same keys: the errors waiting for a touch.
+   * Empty after a submit attempt until a save passes, and in `mount` mode, since every error shows then. The same
+   * empty object while there are none. Show them in one place, such as a line that says why the form can't be saved
+   * yet, and let a Save click reveal them: disable Save only while
+   * `!form.isValid && Object.keys(form.hiddenErrors).length === 0`. With `autoSave` on,
+   * `form.isDirty && Object.keys(form.hiddenErrors).length > 0` says that a save waits on an error the user can't
+   * see.
+   */
+  hiddenErrors: Readonly<Record<FieldPath, string>>;
 
   /** Validation errors from client-side (schema) validation only. */
   clientErrors: Readonly<Record<FieldPath, string>>;
@@ -1631,7 +1664,7 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * The number of submit attempts: submissions the app asked for with `handleSubmit`, whatever their outcome. Calls
    * that share a submission count once, and an auto-save's save doesn't count unless a `handleSubmit` call shares it.
-   * Once it is above 0, `getFieldError` shows every error.
+   * After an attempt, until a save passes, `getFieldError` shows every error.
    */
   submitCount: number;
 
@@ -1750,16 +1783,18 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Returns the error message for a field while it shows, otherwise `undefined`.
    *
-   * Once a submit was attempted (`submitCount > 0`), every error shows as soon as it exists, until `resetForm()` or a
-   * `resetKey` change: also one on a field the values didn't hold when the submit ran, or on a row added since. A
-   * submit attempt is a submission the app asked for with `handleSubmit`; an auto-save's save is not one. Every error
-   * also shows from the start in `mount` mode, which shows a record's errors upfront, and while `autoSave` is on, since
-   * an auto-save form has no Save press to reveal one.
+   * After a submit attempt, until a save passes, every error shows as soon as it exists: also one on a field the values
+   * didn't hold when the submit ran, or on a row added since. A submit attempt is a submission the app asked for with
+   * `handleSubmit`; an auto-save's save is not one. A save that passes answers it, a Save click's or an auto-save's,
+   * and so do `resetForm()` and a `resetKey` change. A failed check, an `err` from `onSubmit`, a throw, or a save a
+   * newer version overtook leave it unanswered. An error that showed while the save ran keeps showing once it passes:
+   * the save marks the paths of the errors the form has then touched. Every error also shows from the start in `mount`
+   * mode, which shows a record's errors upfront.
    *
-   * Otherwise an error shows once the field or a field inside it is touched. A field validator's error also shows
-   * once any field its check read is touched, its own or one it lists with `withDeps`. A schema or server error at the
-   * same path still needs a touch at or below that path. Only `getFieldError` and the array helpers' `getFieldError`
-   * apply this: reading `touched.slug && errors.slug` yourself doesn't.
+   * Otherwise, with `autoSave` on too, an error shows once the field or a field inside it is touched. A field
+   * validator's error also shows once any field its check read is touched, its own or one it lists with `withDeps`. A
+   * schema or server error at the same path still needs a touch at or below that path. Only `getFieldError` and the
+   * array helpers' `getFieldError` apply this: reading `touched.slug && errors.slug` yourself doesn't.
    *
    * @example
    * {form.getFieldError("email") && <span>{form.getFieldError("email")}</span>}
