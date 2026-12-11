@@ -3,6 +3,7 @@ import {
   endFieldCheck,
   endOutdatedChecks,
   endSchemaCheck,
+  fieldErrorsOf,
   hasFieldError,
   hasPendingFieldCheck,
   inputsHeld,
@@ -265,8 +266,21 @@ const reduce = <TValues extends Record<string, unknown>>(
     case 'INCREMENT_SUBMIT_COUNT':
       return { ...state, submitCount: state.submitCount + 1, unansweredAttempt: true };
 
-    case 'SUBMISSION_PASSED':
-      return state.unansweredAttempt ? { ...state, unansweredAttempt: false } : state;
+    case 'SUBMISSION_PASSED': {
+      if (!state.unansweredAttempt) return state;
+      // Every error showed while the attempt was unanswered, such as one on a row added while the save ran: marked, as
+      // a submit attempt marks the errors already there, they stay shown once it is answered
+      const shown = [
+        ...Object.keys(state.clientErrors),
+        ...Object.keys(fieldErrorsOf(state.checks.fields)),
+        ...Object.keys(state.serverErrors),
+      ];
+      return {
+        ...state,
+        unansweredAttempt: false,
+        touched: shown.length === 0 ? state.touched : withTouched(state.touched, shown),
+      };
+    }
 
     case 'SET_SUBMIT_VALIDATING':
       return { ...state, isSubmitValidating: action.isSubmitValidating };

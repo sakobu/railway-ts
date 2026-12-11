@@ -81,14 +81,13 @@ export interface FormState<TValues extends Record<string, unknown>> {
   values: TValues;
 
   /**
-   * Record of which fields have been interacted with by the user.
-   * A field is marked as touched when it loses focus (onBlur) or when the user
-   * changes its value, depending on the validation mode. A submit marks the fields the
-   * values hold then and the paths of the schema and server errors the form already has,
-   * and `mount` mode marks the fields the values hold. An auto-save's save marks no field,
-   * apart from the paths where field errors `onSubmit` returns land, which every save marks, as
-   * `setServerErrors` does. It isn't what decides whether an error shows after a submit attempt
-   * until a save passes, or in `mount` mode: `getFieldError` then shows every error.
+   * Record of which fields have been interacted with by the user. A field is marked as touched when it loses focus
+   * (onBlur) or when the user changes its value, depending on the validation mode. A submit marks the fields the values
+   * hold then and the paths of the schema and server errors the form already has, and `mount` mode marks the fields the
+   * values hold. A save that answers a submit attempt, a Save click's or auto-save's, marks the paths of the errors the
+   * form has then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit`
+   * returns land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after
+   * a submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -145,8 +144,8 @@ export interface FormState<TValues extends Record<string, unknown>> {
   /**
    * Whether a submit attempt is unanswered: the app asked for a submission, and no save has passed since. While it is,
    * `getFieldError` shows every error. A submission that passes every check answers it once its save succeeds, or
-   * with no `onSubmit` at once, whether a Save click or auto-save made it. Back to false on `resetForm()` or a
-   * `resetKey` change.
+   * with no `onSubmit` at once, whether a Save click or auto-save made it, and marks touched the paths of the errors
+   * the form has then, so they stay shown. Back to false on `resetForm()` or a `resetKey` change.
    */
   unansweredAttempt: boolean;
 
@@ -440,7 +439,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
   /**
    * Saves the form on its own as the user edits, with the submission a Save click (`handleSubmit`) runs, except that
    * its saves aren't submit attempts: they don't raise `submitCount`, and mark no field touched apart from the paths
-   * where field errors `onSubmit` returns land, as `setServerErrors` marks them. Off by default.
+   * where field errors `onSubmit` returns land, as `setServerErrors` marks them, and, when one answers a Save click's
+   * attempt, the paths of the errors the form has then. Off by default.
    * `true` waits 200 ms after the values last change, as `{}` does, and `{ delay }` sets the wait.
    *
    * 1. It saves the current values as soon as the last of these holds: they have unsaved edits, they haven't gone out
@@ -1569,9 +1569,10 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Record of which fields have been interacted with by the user. A submit marks the fields the values hold then and
    * the paths of the schema and server errors the form already has, and `mount` mode marks the fields the values hold.
-   * An auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns land, which every
-   * save marks, as `setServerErrors` does. It isn't what decides whether an error shows after a submit attempt until a
-   * save passes, or in `mount` mode: `getFieldError` then shows every error.
+   * A save that answers a submit attempt, a Save click's or auto-save's, marks the paths of the errors the form has
+   * then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns
+   * land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after a
+   * submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error.
    */
   touched: Readonly<Record<FieldPath, boolean>>;
 

@@ -496,7 +496,7 @@ helpers.values.forEach((_, index) => {
 });
 ```
 
-**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. After a Save that passed, a new row's errors wait until the user touches its fields or saves again: the Save marked only the fields the values held then. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
+**A row added after a Save** shows its errors at once while that Save is unanswered: after a Save that failed, every error shows. A row added while the Save runs keeps showing its errors once that Save passes. After a Save that passed, a new row's errors wait until the user touches its fields or saves again: the Save marked only the fields the values held then, and the errors showing as it passed. [`hiddenErrors`](./API.md#hiddenerrors) holds them meanwhile.
 
 ---
 

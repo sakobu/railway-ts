@@ -2033,11 +2033,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // The form shows every error it has after a submit attempt until a save passes (unansweredAttempt), and always in
   // `mount` mode. A save that passes answers the attempt, so an error on a path no one touched, such as a row added
   // since, waits for a touch or the next submit, as before the first; the fields that save marked stay touched, so
-  // their errors show at once. Auto-save adds nothing: its own save is no submit attempt (countAttempt), so an error on
-  // a field the user hasn't touched waits for a touch, as without it, and hiddenErrors holds it for the app to say why
-  // a save waits. A field error that onSubmit returned is on a field the save marked, so it shows. Otherwise an error
-  // waits for a touch. No list of touched fields decides it when every error shows, so one shows on a field the values
-  // didn't hold when the submit ran, or that only came to exist later, with any schema.
+  // their errors show at once, and so do the paths of the errors that showed as it passed (SUBMISSION_PASSED).
+  // Auto-save adds nothing: its own save is no submit attempt (countAttempt), so an error on a field the user hasn't
+  // touched waits for a touch, as without it, and hiddenErrors holds it for the app to say why a save waits. A field
+  // error that onSubmit returned is on a field the save marked, so it shows. Otherwise an error waits for a touch. No
+  // list of touched fields decides it when every error shows, so one shows on a field the values didn't hold when the
+  // submit ran, or that only came to exist later, with any schema.
   const showsEveryError = validateOnMount || formState.unansweredAttempt;
 
   // The touched paths and their parents, read once per change of `touched`, so each error asks one lookup per path it

@@ -312,6 +312,32 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
     });
 
+    test('a row added while a Save runs keeps showing its errors once that save passes, and one added after waits', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<Values>();
+      const { result } = renderHook(() => useForm(schema, { initialValues: valid, validationMode: 'live', onSubmit }));
+      let saving!: ReturnType<typeof result.current.handleSubmit>;
+      act(() => {
+        saving = result.current.handleSubmit();
+      });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      await addRow(result);
+      const error = result.current.errors['rows.0.label'];
+      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await saving;
+      });
+
+      expect(result.current.getFieldError('rows.0.label' as never)).toBe(error);
+      expect(result.current.touched['rows.0.label']).toBe(true);
+
+      await addRow(result);
+
+      expect(result.current.errors['rows.1.label']).toBeDefined();
+      expect(result.current.getFieldError('rows.1.label' as never)).toBeUndefined();
+    });
+
     test('after a resetKey switch, a save of the previous record that passes answers nothing of the new record', async () => {
       const { saves, onSubmit } = createGatedOnSubmit<Values>();
       const { result, rerender } = renderHook(

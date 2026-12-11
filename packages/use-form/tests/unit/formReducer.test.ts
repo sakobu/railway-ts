@@ -483,10 +483,29 @@ describe('formReducer', () => {
       expect(formReducer(initialState, { type: 'SUBMISSION_PASSED' }, initialValues)).toBe(initialState);
     });
 
+    test('keeps touched as it was when no error showed', () => {
+      const attempted = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      expect(formReducer(attempted, { type: 'SUBMISSION_PASSED' }, initialValues).touched).toBe(attempted.touched);
+    });
+
     test('a reset answers it too', () => {
       const attempted = formReducer(initialState, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
 
       expect(formReducer(attempted, { type: 'RESET_FORM' }, initialValues).unansweredAttempt).toBe(false);
+    });
+
+    test('marks touched the paths of the errors it showed, so they stay shown: the schema’s and the server’s', () => {
+      const withErrors = {
+        ...initialState,
+        clientErrors: { 'rows[0].label': 'Required' },
+        serverErrors: { email: 'Taken' },
+      };
+      const attempted = formReducer(withErrors, { type: 'INCREMENT_SUBMIT_COUNT' }, initialValues);
+
+      const result = formReducer(attempted, { type: 'SUBMISSION_PASSED' }, initialValues);
+
+      expect(result.touched).toEqual({ 'rows.0.label': true, email: true });
     });
   });
 
@@ -1341,6 +1360,15 @@ describe('checks', () => {
     });
 
     expect(started.checks.fields.name?.status).toBe('done');
+  });
+
+  test('a save that answers an attempt marks the path of a field validator’s error it showed', () => {
+    const checked = apply(start, on('name'), ...check('name', { name: 'John' }), { type: 'INCREMENT_SUBMIT_COUNT' });
+    expect(checked.touched).toEqual({});
+
+    const result = formReducer(checked, { type: 'SUBMISSION_PASSED' }, v1);
+
+    expect(result.touched).toEqual({ name: true });
   });
 
   test('an edit that leaves every input held returns the same checks', () => {
