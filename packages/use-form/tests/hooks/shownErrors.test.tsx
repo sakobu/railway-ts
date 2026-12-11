@@ -12,8 +12,8 @@ import { createGatedOnSubmit } from '../fixtures/gates';
 type ValidationMode = 'live' | 'blur' | 'mount' | 'submit';
 
 // When an error shows. Before a submit, on a touched field. After a submit attempt until a save passes or a reset,
-// always in mount mode, and always while auto-save is on, as soon as it exists: also on a field the values didn't
-// hold, which no list of touched fields names. A submit attempt is a submission the app asked for: an auto-save's save
+// and always in mount mode, as soon as it exists: also on a field the values didn't hold, which no list of touched
+// fields names. Auto-save adds nothing: an auto-save form's errors wait for a touch as any form's do. A submit attempt is a submission the app asked for: an auto-save's save
 // is not one. `hiddenErrors` holds the errors this rule doesn't show.
 // The rule needs nothing from the schema, so every case runs with a railway schema and a Zod schema, and compares a
 // message with the form's own `errors` entry, since the two word their messages differently.
@@ -306,6 +306,34 @@ describe('a save that passes answers the attempt: an error then waits for a touc
       await act(async () => {
         await result.current.validateForm(result.current.values);
       });
+
+      expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
+      expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
+    });
+
+    test('after a resetKey switch, a save of the previous record that passes answers nothing of the new record', async () => {
+      const { saves, onSubmit } = createGatedOnSubmit<Values>();
+      const { result, rerender } = renderHook(
+        ({ key, record }: { key: string; record: Values }) =>
+          useForm(schema, { initialValues: record, validationMode: 'live', onSubmit, resetKey: key }),
+        { initialProps: { key: 'a', record: valid } },
+      );
+      let previous!: ReturnType<typeof result.current.handleSubmit>;
+      act(() => {
+        previous = result.current.handleSubmit();
+      });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      rerender({ key: 'b', record: nameless });
+      await settle();
+      // The new record's Save fails on the name, so its attempt is unanswered
+      await submit(result);
+      expect(result.current.getFieldError('name')).toBeDefined();
+
+      await act(async () => {
+        saves[0]!.resolve(undefined);
+        await previous;
+      });
+      await addRow(result);
 
       expect(result.current.getFieldError('rows.0.label' as never)).toBe(result.current.errors['rows.0.label']);
       expect(result.current.getFieldError('rows.0.label' as never)).toBeDefined();
@@ -729,6 +757,29 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
         expect(error).toBeDefined();
         expect(result.current.isValid).toBe(false);
         expect(result.current.getFieldError('rows.0.label' as never)).toBeUndefined();
+        expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
+      },
+    );
+
+    test.each(['submit', 'blur'] as const)(
+      'a record that arrives in the render that switches auto-save on is checked too, %s mode',
+      async (mode) => {
+        const { result, rerender } = renderHook(
+          ({ record, autoSave }: { record: Values; autoSave: boolean }) =>
+            useForm(schema, {
+              initialValues: record,
+              validationMode: mode,
+              onSubmit: () => {},
+              ...(autoSave && { autoSave: { delay: noSaveDelay } }),
+            }),
+          { initialProps: { record: valid, autoSave: false } },
+        );
+        rerender({ record: { name: 'Grace', rows: [{ label: undefined as never }] }, autoSave: true });
+        await settle();
+
+        const error = result.current.errors['rows.0.label'];
+        expect(error).toBeDefined();
+        expect(result.current.isValid).toBe(false);
         expect(result.current.hiddenErrors).toEqual({ 'rows.0.label': error! });
       },
     );

@@ -1125,28 +1125,30 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * It asks for a check when the form checks a record it follows, as `FormOptions.initialValues` says, judged on the
    * state before the follow. While auto-save is on it always does: an auto-save form checks its values on its own, so
-   * `isValid` and `errors` describe the record it holds. In `live` mode the check reaches each path the follow changed ({@link changedPaths}), so
-   * it re-runs the validators whose inputs it changed, as an edit of them would.
+   * `isValid` and `errors` describe the record it holds. In `live` mode the check reaches each path the follow changed
+   * ({@link changedPaths}), so it re-runs the validators whose inputs it changed, as an edit of them would.
    *
    * @param prev - The state before the follow
    * @param after - The state right after the follow
+   * @param autoSaving - Whether auto-save is on for this follow: the render's switch for a follow its sync makes, since
+   *   auto-save starts only in a later effect, and auto-save's own state for one an edit or a save makes
    * @returns What it asks to check
    */
   const followChecksOf = useCallback(
-    (prev: FormState<TValues>, after: FormState<TValues>): FollowChecks => {
+    (prev: FormState<TValues>, after: FormState<TValues>, autoSaving: boolean): FollowChecks => {
       const blurred = validateOnBlur && Object.values(prev.touched).some(Boolean);
       const check =
         validateOnChange ||
         validateOnMount ||
         blurred ||
         prev.submitCount > 0 ||
-        autoSaver.isOn() ||
+        autoSaving ||
         !isValidState(prev) ||
         isValidatingState(prev);
       if (!check) return NO_FOLLOW_CHECKS;
       return { check, paths: new Set(validateOnChange ? changedPaths(prev.values, after.values) : []) };
     },
-    [validateOnChange, validateOnBlur, validateOnMount, autoSaver],
+    [validateOnChange, validateOnBlur, validateOnMount],
   );
 
   /**
@@ -1205,7 +1207,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       retiredSchedulerRef.current = submitSchedulerRef.current;
       submitSchedulerRef.current = createSubmitScheduler(noteSettle);
     } else if (next.baselineEpoch !== prev.baselineEpoch) {
-      const own = followChecksOf(prev, next);
+      const own = followChecksOf(prev, next, autoSaveOn);
       syncedRef.current = { follow: gathered && 'follow' in gathered ? mergeFollowChecks(gathered.follow, own) : own };
     } else {
       syncedRef.current = gathered ?? { restarted: false };
@@ -1271,10 +1273,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const prev = store.getState();
       dispatch(action);
       const next = store.getState();
-      if (next.baselineEpoch !== prev.baselineEpoch) recordFollow(requestCheck, followChecksOf(prev, next));
+      if (next.baselineEpoch !== prev.baselineEpoch) {
+        recordFollow(requestCheck, followChecksOf(prev, next, autoSaver.isOn()));
+      }
       if (checkNamed) requestCheck({ paths: changedPaths(prev.values, next.values), named: checkNamed });
     },
-    [store, dispatch, recordFollow, followChecksOf],
+    [store, dispatch, recordFollow, followChecksOf, autoSaver],
   );
 
   /**
@@ -1709,7 +1713,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
             });
             const after = store.getState();
             if (after.baselineEpoch !== before.baselineEpoch) {
-              const follow = followChecksOf(before, after);
+              const follow = followChecksOf(before, after, autoSaver.isOn());
               runUncalled((requestCheck) => recordFollow(requestCheck, follow));
             }
           };
@@ -2021,8 +2025,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // ===========================================================================
 
   // The form shows every error it has after a submit attempt until a save passes (unansweredAttempt), and always in
-  // `mount` mode. A save that passes answers the attempt, so an error that comes to exist after it, such as one on a
-  // row added since, waits for a touch or the next submit, as before the first. Auto-save adds nothing: its own save
+  // `mount` mode. A save that passes answers the attempt, so an error on a path no one touched, such as a row added
+  // since, waits for a touch or the next submit, as before the first; the fields that save marked stay touched, so
+  // their errors show at once. Auto-save adds nothing: its own save
   // is no submit attempt (countAttempt), so an error on a field the user hasn't touched waits for a touch, as without
   // it, and hiddenErrors holds it for the app to say why a save waits. A field error that onSubmit returned is on a
   // field the save marked, so it shows. Otherwise an error waits for a touch. No list of touched fields decides it
