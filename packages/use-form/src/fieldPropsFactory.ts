@@ -50,7 +50,8 @@ import type { ChangeEvent } from 'react';
  * <input type="text" {...form.getFieldProps("address.city")} />
  *
  * @example
- * // Date input (values are auto-converted to/from ISO format)
+ * // Date input: a Date shows as the day it stands for, as pipelines' dayOf() reads it,
+ * // and a change writes the input's 'YYYY-MM-DD' text
  * <input type="date" {...form.getFieldProps("birthDate")} />
  */
 export const createNativeFieldProps = (

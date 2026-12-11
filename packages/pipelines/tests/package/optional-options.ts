@@ -1,10 +1,16 @@
-import { number, object, string, union, validate } from '@railway-ts/pipelines/schema';
+import { number, object, string, todayOrFuture, union, validate } from '@railway-ts/pipelines/schema';
 
 // A consumer of the built package, type-checked by `bun run test:package` with exactOptionalPropertyTypes on.
 // An option whose absence means "use the default" must accept an explicit undefined, so a conditional option
 // like `{ strict: maybe }` compiles.
 import type { Result } from '@railway-ts/pipelines/result';
-import type { UnionOptions, ValidateOptions, ValidationError, Validator } from '@railway-ts/pipelines/schema';
+import type {
+  TodayOrFutureOptions,
+  UnionOptions,
+  ValidateOptions,
+  ValidationError,
+  Validator,
+} from '@railway-ts/pipelines/schema';
 
 /** The optional keys of T that reject an explicit undefined. Needs exactOptionalPropertyTypes: without it, every optional key is listed. */
 type KeysRejectingUndefined<T> = {
@@ -17,6 +23,7 @@ type AcceptsUndefined<T> = Record<KeysRejectingUndefined<T>, never>;
 export const validateOptions: AcceptsUndefined<ValidateOptions> = {};
 export const validationError: AcceptsUndefined<ValidationError> = {};
 export const unionOptions: AcceptsUndefined<UnionOptions> = {};
+export const todayOrFutureOptions: AcceptsUndefined<TodayOrFutureOptions> = {};
 export const objectOptions: AcceptsUndefined<NonNullable<Parameters<typeof object>[1]>> = {};
 
 declare const maybe: boolean | undefined;
@@ -37,3 +44,4 @@ export const either: Validator<unknown, string | number> = union([string(), numb
   errorPrefix: maybeText,
 });
 export const error: ValidationError = { path: [], message: 'Invalid', cause: maybeCause };
+export const today: Validator<Date> = todayOrFuture(undefined, { timeZone: maybeText });

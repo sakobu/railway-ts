@@ -664,15 +664,52 @@ const temperature = chain(parseNumber(), min(-273.15), max(1_000_000));
 ```typescript
 import { chain, parseDate, parseISODate, todayOrFuture, pastDate, dateRange } from '@railway-ts/pipelines/schema';
 
-// Booking date: must be in the future
+// Booking date: today or a later day, where the check runs
 const bookingDate = chain(parseDate(), todayOrFuture());
 
 // Birth date: must be in the past
 const birthDate = chain(parseDate(), pastDate());
 
-// Event window: within a specific range
+// Event day: a day of 2025, the last one included
 const eventDate = chain(parseISODate(), dateRange(new Date('2025-01-01'), new Date('2025-12-31')));
 ```
+
+`new Date('2025-12-31')` is the same day everywhere: it makes a `Date` at midnight UTC, which `dateRange()` and `todayOrFuture()` read as that day, and `parseISODate()` makes the same `Date` of a value `'2025-12-31'`. To them, a `Date` with a time of day counts as its local day where they run (see [Date Constraints](./API.md#date-constraints)).
+
+### Today on a Server
+
+A day is the same everywhere, but today isn't. On a server in UTC, today is already tomorrow from 6pm in Chicago in winter, so there `bookingDate` refuses a booking for today that the form took. Give the server's check the user's time zone: the browser reads it with `Intl.DateTimeFormat().resolvedOptions().timeZone` and sends it with the booking, and the server builds the check with it. A time zone `Intl` doesn't know throws as the check is built, and so does an offset, such as `'+05:30'`, so build it in a `try` and answer a bad one as a bad request. Answer a missing one the same way: without it, the check reads today where the server runs:
+
+```typescript
+import { match } from '@railway-ts/pipelines/result';
+import { chain, parseDate, todayOrFuture, validate } from '@railway-ts/pipelines/schema';
+
+// In the browser
+const booking = { date: '2024-03-15', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+
+// On the server
+function bookingDateIn(timeZone: string) {
+  try {
+    return chain(parseDate(), todayOrFuture(undefined, { timeZone }));
+  } catch {
+    // A time zone Intl doesn't know, or an offset
+    return undefined;
+  }
+}
+
+function checkBooking(body: { date: unknown; timeZone: unknown }) {
+  const bookingDate = typeof body.timeZone === 'string' ? bookingDateIn(body.timeZone) : undefined;
+  if (bookingDate === undefined) return { status: 400, body: 'Missing or unknown time zone' };
+  return match(validate(body.date, bookingDate), {
+    ok: (date) => ({ status: 201, body: date }),
+    err: (errors) => ({ status: 422, body: errors }),
+  });
+}
+```
+
+Only `todayOrFuture()` takes a time zone. `dateRange()` reads a moment's day where it runs, which on a server is the server's day, so send the server days, as the date input gives them: a `Date` at midnight UTC is the same day everywhere, to every check.
+
+The time zone is what the client says it is, so a dishonest client can send one where it is still yesterday, as far back as today in UTC−12. Where a booking for yesterday matters, use the time zone stored with the user's account instead, or take the check as a day of slack.
 
 ### String Format Validators
 

@@ -51,7 +51,16 @@ function NoDateFake() {
 function WrappedDate(...given) {
   this.d = given.length === 0 ? new RealDate() : new RealDate(given[0]);
 }
-for (const name of ['getTime', 'valueOf', 'setHours', 'toISOString', 'getUTCMonth', 'getUTCDate']) {
+for (const name of [
+  'getTime',
+  'valueOf',
+  'toISOString',
+  'getUTCMonth',
+  'getUTCDate',
+  'getFullYear',
+  'getMonth',
+  'getDate',
+]) {
   WrappedDate.prototype[name] = function (...args) {
     return (this instanceof WrappedDate ? this.d : this)[name](...args);
   };
@@ -101,7 +110,9 @@ for (const [name, install] of noDates) {
 }
 
 // Installed before the module loads, a double that wraps a date of its own makes what is a date while it is in
-// effect; once it is removed, what it made is none, and a real date is one
+// effect, and a moment's local day is read from a date it makes; once it is removed, what it made is none, and a real
+// date is one
+const zone = process.env.TZ;
 try {
   const loaded = await loadedUnder('wrapped-date', () => {
     globalThis.Date = WrappedDate;
@@ -112,12 +123,18 @@ try {
   assert.equal(loaded.timeOf(made), 86_400_000);
   assert.equal(loaded.date()(made).ok, true);
   assert.ok(loaded.parseDate()('1970-01-02T00:00:00.000Z').value instanceof WrappedDate);
+  // A date at midnight UTC is its day, and 20:00 UTC on 2 January is 05:00 on 3 January in Tokyo
+  process.env.TZ = 'Asia/Tokyo';
+  assert.equal(loaded.dayOf(made), '1970-01-02');
+  assert.equal(loaded.dayOf(new Date('1970-01-02T20:00:00.000Z')), '1970-01-03');
   restoreDate();
   assert.equal(loaded.isDate(made), false);
   assert.equal(loaded.isDate(real), true);
   assert.equal(loaded.date()(real).ok, true);
 } finally {
   restoreDate();
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
 }
 
 // With a getTime on Object.prototype as the module loads, the real Date is still found, past it

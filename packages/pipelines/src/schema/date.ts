@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { dayOfTime, isDate, nowTime, startOfLocalDay, timeOf } from './dates';
+import { dayNumberOf, dayReaderIn, dayText, isDate, localDayNumber, nowTime, timeOf } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -39,26 +39,37 @@ export function date(message: string = 'Must be a Date object'): Validator<unkno
   });
 }
 
-/** The time of `dateRange`'s bound `name`, or a `TypeError` when the bound is no valid date. */
-const boundTime = (bound: Date, name: 'min' | 'max'): number => {
-  const time = timeOf(bound);
-  if (Number.isNaN(time)) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
-  return time;
+/** Throws a `TypeError` when `dateRange`'s bound `name` is no valid date; reads no day and makes no date. */
+const checkBound = (bound: Date, name: 'min' | 'max'): void => {
+  if (Number.isNaN(timeOf(bound))) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
+};
+
+/** `dateRange`'s default message, which names its bounds' days once both are checked. */
+const rangeMessage = (min: Date, max: Date): string => {
+  checkBound(min, 'min');
+  checkBound(max, 'max');
+  return `Must be between ${dayText(dayNumberOf(min))} and ${dayText(dayNumberOf(max))}`;
 };
 
 /**
- * Create a validator that ensures a Date is within a specified range.
+ * Create a validator that ensures a Date is on a day within a specified range, both days included.
  *
- * An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each bound must
- * be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`, with a message
- * given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and one made invalid
- * fails every date.
+ * It compares days, read as {@link dayOf} reads them: a `Date` at midnight UTC, such as `new Date('2023-12-31')`, is
+ * that day, and any other `Date` is a moment, whose day is the local one where the check runs. So the whole of the last
+ * day passes, but for the rule's blind spot: west of UTC, a moment at the local time that is midnight UTC, such as 7pm
+ * in New York in winter (8pm in summer), is read as the next day. It takes no time zone, so on a server a moment's day
+ * is the server's: send a server days, which every check reads the same everywhere. A bound with a time of day stands
+ * for its day. The default message names the bounds' days. An invalid date fails, and so does a value that is no
+ * `Date`, such as a timestamp or a date string. Each bound must be a valid `Date`: building it with one that isn't,
+ * such as `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a
+ * bound changed afterwards is the range then, and one made invalid fails every date.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
- * validate(new Date('2023-06-15')); // ok(Date)
- * validate(new Date('2024-01-01')); // err(...)
- * validate(new Date('nope'));       // err(...)
+ * validate(new Date('2023-06-15'));         // ok(Date)
+ * validate(new Date(2023, 11, 31, 18, 30)); // ok(Date): 6:30pm on the last day, where the check runs
+ * validate(new Date('2024-01-01'));         // err('Must be between 2023-01-01 and 2023-12-31')
+ * validate(new Date('nope'));               // err(...)
  *
  * @param min - The minimum valid date (inclusive)
  * @param max - The maximum valid date (inclusive)
@@ -70,16 +81,16 @@ export function dateRange(
   min: Date,
   max: Date,
   // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
-  message: string = `Must be between ${dayOfTime(boundTime(min, 'min'))} and ${dayOfTime(boundTime(max, 'max'))}`,
+  message: string = rangeMessage(min, max),
 ): Validator<Date> {
   // A message given skips the default, so the bounds are checked here as well
-  boundTime(min, 'min');
-  boundTime(max, 'max');
+  checkBound(min, 'min');
+  checkBound(max, 'max');
 
   return (value, path = []) => {
-    const time = timeOf(value);
+    const day = dayNumberOf(value);
     // Written so that NaN on any side fails
-    if (!(time >= timeOf(min) && time <= timeOf(max))) {
+    if (!(day >= dayNumberOf(min) && day <= dayNumberOf(max))) {
       return err([{ path, message }]);
     }
     return ok(value);
@@ -130,24 +141,55 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
   };
 }
 
+/** Options for {@link todayOrFuture}. */
+export type TodayOrFutureOptions = {
+  /**
+   * The IANA time zone today, and a moment's day, are read in, such as `'America/Chicago'`; where the check runs when
+   * not given. A name that isn't an IANA time zone `Intl` knows throws, and so does an offset, such as `'+05:30'`,
+   * which `Intl` takes too. Node also takes some older ICU names, such as `'IST'`, which Bun refuses, so pass an IANA
+   * name, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives.
+   */
+  timeZone?: string | undefined;
+};
+
 /**
- * Create a validator that ensures a Date is today or in the future.
- * Uses calendar date comparison (ignoring time portions): today starts at local midnight, read at each run, so a
- * validator built before midnight takes only the new day after it. An invalid date fails, and so does a value that is
- * no `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that
- * replaces `Date` sets it.
+ * Create a validator that ensures a Date is on today or a later day.
+ *
+ * It compares days, read as {@link dayOf} reads them: a `Date` at midnight UTC, such as `parseDate()` makes of
+ * `'2024-03-15'` and a date input's `valueAsDate`, is that day, and any other `Date` is a moment, whose day is the
+ * local one. West of UTC, a moment at the local time that is midnight UTC, such as 7pm in New York in winter (8pm in
+ * summer), is read as the next day, so 7pm yesterday passes as today. Today is the local date of now, read at each run,
+ * so a validator built before midnight takes only the new day after it. Local means where the check runs, or in the
+ * IANA time zone `timeZone` when given: a server that checks a booking made in a browser can build its check with the
+ * user's time zone, which the browser reads with `Intl.DateTimeFormat().resolvedOptions().timeZone`. An invalid date
+ * fails, and so does a value that is no `Date`, such as a timestamp or a date string. Now is read through `Date` at
+ * each run, so a clock fake that replaces `Date` sets it.
  *
  * @example
  * const validate = todayOrFuture();
  * validate(new Date()); // ok(Date)
  *
+ * const onServer = todayOrFuture(undefined, { timeZone: 'America/Chicago' });
+ * onServer(new Date('2024-03-15')); // ok(Date) through 15 March 2024 in Chicago
+ *
  * @param message - Custom error message
+ * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the future
+ * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
+ * {@link TodayOrFutureOptions})
  */
-export function todayOrFuture(message: string = 'Must be today or a future date'): Validator<Date> {
+export function todayOrFuture(
+  message: string = 'Must be today or a future date',
+  options?: TodayOrFutureOptions,
+): Validator<Date> {
+  const timeZone = options?.timeZone;
+  const localDay = timeZone === undefined ? localDayNumber : dayReaderIn(timeZone);
+  if (localDay === undefined) {
+    throw new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
+  }
   return (value, path = []) => {
-    // Today starts at local midnight, set on a date made for it, so no date a clock fake returns is changed
-    if (!(timeOf(value) >= startOfLocalDay(nowTime()))) {
+    // Written so that NaN on either side fails
+    if (!(dayNumberOf(value, localDay) >= localDay(nowTime()))) {
       return err([{ path, message }]);
     }
     return ok(value);

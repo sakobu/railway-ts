@@ -242,27 +242,6 @@ export const nowTime = (): number => {
   }
 };
 
-/**
- * The time local midnight starts the day of `time` at, as `setHours(0, 0, 0, 0)` sets it on a date made of it
- * ({@link makeDate}), so a double that makes dates of its own, such as timezone-mock's, sets its own time zone's
- * midnight. `NaN` when no date can be made, or when setting the hours throws.
- *
- * Not part of the package's API.
- *
- * @param time - A time in milliseconds since the epoch
- * @returns The time of that day's local midnight, or `NaN`
- */
-export const startOfLocalDay = (time: number): number => {
-  const day = makeDate(time);
-  if (day === undefined) return Number.NaN;
-  try {
-    day.setHours(0, 0, 0, 0);
-  } catch {
-    return Number.NaN;
-  }
-  return timeOf(day);
-};
-
 /** Milliseconds in a day. */
 const MS_PER_DAY = 86_400_000;
 
@@ -270,21 +249,21 @@ const MS_PER_DAY = 86_400_000;
 const padded = (value: number, digits: number): string => String(value).padStart(digits, '0');
 
 /**
- * The UTC day of a time, as `toISOString` gives it up to the `T`: `YYYY-MM-DD`, and a year outside 0 to 9999 with its
- * sign and six digits, such as `+275760-09-13`. Worked out with calendar arithmetic from the days since 1970, through a
- * calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years. No `Date` is
+ * The day `days` whole days after 1970-01-01, as `toISOString` gives it up to the `T`: `YYYY-MM-DD`, and a year
+ * outside 0 to 9999 with its sign and six digits, such as `+275760-09-13`. Worked out with calendar arithmetic, through
+ * a calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years. No `Date` is
  * made or read, so nothing a test replaces changes it.
  *
  * Not part of the package's API.
  *
- * @param time - A time in milliseconds since the epoch, a valid date's
- * @returns Its UTC day
+ * @param days - Whole days since 1970-01-01, a valid date's
+ * @returns That day
  */
-export const dayOfTime = (time: number): string => {
+export const dayText = (days: number): string => {
   // Days since 0000-03-01, and the 400-year era of that day
-  const days = Math.floor(time / MS_PER_DAY) + 719_468;
-  const era = Math.floor(days / 146_097);
-  const dayOfEra = days - era * 146_097;
+  const fromMarch = days + 719_468;
+  const era = Math.floor(fromMarch / 146_097);
+  const dayOfEra = fromMarch - era * 146_097;
   const yearOfEra = Math.floor(
     (dayOfEra - Math.floor(dayOfEra / 1460) + Math.floor(dayOfEra / 36_524) - Math.floor(dayOfEra / 146_096)) / 365,
   );
@@ -298,22 +277,136 @@ export const dayOfTime = (time: number): string => {
 };
 
 /**
- * The UTC day of a `Date` ({@link isDate}) as `YYYY-MM-DD`, as its `toISOString()` gives it up to the `T`, or
- * `undefined` for an invalid date and for anything that is no `Date`. It reads the time as {@link timeOf} does and works
- * the day out from it: it runs none of the value's own code and makes no `Date`, so a `Date` with no prototype, a
- * subclass that overrides `toISOString` and a mock of `toISOString` don't change it.
- * `dateRange()`'s default message names its bounds' days with it, and `@railway-ts/use-form` gives a date input its
- * value with it.
+ * The days from 1970-01-01 to a day of the calendar `Date` uses, worked out as {@link dayText} works the other way:
+ * through a calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years.
  *
- * @example
- * dayOf(new Date('2023-06-15T22:30:00Z')); // '2023-06-15'
- * dayOf(new Date('nope'));                 // undefined
- * dayOf('2023-06-15');                     // undefined: a string is no Date
+ * @param year - The year, 0 for 1 BC
+ * @param month - The month, 1 to 12
+ * @param day - The day of the month, 1 to 31
+ * @returns Whole days since 1970-01-01, negative before it
+ */
+const daysFromCivil = (year: number, month: number, day: number): number => {
+  const marchYear = month <= 2 ? year - 1 : year;
+  const era = Math.floor(marchYear / 400);
+  const yearOfEra = marchYear - era * 400;
+  const dayOfYear = Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1;
+  const dayOfEra = yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+  return era * 146_097 + dayOfEra - 719_468;
+};
+
+/** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
+type ReadsDay = (time: number) => number;
+
+/**
+ * The local day of a time, where the check runs, as whole days since 1970-01-01: the year, month and day of a date
+ * made of it ({@link makeDate}), so a double that makes dates of its own, such as timezone-mock's, gives its own time
+ * zone's day. When no date can be made, or its dates can't say their day, the UTC day, as every `Date` was read before
+ * 0.11.0. `NaN` for `NaN` and a time past what a `Date` holds, ±8.64e15, of which no date is made.
+ *
+ * Not part of the package's API.
+ *
+ * @param time - A time in milliseconds since the epoch
+ * @returns The local day, or `NaN`
+ */
+export const localDayNumber: ReadsDay = (time) => {
+  // No date is made of NaN or a time past what a Date holds, so a double that ignores what it is given, or holds any
+  // number, can't give it a day; written so that NaN fails
+  if (!(Math.abs(time) <= 8.64e15)) return Number.NaN;
+  const date = makeDate(time);
+  let days = Number.NaN;
+  try {
+    if (date !== undefined) days = daysFromCivil(date.getFullYear(), date.getMonth() + 1, date.getDate());
+  } catch {
+    // Its dates have no getFullYear and the like; getters that give undefined or NaN say no day either
+  }
+  return Number.isNaN(days) ? Math.floor(time / MS_PER_DAY) : days;
+};
+
+/**
+ * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
+ * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know, and for an offset, such as `'+05:30'`, which `Intl`
+ * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
+ * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
+ *
+ * Not part of the package's API.
+ *
+ * @param timeZone - The time zone's IANA name
+ * @returns What reads a time's day there, or `undefined`
+ */
+export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
+  let format: Intl.DateTimeFormat;
+  try {
+    // en-US writes the calendar Date uses, in Latin digits
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      era: 'short',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    });
+  } catch {
+    return undefined;
+  }
+  // Intl resolves an offset, written as '+05:30', '-0530' or '+05', to the form '+05:30', and no IANA name to that form
+  if (/^[+-]/.test(format.resolvedOptions().timeZone)) return undefined;
+  return (time) => {
+    try {
+      const parts = format.formatToParts(time);
+      const numberOf = (type: Intl.DateTimeFormatPartTypes): number =>
+        Number(parts.find((part) => part.type === type)?.value);
+      const year = numberOf('year');
+      // The year before 1 AD is 1 BC, and year 0 in the calendar Date uses
+      const bc = parts.some((part) => part.type === 'era' && part.value === 'BC');
+      return daysFromCivil(bc ? 1 - year : year, numberOf('month'), numberOf('day'));
+    } catch {
+      return Number.NaN;
+    }
+  };
+};
+
+/**
+ * The day a `Date` stands for, as whole days since 1970-01-01: a `Date` at exactly midnight UTC is that day, as
+ * `parseDate('2024-03-15')` and a date input's `valueAsDate` make one, and any other `Date` is a moment, whose day is
+ * the one `localDay` reads, where the check runs unless it is given. `NaN` for an invalid date and anything that is no
+ * `Date`.
+ *
+ * Not part of the package's API.
  *
  * @param value - The value to read
- * @returns The date's UTC day, or `undefined`
+ * @param localDay - What reads a moment's day
+ * @returns The day, or `NaN`
+ */
+export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber): number => {
+  const time = timeOf(value);
+  // NaN fails it
+  return time % MS_PER_DAY === 0 ? time / MS_PER_DAY : localDay(time);
+};
+
+/**
+ * The day a `Date` ({@link isDate}) stands for, as `YYYY-MM-DD`, or `undefined` for an invalid date and anything that
+ * is no `Date`. A `Date` at exactly midnight UTC is that day, wherever it is read: the `Date` that `parseDate()` makes
+ * of `'2024-03-15'`, a date input's `valueAsDate`, and either of them back from JSON. Any other `Date` is a moment, and
+ * its day is the local one where the check runs: `new Date(2024, 2, 15)`, a date library's `toDate()`, or now. A moment
+ * that falls exactly on midnight UTC is read as that day: west of UTC, that is a local time on the day before, such as
+ * 7pm in New York in winter (8pm in summer), so it is read as the next day.
+ *
+ * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
+ * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it,
+ * and under a double that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC
+ * day. `dateRange()` and `todayOrFuture()` compare days read the same way, and `@railway-ts/use-form` gives a date
+ * input its value with it.
+ *
+ * @example
+ * dayOf(new Date('2024-03-15'));           // '2024-03-15', in every time zone
+ * dayOf(new Date(2024, 2, 15));            // '2024-03-15', in every time zone
+ * dayOf(new Date('2024-03-15T20:00:00Z')); // '2024-03-15' in Chicago, '2024-03-16' in Tokyo
+ * dayOf(new Date('nope'));                 // undefined
+ * dayOf('2024-03-15');                     // undefined: a string is no Date
+ *
+ * @param value - The value to read
+ * @returns The day, or `undefined`
  */
 export const dayOf = (value: unknown): string | undefined => {
-  const time = timeOf(value);
-  return Number.isNaN(time) ? undefined : dayOfTime(time);
+  const days = dayNumberOf(value);
+  return Number.isNaN(days) ? undefined : dayText(days);
 };

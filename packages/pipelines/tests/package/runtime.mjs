@@ -288,4 +288,45 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
   }
 }
 
+// Which day a Date stands for, under Node: a Date at midnight UTC is that day in every time zone, any other is a moment
+// counted as its local day, todayOrFuture() given a time zone reads today there through Intl, its aliases included, an
+// offset Intl takes throws, and the booking recipe takes today west of UTC
+{
+  const zone = process.env.TZ;
+  const RealDate = Date;
+  process.env.TZ = 'Asia/Tokyo';
+  try {
+    assert.equal(schema.dayOf(new Date('2024-03-15')), '2024-03-15');
+    assert.equal(schema.dayOf(new Date(2024, 2, 15)), '2024-03-15');
+    assert.equal(schema.dayOf(new Date('2024-03-15T20:00:00.000Z')), '2024-03-16');
+    // 22:00 on 15 March in Chicago, 16 March in Tokyo
+    const now = new RealDate('2024-03-16T03:00:00.000Z');
+    globalThis.Date = function FakeDate() {
+      return now;
+    };
+    try {
+      const booking = schema.chain(schema.parseDate(), schema.todayOrFuture());
+      assert.equal(booking('2024-03-16').ok, true);
+      assert.equal(booking('2024-03-15').ok, false);
+      for (const timeZone of ['America/Chicago', 'US/Central']) {
+        const inChicago = schema.chain(schema.parseDate(), schema.todayOrFuture(undefined, { timeZone }));
+        assert.equal(inChicago('2024-03-15').ok, true, timeZone);
+        assert.equal(inChicago('2024-03-14').ok, false, timeZone);
+      }
+      for (const timeZone of ['Mars/Olympus', '+05:30', '-23:59']) {
+        assert.throws(() => schema.todayOrFuture(undefined, { timeZone }), RangeError, timeZone);
+      }
+      // Where the check runs in Chicago, today is still 15 March: the booking recipe takes it, where 0.10.0 refused it
+      process.env.TZ = 'America/Chicago';
+      assert.equal(booking('2024-03-15').ok, true);
+      assert.equal(booking('2024-03-14').ok, false);
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+}
+
 console.log('package runtime checks passed');

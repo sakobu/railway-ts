@@ -55,7 +55,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@railway-ts/pipelines": "^0.10.0",
+    "@railway-ts/pipelines": "^0.11.0",
     "react": "^19.0.0",
     "typescript": ">=6.0"
   },

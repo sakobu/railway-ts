@@ -4,7 +4,10 @@ import { runInNewContext } from 'node:vm';
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
+import { parseDate } from '@/schema/parsers';
 import { chain } from '@/schema/utils';
+
+import { inZone, ZONES } from './fixtures/zones';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
@@ -234,6 +237,63 @@ describe('date - validators', () => {
       min.setTime(Number.NaN);
       expect(validator(new Date('2023-08-15'))).toEqual(err([{ path: [], message: 'In range' }]));
     });
+
+    test('compares days, so the last minute of the last day passes in every time zone, and the message names the days given', () => {
+      const refused = err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]);
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          // Built in each zone, so the message is the one made there
+          const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
+          expect([
+            zone,
+            isOk(range(new Date(2023, 11, 31, 12, 30))),
+            isOk(range(new Date(2023, 11, 31, 23, 59))),
+            isOk(range(new Date(2023, 0, 1, 0, 1))),
+            isOk(range(new Date('2023-12-31'))),
+            range(new Date(2024, 0, 1, 0, 30)),
+            range(new Date(2022, 11, 31, 23, 59)),
+            range(new Date('2024-01-01')),
+          ]).toEqual([zone, true, true, true, true, refused, refused, refused]);
+        });
+      }
+    });
+
+    test('reads a moment on the round hour that is midnight UTC as the next day, west of UTC: 7pm on 31 December in New York is outside 2023', () => {
+      const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
+      inZone('America/New_York', () => {
+        expect([isOk(range(new Date(2023, 11, 31, 18, 59))), isOk(range(new Date(2023, 11, 31, 19)))]).toEqual([
+          true,
+          false,
+        ]);
+        // And 7pm the day before the first day is inside it
+        expect(isOk(range(new Date(2022, 11, 31, 19)))).toBe(true);
+      });
+    });
+
+    test('a bound made in local time names its local day, east of UTC too, where it is the evening before in UTC', () => {
+      inZone('Asia/Tokyo', () => {
+        const range = dateRange(new Date(2023, 0, 1), new Date(2023, 11, 31));
+        expect(range(new Date(2024, 0, 1))).toEqual(
+          err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]),
+        );
+        expect(isOk(range(new Date(2023, 11, 31, 23, 59)))).toBe(true);
+      });
+    });
+
+    test('a bound with a time of day stands for its local day, the whole of it', () => {
+      inZone('America/Chicago', () => {
+        const range = dateRange(new Date(2023, 0, 1, 15), new Date(2023, 11, 31, 9));
+        const message = 'Must be between 2023-01-01 and 2023-12-31';
+        expect([
+          isOk(range(new Date(2023, 0, 1, 0, 0))),
+          isOk(range(new Date(2023, 11, 31, 23, 59))),
+          isOk(range(new Date('2023-12-31'))),
+          range(new Date('2022-12-31')),
+          range(new Date(2024, 0, 1, 0, 0)),
+        ]).toEqual([true, true, true, err([{ path: [], message }]), err([{ path: [], message }])]);
+      });
+    });
+
     test('takes two arguments by its length, as 0.9.0 did, so curry(dateRange) takes the two bounds and gives a validator', () => {
       expect(dateRange.length).toBe(2);
       const validator = curry(dateRange)(new Date('2023-01-01'))(new Date('2023-12-31'));
@@ -439,25 +499,98 @@ describe('date - validators', () => {
       expect(todayOrFuture('Not past')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Not past' }]));
     });
     test('today starts at local midnight, not at midnight UTC', () => {
-      const zone = process.env.TZ;
-      process.env.TZ = 'Asia/Tokyo';
-      setSystemTime(new Date('2026-01-10T23:00:00.000Z')); // 08:00 on 11 January in Tokyo
-      try {
+      inZone('Asia/Tokyo', () => {
+        setSystemTime(new Date('2026-01-10T23:00:00.000Z')); // 08:00 on 11 January in Tokyo
         expect(todayOrFuture()(new Date('2026-01-10T14:59:59.999Z'))).toEqual(
           err([{ path: [], message: 'Must be today or a future date' }]),
         );
         expect(isOk(todayOrFuture()(new Date('2026-01-10T15:00:00.000Z')))).toBe(true);
-      } finally {
-        if (zone === undefined) delete process.env.TZ;
-        else process.env.TZ = zone;
+      });
+    });
+
+    test('the booking recipe takes today and refuses yesterday in every time zone, at any hour of the day: chain(parseDate(), todayOrFuture())', () => {
+      const booking = chain(parseDate(), todayOrFuture());
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const [hours, minutes] of [
+            [0, 0],
+            [12, 0],
+            [18, 30],
+            [23, 59],
+          ] as const) {
+            setSystemTime(new Date(2024, 2, 15, hours, minutes));
+            expect([
+              zone,
+              hours,
+              isOk(booking('2024-03-15')),
+              isOk(booking('2024-03-16')),
+              isOk(booking('2024-03-14')),
+            ]).toEqual([zone, hours, true, true, false]);
+          }
+        });
       }
     });
+
+    test('a moment counts as its local day: one late on yesterday fails, and one early today passes', () => {
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          setSystemTime(new Date(2024, 2, 15, 12));
+          expect([
+            zone,
+            isOk(todayOrFuture()(new Date(2024, 2, 14, 23, 59))),
+            isOk(todayOrFuture()(new Date(2024, 2, 15, 0, 1))),
+          ]).toEqual([zone, false, true]);
+        });
+      }
+    });
+
+    test('with a time zone, today and a moment’s day are read there, wherever the check runs', () => {
+      // 22:00 on 15 March in Chicago, 16 March in UTC and Tokyo
+      const now = new Date('2024-03-16T03:00:00.000Z');
+      for (const zone of ['UTC', 'Asia/Tokyo', 'America/Chicago']) {
+        inZone(zone, () => {
+          setSystemTime(now);
+          const inChicago = chain(parseDate(), todayOrFuture(undefined, { timeZone: 'America/Chicago' }));
+          expect([
+            zone,
+            isOk(inChicago('2024-03-15')),
+            isOk(inChicago('2024-03-14')),
+            // 23:59 on 14 March and midnight starting 15 March in Chicago
+            isOk(inChicago(new Date('2024-03-15T04:59:00.000Z'))),
+            isOk(inChicago(new Date('2024-03-15T05:00:00.000Z'))),
+          ]).toEqual([zone, true, false, false, true]);
+        });
+      }
+      inZone('UTC', () => {
+        setSystemTime(now);
+        // Where the check runs, today is already 16 March
+        expect(isOk(chain(parseDate(), todayOrFuture())('2024-03-15'))).toBe(false);
+        expect(isOk(todayOrFuture(undefined, { timeZone: undefined })(new Date('2024-03-15')))).toBe(false);
+        // 11:00 UTC on 15 March is 01:00 on 16 March in Kiritimati, today there
+        expect(
+          isOk(todayOrFuture(undefined, { timeZone: 'Pacific/Kiritimati' })(new Date('2024-03-15T11:00:00.000Z'))),
+        ).toBe(true);
+        // Twelve hours west of UTC, today is still 15 March
+        expect(isOk(todayOrFuture(undefined, { timeZone: 'Etc/GMT+12' })(new Date('2024-03-15')))).toBe(true);
+      });
+    });
+
+    test('a time zone Intl doesn’t know, or an offset, throws a RangeError as it is built', () => {
+      const error = new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
+      // The offsets last: Intl takes them as time zones too
+      for (const timeZone of ['Mars/Olympus', '', 5 as never, '-23:59', '+05:30', '-0530', '+00:00']) {
+        expect(() => todayOrFuture(undefined, { timeZone })).toThrow(error);
+      }
+      expect(() => todayOrFuture('Not past', { timeZone: '' })).toThrow(error);
+    });
+
     test('reads today at each run, not as it is built', () => {
       setSystemTime(new Date(2026, 0, 10, 23, 0));
       const validator = todayOrFuture();
       setSystemTime(new Date(2026, 0, 11, 9, 0));
 
-      expect(validator(new Date(2026, 0, 10, 12, 0))).toEqual(
+      // 9am, which no time zone reads as the next day: noon twelve hours west of UTC is midnight UTC
+      expect(validator(new Date(2026, 0, 10, 9, 0))).toEqual(
         err([{ path: [], message: 'Must be today or a future date' }]),
       );
       expect(isOk(validator(new Date(2026, 0, 11, 0, 0)))).toBe(true);
@@ -527,6 +660,8 @@ describe('date - validators', () => {
       expect(todayOrFuture()(new RealDate('2029-06-01T00:00:00.000Z'))).toEqual(
         err([{ path: [], message: 'Must be today or a future date' }]),
       );
+      expect(isOk(todayOrFuture(undefined, { timeZone: 'Asia/Tokyo' })(new RealDate('2030-01-01')))).toBe(true);
+      expect(isOk(todayOrFuture(undefined, { timeZone: 'Asia/Tokyo' })(new RealDate('2029-12-31')))).toBe(false);
       expect(frozen.getTime()).toBe(frozenTime);
     } finally {
       globalThis.Date = RealDate;
