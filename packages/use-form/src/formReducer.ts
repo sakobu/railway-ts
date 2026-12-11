@@ -222,7 +222,8 @@ const movedRow = (index: number, move: RowMove): number | undefined => {
 /**
  * The touched map with the touches under each row of `list` moved as `move` moves the rows: `list.3.name` goes where
  * row 3 goes, and the touches of a removed row go with it. Every other key stays, `list` itself included. Built from
- * entries, so a path named `__proto__` stays an own key.
+ * entries, so a path named `__proto__` stays an own key, and the same map when no touch moves, so it keeps its
+ * identity.
  *
  * @param touched - The touched map
  * @param list - The list's normalized path
@@ -235,6 +236,7 @@ const withRowsMoved = (
 ): Record<FieldPath, boolean> => {
   const prefix = `${list}.`;
   const entries: [FieldPath, boolean][] = [];
+  let moved = false;
   for (const [key, isTouched] of Object.entries(touched)) {
     if (!key.startsWith(prefix)) {
       entries.push([key, isTouched]);
@@ -247,10 +249,12 @@ const withRowsMoved = (
       entries.push([key, isTouched]);
       continue;
     }
-    const to = movedRow(Number(segment), move);
+    const from = Number(segment);
+    const to = movedRow(from, move);
+    if (to !== from) moved = true;
     if (to !== undefined) entries.push([`${prefix}${to}${rest.slice(segment.length)}`, isTouched]);
   }
-  return Object.fromEntries(entries);
+  return moved ? Object.fromEntries(entries) : touched;
 };
 
 /** Sets the checks. Checks a rule left unchanged keep the state itself, so the store skips notifying. */

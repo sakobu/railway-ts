@@ -459,7 +459,7 @@ form.touched.email; // true
 form.touched.password; // false
 ```
 
-A submit marks the fields the values hold then and the paths of the schema and server errors the form already has, and a save that answers it marks the paths of the errors the form has then, a field validator's included, so an error that showed while the save ran keeps showing. `mount` mode marks the fields the values hold. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns land: every save marks those, as [`setServerErrors`](#setservererrors) does. It isn't what decides whether an error shows after a submit attempt until a save passes, or in `mount` mode: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list.
+A submit marks the fields the values hold then and the paths of the schema and server errors the form already has, and a save that answers it marks the paths of the errors the form has then, a field validator's included, so an error that showed while the save ran keeps showing. `mount` mode marks the fields the values hold. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns land: every save marks those, as [`setServerErrors`](#setservererrors) does. It isn't what decides whether an error shows after a submit attempt until a save passes, or in `mount` mode: then [`getFieldError`](#getfielderror) shows every error, also on a field this record doesn't list. The array helpers' [`insert`, `remove` and `swap`](#remove) move the touches under each row with it.
 
 ### errors
 

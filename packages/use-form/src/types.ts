@@ -87,7 +87,8 @@ export interface FormState<TValues extends Record<string, unknown>> {
    * values hold. A save that answers a submit attempt, a Save click's or auto-save's, marks the paths of the errors the
    * form has then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit`
    * returns land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after
-   * a submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error.
+   * a submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error. The array
+   * helpers' `insert`, `remove` and `swap` move the touches under each row with it.
    */
   touched: Record<FieldPath, boolean>;
 
@@ -265,11 +266,6 @@ export type ChecksState = {
 };
 
 /**
- * What a follow of new `initialValues` asks its event to check, taken from the states before and right after it as it
- * happens, so the choice comes from what that follow changed. Several follows merge into one, whose size is the
- * form's, not their number.
- */
-/**
  * How an array helper's write of a whole list moves its rows: an item inserted at `at`, the item at `at` removed, or
  * the items at `a` and `b` swapped. The form moves the touches under each row with it, so a row's touches stay its own.
  */
@@ -278,6 +274,11 @@ export type RowMove =
   | { readonly kind: 'remove'; readonly at: number }
   | { readonly kind: 'swap'; readonly a: number; readonly b: number };
 
+/**
+ * What a follow of new `initialValues` asks its event to check, taken from the states before and right after it as it
+ * happens, so the choice comes from what that follow changed. Several follows merge into one, whose size is the
+ * form's, not their number.
+ */
 export type FollowChecks = {
   /**
    * Whether it asks for a check: as the mode calls for, while auto-save is on, once a field was touched in `blur` mode,
@@ -1585,7 +1586,8 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * A save that answers a submit attempt, a Save click's or auto-save's, marks the paths of the errors the form has
    * then. Otherwise an auto-save's save marks no field, apart from the paths where field errors `onSubmit` returns
    * land, which every save marks, as `setServerErrors` does. It isn't what decides whether an error shows after a
-   * submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error.
+   * submit attempt until a save passes, or in `mount` mode: `getFieldError` then shows every error. The array helpers'
+   * `insert`, `remove` and `swap` move the touches under each row with it.
    */
   touched: Readonly<Record<FieldPath, boolean>>;
 

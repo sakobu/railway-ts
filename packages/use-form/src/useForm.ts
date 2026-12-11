@@ -1289,6 +1289,42 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
+   * Writes a field's value: the body of {@link setFieldValue}, and of the array helpers' writer, which also says how a
+   * list write moves its rows. A write the schema refuses changes nothing, and moves no row either.
+   *
+   * @param field - The field path
+   * @param value - The new value
+   * @param shouldValidate - Whether to check after the write
+   * @param rows - How the write moves the list's rows, for `touched` to follow them, or undefined
+   */
+  const writeField = useCallback(
+    (field: FieldPath, value: unknown, shouldValidate: boolean, rows: RowMove | undefined): void => {
+      // What the schema says of each parent on the way, so a parent the write creates is created as that, or
+      // undefined when the write is refused, which then moves no row either
+      const parents = refusals.parentsToWrite(field, fields);
+      if (parents === undefined) return;
+      runEvent((requestCheck) => {
+        const key = normalizePath(field);
+        // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
+        // the values as they are after any onFieldChange cascade.
+        applyEdit(
+          { type: 'SET_FIELD_VALUE', field, value, parents, ...(rows !== undefined && { rows }) },
+          requestCheck,
+          shouldValidate ? [key] : undefined,
+        );
+
+        onFieldChangeRef.current?.(field, value, store.getState().values);
+
+        // Mark touched on first change for immediate error visibility
+        if (touchOnChange && !own(store.getState().touched, key)) {
+          dispatch({ type: 'SET_FIELD_TOUCHED', field, isTouched: true });
+        }
+      });
+    },
+    [store, dispatch, runEvent, applyEdit, refusals, fields, touchOnChange],
+  );
+
+  /**
    * Updates a single field value and optionally triggers validation.
    * Automatically marks the field as touched (in "live" mode) and drops the schema and server errors at, inside or
    * above each path whose value it changed.
@@ -1322,33 +1358,6 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *   form.setFieldValue("code", formatted);
    * };
    */
-  const writeField = useCallback(
-    (field: FieldPath, value: unknown, shouldValidate: boolean, rows: RowMove | undefined): void => {
-      // What the schema says of each parent on the way, so a parent the write creates is created as that, or
-      // undefined when the write is refused, which then moves no row either
-      const parents = refusals.parentsToWrite(field, fields);
-      if (parents === undefined) return;
-      runEvent((requestCheck) => {
-        const key = normalizePath(field);
-        // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
-        // the values as they are after any onFieldChange cascade.
-        applyEdit(
-          { type: 'SET_FIELD_VALUE', field, value, parents, ...(rows !== undefined && { rows }) },
-          requestCheck,
-          shouldValidate ? [key] : undefined,
-        );
-
-        onFieldChangeRef.current?.(field, value, store.getState().values);
-
-        // Mark touched on first change for immediate error visibility
-        if (touchOnChange && !own(store.getState().touched, key)) {
-          dispatch({ type: 'SET_FIELD_TOUCHED', field, isTouched: true });
-        }
-      });
-    },
-    [store, dispatch, runEvent, applyEdit, refusals, fields, touchOnChange],
-  );
-
   const setFieldValue = useCallback(
     <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void =>
       writeField(field, value, shouldValidate, undefined),

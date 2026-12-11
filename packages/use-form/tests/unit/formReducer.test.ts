@@ -692,6 +692,41 @@ describe('SET_FIELD_VALUE that moves rows', () => {
     });
   });
 
+  test('a move that moves no touch keeps touched as it was', () => {
+    const quiet = { ...start, touched: { name: true, rows: true } };
+
+    const result = formReducer(
+      quiet,
+      {
+        type: 'SET_FIELD_VALUE',
+        field: 'rows',
+        value: [{ label: 'b' }, { label: 'c' }],
+        parents: [],
+        rows: { kind: 'remove', at: 0 },
+      },
+      values,
+    );
+
+    expect(result.touched).toBe(quiet.touched);
+  });
+
+  test('a move of an outer list carries the touches of its rows’ inner lists, and an inner move leaves the other rows alone', () => {
+    const nested = { ...start, touched: { 'rows.0.items.1.x': true, 'rows.1.items.0.x': true } };
+    const outer = formReducer(
+      nested,
+      { type: 'SET_FIELD_VALUE', field: 'rows', value: [], parents: [], rows: { kind: 'insert', at: 0 } },
+      values,
+    );
+    expect(outer.touched).toEqual({ 'rows.1.items.1.x': true, 'rows.2.items.0.x': true });
+
+    const inner = formReducer(
+      nested,
+      { type: 'SET_FIELD_VALUE', field: 'rows[0].items', value: [], parents: [], rows: { kind: 'remove', at: 0 } },
+      values,
+    );
+    expect(inner.touched).toEqual({ 'rows.0.items.0.x': true, 'rows.1.items.0.x': true });
+  });
+
   test('a write that changes nothing moves nothing', () => {
     expect(
       formReducer(
