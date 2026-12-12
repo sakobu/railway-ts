@@ -18,10 +18,33 @@ const reverseKeyOf = (enumObject: EnumObject, member: unknown): string | undefin
 };
 
 /**
- * The members of a TypeScript enum, each as its name and its value, without the reverse entries a numeric enum
- * compiles to: `enum Level { Low }` compiles to `{ Low: 0, 0: 'Low' }`, whose members are `[['Low', 0]]`. A string
- * enum has none. Read key by key over the enum's own keys, in the order `Object.keys` gives, so each value keeps the
- * enum's own type and a key the enum only inherits is no member.
+ * The first member of a TypeScript enum, in the order of its keys, for which `matches` holds, leaving out the reverse
+ * entries a numeric enum compiles to: `enum Level { Low }` compiles to `{ Low: 0, 0: 'Low' }`, whose one member is
+ * `['Low', 0]`. A string enum has none. Read key by key over the enum's own keys, in the order `Object.keys` gives, so
+ * each value keeps the enum's own type, a key the enum only inherits is no member, and the search stops at its match
+ * without listing the members after it.
+ *
+ * Not part of the package's API.
+ *
+ * @param enumObject - The enum object
+ * @param matches - Whether a member, by its name and its value, is the one sought
+ * @returns The member, or `undefined`
+ */
+export const findMember = <T extends EnumObject>(
+  enumObject: T,
+  matches: (name: string, value: T[keyof T]) => boolean,
+): EnumMember<T[keyof T]> | undefined => {
+  for (const key in enumObject) {
+    if (!Object.hasOwn(enumObject, key)) continue;
+    // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above
+    const member = enumObject[key];
+    if (reverseKeyOf(enumObject, member) !== key && matches(key, member)) return [key, member];
+  }
+  return undefined;
+};
+
+/**
+ * The members of a TypeScript enum, each as its name and its value, as {@link findMember} reads them.
  *
  * Not part of the package's API.
  *
@@ -30,12 +53,10 @@ const reverseKeyOf = (enumObject: EnumObject, member: unknown): string | undefin
  */
 export const enumMembers = <T extends EnumObject>(enumObject: T): EnumMember<T[keyof T]>[] => {
   const members: EnumMember<T[keyof T]>[] = [];
-  for (const key in enumObject) {
-    if (!Object.hasOwn(enumObject, key)) continue;
-    // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above
-    const member = enumObject[key];
-    if (reverseKeyOf(enumObject, member) !== key) members.push([key, member]);
-  }
+  findMember(enumObject, (name, value) => {
+    members.push([name, value]);
+    return false;
+  });
   return members;
 };
 
@@ -44,12 +65,23 @@ export const enumMembers = <T extends EnumObject>(enumObject: T): EnumMember<T[k
  *
  * Not part of the package's API.
  *
- * @param members - The enum's members
+ * @param enumObject - The enum object
  * @param value - The value
  * @returns The member, or `undefined`
  */
-export const memberOfValue = <V extends string | number>(
-  members: readonly EnumMember<V>[],
+export const memberOfValue = <T extends EnumObject>(
+  enumObject: T,
   value: unknown,
-): EnumMember<V> | undefined =>
-  members.find(([, member]) => member === value || (Number.isNaN(member) && Number.isNaN(value)));
+): EnumMember<T[keyof T]> | undefined => {
+  const isNaNValue = Number.isNaN(value);
+  for (const key in enumObject) {
+    if (!Object.hasOwn(enumObject, key)) continue;
+    // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above
+    const member = enumObject[key];
+    // The value before the reverse entry: a member that doesn't match needs no lookup of its own
+    if ((member === value || (isNaNValue && Number.isNaN(member))) && reverseKeyOf(enumObject, member) !== key) {
+      return [key, member];
+    }
+  }
+  return undefined;
+};

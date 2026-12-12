@@ -96,9 +96,9 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
 }
 
 /**
- * The member a text names: a member's name, then a member's value as `String()` writes it, then a member's name
- * whatever its case. So a member named `'01'` is found by its name though another member's value is 1, and of a
- * numeric enum `'1'` gives the member 1 where `''`, `' 1 '`, `'1.0'` or `'0x1'` gives none.
+ * The member a text names: a member's value, then a member's name, then a member's value as `String()` writes it, then
+ * a member's name whatever its case. So a member named `'01'` is found by its name though another member's value is 1,
+ * and of a numeric enum `'1'` gives the member 1 where `''`, `' 1 '`, `'1.0'` or `'0x1'` gives none.
  *
  * @param members - The enum's members
  * @param text - The text
@@ -110,6 +110,7 @@ const memberOfText = <V extends string | number>(
 ): EnumMember<V> | undefined => {
   const lowerText = text.toLowerCase();
   return (
+    members.find(([, member]) => member === text) ??
     members.find(([key]) => key === text) ??
     members.find(([, member]) => String(member) === text) ??
     members.find(([key]) => key.toLowerCase() === lowerText)
@@ -147,9 +148,9 @@ export function parseEnum<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]> {
   return markValue((value, path = []) => {
     // The enum's members, without the reverse entries of a numeric enum
-    const members = enumMembers(enumObject);
+    // A text's four readings share one list of the members; any other value is found without listing them
     const member =
-      memberOfValue(members, value) ?? (typeof value === 'string' ? memberOfText(members, value) : undefined);
+      typeof value === 'string' ? memberOfText(enumMembers(enumObject), value) : memberOfValue(enumObject, value);
     return member === undefined ? err([{ path, message }]) : ok(member[1]);
   });
 }

@@ -336,6 +336,12 @@ describe('parsers', () => {
         expect(parseEnum(Http)('200')).toEqual(ok('OK'));
       });
 
+      test("reads a member's value before a member's name: a text that is one member's value and another's name gives the first", () => {
+        expect(parseEnum({ A: 'B', B: 'C' })('B')).toEqual(ok('B'));
+        expect(parseEnum({ A: 'B', B: 1 })('B')).toEqual(ok('B'));
+        expect(parseEnum({ A: 'B', B: 'C' })('b')).toEqual(ok('C'));
+      });
+
       test('a name that reads as a number gives its own member, though another member has that number as its value', () => {
         enum Shadowed {
           One = 1,

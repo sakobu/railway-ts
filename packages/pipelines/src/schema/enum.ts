@@ -35,13 +35,14 @@ export function enumValue<T extends Record<string, string | number>>(
   excludedValues?: T[keyof T][],
 ): Validator<unknown, T[keyof T]> {
   return markValue((value, path = []) => {
-    const members = enumMembers(enumObject);
-    const member = memberOfValue(members, value);
+    const member = memberOfValue(enumObject, value);
 
     if (member === undefined) {
       // The values that pass, each once: two members can share a value, and an excluded value fails
       const excluded: readonly (string | number)[] = excludedValues ?? [];
-      const passing = [...new Set(members.map(([, held]) => held))].filter((held) => !excluded.includes(held));
+      const passing = [...new Set(enumMembers(enumObject).map(([, held]) => held))].filter(
+        (held) => !excluded.includes(held),
+      );
       const defaultMessage = passing.length > 0 ? `Value must be one of: ${passing.join(', ')}` : 'No value is allowed';
       return err([{ path, message: message || defaultMessage }]);
     }
