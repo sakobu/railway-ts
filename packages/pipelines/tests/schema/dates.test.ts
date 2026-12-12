@@ -77,15 +77,6 @@ class WrappedDate {
   valueOf(): number {
     return wrappedOf(this).valueOf();
   }
-  toISOString(): string {
-    return wrappedOf(this).toISOString();
-  }
-  getUTCMonth(): number {
-    return wrappedOf(this).getUTCMonth();
-  }
-  getUTCDate(): number {
-    return wrappedOf(this).getUTCDate();
-  }
   getFullYear(): number {
     return wrappedOf(this).getFullYear();
   }
@@ -685,10 +676,8 @@ describe('the day of a Date', () => {
     for (let time = Date.parse('0000-01-02T00:00:00.000Z'); time < 253_402_128_000_000; time += 1_234_567_890_123) {
       const local = new Date(time).toISOString().slice(0, 23);
       for (const zone of zones) {
-        expect([`${local}${zone}`, timeOfDateTimeText(`${local}${zone}`)]).toEqual([
-          `${local}${zone}`,
-          Date.parse(`${local}${zone}`),
-        ]);
+        const text = `${local}${zone}`;
+        expect([text, timeOfDateTimeText(text)]).toEqual([text, Date.parse(text)]);
       }
       expect([local, timeOfDateTimeText(local)]).toEqual([local, Number.NaN]);
     }

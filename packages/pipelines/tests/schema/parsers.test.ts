@@ -448,9 +448,9 @@ describe('parsers', () => {
           Zero = 0,
           Unknown = Number.NaN,
         }
-        const zero = parseEnum(NumericEnum)(-0);
+        const zero = parseEnum(Odd)(-0);
 
-        expect(isOk(zero) && Object.is(zero.value, NumericEnum.Low)).toBe(true);
+        expect(isOk(zero) && Object.is(zero.value, Odd.Zero)).toBe(true);
         expect(parseEnum(Odd)(Number.NaN)).toEqual(ok(Odd.Unknown));
         expect(parseEnum(Odd)('NaN')).toEqual(ok(Odd.Unknown));
         expect(parseEnum(NumericEnum)(Number.NaN)).toEqual(err([{ path: [], message: 'Must be a valid enum value' }]));
@@ -917,17 +917,18 @@ describe('parsers', () => {
   describe('parseISODate() reads a day', () => {
     test('takes YYYY-MM-DD, or a moment at exactly midnight UTC whose written date is that day, in every time zone, and fails any other moment and any text around the day', () => {
       const may15 = Date.UTC(2021, 4, 15);
-      const taken = [
-        '2021-05-15',
+      const taken: ReadonlyArray<readonly [string, number]> = [
+        ['2021-05-15', may15],
         // A day's Date as JSON writes it, so a form's own values pass the same schema on its server
-        '2021-05-15T00:00:00.000Z',
-        '2021-05-15T00:00:00Z',
-        '2021-05-15T00:00:00+00:00',
+        ['2021-05-15T00:00:00.000Z', may15],
+        ['2021-05-15T00:00:00Z', may15],
+        ['2021-05-15T00:00:00+00:00', may15],
         // The same moment written with an offset whose local date is that day too, as dayjs's format() writes it in India
-        '2021-05-15T05:30:00+05:30',
+        ['2021-05-15T05:30:00+05:30', may15],
+        // A day before 1970, such as a birth date, whose midnight UTC is a negative time
+        ['1960-01-01', Date.UTC(1960, 0, 1)],
+        ['1960-01-01T00:00:00.000Z', Date.UTC(1960, 0, 1)],
       ];
-      // A day before 1970, such as a birth date, whose midnight UTC is a negative time
-      const before1970 = ['1960-01-01', '1960-01-01T00:00:00.000Z'];
       const failed = [
         '2021-05-15T10:00:00',
         '2021-05-15T00:00:00',
@@ -951,13 +952,9 @@ describe('parsers', () => {
 
       for (const zone of ZONES) {
         inZone(zone, () => {
-          for (const text of taken) {
+          for (const [text, time] of taken) {
             const parsed = parseISODate()(text);
-            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, may15]);
-          }
-          for (const text of before1970) {
-            const parsed = parseISODate()(text);
-            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, Date.UTC(1960, 0, 1)]);
+            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, time]);
           }
           for (const text of failed) {
             expect([zone, text, parseISODate()(text)]).toEqual([
