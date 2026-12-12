@@ -147,7 +147,6 @@ export function parseEnum<T extends Record<string, string | number>>(
   message: string = `Must be a valid enum value`,
 ): Validator<unknown, T[keyof T]> {
   return markValue((value, path = []) => {
-    // The enum's members, without the reverse entries of a numeric enum
     // A text's four readings share one list of the members; any other value is found without listing them
     const member =
       typeof value === 'string' ? memberOfText(enumMembers(enumObject), value) : memberOfValue(enumObject, value);
