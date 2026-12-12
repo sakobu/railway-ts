@@ -324,13 +324,13 @@ export const timeOfDayText = (text: string): number | undefined => {
 const DATE_TIME_TEXT = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/;
 
 /**
- * The moment a datetime that names its zone names, as ISO 8601 / RFC 3339 writes one: `YYYY-MM-DDTHH:mm:ss`, a
- * fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` (`'2024-03-15T10:00:00.000Z'`) and
- * Postgres or Python's `isoformat()` write UTC (`'2024-03-15T10:00:00+00:00'`). `NaN` for a datetime that names no
- * zone, whose moment depends on where it is read. `undefined` for any other text, or for one whose day the calendar
- * doesn't have, or whose hour, minute, second or offset is out of range, such as an hour of 24. Worked out with
- * calendar arithmetic, as {@link timeOfDayText} is, so nothing a test replaces changes it; a fraction past the
- * millisecond is cut off, as `Date.parse` cuts it.
+ * The moment a datetime that names its zone names, as ISO 8601 / RFC 3339 writes one: `YYYY-MM-DDTHH:mm:ss`, a fraction
+ * of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` (`'2024-03-15T10:00:00.000Z'`) and Postgres's JSON
+ * or Python's `isoformat()` write UTC (`'2024-03-15T10:00:00+00:00'`). `NaN` for a datetime that names no zone, whose
+ * moment depends on where it is read. `undefined` for any other text, or for one whose day the calendar doesn't have,
+ * or whose hour, minute, second or offset is out of range, such as an hour of 24. Worked out with calendar arithmetic,
+ * as {@link timeOfDayText} is, so nothing a test replaces changes it; a fraction past the millisecond is cut off, as
+ * `Date.parse` cuts it.
  *
  * Not part of the package's API.
  *

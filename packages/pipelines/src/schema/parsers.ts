@@ -118,11 +118,12 @@ const memberOfText = <V extends string | number>(
 
 /**
  * Create a validator that parses input into enum values.
- * A member's value, or its name, gives the member's value: a string is a member's name, then a member's value as
- * `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its case. So of a numeric
- * enum an empty or blank string fails, and so does any other way to write a member's number, such as `' 1 '`, `'1.0'`,
- * `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or
- * by its name as a string such as `'200'`. It gives the member's own value: `-0` gives the member `0`.
+ * A member's value, or its name, gives the member's value: a string is a member's value, then a member's name, then a
+ * member's value as `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its
+ * case. So of a numeric enum an empty or blank string fails, and so does any other way to write a member's number, such
+ * as `' 1 '`, `'1.0'`, `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is
+ * found by its value, or by its name as a string such as `'200'`. It gives the member's own value: `-0` gives the
+ * member `0`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
@@ -315,11 +316,14 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
 
 /**
  * Create a validator that parses an ISO datetime that names its zone into the Date of that moment: an ISO 8601 / RFC
- * 3339 datetime, `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date`
- * and a server writes a timestamp. A datetime that names no zone fails, since its moment would depend on where it is
- * read, and so does a day alone: read a day with `parseISODate()`. It works the moment out with calendar arithmetic,
- * then makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past
- * the millisecond is cut off.
+ * 3339 datetime, `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` and
+ * a server writes a timestamp, in that full form only: no seconds, a space for the `T`, or an offset written `+0000`
+ * fails. A datetime that names no zone fails, since its moment would depend on where it is read, and so does a day
+ * alone: read a day with `parseISODate()`. A day written as a datetime is read as that moment: dayjs's `format()`
+ * writes a day picked in India as `'2024-03-15T00:00:00+05:30'`, which is 18:30 UTC on the 14th, the day before on a
+ * server in UTC, so send a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then makes the `Date`
+ * from that time, so its answer and its date are the same in every time zone. A fraction past the millisecond is cut
+ * off.
  *
  * @example
  * const validate = parseISODateTime();
