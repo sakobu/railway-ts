@@ -969,6 +969,46 @@ describe('the validators that check or make a Date', () => {
     });
   });
 
+  test('parseISODate() and parseISODateTime() fail where the date they make reads as no valid date, as parseDate() does', () => {
+    // A double whose prototype holds a getTime but no valueOf of its own: no check can read the dates it makes
+    class GetTimeOnly {
+      readonly time: number;
+      constructor(...given: [] | [string | number]) {
+        this.time = typeof given[0] === 'number' ? given[0] : 0;
+      }
+      getTime(): number {
+        return this.time;
+      }
+    }
+
+    underDate(GetTimeOnly, () => {
+      expect(parseISODate()('2021-05-15')).toEqual(err([{ path: [], message: 'Must be a valid ISO date string' }]));
+      expect(parseISODateTime()('2021-05-15T10:00:00Z')).toEqual(
+        err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+      );
+      expect(parseDate()('2021-05-15')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+    });
+  });
+
+  test('parseISODateTime() fails a datetime that names no zone under a double that makes one fixed date of anything', () => {
+    // A double whose dates read, but that ignores what it is given: it would make a valid date of NaN
+    class FrozenDate {
+      getTime(): number {
+        return 1_621_072_800_000;
+      }
+      valueOf(): number {
+        return 1_621_072_800_000;
+      }
+    }
+
+    underDate(FrozenDate, () => {
+      expect(parseISODateTime()('2021-05-15T10:00:00')).toEqual(
+        err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+      );
+      expect(isOk(parseISODateTime()('2021-05-15T10:00:00Z'))).toBe(true);
+    });
+  });
+
   test('date() takes a Date from another realm, and one whose getTime throws, as their time says', () => {
     class Odd extends Date {
       override getTime(): number {

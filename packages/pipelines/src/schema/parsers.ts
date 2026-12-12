@@ -272,6 +272,19 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
 }
 
 /**
+ * The date the `Date` in effect makes of a time, made from the time, not a text, so a double that reads a text its own
+ * way makes the same date. `undefined` for no time, for `NaN`, which a datetime that names no zone gives, and for a date
+ * that reads as no valid date, as under a double whose dates no check can read: what `parseDate()` fails.
+ *
+ * @param time - The time in milliseconds since the epoch, `NaN`, or `undefined`
+ * @returns The date, or `undefined`
+ */
+const dateOfTime = (time: number | undefined): Date | undefined => {
+  const date = time === undefined || Number.isNaN(time) ? undefined : makeDate(time);
+  return date === undefined || Number.isNaN(timeOf(date)) ? undefined : date;
+};
+
+/**
  * Create a validator that parses an ISO date (YYYY-MM-DD) into the Date of that day at midnight UTC, which the date
  * checks read as that day in every time zone. It also takes a datetime in the form `parseISODateTime()` takes whose
  * moment is exactly midnight UTC and whose written date is that day, as JSON writes a day's `Date`
@@ -295,9 +308,7 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
  */
 export function parseISODate(message: string = 'Must be a valid ISO date string'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
-    const time = typeof value === 'string' ? dayTimeOfText(value) : undefined;
-    // Made from the day's time, not its text, so a double that reads a text its own way makes the same date
-    const date = time === undefined ? undefined : makeDate(time);
+    const date = dateOfTime(typeof value === 'string' ? dayTimeOfText(value) : undefined);
     return date === undefined ? err([{ path, message }]) : ok(date);
   });
 }
@@ -325,10 +336,8 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
  */
 export function parseISODateTime(message: string = 'Must be a valid ISO datetime string'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
-    const time = typeof value === 'string' ? timeOfDateTimeText(value) : undefined;
-    // A datetime that names no zone has no one moment (NaN). The date is made from the time, not the text, so a double
-    // that reads a text its own way makes the same date
-    const date = time === undefined || Number.isNaN(time) ? undefined : makeDate(time);
+    // A datetime that names no zone has no one moment (NaN), so it makes no date
+    const date = dateOfTime(typeof value === 'string' ? timeOfDateTimeText(value) : undefined);
     return date === undefined ? err([{ path, message }]) : ok(date);
   });
 }
