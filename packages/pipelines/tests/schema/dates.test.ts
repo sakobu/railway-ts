@@ -97,6 +97,28 @@ class WrappedDate {
   }
 }
 
+/**
+ * A replacement for `Date` shaped as timezone-mock's, which reads a text its own way: a day alone is midnight in its
+ * own zone, five hours west of UTC, and a fraction past the millisecond throws.
+ */
+class OwnReadingDate {
+  readonly d: Date;
+  constructor(...given: [] | [string | number]) {
+    const [first] = given;
+    if (typeof first === 'string' && /\.\d{4,}/.test(first)) throw new TypeError('Unhandled date format');
+    if (given.length === 0) this.d = new RealDate();
+    else if (typeof first === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(first))
+      this.d = new RealDate(`${first}T00:00:00-05:00`);
+    else this.d = new RealDate(given[0]);
+  }
+  getTime(): number {
+    return this.d.getTime();
+  }
+  valueOf(): number {
+    return this.d.getTime();
+  }
+}
+
 /** A replacement for `Date` whose dates hold a time and can't say their day: they have no `getFullYear` and the like. */
 class TimeOnly {
   readonly time: number;
@@ -943,6 +965,21 @@ describe('the day of a Date', () => {
 });
 
 describe('the validators that check or make a Date', () => {
+  test('parseISODate() and parseISODateTime() make the date from the time they work out, so a double that reads a text its own way makes the same date', () => {
+    const may15 = RealDate.UTC(2021, 4, 15);
+
+    underDate(OwnReadingDate, () => {
+      const day = parseISODate()('2021-05-15');
+      const moment = parseISODateTime()('2021-05-15T10:00:00.123456+00:00');
+
+      expect(isOk(day) && day.value).toBeInstanceOf(OwnReadingDate);
+      expect([isOk(day) && timeOf(day.value), isOk(moment) && timeOf(moment.value)]).toEqual([
+        may15,
+        may15 + 36_000_123,
+      ]);
+    });
+  });
+
   test('date() takes a Date from another realm, and one whose getTime throws, as their time says', () => {
     class Odd extends Date {
       override getTime(): number {
