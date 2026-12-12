@@ -360,10 +360,11 @@ export const timeOfDateTimeText = (text: string): number | undefined => {
 
 /**
  * The time of midnight UTC on the day a text names: `YYYY-MM-DD`, or a datetime in the form `parseISODateTime()` takes
- * whose moment is exactly midnight UTC, the moment {@link dayOf} reads as that day, as JSON writes a day's `Date`
- * (`'2024-03-15T00:00:00.000Z'`). `undefined` for any other text, a moment at any other time included, such as a day a
- * date library writes as local midnight with its offset east of UTC (`'2024-03-15T00:00:00+05:30'`, 18:30 UTC on the
- * 14th).
+ * whose moment is exactly midnight UTC, the moment {@link dayOf} reads as that day, and whose written date is that day,
+ * as JSON writes a day's `Date` (`'2024-03-15T00:00:00.000Z'`). `undefined` for any other text: a moment at any other
+ * time, such as a day a date library writes as local midnight with its offset east of UTC
+ * (`'2024-03-15T00:00:00+05:30'`, 18:30 UTC on the 14th), and midnight UTC written on the day before west of UTC, such
+ * as a 7pm event in New York (`'2024-03-14T19:00:00-05:00'`), so no text is read as a day other than the one it writes.
  *
  * Not part of the package's API.
  *
@@ -374,8 +375,11 @@ export const dayTimeOfText = (text: string): number | undefined => {
   const day = timeOfDayText(text);
   if (day !== undefined) return day;
   const moment = timeOfDateTimeText(text);
-  // NaN, a datetime with no zone, is no multiple of a day either
-  return moment !== undefined && moment % MS_PER_DAY === 0 ? moment : undefined;
+  if (moment === undefined) return undefined;
+  // The whole day the moment falls on, NaN for a datetime with no zone: the moment must be its midnight UTC, and the
+  // day the date the text writes
+  const days = Math.floor(moment / MS_PER_DAY);
+  return moment === days * MS_PER_DAY && dayText(days) === text.slice(0, 10) ? moment : undefined;
 };
 
 /** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */

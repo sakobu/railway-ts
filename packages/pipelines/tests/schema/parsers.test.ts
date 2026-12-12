@@ -915,7 +915,7 @@ describe('parsers', () => {
   });
 
   describe('parseISODate() reads a day', () => {
-    test('takes YYYY-MM-DD, or a moment at exactly midnight UTC, as that day in every time zone, and fails any other moment and any text around the day', () => {
+    test('takes YYYY-MM-DD, or a moment at exactly midnight UTC whose written date is that day, in every time zone, and fails any other moment and any text around the day', () => {
       const may15 = Date.UTC(2021, 4, 15);
       const taken = [
         '2021-05-15',
@@ -923,8 +923,7 @@ describe('parsers', () => {
         '2021-05-15T00:00:00.000Z',
         '2021-05-15T00:00:00Z',
         '2021-05-15T00:00:00+00:00',
-        // The same moment as dayjs's format() writes a day's Date in New York, and in India
-        '2021-05-14T20:00:00-04:00',
+        // The same moment written with an offset whose local date is that day too, as dayjs's format() writes it in India
         '2021-05-15T05:30:00+05:30',
       ];
       // A day before 1970, such as a birth date, whose midnight UTC is a negative time
@@ -934,6 +933,10 @@ describe('parsers', () => {
         '2021-05-15T00:00:00',
         '2021-05-15T00:00:00.001Z',
         '2021-05-15T10:00:00+00:00',
+        // Midnight UTC on the 15th, written on the 14th west of UTC: a 7pm event in New York, 4pm in Los Angeles
+        '2021-05-14T19:00:00-05:00',
+        '2021-05-14T16:00:00-08:00',
+        '2021-05-14T20:00:00-04:00',
         // Midnight UTC, but not in the form parseISODateTime() takes
         '2021-05-15T00:00Z',
         '2021-05-15T00:00:00+0000',
