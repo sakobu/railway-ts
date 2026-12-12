@@ -17,4 +17,4 @@ The parsers fail what their messages say fails, `isoDate()`, `isoDateTime()` and
   - Slower: `enumValue()` of a member of a string enum of 20 (77 → 329 ns; 135 → 397 ns) or of 50 (399 → 1,325 ns; 325 → 916 ns); `enumValue()` of a value that is no member of a string enum of 20 (752 → 1,583 ns; 737 → 1,680 ns) or of a numeric enum of 3 (310 → 526 ns; 288 → 471 ns).
   - Slower under Node only: `enumValue()` of a member of a numeric enum of 20 (804 → 895 ns; 1,007 → 707 ns); `parseEnum()` of a member's value in a string enum of 20 (530 → 659 ns; 564 → 560 ns) or of 50 (2,215 → 2,308 ns; 1,505 → 1,349 ns), of a numeric text in an enum of 3 (257 → 271 ns; 281 → 204 ns) or of 20 (1,370 → 1,469 ns; 1,994 → 1,089 ns), and of a value that is no member of a numeric enum of 20 (1,452 → 1,577 ns; 2,179 → 1,714 ns).
   - These are every case measured.
-- The schema module takes 7.37 kB minified and brotli-compressed, where 0.11.0 takes 7.17 kB.
+- The schema module takes 7.39 kB minified and brotli-compressed, where 0.11.0 takes 7.17 kB.
