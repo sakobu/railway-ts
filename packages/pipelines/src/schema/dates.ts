@@ -245,6 +245,10 @@ export const nowTime = (): number => {
 /** Milliseconds in a day. */
 const MS_PER_DAY = 86_400_000;
 
+/** Milliseconds in an hour, and in a minute. */
+const MS_PER_HOUR = 3_600_000;
+const MS_PER_MINUTE = 60_000;
+
 /** A whole number with at least `digits` digits, zeros in front. */
 const padded = (value: number, digits: number): string => String(value).padStart(digits, '0');
 
@@ -294,6 +298,21 @@ const daysFromCivil = (year: number, month: number, day: number): number => {
   return era * 146_097 + dayOfEra - 719_468;
 };
 
+/**
+ * The time of midnight UTC on a day of the calendar, or `undefined` when the calendar doesn't have it: worked back, a
+ * day such as 2021-02-30 is another day's text.
+ *
+ * @param year - The year
+ * @param month - The month, 1 to 12
+ * @param day - The day of the month
+ * @param written - The day's text, `YYYY-MM-DD`, as the caller was given it
+ * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
+ */
+const timeOfCalendarDay = (year: number, month: number, day: number, written: string): number | undefined => {
+  const days = daysFromCivil(year, month, day);
+  return dayText(days) === written ? days * MS_PER_DAY : undefined;
+};
+
 /** A day as `YYYY-MM-DD`, nothing before or after it. */
 const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -310,10 +329,7 @@ const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
  */
 export const timeOfDayText = (text: string): number | undefined => {
   const parts = DAY_TEXT.exec(text);
-  if (parts === null) return undefined;
-  const days = daysFromCivil(Number(parts[1]), Number(parts[2]), Number(parts[3]));
-  // A day the calendar doesn't have, such as 2021-02-30, is another day's text when worked back
-  return dayText(days) === text ? days * MS_PER_DAY : undefined;
+  return parts === null ? undefined : timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), text);
 };
 
 /**
@@ -321,7 +337,7 @@ export const timeOfDayText = (text: string): number | undefined => {
  * `Z` or `±HH:mm`, or none.
  */
 // eslint-disable-next-line security/detect-unsafe-regex
-const DATE_TIME_TEXT = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/;
+const DATE_TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/;
 
 /**
  * The moment a datetime that names its zone names, as ISO 8601 / RFC 3339 writes one: `YYYY-MM-DDTHH:mm:ss`, a fraction
@@ -339,21 +355,23 @@ const DATE_TIME_TEXT = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?
  */
 export const timeOfDateTimeText = (text: string): number | undefined => {
   const parts = DATE_TIME_TEXT.exec(text);
+  if (parts === null) return undefined;
   // The day as the pattern matched it, a string even when a caller passed a value that only writes as one
-  const day = parts === null ? undefined : timeOfDayText(parts[0].slice(0, 10));
-  if (parts === null || day === undefined) return undefined;
-  const [, hours, minutes, seconds, fraction = '', utc, sign, offsetHours, offsetMinutes] = parts;
-  if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) return undefined;
+  const day = timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), parts[0].slice(0, 10));
+  const hours = Number(parts[4]);
+  const minutes = Number(parts[5]);
+  const seconds = Number(parts[6]);
+  if (day === undefined || hours > 23 || minutes > 59 || seconds > 59) return undefined;
+  const fraction = parts[7] ?? '';
   const local =
-    day +
-    Number(hours) * 3_600_000 +
-    Number(minutes) * 60_000 +
-    Number(seconds) * 1000 +
-    Number(fraction.slice(0, 3).padEnd(3, '0'));
-  if (utc !== undefined) return local;
+    day + hours * MS_PER_HOUR + minutes * MS_PER_MINUTE + seconds * 1000 + Number(fraction.slice(0, 3).padEnd(3, '0'));
+  if (parts[8] !== undefined) return local;
+  const sign = parts[9];
   if (sign === undefined) return Number.NaN;
-  if (Number(offsetHours) > 23 || Number(offsetMinutes) > 59) return undefined;
-  const offset = Number(offsetHours) * 3_600_000 + Number(offsetMinutes) * 60_000;
+  const offsetHours = Number(parts[10]);
+  const offsetMinutes = Number(parts[11]);
+  if (offsetHours > 23 || offsetMinutes > 59) return undefined;
+  const offset = offsetHours * MS_PER_HOUR + offsetMinutes * MS_PER_MINUTE;
   // A zone east of UTC is ahead of it: its local time is UTC plus the offset
   return sign === '+' ? local - offset : local + offset;
 };
@@ -372,14 +390,9 @@ export const timeOfDateTimeText = (text: string): number | undefined => {
  * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
  */
 export const dayTimeOfText = (text: string): number | undefined => {
-  const day = timeOfDayText(text);
-  if (day !== undefined) return day;
-  const moment = timeOfDateTimeText(text);
-  if (moment === undefined) return undefined;
-  // The whole day the moment falls on, NaN for a datetime with no zone: the moment must be its midnight UTC, and the
-  // day the date the text writes
-  const days = Math.floor(moment / MS_PER_DAY);
-  return moment === days * MS_PER_DAY && dayText(days) === text.slice(0, 10) ? moment : undefined;
+  // The day the text writes: a datetime counts only when its moment is that day's midnight UTC
+  const day = timeOfDayText(text.slice(0, 10));
+  return day !== undefined && (text.length === 10 || timeOfDateTimeText(text) === day) ? day : undefined;
 };
 
 /** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
