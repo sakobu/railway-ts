@@ -1,6 +1,6 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { isDate, makeDate, timeOf } from './dates';
+import { isDate, makeDate, timeOf, timeOfDateTimeText } from './dates';
 import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
 
@@ -326,6 +326,34 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
     }
 
     return ok(date);
+  });
+}
+
+/**
+ * Create a validator that parses an ISO datetime that names its zone into the Date of that moment: an ISO 8601 / RFC
+ * 3339 datetime, `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date`
+ * and a server writes a timestamp. A datetime that names no zone fails, since its moment would depend on where it is
+ * read, and so does a day alone: read a day with `parseISODate()`. It works the moment out with calendar arithmetic,
+ * then makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past
+ * the millisecond is cut off.
+ *
+ * @example
+ * const validate = parseISODateTime();
+ * validate('2021-05-15T10:00:00.000Z');  // ok(Date) — as JSON writes a Date
+ * validate('2021-05-15T10:00:00+05:30'); // ok(Date) — 2021-05-15T04:30:00.000Z
+ * validate('2021-05-15T10:00:00');       // err([{ path: [], message: 'Must be a valid ISO datetime string' }])
+ * validate('2021-05-15');                // err(...) — a day: use parseISODate()
+ *
+ * @param message - Custom error message
+ * @returns A validator that parses and validates ISO datetime strings
+ */
+export function parseISODateTime(message: string = 'Must be a valid ISO datetime string'): Validator<unknown, Date> {
+  return markValue((value, path = []) => {
+    const time = typeof value === 'string' ? timeOfDateTimeText(value) : undefined;
+    // A datetime that names no zone has no one moment (NaN). The date is made from the time, not the text, so a double
+    // that reads a text its own way makes the same date
+    const date = time === undefined || Number.isNaN(time) ? undefined : makeDate(time);
+    return date === undefined ? err([{ path, message }]) : ok(date);
   });
 }
 

@@ -1,6 +1,6 @@
 import { err, ok } from '../result';
 
-import { timeOfDayText } from './dates';
+import { timeOfDateTimeText, timeOfDayText } from './dates';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
@@ -262,34 +262,7 @@ export function isoTime(message: string = 'Invalid ISO time format'): Validator<
  * @returns A validator that checks if a string is a valid ISO datetime
  */
 export function isoDateTime(message: string = 'Invalid ISO datetime format'): Validator<string> {
-  // eslint-disable-next-line security/detect-unsafe-regex
-  const isoDateTimeRegex = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))?$/;
-  return (value, path = []) => {
-    const match = isoDateTimeRegex.exec(value);
-    if (!match) {
-      return err([{ path, message }]);
-    }
-    // A day the calendar has: the text's first ten characters, as the pattern matched them
-    if (timeOfDayText(value.slice(0, 10)) === undefined) {
-      return err([{ path, message }]);
-    }
-    // Validate time bounds
-    const hours = Number(match[2]);
-    const minutes = Number(match[3]);
-    const seconds = Number(match[4]);
-    if (hours > 23 || minutes > 59 || seconds > 59) {
-      return err([{ path, message }]);
-    }
-    // Validate timezone offset bounds
-    if (match[5]) {
-      const tzHours = Number(match[6]);
-      const tzMinutes = Number(match[7]);
-      if (tzHours > 23 || tzMinutes > 59) {
-        return err([{ path, message }]);
-      }
-    }
-    return ok(value);
-  };
+  return (value, path = []) => (timeOfDateTimeText(value) === undefined ? err([{ path, message }]) : ok(value));
 }
 
 /**

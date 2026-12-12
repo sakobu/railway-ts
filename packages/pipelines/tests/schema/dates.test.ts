@@ -14,11 +14,12 @@ import {
   makeDate,
   nowTime,
   timeOf,
+  timeOfDateTimeText,
   timeOfDayText,
   timeReadWith,
   valueOfDates,
 } from '@/schema/dates';
-import { parseDate, parseISODate } from '@/schema/parsers';
+import { parseDate, parseISODate, parseISODateTime } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
 import { inZone, ZONES } from './fixtures/zones';
@@ -654,6 +655,53 @@ describe('the day of a Date', () => {
       '2021-05-15T01:00:00+05:00',
     ];
     for (const text of texts) expect([text, timeOfDayText(text)]).toEqual([text, undefined]);
+  });
+
+  test('timeOfDateTimeText() is the moment a datetime that names its zone names, as Date.parse reads it, and NaN for one that names none', () => {
+    const zones = ['Z', '+00:00', '-00:00', '+05:30', '-08:00', '+14:00', '-12:00', '+23:59'];
+    // A fixed spread over every moment from 0000-01-02 to 9999-12-30, each with each zone
+    for (let time = Date.parse('0000-01-02T00:00:00.000Z'); time < 253_402_128_000_000; time += 1_234_567_890_123) {
+      const local = new Date(time).toISOString().slice(0, 23);
+      for (const zone of zones) {
+        expect([`${local}${zone}`, timeOfDateTimeText(`${local}${zone}`)]).toEqual([
+          `${local}${zone}`,
+          Date.parse(`${local}${zone}`),
+        ]);
+      }
+      expect([local, timeOfDateTimeText(local)]).toEqual([local, Number.NaN]);
+    }
+    expect(timeOfDateTimeText('2021-05-15T10:00:00.1239Z')).toBe(Date.UTC(2021, 4, 15, 10, 0, 0, 123));
+    expect(timeOfDateTimeText('2021-05-15T10:00:00.5Z')).toBe(Date.UTC(2021, 4, 15, 10, 0, 0, 500));
+  });
+
+  test('timeOfDateTimeText() is undefined for a day the calendar lacks, a time or an offset out of range, and any other text', () => {
+    const texts = [
+      '',
+      '2021-05-15',
+      '2021-02-29T10:00:00Z',
+      '2021-05-15T24:00:00Z',
+      '2021-05-15T10:60:00Z',
+      '2021-05-15T10:00:60Z',
+      '2021-05-15T10:00:00+24:00',
+      '2021-05-15T10:00:00+05:60',
+      '2021-05-15T10:00Z',
+      '2021-05-15 10:00:00Z',
+      '2021-05-15T10:00:00z',
+      '2021-05-15T10:00:00+0500',
+      '2021-05-15T10:00:00.Z',
+      ' 2021-05-15T10:00:00Z',
+      '2021-05-15T10:00:00Z ',
+    ];
+    for (const text of texts) expect([text, timeOfDateTimeText(text)]).toEqual([text, undefined]);
+  });
+
+  test('isoDateTime() takes a datetime that names no zone, which parseISODateTime() fails, and one that names its zone, as before', () => {
+    expect(isoDateTime()('2024-01-15T14:30:00')).toEqual(ok('2024-01-15T14:30:00'));
+    expect(isoDateTime()('2024-01-15T14:30:00.5')).toEqual(ok('2024-01-15T14:30:00.5'));
+    expect(isoDateTime()('2024-01-15T01:00:00+05:00')).toEqual(ok('2024-01-15T01:00:00+05:00'));
+    expect(parseISODateTime()('2024-01-15T14:30:00')).toEqual(
+      err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+    );
   });
 
   test('isoDate() and isoDateTime() check a day by the calendar, so a mock of toISOString changes nothing', () => {

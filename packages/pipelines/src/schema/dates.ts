@@ -316,6 +316,47 @@ export const timeOfDayText = (text: string): number | undefined => {
   return dayText(days) === text ? days * MS_PER_DAY : undefined;
 };
 
+/**
+ * A datetime as ISO 8601 / RFC 3339 writes it: a day, `T`, a time to the second with any fraction of it, and a zone,
+ * `Z` or `±HH:mm`, or none.
+ */
+// eslint-disable-next-line security/detect-unsafe-regex
+const DATE_TIME_TEXT = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/;
+
+/**
+ * The moment a datetime that names its zone names, as ISO 8601 / RFC 3339 writes one: `YYYY-MM-DDTHH:mm:ss`, a
+ * fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` (`'2024-03-15T10:00:00.000Z'`) and
+ * Postgres or Python's `isoformat()` write UTC (`'2024-03-15T10:00:00+00:00'`). `NaN` for a datetime that names no
+ * zone, whose moment depends on where it is read. `undefined` for any other text, or for one whose day the calendar
+ * doesn't have, or whose hour, minute, second or offset is out of range, such as an hour of 24. Worked out with
+ * calendar arithmetic, as {@link timeOfDayText} is, so nothing a test replaces changes it; a fraction past the
+ * millisecond is cut off, as `Date.parse` cuts it.
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text, such as `'2024-03-15T10:00:00+05:30'`
+ * @returns The moment in milliseconds since the epoch, `NaN`, or `undefined`
+ */
+export const timeOfDateTimeText = (text: string): number | undefined => {
+  const parts = DATE_TIME_TEXT.exec(text);
+  const day = parts === null ? undefined : timeOfDayText(text.slice(0, 10));
+  if (parts === null || day === undefined) return undefined;
+  const [, hours, minutes, seconds, fraction = '', utc, sign, offsetHours, offsetMinutes] = parts;
+  if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) return undefined;
+  const local =
+    day +
+    Number(hours) * 3_600_000 +
+    Number(minutes) * 60_000 +
+    Number(seconds) * 1000 +
+    Number(fraction.slice(0, 3).padEnd(3, '0'));
+  if (utc !== undefined) return local;
+  if (sign === undefined) return Number.NaN;
+  if (Number(offsetHours) > 23 || Number(offsetMinutes) > 59) return undefined;
+  const offset = Number(offsetHours) * 3_600_000 + Number(offsetMinutes) * 60_000;
+  // A zone east of UTC is ahead of it: its local time is UTC plus the offset
+  return sign === '+' ? local - offset : local + offset;
+};
+
 /** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
 type ReadsDay = (time: number) => number;
 

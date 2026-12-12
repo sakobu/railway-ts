@@ -12,9 +12,12 @@ import {
   parseBool,
   parseJSON,
   parseISODate,
+  parseISODateTime,
   parseURL,
 } from '@/schema/parsers';
 import { validate } from '@/schema/utils';
+
+import { inZone, ZONES } from './fixtures/zones';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
@@ -906,6 +909,75 @@ describe('parsers', () => {
       if (isErr(result)) {
         expect(result.error[0]?.path || []).toEqual(path);
       }
+    });
+  });
+
+  describe('parseISODateTime()', () => {
+    test('takes a datetime that names its zone, Z or any offset, as that moment, the same in every time zone', () => {
+      const taken: ReadonlyArray<readonly [string, number]> = [
+        ['2021-05-15T10:00:00Z', Date.UTC(2021, 4, 15, 10)],
+        // A day as JSON writes a Date: midnight UTC, which the checks read as that day
+        ['2021-05-15T00:00:00.000Z', Date.UTC(2021, 4, 15)],
+        // UTC as Postgres, Supabase and Python's isoformat() write it
+        ['2021-05-15T10:00:00+00:00', Date.UTC(2021, 4, 15, 10)],
+        ['2021-05-15T10:00:00.123456+00:00', Date.UTC(2021, 4, 15, 10, 0, 0, 123)],
+        ['2021-05-15T10:00:00-00:00', Date.UTC(2021, 4, 15, 10)],
+        ['2021-05-15T10:00:00+05:00', Date.UTC(2021, 4, 15, 5)],
+        ['2021-05-15T01:00:00+05:00', Date.UTC(2021, 4, 14, 20)],
+        ['2021-05-15T22:30:00-08:30', Date.UTC(2021, 4, 16, 7)],
+        ['2021-05-15T10:00:00.1239Z', Date.UTC(2021, 4, 15, 10, 0, 0, 123)],
+      ];
+      const failed: unknown[] = [
+        '2021-05-15',
+        '2021-05-15T10:00:00',
+        '2021-05-15T10:00:00.000',
+        '2021-05-15T10:00Z',
+        '2021-05-15 10:00:00Z',
+        '2021-05-15T10:00:00Z ',
+        '2021-05-15T24:00:00Z',
+        '2021-05-15T10:00:00+24:00',
+        '2021-05-15T10:00:00+0500',
+        '2021-02-30T10:00:00Z',
+        'not a date',
+        Date.UTC(2021, 4, 15),
+        new Date(Date.UTC(2021, 4, 15)),
+        null,
+      ];
+
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const [text, time] of taken) {
+            const parsed = parseISODateTime()(text);
+            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, time]);
+          }
+          for (const value of failed) {
+            expect([zone, value, parseISODateTime()(value)]).toEqual([
+              zone,
+              value,
+              err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+            ]);
+          }
+        });
+      }
+    });
+
+    test('takes every Date as JSON writes it, as that Date', () => {
+      for (let time = Date.parse('0000-01-01T00:00:00.001Z'); time < 253_402_300_800_000; time += 98_765_432_109) {
+        const parsed = parseISODateTime()(new Date(time).toJSON());
+        expect([time, isOk(parsed) && parsed.value.getTime()]).toEqual([time, time]);
+      }
+    });
+
+    test('should allow custom error message', () => {
+      expect(parseISODateTime('Send a timestamp')('2021-05-15')).toEqual(
+        err([{ path: [], message: 'Send a timestamp' }]),
+      );
+    });
+
+    test('should include path in error', () => {
+      expect(parseISODateTime()('2021-05-15', ['event', 'at'])).toEqual(
+        err([{ path: ['event', 'at'], message: 'Must be a valid ISO datetime string' }]),
+      );
     });
   });
 
