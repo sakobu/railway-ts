@@ -836,13 +836,7 @@ describe('parsers', () => {
       const validator = parseISODate();
 
       // Valid cases - ISO date strings
-      const validIsoDateInputs = [
-        '2023-05-15',
-        '2023-01-01',
-        '2023-12-31',
-        '2023-05-15T12:00:00Z',
-        '2023-05-15T12:00:00.000Z',
-      ];
+      const validIsoDateInputs = ['2023-05-15', '2023-01-01', '2023-12-31'];
 
       for (const input of validIsoDateInputs) {
         const result = validator(input);
@@ -870,6 +864,8 @@ describe('parsers', () => {
         'not a date',
         'May 15, 2023', // not ISO format
         '20230515', // missing separators
+        '2023-05-15T12:00:00Z', // a datetime: parseISODateTime() reads it
+        '2023-05-15T12:00:00.000Z',
         true,
         false,
         42,
@@ -908,6 +904,36 @@ describe('parsers', () => {
       expect(isErr(result)).toBe(true);
       if (isErr(result)) {
         expect(result.error[0]?.path || []).toEqual(path);
+      }
+    });
+  });
+
+  describe('parseISODate() reads a day', () => {
+    test('takes YYYY-MM-DD only, the same day in every time zone, and fails every datetime and any text around the day', () => {
+      const failed = [
+        '2021-05-15T10:00:00',
+        '2021-05-15T00:00:00.000Z',
+        '2021-05-15T10:00:00+00:00',
+        // A day as dayjs's format() writes it in India: a moment on the 14th
+        '2021-05-15T00:00:00+05:30',
+        '2021-05-15 ',
+        ' 2021-05-15',
+        '2021-05-15 10:00',
+        '2021-02-30',
+      ];
+
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          const parsed = parseISODate()('2021-05-15');
+          expect([zone, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, Date.UTC(2021, 4, 15)]);
+          for (const text of failed) {
+            expect([zone, text, parseISODate()(text)]).toEqual([
+              zone,
+              text,
+              err([{ path: [], message: 'Must be a valid ISO date string' }]),
+            ]);
+          }
+        });
       }
     });
   });

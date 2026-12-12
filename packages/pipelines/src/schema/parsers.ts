@@ -1,6 +1,6 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { isDate, makeDate, timeOf, timeOfDateTimeText } from './dates';
+import { isDate, makeDate, timeOf, timeOfDateTimeText, timeOfDayText } from './dates';
 import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
 
@@ -289,43 +289,27 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
 }
 
 /**
- * Create a validator that parses ISO date strings (YYYY-MM-DD) into Date objects.
- * Performs strict validation of the date format and validity.
+ * Create a validator that parses an ISO date (YYYY-MM-DD) into the Date of that day at midnight UTC, which the date
+ * checks read as that day in every time zone. It takes the day and nothing before or after it: a datetime fails, so
+ * read a moment, such as a timestamp a server sends, with `parseISODateTime()`. It checks the day with calendar
+ * arithmetic and makes the `Date` from that day's time, so its answer and its date are the same in every time zone.
  *
  * @example
  * const validate = parseISODate();
- * validate('2021-05-15'); // ok(Date)
- * validate('15/05/2021'); // err([{ path: [], message: 'Must be a valid ISO date string' }])
- * validate('2021-02-30'); // err(...) — invalid calendar date
+ * validate('2021-05-15');               // ok(Date) — 2021-05-15T00:00:00.000Z
+ * validate('15/05/2021');               // err([{ path: [], message: 'Must be a valid ISO date string' }])
+ * validate('2021-02-30');               // err(...) — invalid calendar date
+ * validate('2021-05-15T10:00:00.000Z'); // err(...) — a moment: use parseISODateTime()
  *
  * @param message - Custom error message
  * @returns A validator that parses and validates ISO date strings
  */
 export function parseISODate(message: string = 'Must be a valid ISO date string'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
-    if (typeof value !== 'string') {
-      return err([{ path, message }]);
-    }
-
-    if (!/^\d{4}-\d{2}-\d{2}/.test(value)) {
-      return err([{ path, message }]);
-    }
-
-    const date = makeDate(value);
-    if (date === undefined || Number.isNaN(timeOf(date))) {
-      return err([{ path, message }]);
-    }
-
-    const originalMonth = value.slice(5, 7);
-    const originalDay = value.slice(8, 10);
-    const parsedMonth = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const parsedDay = String(date.getUTCDate()).padStart(2, '0');
-
-    if (originalMonth !== parsedMonth || originalDay !== parsedDay) {
-      return err([{ path, message }]);
-    }
-
-    return ok(date);
+    const time = typeof value === 'string' ? timeOfDayText(value) : undefined;
+    // Made from the day's time, not its text, so a double that reads a text its own way makes the same date
+    const date = time === undefined ? undefined : makeDate(time);
+    return date === undefined ? err([{ path, message }]) : ok(date);
   });
 }
 

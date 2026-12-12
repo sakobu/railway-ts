@@ -980,7 +980,7 @@ Parse Date objects, date strings, and numeric timestamps into Date objects. A va
 function parseISODate(message?: string): Validator<unknown, Date>;
 ```
 
-Parse strict ISO date strings (`YYYY-MM-DD`) into Date objects. Validates calendar correctness.
+Parse an ISO date (`YYYY-MM-DD`) into the Date of that day at midnight UTC, which the date checks read as that day in every time zone (see [Date Constraints](#date-constraints)). It takes the day and nothing before or after it: a datetime fails, so read a moment, such as a timestamp a server sends, with [`parseISODateTime`](#parseisodatetime). It validates calendar correctness with calendar arithmetic, so its answer and its date are the same in every time zone.
 
 #### `parseISODateTime`
 
@@ -1657,7 +1657,7 @@ const decoded = S.decodeResult(await res.json(), createdUser); // Result<{ id: s
 - A body that isn't JSON makes `res.json()` throw before `decodeResult` runs. use-form's `handleSubmit` turns that throw into its generic submit error.
 - With use-form, the form shows only the message. To see why a response was rejected, log the `err`'s `cause`.
 - Write each `S.object` in a response schema with `{ strict: false }`. A strict one rejects any field the server adds later, so every reply becomes "Unexpected response", even when the request succeeded. Non-strict still outputs only the declared keys.
-- JSON sends a `Date` as an ISO string, so use `S.parseISODate()` for dates in response schemas, not `S.date()`.
+- JSON sends a `Date` as an ISO string, so use `S.parseISODateTime()` for dates in response schemas, not `S.date()`. A day sent as `YYYY-MM-DD` goes through `S.parseISODate()`.
 
 #### `ROOT_ERROR_KEY`
 
