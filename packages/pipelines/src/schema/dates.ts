@@ -358,6 +358,26 @@ export const timeOfDateTimeText = (text: string): number | undefined => {
   return sign === '+' ? local - offset : local + offset;
 };
 
+/**
+ * The time of midnight UTC on the day a text names: `YYYY-MM-DD`, or a datetime that names its zone whose moment is
+ * exactly midnight UTC, the moment {@link dayOf} reads as that day, as JSON writes a day's `Date`
+ * (`'2024-03-15T00:00:00.000Z'`). `undefined` for any other text, a moment at any other time included, such as a day
+ * a date library writes as local midnight with its offset east of UTC (`'2024-03-15T00:00:00+05:30'`, 18:30 UTC on
+ * the 14th).
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text
+ * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
+ */
+export const dayTimeOfText = (text: string): number | undefined => {
+  const day = timeOfDayText(text);
+  if (day !== undefined) return day;
+  const moment = timeOfDateTimeText(text);
+  // NaN, a datetime with no zone, is no multiple of a day either
+  return moment !== undefined && moment % MS_PER_DAY === 0 ? moment : undefined;
+};
+
 /** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
 type ReadsDay = (time: number) => number;
 

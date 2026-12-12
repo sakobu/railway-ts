@@ -915,12 +915,24 @@ describe('parsers', () => {
   });
 
   describe('parseISODate() reads a day', () => {
-    test('takes YYYY-MM-DD only, the same day in every time zone, and fails every datetime and any text around the day', () => {
+    test('takes YYYY-MM-DD, or a moment at exactly midnight UTC, as that day in every time zone, and fails any other moment and any text around the day', () => {
+      const may15 = Date.UTC(2021, 4, 15);
+      const taken = [
+        '2021-05-15',
+        // A day's Date as JSON writes it, so a form's own values pass the same schema on its server
+        '2021-05-15T00:00:00.000Z',
+        '2021-05-15T00:00:00Z',
+        '2021-05-15T00:00:00+00:00',
+        // The same moment as dayjs's format() writes a day's Date in New York, and in India
+        '2021-05-14T20:00:00-04:00',
+        '2021-05-15T05:30:00+05:30',
+      ];
       const failed = [
         '2021-05-15T10:00:00',
-        '2021-05-15T00:00:00.000Z',
+        '2021-05-15T00:00:00',
+        '2021-05-15T00:00:00.001Z',
         '2021-05-15T10:00:00+00:00',
-        // A day as dayjs's format() writes it in India: a moment on the 14th
+        // A day picked in India, written as dayjs's format() writes it: 18:30 UTC on the 14th
         '2021-05-15T00:00:00+05:30',
         '2021-05-15 ',
         ' 2021-05-15',
@@ -930,8 +942,10 @@ describe('parsers', () => {
 
       for (const zone of ZONES) {
         inZone(zone, () => {
-          const parsed = parseISODate()('2021-05-15');
-          expect([zone, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, Date.UTC(2021, 4, 15)]);
+          for (const text of taken) {
+            const parsed = parseISODate()(text);
+            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, may15]);
+          }
           for (const text of failed) {
             expect([zone, text, parseISODate()(text)]).toEqual([
               zone,
@@ -941,6 +955,17 @@ describe('parsers', () => {
           }
         });
       }
+    });
+
+    test('takes its own output as JSON writes it: a form and a server checking one schema agree on the day', () => {
+      const schema = object({ day: required(parseISODate()) });
+      const atForm = validate({ day: '2021-05-15' }, schema);
+      // As onSubmit sends the form's values: as JSON text, which writes a Date as an ISO string
+      const body = JSON.stringify(isOk(atForm) ? atForm.value : undefined);
+      const sent: unknown = JSON.parse(body);
+
+      expect(sent).toEqual({ day: '2021-05-15T00:00:00.000Z' });
+      expect(validate(sent, schema)).toEqual(atForm);
     });
   });
 
