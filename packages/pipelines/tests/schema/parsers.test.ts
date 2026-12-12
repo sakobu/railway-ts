@@ -927,11 +927,17 @@ describe('parsers', () => {
         '2021-05-14T20:00:00-04:00',
         '2021-05-15T05:30:00+05:30',
       ];
+      // A day before 1970, such as a birth date, whose midnight UTC is a negative time
+      const before1970 = ['1960-01-01', '1960-01-01T00:00:00.000Z'];
       const failed = [
         '2021-05-15T10:00:00',
         '2021-05-15T00:00:00',
         '2021-05-15T00:00:00.001Z',
         '2021-05-15T10:00:00+00:00',
+        // Midnight UTC, but not in the form parseISODateTime() takes
+        '2021-05-15T00:00Z',
+        '2021-05-15T00:00:00+0000',
+        '2021-05-15t00:00:00z',
         // A day picked in India, written as dayjs's format() writes it: 18:30 UTC on the 14th
         '2021-05-15T00:00:00+05:30',
         '2021-05-15 ',
@@ -945,6 +951,10 @@ describe('parsers', () => {
           for (const text of taken) {
             const parsed = parseISODate()(text);
             expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, may15]);
+          }
+          for (const text of before1970) {
+            const parsed = parseISODate()(text);
+            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, Date.UTC(1960, 0, 1)]);
           }
           for (const text of failed) {
             expect([zone, text, parseISODate()(text)]).toEqual([

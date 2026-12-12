@@ -291,13 +291,13 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
 
 /**
  * Create a validator that parses an ISO date (YYYY-MM-DD) into the Date of that day at midnight UTC, which the date
- * checks read as that day in every time zone. It also takes a datetime that names its zone whose moment is exactly
- * midnight UTC, as JSON writes a day's `Date` (`'2021-05-15T00:00:00.000Z'`), so the values a form checked with it pass
- * the same schema on its server. Any other datetime fails, and so does text before or after the day: read a moment,
- * such as a timestamp a server sends, with `parseISODateTime()`. A day a date library writes as local midnight with its
- * offset east of UTC, such as `'2021-05-15T00:00:00+05:30'`, is 18:30 UTC on the 14th, so it fails: send a day as
- * `YYYY-MM-DD`. It checks the day with calendar arithmetic and makes the `Date` from that day's time, so its answer and
- * its date are the same in every time zone.
+ * checks read as that day in every time zone. It also takes a datetime in the form `parseISODateTime()` takes whose
+ * moment is exactly midnight UTC, as JSON writes a day's `Date` (`'2021-05-15T00:00:00.000Z'`), so the values a form
+ * checked with it pass the same schema on its server. Any other datetime fails, and so does text before or after the
+ * day: read a moment, such as a timestamp a server sends, with `parseISODateTime()`. A day a date library writes as
+ * local midnight with its offset east of UTC, such as `'2021-05-15T00:00:00+05:30'`, is 18:30 UTC on the 14th, so it
+ * fails: send a day as `YYYY-MM-DD`. It checks the day with calendar arithmetic and makes the `Date` from that day's
+ * time, so its answer and its date are the same in every time zone.
  *
  * @example
  * const validate = parseISODate();

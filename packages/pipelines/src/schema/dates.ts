@@ -359,11 +359,11 @@ export const timeOfDateTimeText = (text: string): number | undefined => {
 };
 
 /**
- * The time of midnight UTC on the day a text names: `YYYY-MM-DD`, or a datetime that names its zone whose moment is
- * exactly midnight UTC, the moment {@link dayOf} reads as that day, as JSON writes a day's `Date`
- * (`'2024-03-15T00:00:00.000Z'`). `undefined` for any other text, a moment at any other time included, such as a day
- * a date library writes as local midnight with its offset east of UTC (`'2024-03-15T00:00:00+05:30'`, 18:30 UTC on
- * the 14th).
+ * The time of midnight UTC on the day a text names: `YYYY-MM-DD`, or a datetime in the form `parseISODateTime()` takes
+ * whose moment is exactly midnight UTC, the moment {@link dayOf} reads as that day, as JSON writes a day's `Date`
+ * (`'2024-03-15T00:00:00.000Z'`). `undefined` for any other text, a moment at any other time included, such as a day a
+ * date library writes as local midnight with its offset east of UTC (`'2024-03-15T00:00:00+05:30'`, 18:30 UTC on the
+ * 14th).
  *
  * Not part of the package's API.
  *
