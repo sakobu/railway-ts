@@ -1755,7 +1755,7 @@ function BookingForm() {
 }
 ```
 
-A date picker's own value, such as a dayjs or Luxon date, goes in as the `Date` a native input would give: made from the day's text, so it is the picked day in every time zone, in the browser and on a server. The picker's `toDate()` or `toJSDate()` would give local midnight instead. The browser reads that as the picked day too, but east of UTC its JSON names a time on the day before, which a server in UTC reads as the previous day. Back in the picker, show the day `dayOf()` reads. While the picker's text is no day, such as 02/30, the form holds nothing, and the picker gets its own value back, so it shows each key typed (MUI applies such a key only when its value changes):
+A date picker's own value, such as a dayjs or Luxon date, goes in as the `Date` a native input would give: made from the day's text, so it is the picked day in every time zone, in the browser and on a server. The picker's `toDate()` or `toJSDate()` would give local midnight instead. The browser reads that as the picked day too, but east of UTC its JSON names a time on the day before, which a server in UTC reads as the previous day. Back in the picker, show the day `dayOf()` reads. While every part of the picker's date is filled in but names no day, such as 02/30, the form holds an invalid `Date`, which `parseDate()` fails, so the field says "Must be a valid date". A picker that is cleared, or has a part left empty, such as 03/DD/2027, leaves the field empty, which `required()` fails: MUI X gives `null` for both. While its text is no day, the picker gets its own value back, so it shows each key typed (MUI applies such a key only when its value changes):
 
 ```tsx
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -1789,8 +1789,9 @@ function BookingForm() {
           // The picked day's text, or none while the picker holds no day
           const text = picked?.isValid() ? picked.format('YYYY-MM-DD') : undefined;
           setNotADay(text ? null : picked);
-          // The picked day at midnight UTC, as parseDate() makes it of a native date input's text
-          form.setFieldValue('date', text ? new Date(text) : undefined);
+          // The picked day at midnight UTC, as parseDate() makes it of a native date input's text, an invalid Date
+          // for a date that names no day, which parseDate() fails, or nothing once the picker gives null
+          form.setFieldValue('date', picked === null ? undefined : new Date(text ?? Number.NaN));
         }}
       />
       {form.getFieldError('date') && <span className="error">{form.getFieldError('date')}</span>}
@@ -1808,11 +1809,11 @@ value={day === undefined ? notADay : DateTime.fromISO(day)}
 onChange={(picked: DateTime | null) => {
   const text = picked?.toISODate();
   setNotADay(text ? null : picked);
-  form.setFieldValue('date', text ? new Date(text) : undefined);
+  form.setFieldValue('date', picked === null ? undefined : new Date(text ?? Number.NaN));
 }}
 ```
 
-The picker keeps text that is no day when the form empties the field from elsewhere, as `setFieldValue('date', undefined)` does, or `resetForm()` when the date starts empty (an `optional()` date), since the form held nothing already: then give the picker a new `key`, and forget its text with `setNotADay(null)`.
+The picker keeps text that is no day when the form empties the field from elsewhere, as `setFieldValue('date', undefined)` does, or `resetForm()` when the date starts empty (an `optional()` date): the form holds no day before or after, so the picker keeps getting its own text back. Then give the picker a new `key`, and forget its text with `setNotADay(null)`.
 
 A server that checks the same schema has a today of its own: on a server in UTC it is already tomorrow from 6pm in Chicago in winter. Send the user's time zone with the form and give it to `todayOrFuture()` there: see pipelines' recipe [Today on a Server](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/RECIPES.md#today-on-a-server).
 

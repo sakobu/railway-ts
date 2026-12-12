@@ -2,6 +2,11 @@
 
 What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
 
+## To 0.19
+
+- Requires pipelines 0.12. With a railway schema, each of these now fails with its message, where it passed: a select left on an empty option, for `parseEnum()` of a numeric enum, which gave the member whose value is 0; an empty or blank field, for `parseBigInt()`, which gave `0n`; `NaN`, for `parseNumber()`; an invalid `Date`, for `parseDate()`; and a datetime, for `parseISODate()`, which reads a day only. **Do:** give an empty option the value of the member it stands for, if a form relied on it, and read a timestamp, or a `Date` sent as JSON, with the new `parseISODateTime()`.
+- A date picker built from [the recipe](./RECIPES.md#date-fields-and-date-pickers) can say that a day that doesn't exist, such as 02/30, is no valid date: store `new Date(Number.NaN)` when the picker gives a date that names no day, as the recipe now does, and `parseDate()` fails it with its message. A date with a part left empty still says "Field is required": MUI X gives `null` for it. Before, the recipe stored nothing, so the field said "Field is required".
+
 ## To 0.18
 
 - **A save that passes ends "every error shows".** After a submit attempt, every error shows until a save passes: a Save click's or an auto-save's, or with no `onSubmit`, until the checks pass. An error then waits for a touch again, as before the first Save: the fields that Save marked stay touched, so an error on one of them shows at once, while one on a path it didn't mark, such as a row added since, shows once the user touches it or saves again. An error that showed while the save ran keeps showing. A check that fails, an `err` from `onSubmit`, a throw, and a save that a newer version overtook keep every error showing. Before, every error showed from the first attempt until a reset ([`getFieldError`](./API.md#getfielderror)).
