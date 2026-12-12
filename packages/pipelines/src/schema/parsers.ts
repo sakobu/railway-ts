@@ -25,23 +25,11 @@ import type { EnumMember } from './enum-members';
  */
 export function parseNumber(message: string = 'Must be a valid number'): Validator<unknown, number> {
   return markValue((value, path = []) => {
-    if (typeof value === 'number') {
-      return Number.isNaN(value) ? err([{ path, message }]) : ok(value);
-    }
-
-    if (typeof value === 'string') {
-      const trimmed = value.trim();
-      if (trimmed === '') {
-        return err([{ path, message }]);
-      }
-
-      const num = Number(trimmed);
-      if (!Number.isNaN(num)) {
-        return ok(num);
-      }
-    }
-
-    return err([{ path, message }]);
+    // The number the input is, or NaN: a blank string is no number, though Number() reads it as 0
+    let num = Number.NaN;
+    if (typeof value === 'number') num = value;
+    else if (typeof value === 'string' && value.trim() !== '') num = Number(value);
+    return Number.isNaN(num) ? err([{ path, message }]) : ok(num);
   });
 }
 
@@ -171,17 +159,11 @@ export function parseEnum<T extends Record<string, string | number>>(
  */
 export function parseDate(message: string = 'Must be a valid date'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
-    // An invalid date fails, as the same input as a string does
-    if (isDate(value)) {
-      return Number.isNaN(timeOf(value)) ? err([{ path, message }]) : ok(value);
-    }
-
-    const dateValue = typeof value === 'string' || typeof value === 'number' ? makeDate(value) : undefined;
-    if (dateValue === undefined || Number.isNaN(timeOf(dateValue))) {
-      return err([{ path, message }]);
-    }
-
-    return ok(dateValue);
+    // The date the input is or names; an invalid one fails, given as a Date or made of the input
+    let dateValue: Date | undefined;
+    if (isDate(value)) dateValue = value;
+    else if (typeof value === 'string' || typeof value === 'number') dateValue = makeDate(value);
+    return dateValue === undefined || Number.isNaN(timeOf(dateValue)) ? err([{ path, message }]) : ok(dateValue);
   });
 }
 
