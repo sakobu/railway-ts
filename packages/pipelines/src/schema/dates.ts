@@ -339,7 +339,8 @@ const DATE_TIME_TEXT = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?
  */
 export const timeOfDateTimeText = (text: string): number | undefined => {
   const parts = DATE_TIME_TEXT.exec(text);
-  const day = parts === null ? undefined : timeOfDayText(text.slice(0, 10));
+  // The day as the pattern matched it, a string even when a caller passed a value that only writes as one
+  const day = parts === null ? undefined : timeOfDayText(parts[0].slice(0, 10));
   if (parts === null || day === undefined) return undefined;
   const [, hours, minutes, seconds, fraction = '', utc, sign, offsetHours, offsetMinutes] = parts;
   if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) return undefined;

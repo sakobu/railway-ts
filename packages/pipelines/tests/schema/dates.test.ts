@@ -704,6 +704,21 @@ describe('the day of a Date', () => {
     );
   });
 
+  test('isoDateTime() takes a value that is no string but whose text is a datetime, as before, without a throw', () => {
+    // As a date library's value, such as Luxon's DateTime, writes its text
+    const written = { toString: () => '2021-05-15T10:00:00Z' };
+    const listed = ['2021-05-15T10:00:00+05:00'];
+
+    const fromWritten = isoDateTime()(written as never);
+    const fromListed = isoDateTime()(listed as never);
+
+    expect(isOk(fromWritten) && Object.is(fromWritten.value, written)).toBe(true);
+    expect(isOk(fromListed) && Object.is(fromListed.value, listed)).toBe(true);
+    expect(isoDateTime()({ toString: () => '2021-02-30T10:00:00Z' } as never)).toEqual(
+      err([{ path: [], message: 'Invalid ISO datetime format' }]),
+    );
+  });
+
   test('isoDate() and isoDateTime() check a day by the calendar, so a mock of toISOString changes nothing', () => {
     const { toISOString } = Date.prototype;
     // As jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2030-01-01T00:00:00.000Z') sets it
