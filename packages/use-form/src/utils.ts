@@ -721,17 +721,17 @@ const isBuiltIn = (value: unknown): value is BuiltIn => typeof value === 'functi
 /** Any object, for a built-in method that takes one as its key. */
 const PROBE = {};
 
-/** The type tags of a `Map`, a `Set`, a `WeakMap` and a `WeakSet`. */
+/** The kinds of value that keep their contents in themselves, out of their fields, and tell them apart with `has`. */
+const CONTAINERS = [Map, Set, WeakMap, WeakSet];
+
+/** The type tags of a {@link CONTAINERS} value of any realm. */
 const CONTAINER_TAGS = new Set(['[object Map]', '[object Set]', '[object WeakMap]', '[object WeakSet]']);
 
 /**
- * This realm's built-in `has` of a `Map`, a `Set`, a `WeakMap` and a `WeakSet`, taken as this module loads: each runs
- * on one of its kind of any realm, and throws for any other value, a Proxy of one included, without running any code
- * of the value's own.
+ * This realm's built-in `has` of each {@link CONTAINERS} kind, taken as this module loads: each runs on one of its kind
+ * of any realm, and throws for any other value, a Proxy of one included, without running any code of the value's own.
  */
-const CONTAINER_CHECKS = [Map, Set, WeakMap, WeakSet]
-  .map((Kind): unknown => Reflect.get(Kind.prototype, 'has'))
-  .filter(isBuiltIn);
+const CONTAINER_CHECKS = CONTAINERS.map((Kind): unknown => Reflect.get(Kind.prototype, 'has')).filter(isBuiltIn);
 
 /** Whether a built-in check runs on the value rather than throwing ({@link CONTAINER_CHECKS}). */
 const passes = (check: BuiltIn, value: object): boolean => {
@@ -755,10 +755,7 @@ const passes = (check: BuiltIn, value: object): boolean => {
  * @returns Whether its contents are kept out of its own fields
  */
 const holdsContentsElsewhere = (value: object, tag: string): boolean =>
-  value instanceof Map ||
-  value instanceof Set ||
-  value instanceof WeakMap ||
-  value instanceof WeakSet ||
+  CONTAINERS.some((Kind) => value instanceof Kind) ||
   ArrayBuffer.isView(value) ||
   (typeof Blob !== 'undefined' && value instanceof Blob) ||
   (CONTAINER_TAGS.has(tag) && CONTAINER_CHECKS.some((check) => passes(check, value)));
@@ -785,27 +782,19 @@ const REGEXP_READERS = [
 });
 
 /**
- * A `RegExp`'s source and flags, read by {@link REGEXP_READERS}, so one of another realm reads as one of this realm,
- * and a subclass's own `toString` doesn't run, or undefined for a value that is no `RegExp`.
- */
-const regExpText = (value: object): string | undefined => {
-  try {
-    let text = '';
-    for (const read of REGEXP_READERS) text += `${String(read.call(value))} `;
-    return text;
-  } catch {
-    return undefined;
-  }
-};
-
-/**
  * Whether `b` is a `RegExp` with the source and flags of `a`, which is one: one of this realm, a subclass's included,
- * told by its class, and one of another realm by its type tag ({@link tagOf}). Both are read by {@link regExpText},
- * which reads no source of a value that is no `RegExp`, so a value that only says it is one is none.
+ * told by its class, and one of another realm by its type tag ({@link tagOf}). Both are read part by part with
+ * {@link REGEXP_READERS}, up to the first part that differs, so one of another realm reads as one of this realm and a
+ * subclass's own `toString` doesn't run. A reader throws for a value that is no `RegExp`, so a value that only says it
+ * is one is none.
  */
 const sameRegExp = (a: object, b: object): boolean => {
-  const pattern = regExpText(a);
-  return pattern !== undefined && pattern === regExpText(b);
+  try {
+    for (const read of REGEXP_READERS) if (read.call(a) !== read.call(b)) return false;
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -877,7 +866,7 @@ const walkDifferences = (
 /**
  * Whether two objects the form doesn't look inside hold the same, so one built anew on every render is no new version:
  * - two dates, by time, read as the schema reads it: one from another realm, or made under a clock fake, too;
- * - two RegExps, by source and flags, one from another realm too ({@link regExpText});
+ * - two RegExps, by source and flags, one from another realm too ({@link sameRegExp});
  * - two `Error`s of one class, by their messages and their own fields, where each holds its message as a field:
  *   their `stack` and `cause` don't count. Two whose messages are getters, their own or their prototype's, as a
  *   `DOMException`'s are, compare as the others below, and one of each kind differs from the other;
@@ -909,13 +898,11 @@ const holdsTheSame = (
   if (isBranch(b) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
   const tagB = tagOf(b);
   if (isError(a, tagA) && isError(b, tagB)) {
-    const messageA = messageOf(a);
-    const messageB = messageOf(b);
-    if (messageA !== IN_GETTER && messageB !== IN_GETTER) {
-      return Object.is(messageA, messageB) && walkInside(a, b, path, running, never);
-    }
-    // One whose message is a getter and one whose message is a field differ
-    if (messageA !== messageB) return false;
+    // Two whose messages differ differ, one held by a getter and one held as a field included, since a getter's message
+    // can't be read
+    const message = messageOf(a);
+    if (!Object.is(message, messageOf(b))) return false;
+    if (message !== IN_GETTER) return walkInside(a, b, path, running, never);
     // Two whose messages are getters compare as any value with a type tag of its own
   }
   return comparesByFields(a, tagA) && comparesByFields(b, tagB) && walkInside(a, b, path, running, never);
