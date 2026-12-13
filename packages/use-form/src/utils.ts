@@ -814,27 +814,20 @@ const sameRegExp = (a: object, b: object): boolean => {
  */
 const isError = (value: object, tag: string): boolean => value instanceof Error || tag === '[object Error]';
 
-/**
- * Whether an `Error` takes its message from a getter on its prototype, as a `DOMException` does, found without running
- * it: such a message can't be read without the value's own code, so it compares by identity. One that holds its message
- * as its own field, a getter included, takes none from its prototype.
- */
-const inheritsMessageGetter = (error: object): boolean => {
-  if (Object.getOwnPropertyDescriptor(error, 'message') !== undefined) return false;
-  for (let at = Reflect.getPrototypeOf(error); at !== null; at = Reflect.getPrototypeOf(at)) {
-    const held = Object.getOwnPropertyDescriptor(at, 'message');
-    if (held !== undefined) return !('value' in held);
-  }
-  return false;
-};
+/** What {@link messageOf} gives for a message held by a getter, which can't be read without the value's own code. */
+const IN_GETTER = Symbol('a message held by a getter');
 
 /**
- * The message an `Error` holds as its own field, read without running its own code: undefined when it has none, as
- * `new Error()` has none, or holds it in a getter.
+ * The message an `Error` holds, read without running its own code: the value of the first `message` field on its chain,
+ * its own or its prototype's, as `new Error()` takes `''` from `Error.prototype`; undefined where there is none; or
+ * {@link IN_GETTER} where that field is a getter, its own or its prototype's, as a `DOMException`'s is.
  */
-const ownMessage = (error: object): unknown => {
-  const held = Object.getOwnPropertyDescriptor(error, 'message');
-  return held !== undefined && 'value' in held ? held.value : undefined;
+const messageOf = (error: object): unknown => {
+  for (let at: object | null = error; at !== null; at = Reflect.getPrototypeOf(at)) {
+    const held = Object.getOwnPropertyDescriptor(at, 'message');
+    if (held !== undefined) return 'value' in held ? held.value : IN_GETTER;
+  }
+  return undefined;
 };
 
 /**
@@ -885,8 +878,9 @@ const walkDifferences = (
  * Whether two objects the form doesn't look inside hold the same, so one built anew on every render is no new version:
  * - two dates, by time, read as the schema reads it: one from another realm, or made under a clock fake, too;
  * - two RegExps, by source and flags, one from another realm too ({@link regExpText});
- * - two `Error`s of one class, by their messages and their own fields: their `stack` and `cause` don't count, and one
- *   whose message is a getter on its prototype, as a `DOMException`'s is, compares by identity;
+ * - two `Error`s of one class, by their messages and their own fields, where each holds its message as a field:
+ *   their `stack` and `cause` don't count. Two whose messages are getters, their own or their prototype's, as a
+ *   `DOMException`'s are, compare as the others below, and one of each kind differs from the other;
  * - two others of one class that hold their contents in fields of their own, by those fields
  *   ({@link comparesByFields}).
  *
@@ -915,9 +909,14 @@ const holdsTheSame = (
   if (isBranch(b) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
   const tagB = tagOf(b);
   if (isError(a, tagA) && isError(b, tagB)) {
-    return (
-      !inheritsMessageGetter(a) && Object.is(ownMessage(a), ownMessage(b)) && walkInside(a, b, path, running, never)
-    );
+    const messageA = messageOf(a);
+    const messageB = messageOf(b);
+    if (messageA !== IN_GETTER && messageB !== IN_GETTER) {
+      return Object.is(messageA, messageB) && walkInside(a, b, path, running, never);
+    }
+    // One whose message is a getter and one whose message is a field differ
+    if (messageA !== messageB) return false;
+    // Two whose messages are getters compare as any value with a type tag of its own
   }
   return comparesByFields(a, tagA) && comparesByFields(b, tagB) && walkInside(a, b, path, running, never);
 };
@@ -1086,7 +1085,8 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  * - A `Date` compares by its time, and a `RegExp` by its source and flags, one of another realm too.
  *   Two invalid Dates are equal.
  * - An `Error` compares by its class, its message and its own fields; its `stack` and `cause` don't
- *   count.
+ *   count. One whose message is a getter, its own or its prototype's, as a `DOMException`'s is,
+ *   compares as the values below, and differs from one whose message is a field.
  * - A value with a type tag of its own that holds its contents in fields of its own, such as an
  *   instance of a class that names its own type, compares by those fields with one of its own class,
  *   and differs from a value of any other class.

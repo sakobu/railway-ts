@@ -1737,6 +1737,15 @@ describe('values the form treats as one value compare by what they hold, whateve
         return 'PaymentError';
       }
     }
+    // An Error whose message is a getter compares by its own fields, as in 0.19.0
+    class HttpError extends Error {
+      constructor(readonly status: number) {
+        super();
+      }
+      override get message(): string {
+        return `HTTP ${this.status}`;
+      }
+    }
     const consoleError = spyOn(console, 'error').mockImplementation(() => {});
     try {
       const { result } = renderHook(() =>
@@ -1744,6 +1753,7 @@ describe('values the form treats as one value compare by what they hold, whateve
           initialValues: {
             failure: new Error('declined'),
             payment: new PaymentError('declined'),
+            http: new HttpError(404),
             pattern: runInNewContext('/a/g'),
           },
         }),

@@ -1422,6 +1422,54 @@ describe('deepEqual', () => {
     expect(reads).toBe(0);
   });
 
+  test('an Error whose message is a getter but which has fields of its own compares by those fields, as in 0.19.0', () => {
+    class HttpError extends Error {
+      constructor(readonly status: number) {
+        super();
+      }
+      override get message(): string {
+        return `HTTP ${this.status}`;
+      }
+    }
+
+    expect([
+      deepEqual(new HttpError(404), new HttpError(404)),
+      deepEqual(new HttpError(404), new HttpError(500)),
+    ]).toEqual([true, false]);
+  });
+
+  test('two Errors whose messages are getters, their own or their prototype’s, with no fields, compare by identity, either way round', () => {
+    class Lazy extends Error {}
+    Object.defineProperty(Lazy.prototype, 'message', { get: () => 'from the prototype' });
+    const ownGetter = (): Error => Object.defineProperty(new Lazy(), 'message', { get: () => 'own' });
+
+    expect([
+      deepEqual(ownGetter(), ownGetter()),
+      deepEqual(ownGetter(), new Lazy()),
+      deepEqual(new Lazy(), ownGetter()),
+    ]).toEqual([false, false, false]);
+  });
+
+  test('an Error whose message is a field differs from one of its class whose message is a getter, either way round', () => {
+    class Lazy extends Error {}
+    Object.defineProperty(Lazy.prototype, 'message', { get: () => 'lazy' });
+    // Both hold the same field of their own, so only how each holds its message tells them apart
+    const lazy = Object.assign(new Lazy(), { code: 1 });
+    const held = Object.assign(new Lazy(), { code: 1 });
+    Object.defineProperty(held, 'message', { value: 'lazy', writable: true, configurable: true });
+
+    expect([deepEqual(held, lazy), deepEqual(lazy, held)]).toEqual([false, false]);
+  });
+
+  test('an Error that holds its message as a field over a getter on its prototype compares by that message', () => {
+    class Lazy extends Error {}
+    Object.defineProperty(Lazy.prototype, 'message', { get: () => 'lazy' });
+    const holding = (message: string): Error =>
+      Object.defineProperty(new Lazy(), 'message', { value: message, writable: true, configurable: true });
+
+    expect([deepEqual(holding('a'), holding('a')), deepEqual(holding('a'), holding('b'))]).toEqual([true, false]);
+  });
+
   test('a value tagged an Error with no message anywhere on its chain compares by its own fields', () => {
     const tagged = (code: number): unknown =>
       Object.assign(Object.create(null) as object, { [Symbol.toStringTag]: 'Error', code });
