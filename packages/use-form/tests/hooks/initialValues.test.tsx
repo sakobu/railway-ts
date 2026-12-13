@@ -1,4 +1,5 @@
 import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from 'bun:test';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { err, ok } from '@railway-ts/pipelines/result';
 import {
@@ -1681,5 +1682,49 @@ describe('initialValues that changes on its own', () => {
 
     expect(getByTestId('tags').textContent).toBe('6');
     expect(reports()).toBe(0);
+  });
+});
+
+describe('values the form treats as one value compare by what they hold, whatever realm made them', () => {
+  const anything = (input: unknown) => ok(input as Record<string, unknown>);
+
+  test('an Error replaced by one with another message, or a Map of another realm by one with other entries, is an edit', () => {
+    const realm = createContext({});
+    const prices = (entries: string): unknown =>
+      runInContext(`Object.assign(new Map(${entries}), { label: 'p' })`, realm);
+    const coded = (message: string) => Object.assign(new Error(message), { code: 402 });
+    const initialValues = { failure: coded('Card declined'), prices: prices('[["a", 1]]') };
+    const { result } = renderHook(() => useForm(anything, { initialValues }));
+
+    act(() => result.current.setFieldValue('failure', coded('Card expired')));
+    expect(result.current.isDirty).toBe(true);
+    act(() => result.current.setFieldValue('failure', initialValues.failure));
+    act(() => result.current.setFieldValue('prices', prices('[["a", 2]]')));
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  test('a RegExp of another realm replaced by an equal one is no edit', () => {
+    const initialValues = { pattern: runInNewContext('/a/g') as unknown };
+    const { result } = renderHook(() => useForm(anything, { initialValues }));
+
+    act(() => result.current.setFieldValue('pattern', runInNewContext('/a/g')));
+
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  test('initialValues built inline that hold an Error, or a RegExp of another realm, are no new version on each render', () => {
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { result } = renderHook(() =>
+        useForm(anything, { initialValues: { failure: new Error('declined'), pattern: runInNewContext('/a/g') } }),
+      );
+
+      act(() => result.current.setFieldValue('note', 'x'));
+
+      expect(result.current.isStale).toBe(false);
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

@@ -692,26 +692,140 @@ const leavesOf = (value: unknown, path: FieldPath): FieldPath[] => {
 const listsKey = (value: object, key: string | number): boolean =>
   Object.prototype.propertyIsEnumerable.call(value, key);
 
+/** Whether a value is an object, or a function: what has fields of its own. */
+const isObject = (value: unknown): value is object =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function';
+
+/**
+ * The type tag of an object, as `Object.prototype.toString` gives it, such as `[object Map]`, which a value of any realm
+ * has, or `''` where reading it throws. {@link isBranch} reads it too, so reading it runs no code a comparison didn't.
+ */
+const tagOf = (value: object): string => {
+  try {
+    return Object.prototype.toString.call(value);
+  } catch {
+    return '';
+  }
+};
+
+/** A built-in method or getter, called on any value. */
+type BuiltIn = (this: unknown, ...args: unknown[]) => unknown;
+
+/** Whether a value can be called as a method. */
+const isBuiltIn = (value: unknown): value is BuiltIn => typeof value === 'function';
+
+/** Any object, for a built-in method that takes one as its key. */
+const PROBE = {};
+
+/** The type tags of a `Map`, a `Set`, a `WeakMap` and a `WeakSet`. */
+const CONTAINER_TAGS = new Set(['[object Map]', '[object Set]', '[object WeakMap]', '[object WeakSet]']);
+
+/**
+ * This realm's built-in `has` of a `Map`, a `Set`, a `WeakMap` and a `WeakSet`, taken as this module loads: each runs
+ * on one of its kind of any realm, and throws for any other value, a Proxy of one included, without running any code
+ * of the value's own.
+ */
+const CONTAINER_CHECKS = [Map, Set, WeakMap, WeakSet]
+  .map((Kind): unknown => Reflect.get(Kind.prototype, 'has'))
+  .filter(isBuiltIn);
+
+/** Whether a built-in check runs on the value rather than throwing ({@link CONTAINER_CHECKS}). */
+const passes = (check: BuiltIn, value: object): boolean => {
+  try {
+    check.call(value, PROBE);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Whether a value keeps its contents out of its own fields, as a `Map`, a `Set`, a `WeakMap`, a `WeakSet`, a typed
- * array and a `Blob` do, so only identity tells two of them apart. happy-dom gives a `File` fields of its own, its name
- * among them, but not its contents.
+ * array and a `Blob` do, so only identity tells two of them apart. One of this realm is told by its class, at no cost.
+ * A `Map`, `Set`, `WeakMap` or `WeakSet` of another realm, such as an iframe or `node:vm`, is told by its type tag, and
+ * a built-in check that runs none of its code confirms it. happy-dom gives a `File` fields of its own, its name among
+ * them, but not its contents.
+ *
+ * @param value - The value
+ * @param tag - Its type tag ({@link tagOf})
+ * @returns Whether its contents are kept out of its own fields
  */
-const holdsContentsElsewhere = (value: object): boolean =>
+const holdsContentsElsewhere = (value: object, tag: string): boolean =>
   value instanceof Map ||
   value instanceof Set ||
   value instanceof WeakMap ||
   value instanceof WeakSet ||
   ArrayBuffer.isView(value) ||
-  (typeof Blob !== 'undefined' && value instanceof Blob);
+  (typeof Blob !== 'undefined' && value instanceof Blob) ||
+  (CONTAINER_TAGS.has(tag) && CONTAINER_CHECKS.some((check) => passes(check, value)));
+
+/**
+ * This realm's `RegExp.prototype` getters of a regular expression's source and of each of its flags, which run on a
+ * `RegExp` of any realm and throw for any other value, without running any code of the value's own. A flag this engine
+ * doesn't have is left out, for both sides alike.
+ */
+const REGEXP_READERS = [
+  'source',
+  'hasIndices',
+  'global',
+  'ignoreCase',
+  'multiline',
+  'dotAll',
+  'unicode',
+  'unicodeSets',
+  'sticky',
+].flatMap((key) => {
+  const held = Reflect.getOwnPropertyDescriptor(RegExp.prototype, key);
+  const read: unknown = held === undefined ? undefined : Reflect.get(held, 'get');
+  return isBuiltIn(read) ? [read] : [];
+});
+
+/**
+ * A `RegExp`'s source and flags, read by {@link REGEXP_READERS}, so one of another realm reads as one of this realm,
+ * and a subclass's own `toString` doesn't run, or undefined for a value that is no `RegExp`.
+ */
+const regExpText = (value: object): string | undefined => {
+  try {
+    let text = '';
+    for (const read of REGEXP_READERS) text += `${String(read.call(value))} `;
+    return text;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Whether `b` is a `RegExp` with the source and flags of `a`, which is one: one of this realm, a subclass's included,
+ * told by its class, and one of another realm by its type tag ({@link tagOf}). Both are read by {@link regExpText},
+ * which reads no source of a value that is no `RegExp`, so a value that only says it is one is none.
+ */
+const sameRegExp = (a: object, b: object): boolean => {
+  const pattern = regExpText(a);
+  return pattern !== undefined && pattern === regExpText(b);
+};
+
+/**
+ * Whether a value is an `Error` of any realm, by its type tag ({@link tagOf}): one's, a subclass's too, is
+ * `[object Error]`. Typed as a record read by key, as any object can be.
+ */
+const isError = (_value: object, tag: string): _value is Readonly<Record<string, unknown>> => tag === '[object Error]';
+
+/**
+ * The message an `Error` holds as its own field, read without running its own code: undefined when it has none, as
+ * `new Error()` has none, or holds it in a getter.
+ */
+const ownMessage = (error: object): unknown => {
+  const held = Object.getOwnPropertyDescriptor(error, 'message');
+  return held !== undefined && 'value' in held ? held.value : undefined;
+};
 
 /**
  * Whether the walk below compares a value the form doesn't look inside (see {@link isBranch}) by its own fields: an
- * object with fields of its own that holds its contents in them, such as an `Error` with fields or an instance of a
- * class that names its own type. Asked only of a value {@link isBranch} has turned down.
+ * object with fields of its own that holds its contents in them, such as an instance of a class that names its own
+ * type. Asked only of a value {@link isBranch} has turned down, with its type tag ({@link tagOf}).
  */
-const comparesByFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !holdsContentsElsewhere(value) && Object.keys(value).length > 0;
+const comparesByFields = (value: object, tag: string): value is Readonly<Record<string, unknown>> =>
+  !holdsContentsElsewhere(value, tag) && Object.keys(value).length > 0;
 
 /** A `found` for {@link walkDifferences} that stops the walk at the first place two values part. */
 const never = (): boolean => false;
@@ -738,31 +852,46 @@ const walkDifferences = (
   found: (path: FieldPath, before: unknown, after: unknown) => boolean,
 ): boolean => {
   if (Object.is(a, b)) return true;
-  if (a instanceof RegExp && b instanceof RegExp) return a.toString() === b.toString() || found(path, a, b);
   // The form's edits keep an array an array
   if (isBranch(a)) {
     return isBranch(b) && Array.isArray(a) === Array.isArray(b)
       ? walkInside(a, b, path, running, found)
       : found(path, a, b);
   }
-  // Two dates compare by time, read as the schema reads it: one from another realm, or made under a clock fake, too.
-  // Asked after the branches, as a date is none: isDate throws and catches for an object that is no date, which costs
-  // far more than the rest of the walk
-  if (isDate(a) && isDate(b)) {
-    return Object.is(timeOf(a), timeOf(b)) || found(path, a, b);
+  // Two objects the form doesn't look inside compare by what they hold, and part whole, at their own path. Any other
+  // pair, two primitives among them, compares by identity, which Object.is has ruled out
+  return (isObject(a) && isObject(b) && holdsTheSame(a, b, path, running)) || found(path, a, b);
+};
+
+/**
+ * Whether two objects the form doesn't look inside hold the same, so one built anew on every render is no new version:
+ * - two dates, by time, read as the schema reads it: one from another realm, or made under a clock fake, too;
+ * - two RegExps, by source and flags, one from another realm too ({@link regExpText});
+ * - two `Error`s of one class, by their messages and their own fields: their `stack` and `cause` don't count;
+ * - two others of one class that hold their contents in fields of their own, by those fields ({@link comparesByFields}).
+ *
+ * Any other pair holds the same only when it is one value, which the caller has ruled out. It is asked only of a pair
+ * of objects, the first one the form doesn't look inside: the date check throws and catches for an object that is no
+ * date, which costs far more than the rest of the walk, so a `RegExp` of this realm is told by its class before it. Each
+ * value's type tag is read once, and a check that throws for what it doesn't fit runs only where the tag says it fits.
+ *
+ * @param a - The first value
+ * @param b - The second value
+ * @param path - The path of the values, `''` at the root
+ * @param running - The pairs of values whose walk is running, outermost first
+ * @returns Whether they hold the same
+ */
+const holdsTheSame = (a: object, b: object, path: FieldPath, running: Array<readonly [object, object]>): boolean => {
+  if (a instanceof RegExp) return sameRegExp(a, b);
+  if (isDate(a) && isDate(b)) return Object.is(timeOf(a), timeOf(b));
+  const tagA = tagOf(a);
+  if (tagA === '[object RegExp]') return sameRegExp(a, b);
+  if (isBranch(b) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  const tagB = tagOf(b);
+  if (isError(a, tagA) && isError(b, tagB)) {
+    return Object.is(ownMessage(a), ownMessage(b)) && walkInside(a, b, path, running, never);
   }
-  // One the form doesn't look inside that holds its contents in fields of its own compares by them with one of its
-  // own class, so one built anew on every render is no new version. It parts whole, at its own path.
-  if (
-    !isBranch(b) &&
-    comparesByFields(a) &&
-    comparesByFields(b) &&
-    Object.getPrototypeOf(a) === Object.getPrototypeOf(b)
-  ) {
-    return walkInside(a, b, path, running, never) || found(path, a, b);
-  }
-  // Any other value the form doesn't look inside compares by identity, which Object.is has ruled out
-  return found(path, a, b);
+  return comparesByFields(a, tagA) && comparesByFields(b, tagB) && walkInside(a, b, path, running, never);
 };
 
 /**

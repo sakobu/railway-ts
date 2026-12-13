@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
 
@@ -1359,6 +1359,116 @@ describe('deepEqual', () => {
 
     expect(deepEqual(tree('a'), tree('a'))).toBe(true);
     expect(deepEqual(tree('a'), tree('b'))).toBe(false);
+  });
+
+  test('two Errors of one class compare by their messages and their own fields; their stack and cause don’t count', () => {
+    const coded = (message: string, code: number) => Object.assign(new Error(message), { code });
+
+    expect(deepEqual(new Error('a'), new Error('a'))).toBe(true);
+    expect(deepEqual(new Error(), new Error())).toBe(true);
+    expect(deepEqual(new Error('a', { cause: 1 }), new Error('a', { cause: 2 }))).toBe(true);
+    expect(deepEqual(coded('Card declined', 402), coded('Card declined', 402))).toBe(true);
+    expect(deepEqual(coded('Card declined', 402), coded('Card expired', 402))).toBe(false);
+    expect(deepEqual(coded('Card declined', 402), coded('Card declined', 500))).toBe(false);
+    expect(deepEqual(new Error('a'), new Error('b'))).toBe(false);
+    expect(deepEqual(new TypeError('a'), new Error('a'))).toBe(false);
+  });
+
+  test('Errors of one other realm compare as Errors of this one do, and Errors of two realms differ by class', () => {
+    const foreign = (code: string): unknown => runInNewContext(code);
+
+    expect(
+      deepEqual(
+        foreign("Object.assign(new Error('a'), { code: 1 })"),
+        foreign("Object.assign(new Error('a'), { code: 1 })"),
+      ),
+    ).toBe(false);
+    const realm = runInNewContext('({ make: (message, code) => Object.assign(new Error(message), { code }) })') as {
+      make: (message: string, code: number) => unknown;
+    };
+    expect(deepEqual(realm.make('a', 1), realm.make('a', 1))).toBe(true);
+    expect(deepEqual(realm.make('a', 1), realm.make('b', 1))).toBe(false);
+    expect(deepEqual(realm.make('a', 1), Object.assign(new Error('a'), { code: 1 }))).toBe(false);
+  });
+
+  test('an Error whose message is a getter compares by its fields only, and the getter doesn’t run', () => {
+    let reads = 0;
+    const withGetter = (code: number): Error =>
+      Object.defineProperty(Object.assign(new Error(), { code }), 'message', {
+        get: () => {
+          reads += 1;
+          return 'read';
+        },
+      });
+
+    expect(deepEqual(withGetter(1), withGetter(1))).toBe(true);
+    expect(deepEqual(withGetter(1), withGetter(2))).toBe(false);
+    expect(reads).toBe(0);
+  });
+
+  test('a value with no fields whose type tag throws as it is read compares by identity, and nothing throws', () => {
+    class Unreadable {
+      get [Symbol.toStringTag](): string {
+        throw new Error('tag');
+      }
+    }
+    const one = new Unreadable();
+
+    expect(deepEqual(one, new Unreadable())).toBe(false);
+    expect(deepEqual(one, one)).toBe(true);
+  });
+
+  test('a value that only says it is a RegExp is none, and one that only says it is a Map compares by its fields', () => {
+    class Pretends {
+      constructor(
+        readonly tag: string,
+        readonly label = 'p',
+      ) {}
+      get [Symbol.toStringTag](): string {
+        return this.tag;
+      }
+    }
+
+    expect(deepEqual(new Pretends('RegExp'), new Pretends('RegExp'))).toBe(false);
+    expect(deepEqual(new Pretends('Map'), new Pretends('Map'))).toBe(true);
+    expect(deepEqual(/a/, new Pretends('RegExp'))).toBe(false);
+  });
+
+  test('two RegExps compare by source and flags, of any realm, and a subclass’s own toString doesn’t run', () => {
+    let calls = 0;
+    class Loud extends RegExp {
+      override toString(): string {
+        calls += 1;
+        return super.toString();
+      }
+    }
+
+    expect(deepEqual(runInNewContext('/a/g'), runInNewContext('/a/g'))).toBe(true);
+    expect(deepEqual(/a/g, runInNewContext('/a/g'))).toBe(true);
+    expect(deepEqual(runInNewContext('/a/g'), runInNewContext('/a/i'))).toBe(false);
+    expect(deepEqual(/a/g, /b/g)).toBe(false);
+    expect(deepEqual(/a/dgimsuy, /a/dgimsuy)).toBe(true);
+    expect(deepEqual(/a/v, /a/u)).toBe(false);
+    expect(deepEqual(new Loud('a'), new Loud('a'))).toBe(true);
+    expect(calls).toBe(0);
+    expect(deepEqual(/a/, new Date(0))).toBe(false);
+    expect(deepEqual(new Date(0), /a/)).toBe(false);
+  });
+
+  test('a Map, a Set, a WeakMap and a WeakSet of another realm compare by identity, whatever fields they hold', () => {
+    // Both made in one other realm, so they share a class there
+    const realm = createContext({});
+    const labelled = (made: string): unknown => runInContext(`Object.assign(${made}, { label: 'p' })`, realm);
+
+    for (const [one, other] of [
+      ['new Map([["a", 1]])', 'new Map([["a", 2]])'],
+      ['new Set([1])', 'new Set([2])'],
+      ['new WeakMap()', 'new WeakMap()'],
+      ['new WeakSet()', 'new WeakSet()'],
+    ] as const) {
+      const first = labelled(one);
+      expect([one, deepEqual(first, labelled(other)), deepEqual(first, first)]).toEqual([one, false, true]);
+    }
   });
 });
 
