@@ -405,6 +405,9 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * With an explicit `useForm<TValues, User>`, always pass an `onSubmit` that returns a `Result`: without one,
    * `handleSubmit` resolves to the form values, though its type says `User`.
    *
+   * A submission calls the one of the latest commit as it starts, so an inline function is fine. One that starts after
+   * a `resetKey` switch retired its record calls the one of the last call that queued or joined it.
+   *
    * @param values - The validated form values (guaranteed to be complete and valid)
    *
    * @example
@@ -420,9 +423,6 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    *   const user: User = await response.json();
    *   return ok(user);
    * }
-   *
-   * A submission calls the one of the latest commit as it starts, so an inline function is fine. One that a
-   * `resetKey` switch retired calls the one of the call that queued it.
    */
   onSubmit?: OnSubmit<TValues, TResult> | undefined;
 
@@ -438,7 +438,8 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * Without it, the form takes a version that arrived during the save, or else the next one, for the save's answer.
    * So it does when it throws: the save still succeeds, and the throw is logged with `console.error`.
    *
-   * A submission takes it, as it takes `onSubmit`, from the latest commit as it starts, so an inline function is fine.
+   * A submission takes it, as it takes `onSubmit`, from the latest commit as it starts, so an inline function is fine,
+   * or, when it starts after a `resetKey` switch retired its record, from the last call that queued or joined it.
    *
    * @example
    * onSubmit: async (values) => saveContact(id, values), // Promise<Result<Contact, ValidationError[]>>
@@ -1797,10 +1798,10 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    *   stale while a running submission hid `isStale`. A save started while `isStale` read true still goes out.
    *   `messages.changedWhileSaving` sets the text.
    *
-   * It is the same function for as long as the form is mounted. A submission checks with the schema, and calls the
-   * `onSubmit`, `savedValues` and `messages` of the latest commit as it starts, so one kept from an earlier render
+   * It is the same function for as long as the form is mounted. A submission checks with the schema, and uses the
+   * `onSubmit`, `savedValues` and `messages`, of the latest commit as it starts, so one kept from an earlier render
    * saves as the current one does; a follow-up that waits for a running submission takes them when it starts. One
-   * whose record a `resetKey` switch retired uses those of the call that queued it.
+   * that starts after a `resetKey` switch retired its record uses those of the last call that queued or joined it.
    *
    * @example
    * <form onSubmit={form.handleSubmit}>
