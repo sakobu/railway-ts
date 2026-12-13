@@ -1703,6 +1703,25 @@ describe('values the form treats as one value compare by what they hold, whateve
     expect(result.current.isDirty).toBe(true);
   });
 
+  test('a DOMException replaced by one with another name and message is an edit', () => {
+    let thrown: unknown;
+    try {
+      structuredClone(() => 0);
+    } catch (error) {
+      thrown = error;
+    }
+    // The engine's own DOMException: happy-dom replaces the global, not the one structuredClone throws
+    const { constructor: Native } = Object.getPrototypeOf(thrown) as {
+      constructor: new (message: string, name: string) => Error;
+    };
+    const initialValues = { failure: new Native('Aborted', 'AbortError') as unknown };
+    const { result } = renderHook(() => useForm(anything, { initialValues }));
+
+    act(() => result.current.setFieldValue('failure', new Native('Timed out', 'TimeoutError')));
+
+    expect(result.current.isDirty).toBe(true);
+  });
+
   test('a RegExp of another realm replaced by an equal one is no edit', () => {
     const initialValues = { pattern: runInNewContext('/a/g') as unknown };
     const { result } = renderHook(() => useForm(anything, { initialValues }));

@@ -815,6 +815,20 @@ const sameRegExp = (a: object, b: object): boolean => {
 const isError = (value: object, tag: string): boolean => value instanceof Error || tag === '[object Error]';
 
 /**
+ * Whether an `Error` takes its message from a getter on its prototype, as a `DOMException` does, found without running
+ * it: such a message can't be read without the value's own code, so it compares by identity. One that holds its message
+ * as its own field, a getter included, takes none from its prototype.
+ */
+const inheritsMessageGetter = (error: object): boolean => {
+  if (Object.getOwnPropertyDescriptor(error, 'message') !== undefined) return false;
+  for (let at = Reflect.getPrototypeOf(error); at !== null; at = Reflect.getPrototypeOf(at)) {
+    const held = Object.getOwnPropertyDescriptor(at, 'message');
+    if (held !== undefined) return !('value' in held);
+  }
+  return false;
+};
+
+/**
  * The message an `Error` holds as its own field, read without running its own code: undefined when it has none, as
  * `new Error()` has none, or holds it in a getter.
  */
@@ -871,7 +885,8 @@ const walkDifferences = (
  * Whether two objects the form doesn't look inside hold the same, so one built anew on every render is no new version:
  * - two dates, by time, read as the schema reads it: one from another realm, or made under a clock fake, too;
  * - two RegExps, by source and flags, one from another realm too ({@link regExpText});
- * - two `Error`s of one class, by their messages and their own fields: their `stack` and `cause` don't count;
+ * - two `Error`s of one class, by their messages and their own fields: their `stack` and `cause` don't count, and one
+ *   whose message is a getter on its prototype, as a `DOMException`'s is, compares by identity;
  * - two others of one class that hold their contents in fields of their own, by those fields
  *   ({@link comparesByFields}).
  *
@@ -900,7 +915,9 @@ const holdsTheSame = (
   if (isBranch(b) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
   const tagB = tagOf(b);
   if (isError(a, tagA) && isError(b, tagB)) {
-    return Object.is(ownMessage(a), ownMessage(b)) && walkInside(a, b, path, running, never);
+    return (
+      !inheritsMessageGetter(a) && Object.is(ownMessage(a), ownMessage(b)) && walkInside(a, b, path, running, never)
+    );
   }
   return comparesByFields(a, tagA) && comparesByFields(b, tagB) && walkInside(a, b, path, running, never);
 };

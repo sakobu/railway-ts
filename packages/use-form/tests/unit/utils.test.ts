@@ -1110,6 +1110,23 @@ describe('describesAny', () => {
   });
 });
 
+/**
+ * A DOMException of the engine's own: happy-dom replaces the global, but not the one `structuredClone` throws. Its
+ * `name` and `message` are getters on its prototype, as in every engine.
+ */
+const engineDomException = (message: string, name: string): Error => {
+  let thrown: unknown;
+  try {
+    structuredClone(() => 0);
+  } catch (error) {
+    thrown = error;
+  }
+  const { constructor: Native } = Object.getPrototypeOf(thrown) as {
+    constructor: new (message: string, name: string) => Error;
+  };
+  return new Native(message, name);
+};
+
 describe('deepEqual', () => {
   test('primitives: equal and unequal', () => {
     expect(deepEqual(1, 1)).toBe(true);
@@ -1383,6 +1400,33 @@ describe('deepEqual', () => {
       false,
       true,
     ]);
+  });
+
+  test('an Error whose message is a getter on its prototype, as a DOMException’s is, compares by identity, and the getter doesn’t run', () => {
+    let reads = 0;
+    class Lazy extends Error {}
+    Object.defineProperty(Lazy.prototype, 'message', {
+      get: () => {
+        reads += 1;
+        return 'lazy';
+      },
+    });
+    const abort = engineDomException('Aborted', 'AbortError');
+
+    expect([
+      deepEqual(abort, engineDomException('Timed out', 'TimeoutError')),
+      deepEqual(abort, engineDomException('Aborted', 'AbortError')),
+      deepEqual(abort, abort),
+      deepEqual(new Lazy(), new Lazy()),
+    ]).toEqual([false, false, true, false]);
+    expect(reads).toBe(0);
+  });
+
+  test('a value tagged an Error with no message anywhere on its chain compares by its own fields', () => {
+    const tagged = (code: number): unknown =>
+      Object.assign(Object.create(null) as object, { [Symbol.toStringTag]: 'Error', code });
+
+    expect([deepEqual(tagged(1), tagged(1)), deepEqual(tagged(1), tagged(2))]).toEqual([true, false]);
   });
 
   test('an Error subclass with a type tag of its own compares as an Error: by its message and its own fields', () => {
