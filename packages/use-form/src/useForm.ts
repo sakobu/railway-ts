@@ -95,6 +95,7 @@ import type {
   NativeFieldProps,
   NativeFileFieldProps,
   NativeRadioGroupOptionProps,
+  ParentKinds,
   RowMove,
   UseFormReturn,
 } from './types';
@@ -1298,20 +1299,24 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
-   * Writes a field's value: the body of {@link setFieldValue}, and of the array helpers' writer, which also says how a
-   * list write moves its rows. A write the schema refuses changes nothing, and moves no row either.
+   * Writes a field's value the form took: the body of {@link setFieldValue}, and of the array helpers' writer, which
+   * also says how a list write moves its rows. Each judges its write first: one the schema refuses changes nothing, and
+   * moves no row either.
    *
    * @param field - The field path
    * @param value - The new value
+   * @param parents - What the schema says of each parent on the way, so a parent the write creates is created as that
    * @param shouldValidate - Whether to check after the write
    * @param rows - How the write moves the list's rows, for `touched` to follow them, or undefined
    */
-  const writeField = useCallback(
-    (field: FieldPath, value: unknown, shouldValidate: boolean, rows: RowMove | undefined): void => {
-      // What the schema says of each parent on the way, so a parent the write creates is created as that, or
-      // undefined when the write is refused, which then moves no row either
-      const parents = refusals.parentsToWrite(field, latestRef.current.fields);
-      if (parents === undefined) return;
+  const writeAt = useCallback(
+    (
+      field: FieldPath,
+      value: unknown,
+      parents: ParentKinds,
+      shouldValidate: boolean,
+      rows: RowMove | undefined,
+    ): void => {
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
@@ -1330,7 +1335,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         }
       });
     },
-    [store, dispatch, runEvent, applyEdit, refusals],
+    [store, dispatch, runEvent, applyEdit],
   );
 
   /**
@@ -1368,17 +1373,28 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * };
    */
   const setFieldValue = useCallback(
-    <TValue>(field: FieldPath, value: TValue, shouldValidate = latestRef.current.validateOnChange): void =>
-      writeField(field, value, shouldValidate, undefined),
-    [writeField],
+    <TValue>(field: FieldPath, value: TValue, shouldValidate = latestRef.current.validateOnChange): void => {
+      // What the schema says of each parent on the way, or undefined when the write is refused
+      const parents = refusals.parentsToWrite(field, latestRef.current.fields);
+      if (parents !== undefined) writeAt(field, value, parents, shouldValidate, undefined);
+    },
+    [refusals, writeAt],
   );
 
   // The array helpers' writer: a list write as setFieldValue makes it, with how it moves the rows, so `touched` follows
-  // them through an insert, a remove and a swap
+  // them through an insert, a remove and a swap. One that adds an item (`push`, `insert`) is a write at the list's new
+  // last index too, judged once the list's own path is: refused, with that index's line, where the schema has no field
+  // there, as past a tuple's end.
   const writeList = useCallback(
-    (field: FieldPath, value: unknown, rows?: RowMove): void =>
-      writeField(field, value, latestRef.current.validateOnChange, rows),
-    [writeField],
+    (field: FieldPath, list: readonly unknown[], rows?: RowMove): void => {
+      const { fields, validateOnChange } = latestRef.current;
+      const parents = refusals.parentsToWrite(field, fields);
+      if (parents === undefined) return;
+      const added = rows?.kind === 'insert';
+      if (added && refusals.parentsToWrite(`${field}.${list.length - 1}`, fields) === undefined) return;
+      writeAt(field, list, parents, validateOnChange, rows);
+    },
+    [refusals, writeAt],
   );
 
   /**

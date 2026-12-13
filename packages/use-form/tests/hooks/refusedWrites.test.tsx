@@ -1811,3 +1811,75 @@ describe('an item binding that names no field logs its line when it is written, 
     expect(consoleError.mock.calls).toEqual([[noItemIndex]]);
   });
 });
+
+describe('an array helper that adds an item past the last index the schema has a field at', () => {
+  const lists = S.object({
+    rgb: S.tupleOf(S.required(S.number()), 3),
+    pair: S.tuple([S.number(), S.string()] as const),
+    either: S.union([S.tupleOf(S.number(), 2), S.tupleOf(S.number(), 3)]),
+    rows: S.array(S.object({ rgb: S.tupleOf(S.number(), 3) })),
+  });
+  // Typed loosely, so the test can start from a list the schema's types reject and name a nested list's path
+  type Lists = Record<string, unknown>;
+  const start: Lists = { rgb: [1, 2, 3], pair: [1, 'a'], either: [1, 2], rows: [{ rgb: [1, 2, 3] }] };
+  const renderLists = (values: Lists = start) => {
+    const onFieldChange = mock(() => {});
+    const { result } = renderHook(() => useForm<Lists>(lists, { initialValues: values, onFieldChange }));
+    return { result, onFieldChange };
+  };
+
+  test('push and insert past a tuple’s end change nothing, and report the new index as a write there', () => {
+    const { result, onFieldChange } = renderLists();
+    const before = result.current.values;
+
+    act(() => result.current.arrayHelpers<string, unknown>('rgb').push(4));
+    act(() => result.current.arrayHelpers<string, unknown>('rgb').insert(1, 7));
+    act(() => result.current.arrayHelpers<string, unknown>('pair').push(2));
+
+    expect(result.current.values).toBe(before);
+    expect(onFieldChange).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls).toEqual([[refused('rgb.3')], [refused('pair.2')]]);
+  });
+
+  test('the line names the list path as written, nested and in bracket notation', () => {
+    const { result } = renderLists();
+
+    act(() => result.current.arrayHelpers<string, unknown>('rows[0].rgb').push(4));
+
+    expect(result.current.values).toEqual(start);
+    expect(consoleError.mock.calls).toEqual([[refused('rows[0].rgb.3')]]);
+  });
+
+  test('an item up to the end is added, and a union of tuples grows to its longest member', () => {
+    const { result } = renderLists({ ...start, rgb: [1, 2] });
+
+    act(() => result.current.arrayHelpers<string, unknown>('rgb').insert(0, 0));
+    act(() => result.current.arrayHelpers<string, unknown>('either').push(3));
+    act(() => result.current.arrayHelpers<string, unknown>('either').push(4));
+
+    expect([result.current.values.rgb, result.current.values.either]).toEqual([
+      [0, 1, 2],
+      [1, 2, 3],
+    ]);
+    expect(consoleError.mock.calls).toEqual([[refused('either.3')]]);
+  });
+
+  test('remove still shortens a tuple: the schema’s check reports it', () => {
+    const { result } = renderLists();
+
+    act(() => result.current.arrayHelpers<string, unknown>('rgb').remove(0));
+
+    expect(result.current.values.rgb).toEqual([2, 3]);
+    expect(result.current.errors).toEqual({ rgb: 'Expected tuple of length 3, got 2' });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('a validator of your own, which says nothing, refuses no item', () => {
+    const { result } = renderHook(() => useForm<Lists>((value: unknown) => lists(value), { initialValues: start }));
+
+    act(() => result.current.arrayHelpers<string, unknown>('rgb').push(4));
+
+    expect(result.current.values.rgb).toEqual([1, 2, 3, 4]);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+});
