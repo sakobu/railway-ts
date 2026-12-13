@@ -1375,10 +1375,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const setFieldValue = useCallback(
     <TValue>(field: FieldPath, value: TValue, shouldValidate = latestRef.current.validateOnChange): void => {
       // What the schema says of each parent on the way, or undefined when the write is refused
-      const parents = refusals.parentsToWrite(field, latestRef.current.fields);
+      const parents = refusals.parentsToWrite(field, latestRef.current.fields, store.getState().values);
       if (parents !== undefined) writeAt(field, value, parents, shouldValidate, undefined);
     },
-    [refusals, writeAt],
+    [store, refusals, writeAt],
   );
 
   // The array helpers' writer: a list write as setFieldValue makes it, with how it moves the rows, so `touched` follows
@@ -1388,13 +1388,14 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const writeList = useCallback(
     (field: FieldPath, list: readonly unknown[], rows?: RowMove): void => {
       const { fields, validateOnChange } = latestRef.current;
-      const parents = refusals.parentsToWrite(field, fields);
+      const { values } = store.getState();
+      const parents = refusals.parentsToWrite(field, fields, values);
       if (parents === undefined) return;
       const added = rows?.kind === 'insert';
-      if (added && refusals.parentsToWrite(`${field}.${list.length - 1}`, fields) === undefined) return;
+      if (added && refusals.parentsToWrite(`${field}.${list.length - 1}`, fields, values) === undefined) return;
       writeAt(field, list, parents, validateOnChange, rows);
     },
-    [refusals, writeAt],
+    [store, refusals, writeAt],
   );
 
   /**
@@ -1447,14 +1448,14 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       // Anything but an object of values changes nothing, with every schema, and is logged once per form
       if (!refusals.takesValues(newValues)) return;
       runEvent((requestCheck) => {
-        // Each key is a path it writes: the ones the schema has no field for are dropped, and the rest applies. When
-        // every key is dropped, nothing applies. It names no field: its check reaches what it changed, and with nothing
-        // changed, it's a schema check only
-        const values = refusals.valuesToApply(newValues, latestRef.current.fields);
+        // Each key is a path it writes: the ones the schema has no field for are dropped, and into values that are a
+        // list, the ones that are no index of it, and the rest applies. When every key is dropped, nothing applies. It
+        // names no field: its check reaches what it changed, and with nothing changed, it's a schema check only
+        const values = refusals.valuesToApply(newValues, latestRef.current.fields, store.getState().values);
         applyEdit({ type: 'SET_VALUES', values }, requestCheck, shouldValidate ? [] : undefined);
       });
     },
-    [runEvent, applyEdit, refusals],
+    [store, runEvent, applyEdit, refusals],
   );
 
   /**

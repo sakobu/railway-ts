@@ -22,6 +22,7 @@ import {
   own,
   inputAt,
   inputsAt,
+  missesItem,
 } from '../../src/utils';
 
 import type { ParentKinds } from '../../src/types';
@@ -217,6 +218,34 @@ test('a field validator’s input at a path with no segment is the whole of the 
   }
 });
 
+describe('missesItem', () => {
+  test('a write misses an item where it goes into a list with a segment that is no index of it', () => {
+    const values = { items: ['a', { tags: ['x'] }], map: { '01': 'm' } };
+
+    expect(
+      [
+        ['items', '01'],
+        ['items', 'name'],
+        ['items', '1', 'tags', '00'],
+        ['items', '00'],
+      ].map((path) => missesItem(values, path)),
+    ).toEqual([true, true, true, true]);
+    expect(
+      [['items', '1'], ['items', '9'], ['items', '1', 'tags', '0'], ['map', '01'], ['items']].map((path) =>
+        missesItem(values, path),
+      ),
+    ).toEqual([false, false, false, false, false]);
+  });
+
+  test('values that are a list are one it goes into, and below a value the form doesn’t look inside nothing is', () => {
+    expect([missesItem(['a'], ['01']), missesItem(['a'], ['0'])]).toEqual([true, false]);
+    expect([missesItem({ name: 'Ada' }, ['name', '01']), missesItem({ due: new Date() }, ['due', '01'])]).toEqual([
+      false,
+      false,
+    ]);
+  });
+});
+
 describe('setValueByPath', () => {
   /** The values hold something other than the path's type says: a value of the wrong kind is the case. */
   const setLoose = (
@@ -293,6 +322,7 @@ describe('setValueByPath', () => {
   test('a class instance with fields is written into, as setValues merges into it, and takes no all-digit key', () => {
     expect(setValueByPath({ v: new Address() }, 'v.city', 'NY')).toStrictEqual({ v: { street: '1 Main', city: 'NY' } });
     expect(setLoose({ v: new Address() }, 'v.0', 'x')).toStrictEqual({ v: { street: '1 Main', city: 'LA' } });
+    expect(setLoose({ v: new Address() }, 'v.01', 'x')).toStrictEqual({ v: { street: '1 Main', city: 'LA' } });
   });
 
   test('values that are themselves a value the form does not look inside are replaced by a write, as by setValues', () => {
@@ -345,10 +375,19 @@ describe('setValueByPath', () => {
     expect(result).toEqual({ name: 'x', address: { city: 'Bergen', zip: '0150' } });
   });
 
-  test('an all-digit segment under a list is the index, not a key: list.007 writes index 7', () => {
-    const result = setLoose({ list: [] }, 'list.007', 'x');
+  test('a segment under a list is its index only as JavaScript writes one: list.007 names no item, and writes nothing', () => {
+    expect([setLoose({ list: ['a'] }, 'list.007', 'x'), setLoose({ list: ['a'] }, 'list.00', 'x')]).toEqual([
+      { list: ['a'] },
+      { list: ['a'] },
+    ]);
+    expect(setLoose({ list: ['a'] }, 'list.0', 'x')).toEqual({ list: ['x'] });
+  });
 
-    expect(Object.keys(Array.isArray(result.list) ? result.list : {})).toEqual(['7']);
+  test('a segment with a leading zero is a key of a plain object, and a missing parent it follows is created as one', () => {
+    expect([setLoose({ map: {} }, 'map.01', 'x'), setLoose({}, 'map.01', 'x')]).toEqual([
+      { map: { '01': 'x' } },
+      { map: { '01': 'x' } },
+    ]);
   });
 
   test('sets top-level property', () => {
@@ -751,10 +790,17 @@ describe('collectFieldPaths', () => {
 });
 
 describe('deepMerge', () => {
-  test('values that are themselves a list, as fetched JSON may be, are merged into by index, keeping every item', () => {
+  test('values that are themselves a list, as fetched JSON may be, stay a list, merged into by index', () => {
     const rows: Record<string, unknown> = JSON.parse('[{"a":1,"b":2},{"c":3}]');
 
-    expect(deepMerge(rows, { 0: { a: 9 } })).toStrictEqual({ 0: { a: 9, b: 2 }, 1: { c: 3 } });
+    expect<unknown>(deepMerge(rows, { 0: { a: 9 }, 2: 'new' })).toStrictEqual([{ a: 9, b: 2 }, { c: 3 }, 'new']);
+  });
+
+  test('into values that are a list, a key that is no index names no item, and a merge of only such keys keeps them', () => {
+    const rows: Record<string, unknown> = JSON.parse('["a","b"]');
+
+    expect<unknown>(deepMerge(rows, { '01': 'x', name: 'y', 1: 'z' })).toStrictEqual(['a', 'z']);
+    expect(deepMerge(rows, { '01': 'x', name: 'y' })).toBe(rows);
   });
 
   test('a merge that applies no key leaves the values as they are, whatever they are', () => {

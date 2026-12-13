@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
+import { ok } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
 import { act, renderHook } from '@testing-library/react';
 import { type } from 'arktype';
@@ -9,10 +10,10 @@ import { z } from 'zod';
 
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
-import { noIndex, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
+import { noIndex, noItem, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
 import { own } from '../fixtures/validators';
 
-import type { ArrayHelpers } from '../../src/types';
+import type { ArrayHelpers, Refusal } from '../../src/types';
 
 // A write to a field the schema says it doesn't have is refused: nothing changes, and the form logs it once.
 // A path the schema doesn't say anything of is written as before. A validator of your own says nothing, so the form
@@ -1881,5 +1882,81 @@ describe('an array helper that adds an item past the last index the schema has a
 
     expect(result.current.values.rgb).toEqual([1, 2, 3, 4]);
     expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe('a segment under a list is an index only as JavaScript writes one', () => {
+  const anything = (input: unknown) => ok(input as Record<string, unknown>);
+  const listed = S.object({
+    items: S.array(S.required(S.string())),
+    map: S.object({ '01': S.optional(S.string()), '1': S.optional(S.string()) }),
+  });
+  const values = { items: ['first', 'second'], map: { '01': 'a', '1': 'b' } };
+
+  test('items.01 reads nothing and writes nothing: a railway schema refuses it with its line, any other with its own', () => {
+    for (const [validator, line] of [
+      [listed, refused('items.01')],
+      [anything, noItem('items.01')],
+    ] as const) {
+      consoleError.mockClear();
+      const { result } = renderHook(() => useForm<Record<string, unknown>>(validator, { initialValues: values }));
+      const before = result.current.values;
+
+      act(() => result.current.setFieldValue('items.01', 'changed'));
+      act(() => result.current.setFieldValue('items[01]', 'changed'));
+
+      expect(result.current.getFieldProps('items.01').value).toBe('');
+      expect(result.current.values).toBe(before);
+      expect(consoleError.mock.calls).toEqual([[line]]);
+    }
+  });
+
+  test('any other key under a list is refused with that line too, where a schema that says nothing let it drop silently', () => {
+    const { result } = renderHook(() => useForm<Record<string, unknown>>(anything, { initialValues: values }));
+    const before = result.current.values;
+
+    act(() => result.current.setFieldValue('items.name', 'x'));
+
+    expect(result.current.values).toBe(before);
+    expect(consoleError.mock.calls).toEqual([[noItem('items.name')]]);
+  });
+
+  test('under a plain object, 01 is a key like any other', () => {
+    const { result } = renderHook(() => useForm<Record<string, unknown>>(listed, { initialValues: values }));
+
+    act(() => result.current.setFieldValue('map.01', 'A'));
+
+    expect(result.current.values.map).toEqual({ '01': 'A', '1': 'b' });
+    expect(result.current.getFieldProps('map.01').value).toBe('A');
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('an index given to a list operation or an item binding takes a string of digits as its number', () => {
+    const { result } = renderHook(() =>
+      useForm(S.object({ rows: S.array(S.object({ label: S.required(S.string()) })) }), {
+        initialValues: { rows: [{ label: 'a' }, { label: 'b' }, { label: 'c' }] },
+      }),
+    );
+    const binding = result.current.arrayHelpers('rows').getFieldProps('01' as never, 'label');
+
+    expect([binding.name, binding.value]).toEqual(['rows.1.label', 'b']);
+    act(() => binding.onChange(change({ value: 'B' })));
+    act(() => result.current.arrayHelpers('rows').remove('00' as never));
+
+    expect(result.current.values.rows).toEqual([{ label: 'B' }, { label: 'c' }]);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('values that are a list stay a list through setFieldValue and setValues, which refuse any key that is no index', () => {
+    const list = ['a', 'b'] as unknown as Record<string, unknown>;
+    const onRefusal = mock((_refusal: Refusal) => {});
+    const { result } = renderHook(() => useForm(anything, { initialValues: list, onRefusal }));
+
+    act(() => result.current.setFieldValue('1', 'z'));
+    act(() => result.current.setValues({ 0: 'y', name: 'n' }));
+    act(() => result.current.setFieldValue('name', 'n'));
+
+    expect<unknown>(result.current.values).toEqual(['y', 'z']);
+    expect(onRefusal.mock.calls).toEqual([[{ message: noItem('name'), path: 'name' }]]);
   });
 });

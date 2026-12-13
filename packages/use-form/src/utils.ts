@@ -3,8 +3,19 @@ import { ROOT_ERROR_KEY, isDate, isObjectRecord, isPlainObject, timeOf } from '@
 import type { ContainerKind, FieldPath, ParentKinds } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
-/** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
-export const INDEX = /^\d+$/;
+/**
+ * A path segment that is an index, written as JavaScript writes one: `0`, or digits with no leading zero. Where the
+ * container is a list, a segment is its index only so: `01` names no item, as `list['01']` reads none. Where it is a
+ * plain object, an index is a key like any other.
+ */
+export const INDEX = /^(?:0|[1-9]\d*)$/;
+
+/**
+ * A segment, or an index a list operation or an item binding is given, that is all digits, `01` included. Such a key is
+ * never written into a class instance, as `setFieldValue` writes it. An index given to a list operation or an item
+ * binding as a string of digits is taken as its number.
+ */
+export const DIGITS = /^\d+$/;
 
 /** What a write builds: a list, or an object keyed by strings. */
 type Container = Record<string, unknown> | unknown[];
@@ -188,6 +199,25 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
 };
 
 /**
+ * Whether a write at the path these segments make goes into a list the values hold with a segment that is no index of
+ * it ({@link INDEX}), such as `01` or `first`, so it names no item there, as a read of it reads none. The values are
+ * read as {@link getValueByPath} reads them: below a value the form doesn't look inside, a write holds no list on its
+ * way, since it creates what it needs.
+ *
+ * @param values - The form's values
+ * @param segments - The path's segments
+ * @returns Whether the write names no item of a list it goes into
+ */
+export const missesItem = (values: unknown, segments: readonly string[]): boolean => {
+  let current = values;
+  for (const segment of segments) {
+    if (Array.isArray(current) && !INDEX.test(segment)) return true;
+    current = readOwn(current, segment);
+  }
+  return false;
+};
+
+/**
  * A field validator's input at `path`: the value there, as {@link getValueByPath} reads it, except that a path with
  * no segment is the whole of `values`. A validator keyed `''`, or one that lists `''` with `withDeps`, reads the values
  * so. The types reject both unless the values type has an index signature, such as `Record<string, string>`.
@@ -218,7 +248,9 @@ export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldP
  *
  * Internally normalizes bracket notation to dot notation. A parent the object doesn't hold, or holds as `null`, is
  * created as `parents` says it is: a list or an object. Where `parents` doesn't say, it is created from the next
- * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a list or an
+ * segment: a list when that segment is an index ({@link INDEX}), an object otherwise. Under a list, a segment that is no
+ * index, such as `01`, names no item: the write stops there, and the form refuses it before. `parents` changes nothing
+ * about a list or an
  * object the form looks inside that the object holds.
  *
  * A parent that holds a value the form doesn't look inside ({@link isBranch}), such as a string, a `Date` or a value
@@ -293,11 +325,11 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   let currOld: unknown = holder;
 
   for (const [i, segment] of parts.entries()) {
-    // Where the old container is a list, a segment is its index: all digits, or the write is dropped. Where it is a
-    // plain object, a segment is its key. Below a record that is no plain object, such as a class instance with fields,
-    // only a segment that isn't all digits writes.
+    // Where the old container is a list, a segment is its index, as JavaScript writes one, or the write is dropped.
+    // Where it is a plain object, a segment is its key. Below a record that is no plain object, such as a class instance
+    // with fields, only a segment that isn't all digits writes.
     const inList = Array.isArray(currOld);
-    if (INDEX.test(segment) ? !inList && !isPlainObject(currOld) : inList) break;
+    if (inList ? !INDEX.test(segment) : DIGITS.test(segment) && !isPlainObject(currOld)) break;
     const key = inList ? Number(segment) : segment;
 
     if (i === parts.length - 1) {
@@ -317,7 +349,7 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
       nextNew = { ...branch };
     } else {
       // Missing, or a value the form doesn't look inside: created as the schema says it is, or else from the next
-      // segment
+      // segment: a list when it is an index
       const kind = kinds[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
       nextNew = kind === 'list' ? [] : {};
     }
@@ -602,7 +634,9 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * `File`, `Map`, `Set` or class instance) replaces the value before it, stored as given. A
  * `__proto__` key is skipped: `JSON.parse` makes it an own key, and assigning it would replace the
  * values' prototype. Where the form doesn't look inside `target` itself, nothing of it is kept: the result holds the
- * keys of `source` only. A `source` with no key that applies changes nothing.
+ * keys of `source` only. Where `target` itself is a list, it stays a list, as `setFieldValue` keeps it: each key that is
+ * an index ({@link INDEX}) writes that item, and any other key is skipped, which the form refuses before. A `source`
+ * with no key that applies changes nothing.
  *
  * @param target - The current values (not mutated)
  * @param source - The values to write over them
@@ -616,16 +650,17 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * deepMerge({ avatar: oldFile }, { avatar: newFile }); // { avatar: newFile }
  */
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
-  const keys = Object.keys(source);
-  if (keys.every((key) => key === '__proto__')) return target;
-  // What the form looks inside is merged into, a list included: anything else is replaced, as below
-  const result: Record<string, unknown> = isBranch(target) ? { ...target } : {};
+  const intoList = Array.isArray(target);
+  // A key that is no index names no item of a list, as a write with it names none
+  const applied = Object.keys(source).filter((key) => key !== '__proto__' && (!intoList || INDEX.test(key)));
+  if (applied.length === 0) return target;
+  // What the form looks inside is merged into, a list kept a list: anything else is replaced, as below
+  const result: Container = intoList ? Array.from<unknown>(target) : isBranch(target) ? { ...target } : {};
 
-  for (const key of keys) {
-    if (key === '__proto__') continue;
+  for (const key of applied) {
     const value = source[key];
     const before = readOwn(target, key);
-    result[key] = isPlainObject(value) && isMergeTarget(before) ? deepMerge(before, value) : value;
+    define(result, key, isPlainObject(value) && isMergeTarget(before) ? deepMerge(before, value) : value);
   }
 
   return result as T;

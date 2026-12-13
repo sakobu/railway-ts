@@ -1,6 +1,6 @@
 import { isPlainObject } from '@railway-ts/pipelines/schema';
 
-import { INDEX, getValueByPath, pathSegments } from './utils';
+import { DIGITS, INDEX, getValueByPath, missesItem, pathSegments } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
 import type { FieldPath, ParentKinds, Refusal } from './types';
@@ -31,6 +31,16 @@ const EMPTY_PATH_MESSAGE = 'useForm: a write needs a field path, so the write wa
  * @returns The line
  */
 const noListMessage = (path: FieldPath): string => `useForm: "${path}" holds no list, so the write was ignored.`;
+
+/**
+ * What the form logs when a write goes into a list the values hold with a segment that is no index of it, such as
+ * `items.01` or `items.first`, whatever the schema. Once per path.
+ *
+ * @param path - The path as the caller wrote it, or the key `setValues` was given
+ * @returns The line
+ */
+const noItemMessage = (path: FieldPath): string =>
+  `useForm: "${path}" names no item of the list it goes into, so the write was ignored.`;
 
 /** What the form logs once when `setValues` is given no object of values, whatever the schema. */
 const NOT_VALUES_MESSAGE = 'useForm: setValues needs an object of values, so the call was ignored.';
@@ -90,7 +100,14 @@ const isWholeFromZero = (value: unknown): boolean =>
 
 /** Whether an item's index names a row: a whole number from 0 up, or a string of digits. */
 const isItemIndex = (index: unknown): boolean =>
-  typeof index === 'string' ? INDEX.test(index) : isWholeFromZero(index);
+  typeof index === 'string' ? DIGITS.test(index) : isWholeFromZero(index);
+
+/**
+ * An item's index as a path writes it, as JavaScript writes an index ({@link INDEX}): a string of digits without its
+ * leading zeros, so `'01'` names item 1, and a number or a bigint as it prints.
+ */
+const indexText = (index: unknown): string =>
+  typeof index === 'string' ? index.replace(/^0+(?=\d)/, '') : String(index);
 
 /** Whether a sub-field is given as a number or a bigint: an index, when it is a whole number from 0 up. */
 const isNumberOrBigint = (subField: unknown): boolean => typeof subField === 'number' || typeof subField === 'bigint';
@@ -102,7 +119,7 @@ const isNumberOrBigint = (subField: unknown): boolean => typeof subField === 'nu
  */
 const wholeIndex = (index: unknown): number | undefined => {
   if (typeof index === 'bigint') return Number(index);
-  if (typeof index === 'string') return INDEX.test(index) ? Number(index) : undefined;
+  if (typeof index === 'string') return DIGITS.test(index) ? Number(index) : undefined;
   return typeof index === 'number' && Math.trunc(index) === index ? index : undefined;
 };
 
@@ -110,7 +127,7 @@ const wholeIndex = (index: unknown): number | undefined => {
  * The fields the item bindings of an array helper name, for the helper's list path: a function that gives, for an
  * item's index and sub-field, the list path, the index and the sub-field joined with dots, or why they name none. The
  * list path is judged once, here, and the index and the sub-field at each call. The index is a whole number from 0 up
- * or a string of digits, written as it prints; the sub-field is a string, which is a path below the item, or a whole
+ * or a string of digits, written as JavaScript writes an index, so `'01'` binds item 1 (`items.1.label`); the sub-field is a string, which is a path below the item, or a whole
  * number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). The types take any number as the
  * index, `-1` and `NaN` included; anything else only untyped code passes. The parts are judged in order, the list path
  * first, and the first that names no field decides:
@@ -128,7 +145,7 @@ export const itemFieldsOf = (listPath: FieldPath): ((index: number, subField: st
   return (index, subField) => {
     if (!isItemIndex(index) || (isNumberOrBigint(subField) && !isWholeFromZero(subField))) return { noField: 'index' };
     return typeof subField === 'string' || isNumberOrBigint(subField)
-      ? { path: `${listPath}.${index}.${subField}` }
+      ? { path: `${listPath}.${indexText(index)}.${subField}` }
       : { noField: 'path' };
   };
 };
@@ -155,15 +172,17 @@ export type Refusals = {
    * What the schema says of each parent a write to the field `path` names goes through, as `setFieldValue` makes it
    * ({@link ParentKinds}). A write with no parent goes through none: an empty list.
    *
-   * The write is refused when the path has no segment, before the schema is asked, or when the schema says it has no
-   * field there. Then the answer is undefined, and no list: an item of the list is undefined only in a write that goes
-   * on.
+   * The write is refused when the path has no segment, before the schema is asked, when the schema says it has no
+   * field there, or, whatever the schema, when it goes into a list the values hold with a segment that is no index of
+   * it, such as `items.01` ({@link missesItem}). Then the answer is undefined, and no list: an item of the list is
+   * undefined only in a write that goes on.
    *
    * @param path - The path, in dot or bracket notation
    * @param fields - What the schema says
+   * @param values - The form's latest values
    * @returns What the schema says of each parent on the way, or undefined when the write is refused
    */
-  parentsToWrite: (path: FieldPath, fields: SchemaFields) => ParentKinds | undefined;
+  parentsToWrite: (path: FieldPath, fields: SchemaFields, values: unknown) => ParentKinds | undefined;
   /**
    * Whether the form takes a touch of the field `path` names, as `setFieldTouched` makes it. A touch changes no value,
    * so the schema doesn't refuse it: only a path with no segment is refused.
@@ -183,11 +202,16 @@ export type Refusals = {
    * what it held: `{ name: { first: 'A' } }` over a string `name` drops `name`, and what was given loses every key, so
    * nothing applies: an empty object. An object given empty loses nothing.
    *
+   * Into values that are themselves a list, a key that is no index of it, such as `01` or `name`, is dropped too,
+   * whatever the schema, once the schema's own refusals are: as a write with it is refused
+   * ({@link Refusals.parentsToWrite}).
+   *
    * @param given - What `setValues` was given: an object of values ({@link Refusals.takesValues})
    * @param fields - What the schema says
+   * @param values - The form's latest values
    * @returns What applies
    */
-  valuesToApply: (given: Record<string, unknown>, fields: SchemaFields) => Record<string, unknown>;
+  valuesToApply: (given: Record<string, unknown>, fields: SchemaFields, values: unknown) => Record<string, unknown>;
   /**
    * The list an array helper that writes builds on: the one the field holds, or a new one when the field holds nothing
    * (missing, `null` or `''`). Refused when the path has no segment, or the field holds anything else.
@@ -226,6 +250,9 @@ export const createRefusals = (): Refusals => {
   // is keyed by its path's segments in a set of its own, so it and a refusal of that path are each reported.
   const logged = new Set<string | symbol>();
   const holdsNoList = new Set<string>();
+  // A write that names no item of a list it goes into, keyed by its path's segments in a set of its own, so it and a
+  // refusal of that path by the schema are each reported
+  const namesNoItem = new Set<string>();
 
   // Where each refusal goes the first time its line comes up: the form's onRefusal, or else console.error
   let report = logRefusal;
@@ -254,6 +281,16 @@ export const createRefusals = (): Refusals => {
   const saysNoField = (known: Known, shown: FieldPath, segments: readonly string[]): boolean => {
     if (known !== 'none') return false;
     logOnce(logged, lineKey(segments), refusedWriteMessage(shown), shown);
+    return true;
+  };
+
+  /**
+   * Whether a write at `segments`, shown as `shown`, names no item of a list the values hold on its way: then it is
+   * refused, and reported once per path.
+   */
+  const missesListItem = (values: unknown, segments: readonly string[], shown: FieldPath): boolean => {
+    if (!missesItem(values, segments)) return false;
+    logOnce(namesNoItem, lineKey(segments), noItemMessage(shown), shown);
     return true;
   };
 
@@ -294,11 +331,11 @@ export const createRefusals = (): Refusals => {
     reportTo: (onRefusal) => {
       report = onRefusal ?? logRefusal;
     },
-    parentsToWrite: (path, fields) => {
+    parentsToWrite: (path, fields, values) => {
       const segments = pathSegments(path);
       if (namesNoField(segments)) return undefined;
       const { known, parents } = fields.forWrite(segments);
-      return saysNoField(known, path, segments) ? undefined : parents;
+      return saysNoField(known, path, segments) || missesListItem(values, segments, path) ? undefined : parents;
     },
     takesTouch: (path) => !namesNoField(pathSegments(path)),
     takesValues: (given) => {
@@ -306,7 +343,15 @@ export const createRefusals = (): Refusals => {
       logOnce(logged, NOT_VALUES, NOT_VALUES_MESSAGE);
       return false;
     },
-    valuesToApply: (given, fields) => withoutRefused(given, fields, []) ?? {},
+    valuesToApply: (given, fields, values) => {
+      const kept = withoutRefused(given, fields, []) ?? {};
+      if (!Array.isArray(values)) return kept;
+      // Into values that are a list, only a key that is an index writes. `__proto__` is left for the merge to skip, as
+      // it skips it in any values
+      const entries = Object.entries(kept);
+      const items = entries.filter(([key]) => key === '__proto__' || !missesListItem(values, [key], key));
+      return items.length === entries.length ? kept : Object.fromEntries(items);
+    },
     listToWrite: (path, values) => {
       const segments = pathSegments(path);
       if (namesNoField(segments)) return undefined;

@@ -160,6 +160,26 @@ describe('what a schema says of a path', () => {
     expect(knows(fields, 'contacts.0.kind')).toBe('none');
   });
 
+  test('an index is written as JavaScript writes one: with a leading zero, it names no item of a list or a tuple', () => {
+    const route = schemaFieldsOf(
+      S.object({ tags: S.array(S.string()), trio: S.tupleOf(S.number(), 3), pair: S.tuple([S.number(), S.string()]) }),
+    );
+
+    expect(['tags.0', 'tags.10', 'trio.2', 'pair.1'].map((path) => knows(route, path))).toEqual([
+      'field',
+      'field',
+      'field',
+      'field',
+    ]);
+    expect(['tags.01', 'tags.00', 'trio.01', 'pair.01', 'tags[01]'].map((path) => knows(route, path))).toEqual([
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+    ]);
+  });
+
   test('a field inside a list item is a field the schema has', () => {
     expect(knows(fields, 'members.0.name')).toBe('field');
     expect(knows(fields, 'members[3].email')).toBe('field');
