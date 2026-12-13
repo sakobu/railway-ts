@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
-import { ok } from '@railway-ts/pipelines/result';
+import { err, ok, type Result } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 
 import { useForm } from '../../src/useForm';
-import { createGatedOnSubmit } from '../fixtures/gates';
+import { createGatedOnSubmit, createGatedValidator, nextTask } from '../fixtures/gates';
 import { refused } from '../fixtures/lines';
+import { publishValidator, type PublishForm } from '../fixtures/validators';
 
 // A setter kept from an earlier render, in an effect with no dependencies, a subscription or a timer, acts on the form
 // as it is when it is called: it asks the latest schema, checks with it, and follows the latest mode. So the setters
@@ -216,10 +217,10 @@ describe('a method kept from an earlier render acts with the latest commit', () 
     expect(result.current.touched).toEqual({ name: true });
   });
 
-  test('every method that acts is the same function as onSubmit, savedValues, messages and the mode change', () => {
+  test('every method that acts is the same function as the schema, onSubmit, savedValues, messages and the mode change', () => {
     const { result, rerender } = renderHook(
-      ({ mode, submitFailed }) =>
-        useForm<Values>(before, {
+      ({ schema, mode, submitFailed }) =>
+        useForm<Values>(schema, {
           initialValues: { name: 'Ada' },
           validationMode: mode,
           // Inline, so a new function on every render
@@ -227,12 +228,12 @@ describe('a method kept from an earlier render acts with the latest commit', () 
           savedValues: (saved) => saved,
           messages: { submitFailed },
         }),
-      { initialProps: { mode: 'live' as Mode, submitFailed: 'First' } },
+      { initialProps: { schema: before, mode: 'live' as Mode, submitFailed: 'First' } },
     );
     const first = result.current;
 
-    rerender({ mode: 'mount', submitFailed: 'Second' });
-    rerender({ mode: 'blur', submitFailed: 'Third' });
+    rerender({ schema: after, mode: 'mount', submitFailed: 'Second' });
+    rerender({ schema: before, mode: 'blur', submitFailed: 'Third' });
     const now = result.current;
 
     expect([
@@ -245,5 +246,173 @@ describe('a method kept from an earlier render acts with the latest commit', () 
       now.setValues === first.setValues,
       now.setFieldTouched === first.setFieldTouched,
     ]).toEqual([true, true, true, true, true, true, true, true]);
+  });
+});
+
+describe('a submission takes the submit options as it starts', () => {
+  test('one already running keeps the onSubmit and the messages it started with', async () => {
+    const { pending, gated } = createGatedValidator<Values>();
+    const failsOne = mock((_values: Values): void => {
+      throw new Error('down');
+    });
+    const onSubmitTwo = mock((_values: Values) => {});
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { result, rerender } = renderHook(
+        ({ onSubmit, submitFailed }) =>
+          useForm<Values>(gated, { initialValues: { name: 'Ada' }, onSubmit, messages: { submitFailed } }),
+        { initialProps: { onSubmit: failsOne, submitFailed: 'First' } },
+      );
+
+      let submitted!: ReturnType<typeof result.current.handleSubmit>;
+      act(() => {
+        submitted = result.current.handleSubmit();
+      });
+      await act(async () => {
+        while (pending.length === 0) await nextTask();
+      });
+      rerender({ onSubmit: onSubmitTwo, submitFailed: 'Second' });
+      let outcome: unknown;
+      await act(async () => {
+        pending[0]!.resolve(ok({ name: 'Ada' }));
+        outcome = await submitted;
+      });
+
+      expect(failsOne).toHaveBeenCalledTimes(1);
+      expect(onSubmitTwo).not.toHaveBeenCalled();
+      expect(outcome).toEqual(err([{ path: [], message: 'First' }]));
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  test('a follow-up of the same record takes the onSubmit of the commit it starts in', async () => {
+    const { saves, onSubmit: gatedOne } = createGatedOnSubmit<Values>();
+    const onSubmitTwo = mock((_values: Values) => {});
+    const { result, rerender } = renderHook(
+      ({ onSubmit }) => useForm<Values>(before, { initialValues: { name: 'Ada' }, onSubmit }),
+      { initialProps: { onSubmit: gatedOne as typeof gatedOne | typeof onSubmitTwo } },
+    );
+
+    act(() => {
+      void result.current.handleSubmit();
+    });
+    await act(async () => {
+      while (saves.length === 0) await nextTask();
+    });
+    act(() => result.current.setFieldValue('name', 'Grace'));
+    let followUp!: ReturnType<typeof result.current.handleSubmit>;
+    act(() => {
+      followUp = result.current.handleSubmit();
+    });
+    rerender({ onSubmit: onSubmitTwo });
+    await act(async () => {
+      saves[0]!.resolve(undefined);
+      await followUp;
+    });
+
+    expect(gatedOne).toHaveBeenCalledTimes(1);
+    expect(onSubmitTwo.mock.calls).toEqual([[{ name: 'Grace' }]]);
+  });
+});
+
+describe('a submission whose record a resetKey switch retired', () => {
+  const recordA: PublishForm = { title: 'Hello', status: 'draft', tags: [] };
+  const recordB: PublishForm = { title: 'B', status: 'published', tags: ['x'] };
+  // The next record's schema refuses every value, so a check with it fails
+  const refusesAll = (): Result<PublishForm, S.ValidationError[]> =>
+    err([{ path: ['title'], message: 'Not this record' }]);
+  type Props = {
+    record: PublishForm;
+    id: string;
+    validator: (value: unknown) => Result<PublishForm, S.ValidationError[]>;
+  };
+
+  /** A form whose onSubmit, savedValues and messages close over the record's id, as the Edit Record recipe writes it. */
+  const renderRecords = (onSubmit: (id: string, values: PublishForm) => Promise<void>) => {
+    const saved: string[] = [];
+    const rendered = renderHook(
+      ({ record, id, validator }: Props) =>
+        useForm(validator, {
+          initialValues: record,
+          resetKey: id,
+          onSubmit: (values) => onSubmit(id, values),
+          savedValues: (values) => {
+            saved.push(id);
+            return values;
+          },
+          messages: { submitFailed: `Failed for ${id}` },
+        }),
+      { initialProps: { record: recordA, id: 'a', validator: publishValidator } },
+    );
+    return { ...rendered, saved };
+  };
+
+  test('a follow-up it queued uses the schema, onSubmit and savedValues of the call that queued it', async () => {
+    const calls: { savedInto: string; title: string }[] = [];
+    const gates: (() => void)[] = [];
+    const { result, rerender, saved } = renderRecords(async (id, values) => {
+      calls.push({ savedInto: id, title: values.title });
+      await new Promise<void>((resolve) => gates.push(resolve));
+    });
+
+    act(() => result.current.setFieldValue('title', 'A1'));
+    act(() => {
+      void result.current.handleSubmit();
+    });
+    await waitFor(() => expect(calls.length).toBe(1));
+    act(() => result.current.setFieldValue('title', 'A2'));
+    let followUp!: Promise<unknown>;
+    act(() => {
+      followUp = result.current.handleSubmit();
+    });
+    rerender({ record: recordB, id: 'b', validator: refusesAll });
+    await act(async () => {
+      gates[0]!();
+      await nextTask();
+    });
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      gates[1]!();
+      await followUp;
+    });
+
+    expect(calls).toEqual([
+      { savedInto: 'a', title: 'A1' },
+      { savedInto: 'a', title: 'A2' },
+    ]);
+    expect(saved).toEqual(['a', 'a']);
+  });
+
+  test('a follow-up it queued that fails reports with the messages of the call that queued it', async () => {
+    const gates: (() => void)[] = [];
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { result, rerender } = renderRecords(async (_id, values) => {
+        if (values.title === 'A2') throw new Error('down');
+        await new Promise<void>((resolve) => gates.push(resolve));
+      });
+
+      act(() => result.current.setFieldValue('title', 'A1'));
+      act(() => {
+        void result.current.handleSubmit();
+      });
+      await waitFor(() => expect(gates.length).toBe(1));
+      act(() => result.current.setFieldValue('title', 'A2'));
+      let followUp!: Promise<unknown>;
+      act(() => {
+        followUp = result.current.handleSubmit();
+      });
+      rerender({ record: recordB, id: 'b', validator: refusesAll });
+      let outcome: unknown;
+      await act(async () => {
+        gates[0]!();
+        outcome = await followUp;
+      });
+
+      expect(outcome).toEqual(err([{ path: [], message: 'Failed for a' }]));
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

@@ -546,8 +546,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     onRefusal,
   } = options;
 
-  // The submit errors useForm writes itself. Read out as strings, so an inline `messages` object keeps the methods
-  // the same.
+  // The submit errors useForm writes itself, read out as strings for a submission to take as it starts (latestRef).
   const submitFailedMessage = messages?.submitFailed ?? SUBMIT_ERROR_MESSAGE;
   const changedWhileSavingMessage = messages?.changedWhileSaving ?? CHANGED_WHILE_SAVING_MESSAGE;
   const changedWhileCheckingMessage = messages?.changedWhileChecking ?? CHANGED_WHILE_CHECKING_MESSAGE;
@@ -776,8 +775,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // ===========================================================================
 
   /**
-   * Runs the schema check under `id`: starts it, then ends it with the errors of a result, or with none on a throw or
-   * rejection, which leaves the errors as they were. The throw or rejection still reaches the caller.
+   * Runs the schema check under `id` with `validator`, the schema its caller runs with: starts it, then ends it with the
+   * errors of a result, or with none on a throw or rejection, which leaves the errors as they were. The throw or
+   * rejection still reaches the caller.
    *
    * When its end lands, `onLanded` gets its id and its outcome. It lands when the check was still current as its end
    * was written, and `write` applied that end: not once a newer schema check or a reset replaced it, nor once `write`
@@ -788,6 +788,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       write: (action: FormAction<TValues>) => void,
       id: CheckId,
       values: TValues,
+      validator: MaybeAsyncValidator<unknown, TValues>,
       onLanded: (id: CheckId, outcome: SchemaOutcome<TValues>) => void,
     ): SchemaAnswer<TValues> | Promise<SchemaAnswer<TValues>> => {
       const end = (outcome: SchemaOutcome<TValues>): void => {
@@ -809,7 +810,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       });
       write({ type: 'START_SCHEMA_CHECK', id });
       return settling(
-        () => mapAnswer(validate(values, latestRef.current.validator), answered),
+        () => mapAnswer(validate(values, validator), answered),
         end,
         () => end({ values, result: undefined, errors: undefined }),
       );
@@ -961,7 +962,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       // Only a check of the values the form holds moves its field checks on (afterSchemaLands)
       const held = deepEqual(values, store.getState().values);
       return mapAnswer(
-        checkSchema(dispatch, store.takeCheckId(), values, (id, outcome) => {
+        checkSchema(dispatch, store.takeCheckId(), values, latestRef.current.validator, (id, outcome) => {
           if (held) afterSchemaLands(id, outcome, logValidationError);
         }),
         (answer) => answer.result,
@@ -1066,7 +1067,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         try {
           // Nothing awaits the schema check, so a rejection is logged, and leaves it with no result
           schemaErrors = mapAnswer(
-            checkSchema(dispatch, schemaId, values, (id, outcome) =>
+            checkSchema(dispatch, schemaId, values, latestRef.current.validator, (id, outcome) =>
               afterSchemaLands(id, outcome, (error) => report(error)),
             ),
             (answer): SchemaErrors => answer.errors,
@@ -1657,6 +1658,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * @param generation - The generation current at that call
    * @param staleShown - Whether `isStale` read true at that call: the app chose to overwrite
    * @param validatorsAtCall - The field validators at that call, for a record a `resetKey` reset retired
+   * @param latestAtCall - The schema and the submit options at that call, for a record a `resetKey` reset retired
    * @returns Promise<Result<TResult, ValidationError[]>> - `onSubmit`'s Result, the validated data, or errors
    */
   const runSubmission = useCallback(
@@ -1666,11 +1668,21 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       generation: number,
       staleShown: boolean,
       validatorsAtCall: ReadonlyMap<FieldPath, RunnableValidator<TValues>>,
+      latestAtCall: typeof latest,
     ): Promise<Result<TResult, ValidationError[]>> => {
       const send = dispatchIn(generation);
-      // The latest commit's submit options, taken as the submission starts, so one already running keeps its own
-      const { onSubmit, savedValues, submitFailedMessage, changedWhileSavingMessage, changedWhileCheckingMessage } =
-        latestRef.current;
+      // The schema and the submit options: the latest commit's while the submission's record is current, taken as it
+      // starts, so one already running keeps its own; or, once a resetKey switch retired the record, those of the call
+      // that queued it, as its field validators are, so a follow-up queued on one record never saves through the next
+      // record's onSubmit
+      const {
+        validator,
+        onSubmit,
+        savedValues,
+        submitFailedMessage,
+        changedWhileSavingMessage,
+        changedWhileCheckingMessage,
+      } = store.getState().generation === generation ? latestRef.current : latestAtCall;
 
       // Every statement is inside this try and every step is awaited, so its catch sees every throw and rejection
       try {
@@ -1745,7 +1757,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           // Starts and ends the schema check (await handles both sync and async validators). When it lands, the field
           // checks still waiting move on with it if the submission stops here: its schema failed, threw or rejected.
           // Otherwise its field step's checks replace them, so no validator runs twice.
-          const answer = await checkSchema(send, checkId, values, (id, outcome) => {
+          const answer = await checkSchema(send, checkId, values, validator, (id, outcome) => {
             if (!outcome.result || isErr(outcome.result)) afterSchemaLands(id, outcome, logValidationError);
           });
           validationResult = answer.result;
@@ -1903,8 +1915,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const { generation, isStale, isSubmitting } = store.getState();
       // What isStale read: a submission running hides it
       const staleShown = isStale && !isSubmitting;
-      // The record's field validators, for a submission that runs once a resetKey switch retired the record
+      // The record's field validators, schema and submit options, for a submission that runs once a resetKey switch
+      // retired the record
       const validatorsAtCall = fieldValidatorsRef.current;
+      const latestAtCall = latestRef.current;
       // Counts the running submission this call joins. A scheduler holds one record's submissions, so it writes to this
       // call's generation too. It runs at the call, outside the submission's try, so its throw is logged here, as the
       // submission logs one.
@@ -1925,7 +1939,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       };
       return submitSchedulerRef.current.submit(
         () => store.getState().values,
-        (values, asked) => runSubmission(values, asked, generation, staleShown, validatorsAtCall),
+        (values, asked) => runSubmission(values, asked, generation, staleShown, validatorsAtCall, latestAtCall),
         asks ? countJoined : undefined,
       );
     },
@@ -2053,7 +2067,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // reads the store, never a render's state. A submission's settle doesn't decide: it counts (noteSettle, above), and
   // the commit that follows decides. The auto-saver sits above too, since noteSettle reads whether it is on.
 
-  // The latest commit's runAutoSave, so a delay an earlier render started saves through the latest onSubmit. Set
+  // The latest commit's runAutoSave, so a delay an earlier render started runs with the latest delay and state. Set
   // before any effect runs (below).
   const runAutoSaveRef = useRef<() => void>(() => {});
 
