@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
 import * as S from '@railway-ts/pipelines/schema';
 
@@ -6,6 +6,8 @@ import { createRefusals, itemFieldsOf, type ItemField, type Refusals } from '../
 import { schemaFieldsOf, type SchemaFields } from '../../src/schemaFields';
 import { noIndex, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
 import { own } from '../fixtures/validators';
+
+import type { Refusal } from '../../src/types';
 
 // What a form refuses, and the six lines it logs for it, without rendering a hook. A validator of your own says
 // nothing, so nothing below it is refused.
@@ -98,6 +100,40 @@ describe('the six lines, each exactly as written', () => {
       [noIndex],
       [noItemIndex],
     ]);
+  });
+});
+
+describe('where a refusal goes', () => {
+  test('to the function given to reportTo, in place of console.error, with the line and the path it names', () => {
+    const report = mock((_refusal: Refusal) => {});
+    const refusals = createRefusals();
+    refusals.reportTo(report);
+
+    refusals.parentsToWrite('nmae', fields);
+    refusals.valuesToApply({ address: { cty: 'x' } }, fields);
+    refusals.listToWrite('name', { name: 'Ada' });
+    refusals.takesValues(null);
+
+    expect(report.mock.calls).toEqual([
+      [{ message: refused('nmae'), path: 'nmae' }],
+      [{ message: refused('address.cty'), path: 'address.cty' }],
+      [{ message: noList('name'), path: 'name' }],
+      [{ message: notValues, path: undefined }],
+    ]);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test('back to console.error once reportTo is given undefined, and a line reported to either stays reported', () => {
+    const report = mock((_refusal: Refusal) => {});
+    const refusals = createRefusals();
+    refusals.reportTo(report);
+    refusals.parentsToWrite('nmae', fields);
+    refusals.reportTo(undefined);
+    refusals.parentsToWrite('nmae', fields);
+    refusals.parentsToWrite('emial', fields);
+
+    expect(report.mock.calls).toEqual([[{ message: refused('nmae'), path: 'nmae' }]]);
+    expect(consoleError.mock.calls).toEqual([[refused('emial')]]);
   });
 });
 

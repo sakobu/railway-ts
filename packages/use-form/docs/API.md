@@ -113,6 +113,8 @@ Configuration object. Every option but `initialValues` can be set to `undefined`
         changedWhileChecking?: string | undefined;
       }
     | undefined;
+  // Receives each write the form refuses, in place of console.error; see onRefusal below
+  onRefusal?: ((refusal: { message: string; path: string | undefined }) => void) | undefined;
 }
 ```
 
@@ -365,6 +367,22 @@ const form = useForm(contactSchema, {
     changedWhileSaving: t('form.changedWhileSaving'),
     changedWhileChecking: t('form.changedWhileChecking'),
   },
+});
+```
+
+#### onRefusal
+
+Type: `(refusal: Refusal) => void`, where `Refusal` is `{ message: string; path: string | undefined }`
+Optional, Default: each refusal's line goes to `console.error`
+
+Receives each write or call the form refuses, in place of the line it logs with `console.error`. These docs name each line: a write to a path the schema has no field at, and one with an empty path ([`setFieldValue`](#setfieldvalue)), an array helper's write to a field that holds no list, or with an index that is no whole number ([`arrayHelpers`](#arrayhelpers)), and `setValues` given no object of values ([`setValues`](#setvalues)). `message` is the line, and `path` is the path it names, as the call gave it, or `undefined` for a line that names none. A refusal is reported as its line is logged: once per path, and once per form for a line that names no path, through a new schema, `resetForm()` and a `resetKey` change. So a table whose rows each write a field the schema lacks reports once per row. It is called in the call that was refused, so a throw from it reaches that call, which changes nothing. Inline functions are safe.
+
+Without it, the lines go to `console.error` in every build, production included. Pass it to route them to your own logger, to turn them into test failures, or to drop them:
+
+```typescript
+useForm(schema, {
+  initialValues,
+  onRefusal: ({ message, path }) => logger.warn(message, { path }),
 });
 ```
 

@@ -621,6 +621,33 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
    * });
    */
   messages?: FormMessages | undefined;
+
+  /**
+   * Receives each write or call the form refuses, in place of the line it logs with `console.error`, which is what it
+   * does without this option. A refusal is a write to a path the schema has no field at, a write that names no field,
+   * an array helper's write to a field that holds no list, `setValues` given no object of values, or an index that is
+   * no whole number. Each is reported once per form, as its line is logged once: once per path for a line that names
+   * one, and once for a line that names none, through a new schema, `resetForm()` and a `resetKey` change. It is called
+   * in the call that was refused, so a throw from it reaches that call.
+   *
+   * The callback is read from the latest render, so an inline function is fine.
+   *
+   * @example
+   * // Report refused writes to your own logger, in every build
+   * useForm(schema, { initialValues, onRefusal: ({ message, path }) => logger.warn(message, { path }) });
+   */
+  onRefusal?: ((refusal: Refusal) => void) | undefined;
+}
+
+/** A write or a call the form refused, as `onRefusal` receives it. */
+export interface Refusal {
+  /** The line the form logs for it without `onRefusal`, such as `useForm: the schema has no field "nmae", so the write was ignored.` */
+  readonly message: string;
+  /**
+   * The path the line names, as the call gave it, or undefined for a line that names none: a write with no path segment,
+   * `setValues` given no object of values, and an index that is no whole number.
+   */
+  readonly path: FieldPath | undefined;
 }
 
 /** The submit errors useForm writes itself. Each one has an English default. */

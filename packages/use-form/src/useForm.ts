@@ -542,6 +542,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     onFieldChange,
     messages,
     autoSave,
+    onRefusal,
   } = options;
 
   // The submit errors useForm writes itself. Read out as strings, so an inline `messages` object keeps the methods
@@ -561,10 +562,15 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // is refused.
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
-  // The writes the form refuses, and the lines it has logged for them, each once. Created once, so a line logged
-  // stays logged through a new schema, resetForm() and a resetKey change. Each check that asks the schema is given
+  // The writes the form refuses, and the lines it has reported for them, each once. Created once, so a line reported
+  // stays reported through a new schema, resetForm() and a resetKey change. Each check that asks the schema is given
   // this render's `fields`.
   const [refusals] = useState(createRefusals);
+  // They go to the latest commit's onRefusal, or else to console.error. Set in an insertion effect, as onFieldChange's
+  // ref is, so a write from any effect of the same commit, a child's included, reports to this render's callback.
+  useInsertionEffect(() => {
+    refusals.reportTo(onRefusal);
+  });
 
   // Derive behavior flags from validationMode
   const mode = validationMode ?? 'live';

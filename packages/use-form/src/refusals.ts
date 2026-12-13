@@ -3,7 +3,7 @@ import { isPlainObject } from '@railway-ts/pipelines/schema';
 import { INDEX, getValueByPath, pathSegments } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
-import type { FieldPath, ParentKinds } from './types';
+import type { FieldPath, ParentKinds, Refusal } from './types';
 
 /** Why an item binding names no field: its path names none, or its index names none ({@link itemFieldsOf}). */
 type NoFieldReason = 'path' | 'index';
@@ -63,16 +63,12 @@ const NO_ITEM_INDEX = Symbol('no item index');
 const lineKey = (segments: readonly string[]): string => JSON.stringify(segments);
 
 /**
- * Logs `message` with `console.error` the first time `key` is logged into `seen`, and nothing after.
+ * Reports a refusal as a form without `onRefusal` does: its line, with `console.error`.
  *
- * @param seen - The keys logged so far
- * @param key - What the line is about
- * @param message - The line
+ * @param refusal - The refusal
  */
-const logOnce = <TKey>(seen: Set<TKey>, key: TKey, message: string): void => {
-  if (seen.has(key)) return;
-  seen.add(key);
-  console.error(message);
+const logRefusal = (refusal: Refusal): void => {
+  console.error(refusal.message);
 };
 
 /**
@@ -138,7 +134,8 @@ export const itemFieldsOf = (listPath: FieldPath): ((index: number, subField: st
 };
 
 /**
- * The writes and calls a form refuses, each logged with one line, once. With every schema: a write or a touch whose
+ * The writes and calls a form refuses, each reported with one line, once: to the form's `onRefusal`, or else with
+ * `console.error`. With every schema: a write or a touch whose
  * path names no field, an item binding that names no field ({@link itemFieldsOf}), an array helper's write to a field
  * that holds no list, a list operation's index that is no whole number, and `setValues` given no object of values. And
  * a write to a path the schema says it has no field at: a railway schema says what it is made of; any other schema
@@ -149,6 +146,11 @@ export const itemFieldsOf = (listPath: FieldPath): ((index: number, subField: st
  * new one, with the same memory of the lines it has logged.
  */
 export type Refusals = {
+  /**
+   * Sets where each refusal goes from now on: to `onRefusal`, the form's option, or to `console.error` when it is
+   * undefined. What was reported stays reported.
+   */
+  reportTo: (onRefusal: ((refusal: Refusal) => void) | undefined) => void;
   /**
    * What the schema says of each parent a write to the field `path` names goes through, as `setFieldValue` makes it
    * ({@link ParentKinds}). A write with no parent goes through none: an empty list.
@@ -212,17 +214,28 @@ export type Refusals = {
 };
 
 /**
- * Creates the refusals of one form, which has logged no line. The form creates it once and keeps it as long as it
- * lives, so a line logged stays logged through a new schema, `resetForm()` and a `resetKey` change.
+ * Creates the refusals of one form, which has reported no refusal, and reports with `console.error` until
+ * {@link Refusals.reportTo} says otherwise. The form creates it once and keeps it as long as it lives, so a line
+ * reported stays reported through a new schema, `resetForm()` and a `resetKey` change.
  *
  * @returns The refusals
  */
 export const createRefusals = (): Refusals => {
-  // The lines this form has logged, so each is logged once. A refused write is keyed by its path's segments (lineKey),
-  // and a line logged once per form by its symbol. An array helper's write to a field that holds no list is keyed by
-  // its path's segments in a set of its own, so it and a refusal of that path are each logged.
+  // The lines this form has reported, so each is reported once. A refused write is keyed by its path's segments
+  // (lineKey), and a line reported once per form by its symbol. An array helper's write to a field that holds no list
+  // is keyed by its path's segments in a set of its own, so it and a refusal of that path are each reported.
   const logged = new Set<string | symbol>();
   const holdsNoList = new Set<string>();
+
+  // Where each refusal goes the first time its line comes up: the form's onRefusal, or else console.error
+  let report = logRefusal;
+
+  /** Reports `message`, naming `path`, the first time `key` comes up in `seen`, and nothing after. */
+  const logOnce = <TKey>(seen: Set<TKey>, key: TKey, message: string, path?: FieldPath): void => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    report({ message, path });
+  };
 
   /** Logs the empty-path line, once per form, for every write, touch or item binding that names no field. */
   const logNoPath = (): void => logOnce(logged, NO_PATH, EMPTY_PATH_MESSAGE);
@@ -240,7 +253,7 @@ export const createRefusals = (): Refusals => {
    */
   const saysNoField = (known: Known, shown: FieldPath, segments: readonly string[]): boolean => {
     if (known !== 'none') return false;
-    logOnce(logged, lineKey(segments), refusedWriteMessage(shown));
+    logOnce(logged, lineKey(segments), refusedWriteMessage(shown), shown);
     return true;
   };
 
@@ -278,6 +291,9 @@ export const createRefusals = (): Refusals => {
   };
 
   return {
+    reportTo: (onRefusal) => {
+      report = onRefusal ?? logRefusal;
+    },
     parentsToWrite: (path, fields) => {
       const segments = pathSegments(path);
       if (namesNoField(segments)) return undefined;
@@ -297,7 +313,7 @@ export const createRefusals = (): Refusals => {
       const held = getValueByPath(values, path);
       if (held == null || held === '') return [];
       if (isList(held)) return held;
-      logOnce(holdsNoList, lineKey(segments), noListMessage(path));
+      logOnce(holdsNoList, lineKey(segments), noListMessage(path), path);
       return undefined;
     },
     listIndex: (index) => {
