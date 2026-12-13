@@ -1713,10 +1713,21 @@ describe('values the form treats as one value compare by what they hold, whateve
   });
 
   test('initialValues built inline that hold an Error, or a RegExp of another realm, are no new version on each render', () => {
+    class PaymentError extends Error {
+      get [Symbol.toStringTag](): string {
+        return 'PaymentError';
+      }
+    }
     const consoleError = spyOn(console, 'error').mockImplementation(() => {});
     try {
       const { result } = renderHook(() =>
-        useForm(anything, { initialValues: { failure: new Error('declined'), pattern: runInNewContext('/a/g') } }),
+        useForm(anything, {
+          initialValues: {
+            failure: new Error('declined'),
+            payment: new PaymentError('declined'),
+            pattern: runInNewContext('/a/g'),
+          },
+        }),
       );
 
       act(() => result.current.setFieldValue('note', 'x'));

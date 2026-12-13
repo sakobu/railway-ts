@@ -1374,6 +1374,30 @@ describe('deepEqual', () => {
     expect(deepEqual(new TypeError('a'), new Error('a'))).toBe(false);
   });
 
+  test('two different functions compare by identity, whatever fields of their own they hold', () => {
+    const add = Object.assign((x: number) => x + 1, { label: 'Currency' });
+    const scale = Object.assign((x: number) => x * 100, { label: 'Currency' });
+
+    expect([deepEqual(add, scale), deepEqual({ format: add }, { format: scale }), deepEqual(add, add)]).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  test('an Error subclass with a type tag of its own compares as an Error: by its message and its own fields', () => {
+    class PaymentError extends Error {
+      get [Symbol.toStringTag](): string {
+        return 'PaymentError';
+      }
+    }
+
+    expect([
+      deepEqual(new PaymentError('declined'), new PaymentError('declined')),
+      deepEqual(new PaymentError('declined'), new PaymentError('expired')),
+    ]).toEqual([true, false]);
+  });
+
   test('Errors of one other realm compare as Errors of this one do, and Errors of two realms differ by class', () => {
     const foreign = (code: string): unknown => runInNewContext(code);
 
