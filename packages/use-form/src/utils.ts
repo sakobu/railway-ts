@@ -211,11 +211,14 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
 export const missesItem = (values: unknown, segments: readonly string[]): boolean => {
   let current = values;
   for (const segment of segments) {
-    if (Array.isArray(current) && !INDEX.test(segment)) return true;
+    if (namesNoItem(current, segment)) return true;
     current = readOwn(current, segment);
   }
   return false;
 };
+
+/** Whether `key` names no item of `container`: the container is a list and the key is no index of it ({@link INDEX}). */
+export const namesNoItem = (container: unknown, key: string): boolean => Array.isArray(container) && !INDEX.test(key);
 
 /**
  * A field validator's input at `path`: the value there, as {@link getValueByPath} reads it, except that a path with
@@ -653,7 +656,7 @@ export const isMergeTarget = (value: unknown): value is Record<string, unknown> 
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
   const intoList = Array.isArray(target);
   // A key that is no index names no item of a list, as a write with it names none
-  const applied = Object.keys(source).filter((key) => key !== '__proto__' && (!intoList || INDEX.test(key)));
+  const applied = Object.keys(source).filter((key) => key !== '__proto__' && !namesNoItem(target, key));
   if (applied.length === 0) return target;
   // What the form looks inside is merged into, a list kept a list: anything else is replaced, as below
   const result: Container = intoList ? Array.from<unknown>(target) : isBranch(target) ? { ...target } : {};

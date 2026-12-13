@@ -1,6 +1,6 @@
 import { isPlainObject } from '@railway-ts/pipelines/schema';
 
-import { DIGITS, INDEX, getValueByPath, isMergeTarget, missesItem, pathSegments } from './utils';
+import { DIGITS, getValueByPath, isMergeTarget, missesItem, pathSegments, withoutPaths } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
 import type { FieldPath, ParentKinds, Refusal } from './types';
@@ -96,7 +96,7 @@ const isItemIndex = (index: unknown): boolean =>
   typeof index === 'string' ? DIGITS.test(index) : isWholeFromZero(index);
 
 /**
- * An item's index as a path writes it, as JavaScript writes an index ({@link INDEX}): a string of digits without its
+ * An item's index as a path writes it, as JavaScript writes an index: a string of digits without its
  * leading zeros, so `'01'` names item 1, and a number or a bigint as it prints.
  */
 const indexText = (index: unknown): string =>
@@ -348,10 +348,8 @@ export const createRefusals = (): Refusals => {
       const kept = withoutRefused(given, fields, []) ?? {};
       if (!Array.isArray(values)) return kept;
       // Into values that are a list, only a key that is an index writes. `__proto__` is left for the merge to skip, as
-      // it skips it in any values
-      const entries = Object.entries(kept);
-      const items = entries.filter(([key]) => key === '__proto__' || !missesListItem(values, [key], key));
-      return items.length === entries.length ? kept : Object.fromEntries(items);
+      // it skips it in any values (deepMerge)
+      return withoutPaths(kept, (key) => key !== '__proto__' && missesListItem(values, [key], key));
     },
     listToWrite: (path, values) => {
       const segments = pathSegments(path);
