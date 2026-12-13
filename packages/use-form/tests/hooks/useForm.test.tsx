@@ -1964,7 +1964,7 @@ describe('useForm', () => {
       expect(result.current.touched).toEqual({ name: true, self: true });
     });
 
-    test('a value that throws when read returns the generic submit error', async () => {
+    test('a value that throws when read returns the generic submit error, and counts as a submit attempt', async () => {
       const consoleError = silenceConsoleError();
       // Marking every field touched reads the values, and this getter throws
       const throwing = Object.defineProperty({ name: 'John' }, 'boom', {
@@ -1989,6 +1989,7 @@ describe('useForm', () => {
         expect(submitResult.error).toEqual([{ path: [], message: submitErrorMessage }]);
       }
       expect(consoleError).toHaveBeenCalledWith('Form submission error:', expect.any(Error));
+      expect(result.current.submitCount).toBe(1);
       expect(result.current.isSubmitting).toBe(false);
       expect(result.current.errors._root).toBe(submitErrorMessage);
     });

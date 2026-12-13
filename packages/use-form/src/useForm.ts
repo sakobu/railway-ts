@@ -1603,6 +1603,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const countAttempt = useCallback(
     (send: (action: FormAction<TValues>) => void, values: TValues): void => {
+      // Counted before the values are walked, so it counts whatever its outcome: one whose values throw as they are
+      // walked, as a getter that throws does, fails with the submit error, and is still an attempt
+      send({ type: 'INCREMENT_SUBMIT_COUNT' });
       const { clientErrors, serverErrors } = store.getState();
       send({
         type: 'MARK_ALL_TOUCHED',
@@ -1610,7 +1613,6 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           new Set([...collectFieldPaths(values), ...Object.keys(clientErrors), ...Object.keys(serverErrors)]),
         ),
       });
-      send({ type: 'INCREMENT_SUBMIT_COUNT' });
     },
     [store],
   );

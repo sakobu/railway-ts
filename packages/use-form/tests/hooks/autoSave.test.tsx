@@ -498,7 +498,7 @@ describe('autoSave', () => {
       expect(result.current.submitCount).toBe(0);
     });
 
-    test('a count that throws at a Save click’s join is logged, and the click still shares the quiet save', async () => {
+    test('a count whose walk throws at a Save click’s join is logged, still counts, and the click shares the quiet save', async () => {
       const consoleError = spyOn(console, 'error').mockImplementation(() => {});
       try {
         const boom = new Error('boom');
@@ -530,8 +530,8 @@ describe('autoSave', () => {
           }
         });
         expect(consoleError).toHaveBeenCalledWith('Form submission error:', boom);
-        // The count didn't happen
-        expect(result.current.submitCount).toBe(0);
+        // The attempt counted before its values were walked to mark them touched, which threw
+        expect(result.current.submitCount).toBe(1);
 
         await act(async () => {
           saves[0]!.resolve(undefined);

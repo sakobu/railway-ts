@@ -640,7 +640,7 @@ A server error stays visible until the user changes the field, even if client va
 
 Type: `number`
 
-The number of submit attempts: submissions the app asked for with [`handleSubmit()`](#handlesubmit), whether they passed or not, each counted as it starts. Calls that share a submission, as a double click does, count once. An auto-save's save doesn't count, unless a `handleSubmit()` shares it while it runs: it then counts at that call. It marks no field touched either, apart from the paths where field errors `onSubmit` returns land, and, when it answers a Save click's attempt, the paths of the errors the form has then (see [`touched`](#touched)). `resetForm()` and a `resetKey` change set it back to 0.
+The number of submit attempts: submissions the app asked for with [`handleSubmit()`](#handlesubmit), whether they passed or not, each counted as it starts, even one that fails because its values throw as the form reads them. Calls that share a submission, as a double click does, count once. An auto-save's save doesn't count, unless a `handleSubmit()` shares it while it runs: it then counts at that call. It marks no field touched either, apart from the paths where field errors `onSubmit` returns land, and, when it answers a Save click's attempt, the paths of the errors the form has then (see [`touched`](#touched)). `resetForm()` and a `resetKey` change set it back to 0.
 After an attempt, until a save passes, [`getFieldError`](#getfielderror) shows every error. The count doesn't say whether a save passed since: to disable a Save button while errors show, read [`hiddenErrors`](#hiddenerrors).
 
 ## Form Methods
