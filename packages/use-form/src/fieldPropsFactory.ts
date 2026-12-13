@@ -19,13 +19,13 @@ import type { ChangeEvent } from 'react';
 // Native HTML Field Props Factories
 // =============================================================================
 
-/** Writes a bigint inside JSON as its digits, in a string, since JSON has no bigint and `JSON.stringify` throws for one. */
+/** Writes a bigint inside JSON as its digits, in a string: JSON has no bigint, and `JSON.stringify` throws for one. */
 const bigintAsDigits = (_key: string, value: unknown): unknown => (typeof value === 'bigint' ? String(value) : value);
 
 /**
- * What a text input or a select shows for a field's value: `''` for none, a string or a number as it is, a bigint as its
- * digits, a `Date` of any realm as the day it stands for, as the schema tells one and pipelines' `dayOf()` reads its
- * day, or `''` for an invalid one, and any other value as its JSON, with each bigint inside it as its digits.
+ * What a text input or a select shows for a field's value: `''` for none, a string or a number as it is, a bigint as
+ * its digits, a `Date` of any realm as the day it stands for, as the schema tells one and pipelines' `dayOf()` reads
+ * its day, or `''` for an invalid one, and any other value as its JSON, with each bigint inside it as its digits.
  *
  * @param raw - The field's value
  * @returns The value the element shows
@@ -51,7 +51,8 @@ const textOf = (raw: unknown): string | number => {
  * @param handleChange - Function to update the field value in form state
  * @param handleBlur - Function to mark the field as touched in form state
  * @returns Props object to spread onto native text input elements. A bigint shows as its digits, a `Date` as the day
- *   it stands for, and any other value that is no string or number as its JSON, with each bigint inside it as its digits.
+ *   it stands for, and any other value that is no string or number as its JSON, with each bigint inside it as its
+ *   digits.
  *
  * @example
  * // Native text input with placeholder

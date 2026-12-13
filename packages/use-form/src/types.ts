@@ -625,10 +625,11 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
   /**
    * Receives each write or call the form refuses, in place of the line it logs with `console.error`, which is what it
    * does without this option. A refusal is a write to a path the schema has no field at, a write that names no field,
-   * an array helper's write to a field that holds no list, `setValues` given no object of values, or an index that is
-   * no whole number. Each is reported once per form, as its line is logged once: once per path for a line that names
-   * one, and once for a line that names none, through a new schema, `resetForm()` and a `resetKey` change. It is called
-   * in the call that was refused, so a throw from it reaches that call.
+   * a write into a list with a segment that is no index of it (`items.01`), an array helper's write to a field that
+   * holds no list, `setValues` given no object of values, or an index that is no whole number. Each is reported once
+   * per form, as its line is logged once: once per path for a line that names one, and once for a line that names
+   * none, through a new schema, `resetForm()` and a `resetKey` change. It is called in the call that was refused, so a
+   * throw from it reaches that call.
    *
    * The callback is read from the latest render, so an inline function is fine.
    *
@@ -641,11 +642,14 @@ export interface FormOptions<TValues extends Record<string, unknown>, TResult = 
 
 /** A write or a call the form refused, as `onRefusal` receives it. */
 export interface Refusal {
-  /** The line the form logs for it without `onRefusal`, such as `useForm: the schema has no field "nmae", so the write was ignored.` */
+  /**
+   * The line the form logs for it without `onRefusal`, such as
+   * `useForm: the schema has no field "nmae", so the write was ignored.`
+   */
   readonly message: string;
   /**
-   * The path the line names, as the call gave it, or undefined for a line that names none: a write with no path segment,
-   * `setValues` given no object of values, and an index that is no whole number.
+   * The path the line names, as the call gave it, or undefined for a line that names none: a write with no path
+   * segment, `setValues` given no object of values, and an index that is no whole number.
    */
   readonly path: FieldPath | undefined;
 }
@@ -1172,7 +1176,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
 
   /**
    * Adds a new item to the end of the array, untouched, as an inserted item is: touches a list written shorter left
-   * past its end move ahead of it.
+   * past its end move ahead of it. With a railway schema, where the schema has no field at the new item's index, as
+   * past the end of a `tuple()` or a `tupleOf()` list, nothing changes, and the write is refused as a write there is.
    *
    * @param value - The item to add
    *
@@ -1197,7 +1202,8 @@ export interface ArrayHelpers<TItem, TFieldPaths extends string = ExtractFieldPa
 
   /**
    * Inserts an item at the specified index. Items at and after the index shift to the right, their touches with them,
-   * so the new item starts untouched. An index out of range adds the item at the nearer end.
+   * so the new item starts untouched. An index out of range adds the item at the nearer end. With a railway schema,
+   * where the schema has no field at the list's new last index, as past a tuple's end, nothing changes, as for `push`.
    *
    * @param index - The zero-based insertion position. It must be a whole number, as for `remove`, or the call does
    *   nothing and logs once per form.
@@ -1703,7 +1709,12 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
    * Validation runs once, after the outermost call returns, so the calls `onFieldChange` makes validate with it.
    *
    * With a railway schema, a write to a path the schema has no field at is refused: nothing changes, `onFieldChange`
-   * isn't called, and the form logs it once per path. The bindings and the array helpers write through this.
+   * isn't called, and the form logs it once per path. With every schema, so is a write into a list the values hold with
+   * a segment that is no index of it, written as JavaScript writes one, such as `items.01` or `items.first`. The
+   * bindings and the array helpers write through this.
+   *
+   * It reads the schema and the mode of the latest commit when it is called, and is the same function for as long as
+   * the form is mounted, as every method that acts is.
    *
    * @example
    * form.setFieldValue("email", "user@example.com");
@@ -1725,8 +1736,11 @@ export interface UseFormReturn<TValues extends Record<string, unknown>, TResult 
   /**
    * Updates multiple field values simultaneously. More efficient than calling `setFieldValue` multiple times.
    * Validation runs once, after the outermost call returns, and reaches the field validators of the values it changed.
-   * It needs an object of values: given `null`, `undefined`, a primitive, a list or a function, it changes nothing and
-   * logs once per form, with every schema. Any other object is read by its own keys.
+   * It needs an object of values: a plain object, or a class instance with fields of its own and no type tag of its
+   * own, read by its own keys. Given anything else, such as `null`, a primitive, a list, a function, a `Map`, a
+   * `Set`, a `Date`, a `RegExp`, an `Error`, a typed array or a class instance with no fields of its own, it changes
+   * nothing and logs once per form, with every schema. Into values that are themselves a list, a key that is no index
+   * of it is refused.
    * With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain
    * objects passed, and the rest applies. A plain object passed with keys that loses every one of them is dropped with
    * them, so the field keeps what it held; one passed empty is applied. Each key is one key, whatever characters it

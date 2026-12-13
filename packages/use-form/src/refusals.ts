@@ -120,10 +120,11 @@ const wholeIndex = (index: unknown): number | undefined => {
  * The fields the item bindings of an array helper name, for the helper's list path: a function that gives, for an
  * item's index and sub-field, the list path, the index and the sub-field joined with dots, or why they name none. The
  * list path is judged once, here, and the index and the sub-field at each call. The index is a whole number from 0 up
- * or a string of digits, written as JavaScript writes an index, so `'01'` binds item 1 (`items.1.label`); the sub-field is a string, which is a path below the item, or a whole
- * number from 0 up, which names that index (`getFieldProps(0, 1)` binds `matrix.0.1`). The types take any number as the
- * index, `-1` and `NaN` included; anything else only untyped code passes. The parts are judged in order, the list path
- * first, and the first that names no field decides:
+ * or a string of digits, written as JavaScript writes an index, so `'01'` binds item 1 (`items.1.label`); the sub-field
+ * is a string, which is a path below the item, or a whole number from 0 up, which names that index
+ * (`getFieldProps(0, 1)` binds `matrix.0.1`). The types take any number as the index, `-1` and `NaN` included; anything
+ * else only untyped code passes. The parts are judged in order, the list path first, and the first that names no field
+ * decides:
  * - a list path that names none (no segment, or not a string), or a sub-field of a kind that is no path (`undefined`,
  *   `null`, a boolean, an object, a symbol), names no field for its path, so `''` gives no `.0.label`. A write or a
  *   touch through it logs the empty-path line.
@@ -145,12 +146,13 @@ export const itemFieldsOf = (listPath: FieldPath): ((index: number, subField: st
 
 /**
  * The writes and calls a form refuses, each reported with one line, once: to the form's `onRefusal`, or else with
- * `console.error`. With every schema: a write or a touch whose
- * path names no field, an item binding that names no field ({@link itemFieldsOf}), an array helper's write to a field
- * that holds no list, a list operation's index that is no whole number, and `setValues` given no object of values. And
- * a write to a path the schema says it has no field at: a railway schema says what it is made of; any other schema
- * says nothing, so no write is refused for what it says. A path the schema doesn't say anything of (`unknown`) is
- * never refused. A refused write changes nothing, and no setter throws.
+ * `console.error`. With every schema: a write or a touch whose path names no field, an item binding that names no field
+ * ({@link itemFieldsOf}), a write into a list the values hold with a segment that is no index of it
+ * ({@link missesItem}), an array helper's write to a field that holds no list, a list operation's index that is no
+ * whole number, and `setValues` given no object of values. And a write to a path the schema says it has no field at: a
+ * railway schema says what it is made of; any other schema says nothing, so no write is refused for what it says. A
+ * path the schema doesn't say anything of (`unknown`) is never refused. A refused write changes nothing, and no setter
+ * throws.
  *
  * Each check that asks the schema is given what it says ({@link SchemaFields}), so a form whose schema changes asks the
  * new one, with the same memory of the lines it has logged.
@@ -184,9 +186,9 @@ export type Refusals = {
   /**
    * Whether `setValues` takes what it was given: an object of values, a value the form looks inside other than a list
    * ({@link isMergeTarget}), that is, a plain object or a class instance with fields of its own and no type tag of its
-   * own, read by its own keys. Anything else is refused: a primitive, a list and a function, and a value the form treats
-   * as one value, such as a `Map`, a `Set`, a `Date`, a `RegExp`, an `Error`, a typed array or a class instance with no
-   * fields of its own.
+   * own, read by its own keys. Anything else is refused: a primitive, a list and a function, and a value the form
+   * treats as one value, such as a `Map`, a `Set`, a `Date`, a `RegExp`, an `Error`, a typed array or a class instance
+   * with no fields of its own.
    */
   takesValues: (given: unknown) => boolean;
   /**
