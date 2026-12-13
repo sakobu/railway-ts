@@ -1035,7 +1035,7 @@ getFieldProps<TField extends ExtractFieldPaths<TValues>>(
 }
 ```
 
-A `Date` shows as the day it stands for, as `YYYY-MM-DD`, which an `<input type="date">` takes; an invalid one shows empty. The day is the one pipelines' [`dayOf`](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/API.md#dayof) reads, as `dateRange()` and `todayOrFuture()` do: a `Date` at midnight UTC, such as `parseDate()` makes of the input's `'2024-03-15'`, shows that day in every time zone, and any other `Date`, such as `new Date(2024, 2, 15)` or `new Date()`, shows its local day. That is the local day where the form renders, so a form rendered on a server shows such a `Date` as the server's day until the browser renders it. A date input's change writes its `'YYYY-MM-DD'` text, which `parseDate()` makes that day's `Date`. See [Date Fields and Date Pickers](./RECIPES.md#date-fields-and-date-pickers).
+A bigint shows as its digits (`10n` as `'10'`), and any other value that is no string, number or `Date`, such as an object or a list, as its JSON, with each bigint inside it as its digits in a string (`[1n, 2n]` as `'["1","2"]'`). A `Date` shows as the day it stands for, as `YYYY-MM-DD`, which an `<input type="date">` takes; an invalid one shows empty. The day is the one pipelines' [`dayOf`](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/API.md#dayof) reads, as `dateRange()` and `todayOrFuture()` do: a `Date` at midnight UTC, such as `parseDate()` makes of the input's `'2024-03-15'`, shows that day in every time zone, and any other `Date`, such as `new Date(2024, 2, 15)` or `new Date()`, shows its local day. That is the local day where the form renders, so a form rendered on a server shows such a `Date` as the server's day until the browser renders it. A date input's change writes its `'YYYY-MM-DD'` text, which `parseDate()` makes that day's `Date`. See [Date Fields and Date Pickers](./RECIPES.md#date-fields-and-date-pickers).
 
 **Example:**
 
@@ -1076,6 +1076,8 @@ getSelectFieldProps<TField extends ExtractFieldPaths<TValues>>(
   <option value="ca">Canada</option>
 </select>
 ```
+
+It shows the field's value as [`getFieldProps`](#getfieldprops) does: a bigint as its digits, and a `Date` as the day it stands for, or empty when it is invalid.
 
 ### getCheckboxProps
 
@@ -1161,6 +1163,8 @@ getSliderProps<TField extends ExtractFieldPaths<TValues>>(
 ```typescript
 <input type="range" {...form.getSliderProps("volume")} min={0} max={100} />
 ```
+
+A number shows as it is, a string as the number it reads as, and a bigint as its number. Of a list, the first item shows; anything else shows `0`.
 
 ### getCheckboxGroupOptionProps
 
