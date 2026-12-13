@@ -78,6 +78,16 @@ describe('a setter kept from before the schema changed', () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
+  test('validateForm checks with the new schema', async () => {
+    const { result, rerender } = renderSwitching(before);
+    const { validateForm } = result.current;
+
+    rerender({ schema: after, validationMode: 'live' });
+    const outcome = await act(() => validateForm({ name: 'Ada', company: 'ACME' }));
+
+    expect(outcome).toEqual(ok({ name: 'Ada', company: 'ACME' }));
+  });
+
   test('handleSubmit checks with the new schema', async () => {
     const { result, rerender } = renderSwitching(before);
     const { handleSubmit, setFieldValue } = result.current;
@@ -314,6 +324,97 @@ describe('a submission takes the submit options as it starts', () => {
     expect(gatedOne).toHaveBeenCalledTimes(1);
     expect(onSubmitTwo.mock.calls).toEqual([[{ name: 'Grace' }]]);
   });
+  test('a follow-up of the same record checks with the schema of the commit it starts in', async () => {
+    const { saves, onSubmit } = createGatedOnSubmit<Values>();
+    const refusesName = (): Result<Values, S.ValidationError[]> => err([{ path: ['name'], message: 'Not now' }]);
+    const { result, rerender } = renderHook(
+      ({ schema }) => useForm<Values>(schema, { initialValues: { name: 'Ada' }, onSubmit }),
+      { initialProps: { schema: before } },
+    );
+
+    act(() => {
+      void result.current.handleSubmit();
+    });
+    await act(async () => {
+      while (saves.length === 0) await nextTask();
+    });
+    act(() => result.current.setFieldValue('name', 'Grace'));
+    let followUp!: ReturnType<typeof result.current.handleSubmit>;
+    act(() => {
+      followUp = result.current.handleSubmit();
+    });
+    rerender({ schema: refusesName });
+    let outcome: unknown;
+    await act(async () => {
+      saves[0]!.resolve(undefined);
+      outcome = await followUp;
+    });
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual(err([{ path: ['name'], message: 'Not now' }]));
+  });
+
+  test('one already running reports a check that went stale with the message it started with', async () => {
+    const { pending, gated } = createGatedValidator<Values>();
+    const { result, rerender } = renderHook(
+      ({ changedWhileChecking }) =>
+        useForm<Values>(gated, {
+          initialValues: { name: 'Ada' },
+          onSubmit: () => {},
+          messages: { changedWhileChecking },
+        }),
+      { initialProps: { changedWhileChecking: 'First' } },
+    );
+
+    let submitted!: ReturnType<typeof result.current.handleSubmit>;
+    act(() => {
+      submitted = result.current.handleSubmit();
+    });
+    await act(async () => {
+      while (pending.length === 0) await nextTask();
+    });
+    act(() => result.current.setFieldValue('name', 'Grace', false));
+    rerender({ changedWhileChecking: 'Second' });
+    let outcome: unknown;
+    await act(async () => {
+      pending[0]!.resolve(err([{ path: ['name'], message: 'Bad' }]));
+      outcome = await submitted;
+    });
+
+    expect(outcome).toEqual(
+      err([
+        { path: ['name'], message: 'Bad' },
+        { path: [], message: 'First' },
+      ]),
+    );
+  });
+
+  test('one already running reports a save a newer version overtook with the message it started with', async () => {
+    const { pending, gated } = createGatedValidator<Values>();
+    const onSubmit = mock((_values: Values) => {});
+    const { result, rerender } = renderHook(
+      ({ initialValues, changedWhileSaving }) =>
+        useForm<Values>(gated, { initialValues, onSubmit, messages: { changedWhileSaving } }),
+      { initialProps: { initialValues: { name: 'Ada' }, changedWhileSaving: 'First' } },
+    );
+
+    let submitted!: ReturnType<typeof result.current.handleSubmit>;
+    act(() => {
+      submitted = result.current.handleSubmit();
+    });
+    await act(async () => {
+      while (pending.length === 0) await nextTask();
+    });
+    rerender({ initialValues: { name: 'Newer' }, changedWhileSaving: 'Second' });
+    let outcome: unknown;
+    await act(async () => {
+      pending[0]!.resolve(ok({ name: 'Ada' }));
+      outcome = await submitted;
+    });
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(outcome).toEqual(err([{ path: [], message: 'First' }]));
+  });
 });
 
 describe('a submission whose record a resetKey switch retired', () => {
@@ -414,5 +515,46 @@ describe('a submission whose record a resetKey switch retired', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  test('a follow-up it queued uses the options of the call, not those of an earlier commit of its record', async () => {
+    const calls: string[] = [];
+    const gates: (() => void)[] = [];
+    const { result, rerender } = renderHook(
+      ({ record, id, version }: { record: PublishForm; id: string; version: string }) =>
+        useForm(publishValidator, {
+          initialValues: record,
+          resetKey: id,
+          onSubmit: async () => {
+            calls.push(`${id} ${version}`);
+            await new Promise<void>((resolve) => gates.push(resolve));
+          },
+        }),
+      { initialProps: { record: recordA, id: 'a', version: 'v1' } },
+    );
+
+    rerender({ record: recordA, id: 'a', version: 'v2' });
+    act(() => result.current.setFieldValue('title', 'A1'));
+    act(() => {
+      void result.current.handleSubmit();
+    });
+    await waitFor(() => expect(calls.length).toBe(1));
+    act(() => result.current.setFieldValue('title', 'A2'));
+    let followUp!: Promise<unknown>;
+    act(() => {
+      followUp = result.current.handleSubmit();
+    });
+    rerender({ record: recordB, id: 'b', version: 'v1' });
+    await act(async () => {
+      gates[0]!();
+      await nextTask();
+    });
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      gates[1]!();
+      await followUp;
+    });
+
+    expect(calls).toEqual(['a v2', 'a v2']);
   });
 });
