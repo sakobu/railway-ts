@@ -595,14 +595,30 @@ describe('setValues needs an object of values', () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  test.each(schemas)('with %s, a Date changes nothing, and nothing is logged', (_name, says) => {
-    const { result } = renderCounted(says);
+  test.each(schemas)(
+    'with %s, a value the form treats as one value changes nothing and logs once, whatever fields it holds',
+    (_name, says) => {
+      const { result, run } = renderCounted(says);
+      const before = result.current.values;
+      const coded = Object.assign(new Error('Card declined'), { name: 'Grace' });
 
-    act(() => result.current.setValues(new Date() as never, false));
+      for (const given of [
+        new Map([['name', 'Grace']]),
+        new Set(['name']),
+        new Date(),
+        /a/,
+        coded,
+        new Uint8Array([1]),
+        new (class NoFields {})(),
+      ]) {
+        act(() => result.current.setValues(given as never, true));
+      }
 
-    expect(result.current.values).toEqual(initialValues);
-    expect(consoleError).not.toHaveBeenCalled();
-  });
+      expect(result.current.values).toBe(before);
+      expect(run).not.toHaveBeenCalled();
+      expect(consoleError.mock.calls).toEqual([[notValues]]);
+    },
+  );
 
   test('each form logs its own line', () => {
     const first = renderCounted(true);

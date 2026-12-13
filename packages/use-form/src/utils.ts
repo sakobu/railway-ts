@@ -620,9 +620,11 @@ export const collectFieldPaths = (obj: unknown, prefix = ''): FieldPath[] => {
 
 /**
  * Whether a plain object in `setValues` merges into this value ({@link deepMerge}): a value the form
- * looks inside (see {@link isBranch}) that isn't an array. Its fields read as any object's do.
+ * looks inside (see {@link isBranch}) that isn't an array, that is, a plain object or a class instance with fields of
+ * its own and no type tag of its own. Its fields read as any object's do. `setValues` takes only such a value.
  */
-const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBranch(value) && !Array.isArray(value);
+export const isMergeTarget = (value: unknown): value is Record<string, unknown> =>
+  isBranch(value) && !Array.isArray(value);
 
 /**
  * Merges `source` into `target` for `setValues`, returning a new object.

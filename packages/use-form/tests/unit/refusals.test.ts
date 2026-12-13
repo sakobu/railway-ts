@@ -308,13 +308,25 @@ describe('a write', () => {
 });
 
 describe('what setValues applies', () => {
-  test('it takes any object but a list, read by its own keys', () => {
+  test('it takes a plain object, or a class instance with fields of its own, read by its own keys', () => {
     const refusals = createRefusals();
+    class Patch {
+      name = 'A';
+    }
 
-    for (const given of [{}, { name: 'A' }, Object.create(null), new Date(), new (class Values {})()]) {
+    for (const given of [{}, { name: 'A' }, Object.create(null), new Patch()]) {
       expect(refusals.takesValues(given)).toBe(true);
     }
     expect(consoleError.mock.calls).toEqual([]);
+  });
+
+  test('it refuses a value the form treats as one value, whatever fields it holds, with the line once', () => {
+    const refusals = createRefusals();
+    const coded = Object.assign(new Error('Card declined'), { code: 402 });
+    const given = [new Map([['name', 'A']]), new Set(['name']), new Date(), /a/, coded, new Uint8Array([1])];
+
+    for (const value of [...given, new (class NoFields {})()]) expect(refusals.takesValues(value)).toBe(false);
+    expect(consoleError.mock.calls).toEqual([[notValues]]);
   });
 
   test('a key the schema has no field for is dropped, at any depth of the plain objects given, and the rest applies', () => {

@@ -1,6 +1,6 @@
 import { isPlainObject } from '@railway-ts/pipelines/schema';
 
-import { DIGITS, INDEX, getValueByPath, missesItem, pathSegments } from './utils';
+import { DIGITS, INDEX, getValueByPath, isMergeTarget, missesItem, pathSegments } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
 import type { FieldPath, ParentKinds, Refusal } from './types';
@@ -80,13 +80,6 @@ const lineKey = (segments: readonly string[]): string => JSON.stringify(segments
 const logRefusal = (refusal: Refusal): void => {
   console.error(refusal.message);
 };
-
-/**
- * Whether `setValues` was given an object of values: any object but a list, read by its own keys. `null`, `undefined`,
- * a primitive, a list and a function are none.
- */
-const isObjectOfValues = (given: unknown): boolean =>
-  typeof given === 'object' && given !== null && !Array.isArray(given);
 
 /** Whether a value is a list: its items are whatever it holds, so they read as `unknown`, not `any`. */
 const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
@@ -188,7 +181,13 @@ export type Refusals = {
    * so the schema doesn't refuse it: only a path with no segment is refused.
    */
   takesTouch: (path: FieldPath) => boolean;
-  /** Whether `setValues` takes what it was given: an object of values, read by its own keys. Anything else is refused. */
+  /**
+   * Whether `setValues` takes what it was given: an object of values, a value the form looks inside other than a list
+   * ({@link isMergeTarget}), that is, a plain object or a class instance with fields of its own and no type tag of its
+   * own, read by its own keys. Anything else is refused: a primitive, a list and a function, and a value the form treats
+   * as one value, such as a `Map`, a `Set`, a `Date`, a `RegExp`, an `Error`, a typed array or a class instance with no
+   * fields of its own.
+   */
   takesValues: (given: unknown) => boolean;
   /**
    * What `setValues` applies of what it was given: each key the schema has no field for is dropped, at any depth of the
@@ -339,7 +338,7 @@ export const createRefusals = (): Refusals => {
     },
     takesTouch: (path) => !namesNoField(pathSegments(path)),
     takesValues: (given) => {
-      if (isObjectOfValues(given)) return true;
+      if (isMergeTarget(given)) return true;
       logOnce(logged, NOT_VALUES, NOT_VALUES_MESSAGE);
       return false;
     },
