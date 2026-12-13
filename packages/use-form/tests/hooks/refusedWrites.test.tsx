@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
-import { ok } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
 import { act, renderHook } from '@testing-library/react';
 import { type } from 'arktype';
@@ -11,7 +10,7 @@ import { z } from 'zod';
 import { useForm } from '../../src/useForm';
 import { withDeps } from '../../src/withDeps';
 import { noIndex, noItem, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
-import { own } from '../fixtures/validators';
+import { alwaysValidValidator, own } from '../fixtures/validators';
 
 import type { ArrayHelpers, Refusal } from '../../src/types';
 
@@ -1902,7 +1901,6 @@ describe('an array helper that adds an item past the last index the schema has a
 });
 
 describe('a segment under a list is an index only as JavaScript writes one', () => {
-  const anything = (input: unknown) => ok(input as Record<string, unknown>);
   const listed = S.object({
     items: S.array(S.required(S.string())),
     map: S.object({ '01': S.optional(S.string()), '1': S.optional(S.string()) }),
@@ -1912,7 +1910,7 @@ describe('a segment under a list is an index only as JavaScript writes one', () 
   test('items.01 reads nothing and writes nothing: a railway schema refuses it with its line, any other with its own', () => {
     for (const [validator, line] of [
       [listed, refused('items.01')],
-      [anything, noItem('items.01')],
+      [alwaysValidValidator, noItem('items.01')],
     ] as const) {
       consoleError.mockClear();
       const { result } = renderHook(() => useForm<Record<string, unknown>>(validator, { initialValues: values }));
@@ -1928,7 +1926,9 @@ describe('a segment under a list is an index only as JavaScript writes one', () 
   });
 
   test('any other key under a list is refused with that line too, where a schema that says nothing let it drop silently', () => {
-    const { result } = renderHook(() => useForm<Record<string, unknown>>(anything, { initialValues: values }));
+    const { result } = renderHook(() =>
+      useForm<Record<string, unknown>>(alwaysValidValidator, { initialValues: values }),
+    );
     const before = result.current.values;
 
     act(() => result.current.setFieldValue('items.name', 'x'));
@@ -1966,7 +1966,7 @@ describe('a segment under a list is an index only as JavaScript writes one', () 
   test('values that are a list stay a list through setFieldValue and setValues, which refuse any key that is no index', () => {
     const list = ['a', 'b'] as unknown as Record<string, unknown>;
     const onRefusal = mock((_refusal: Refusal) => {});
-    const { result } = renderHook(() => useForm(anything, { initialValues: list, onRefusal }));
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues: list, onRefusal }));
 
     act(() => result.current.setFieldValue('1', 'z'));
     act(() => result.current.setValues({ 0: 'y', name: 'n' }));

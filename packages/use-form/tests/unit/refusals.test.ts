@@ -9,7 +9,7 @@ import { own } from '../fixtures/validators';
 
 import type { Refusal } from '../../src/types';
 
-// What a form refuses, and the six lines it logs for it, without rendering a hook. A validator of your own says
+// What a form refuses, and the seven lines it logs for it, without rendering a hook. A validator of your own says
 // nothing, so nothing below it is refused.
 
 const fields = schemaFieldsOf(
@@ -46,7 +46,7 @@ afterEach(() => {
   consoleError.mockRestore();
 });
 
-describe('the six lines, each exactly as written', () => {
+describe('the seven lines, each exactly as written', () => {
   test('a write to a field the schema has none at', () => {
     expect(createRefusals().parentsToWrite('nmae', fields, {})).toBeUndefined();
     expect(consoleError.mock.calls).toEqual([['useForm: the schema has no field "nmae", so the write was ignored.']]);
@@ -83,9 +83,17 @@ describe('the six lines, each exactly as written', () => {
     ]);
   });
 
-  test('each is logged on a form that has logged the other five', () => {
+  test('a write into a list with a segment that is no index of it', () => {
+    expect(createRefusals().parentsToWrite('items.01', schemaFieldsOf(own), { items: ['a'] })).toBeUndefined();
+    expect(consoleError.mock.calls).toEqual([
+      ['useForm: "items.01" names no item of the list it goes into, so the write was ignored.'],
+    ]);
+  });
+
+  test('each is logged on a form that has logged the other six', () => {
     const refusals = createRefusals();
     refusals.parentsToWrite('nmae', fields, {});
+    refusals.parentsToWrite('items.01', schemaFieldsOf(own), { items: ['a'] });
     refusals.parentsToWrite('', fields, {});
     refusals.listToWrite('name', { name: 'Ada' });
     refusals.takesValues(null);
@@ -94,6 +102,7 @@ describe('the six lines, each exactly as written', () => {
 
     expect(consoleError.mock.calls).toEqual([
       [refused('nmae')],
+      [noItem('items.01')],
       [noPath],
       [noList('name')],
       [notValues],

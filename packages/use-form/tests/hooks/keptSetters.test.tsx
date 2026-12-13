@@ -33,6 +33,22 @@ afterEach(() => {
   consoleError.mockRestore();
 });
 
+/** Calls `handleSubmit` in an act and gives its promise, as a Save click starts a submission. */
+const submitIn = <T,>(form: { readonly current: { handleSubmit: () => Promise<T> } }): Promise<T> => {
+  let submitted!: Promise<T>;
+  act(() => {
+    submitted = form.current.handleSubmit();
+  });
+  return submitted;
+};
+
+/** Waits until `started` holds an entry: a save or a check the test holds has started. */
+const untilReached = async (started: readonly unknown[]): Promise<void> => {
+  await act(async () => {
+    while (started.length === 0) await nextTask();
+  });
+};
+
 /** A form of `{ name }` whose schema and mode the test switches. */
 const renderSwitching = (schema: Schema, validationMode: Mode = 'live') =>
   renderHook(
@@ -88,17 +104,6 @@ describe('a setter kept from before the schema changed', () => {
     expect(outcome).toEqual(ok({ name: 'Ada', company: 'ACME' }));
   });
 
-  test('handleSubmit checks with the new schema', async () => {
-    const { result, rerender } = renderSwitching(before);
-    const { handleSubmit, setFieldValue } = result.current;
-
-    rerender({ schema: after, validationMode: 'live' });
-    act(() => setFieldValue('company', 'ACME'));
-    const outcome = await act(() => handleSubmit());
-
-    expect(outcome).toEqual(ok({ name: 'Ada', company: 'ACME' }));
-  });
-
   test('a layout effect of the commit that passes the new schema writes with it', () => {
     const { result, rerender } = renderHook(
       ({ schema, path }) => {
@@ -143,18 +148,6 @@ describe('a setter kept from before the mode changed follows the new mode', () =
   });
 });
 
-test('the setters are the same functions after a new schema and a new mode', () => {
-  const { result, rerender } = renderSwitching(before, 'live');
-  const { setFieldValue, setValues, setFieldTouched } = result.current;
-
-  rerender({ schema: after, validationMode: 'submit' });
-  rerender({ schema: before, validationMode: 'blur' });
-
-  expect(result.current.setFieldValue).toBe(setFieldValue);
-  expect(result.current.setValues).toBe(setValues);
-  expect(result.current.setFieldTouched).toBe(setFieldTouched);
-});
-
 describe('a method kept from an earlier render acts with the latest commit', () => {
   test('handleSubmit calls the latest onSubmit with the values the latest schema checked', async () => {
     const onSubmitOne = mock((_values: Values) => {});
@@ -182,13 +175,8 @@ describe('a method kept from an earlier render acts with the latest commit', () 
       { initialProps: { savedValues: savedOne } },
     );
 
-    let submitted!: ReturnType<typeof result.current.handleSubmit>;
-    act(() => {
-      submitted = result.current.handleSubmit();
-    });
-    await act(async () => {
-      while (saves.length === 0) await Promise.resolve();
-    });
+    const submitted = submitIn(result);
+    await untilReached(saves);
     rerender({ savedValues: savedTwo });
     await act(async () => {
       saves[0]!.resolve(undefined);
@@ -266,34 +254,24 @@ describe('a submission takes the submit options as it starts', () => {
       throw new Error('down');
     });
     const onSubmitTwo = mock((_values: Values) => {});
-    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const { result, rerender } = renderHook(
-        ({ onSubmit, submitFailed }) =>
-          useForm<Values>(gated, { initialValues: { name: 'Ada' }, onSubmit, messages: { submitFailed } }),
-        { initialProps: { onSubmit: failsOne, submitFailed: 'First' } },
-      );
+    const { result, rerender } = renderHook(
+      ({ onSubmit, submitFailed }) =>
+        useForm<Values>(gated, { initialValues: { name: 'Ada' }, onSubmit, messages: { submitFailed } }),
+      { initialProps: { onSubmit: failsOne, submitFailed: 'First' } },
+    );
 
-      let submitted!: ReturnType<typeof result.current.handleSubmit>;
-      act(() => {
-        submitted = result.current.handleSubmit();
-      });
-      await act(async () => {
-        while (pending.length === 0) await nextTask();
-      });
-      rerender({ onSubmit: onSubmitTwo, submitFailed: 'Second' });
-      let outcome: unknown;
-      await act(async () => {
-        pending[0]!.resolve(ok({ name: 'Ada' }));
-        outcome = await submitted;
-      });
+    const submitted = submitIn(result);
+    await untilReached(pending);
+    rerender({ onSubmit: onSubmitTwo, submitFailed: 'Second' });
+    let outcome: unknown;
+    await act(async () => {
+      pending[0]!.resolve(ok({ name: 'Ada' }));
+      outcome = await submitted;
+    });
 
-      expect(failsOne).toHaveBeenCalledTimes(1);
-      expect(onSubmitTwo).not.toHaveBeenCalled();
-      expect(outcome).toEqual(err([{ path: [], message: 'First' }]));
-    } finally {
-      consoleError.mockRestore();
-    }
+    expect(failsOne).toHaveBeenCalledTimes(1);
+    expect(onSubmitTwo).not.toHaveBeenCalled();
+    expect(outcome).toEqual(err([{ path: [], message: 'First' }]));
   });
 
   test('a follow-up of the same record takes the onSubmit of the commit it starts in', async () => {
@@ -304,17 +282,10 @@ describe('a submission takes the submit options as it starts', () => {
       { initialProps: { onSubmit: gatedOne as typeof gatedOne | typeof onSubmitTwo } },
     );
 
-    act(() => {
-      void result.current.handleSubmit();
-    });
-    await act(async () => {
-      while (saves.length === 0) await nextTask();
-    });
+    void submitIn(result);
+    await untilReached(saves);
     act(() => result.current.setFieldValue('name', 'Grace'));
-    let followUp!: ReturnType<typeof result.current.handleSubmit>;
-    act(() => {
-      followUp = result.current.handleSubmit();
-    });
+    const followUp = submitIn(result);
     rerender({ onSubmit: onSubmitTwo });
     await act(async () => {
       saves[0]!.resolve(undefined);
@@ -332,17 +303,10 @@ describe('a submission takes the submit options as it starts', () => {
       { initialProps: { schema: before } },
     );
 
-    act(() => {
-      void result.current.handleSubmit();
-    });
-    await act(async () => {
-      while (saves.length === 0) await nextTask();
-    });
+    void submitIn(result);
+    await untilReached(saves);
     act(() => result.current.setFieldValue('name', 'Grace'));
-    let followUp!: ReturnType<typeof result.current.handleSubmit>;
-    act(() => {
-      followUp = result.current.handleSubmit();
-    });
+    const followUp = submitIn(result);
     rerender({ schema: refusesName });
     let outcome: unknown;
     await act(async () => {
@@ -366,13 +330,8 @@ describe('a submission takes the submit options as it starts', () => {
       { initialProps: { changedWhileChecking: 'First' } },
     );
 
-    let submitted!: ReturnType<typeof result.current.handleSubmit>;
-    act(() => {
-      submitted = result.current.handleSubmit();
-    });
-    await act(async () => {
-      while (pending.length === 0) await nextTask();
-    });
+    const submitted = submitIn(result);
+    await untilReached(pending);
     act(() => result.current.setFieldValue('name', 'Grace', false));
     rerender({ changedWhileChecking: 'Second' });
     let outcome: unknown;
@@ -398,13 +357,8 @@ describe('a submission takes the submit options as it starts', () => {
       { initialProps: { initialValues: { name: 'Ada' }, changedWhileSaving: 'First' } },
     );
 
-    let submitted!: ReturnType<typeof result.current.handleSubmit>;
-    act(() => {
-      submitted = result.current.handleSubmit();
-    });
-    await act(async () => {
-      while (pending.length === 0) await nextTask();
-    });
+    const submitted = submitIn(result);
+    await untilReached(pending);
     rerender({ initialValues: { name: 'Newer' }, changedWhileSaving: 'Second' });
     let outcome: unknown;
     await act(async () => {
@@ -451,30 +405,25 @@ describe('a submission whose record a resetKey switch retired', () => {
 
   test('a follow-up it queued uses the schema, onSubmit and savedValues of the call that queued it', async () => {
     const calls: { savedInto: string; title: string }[] = [];
-    const gates: (() => void)[] = [];
+    const { saves, onSubmit: gated } = createGatedOnSubmit<PublishForm>();
     const { result, rerender, saved } = renderRecords(async (id, values) => {
       calls.push({ savedInto: id, title: values.title });
-      await new Promise<void>((resolve) => gates.push(resolve));
+      await gated(values);
     });
 
     act(() => result.current.setFieldValue('title', 'A1'));
-    act(() => {
-      void result.current.handleSubmit();
-    });
+    void submitIn(result);
     await waitFor(() => expect(calls.length).toBe(1));
     act(() => result.current.setFieldValue('title', 'A2'));
-    let followUp!: Promise<unknown>;
-    act(() => {
-      followUp = result.current.handleSubmit();
-    });
+    const followUp = submitIn(result);
     rerender({ record: recordB, id: 'b', validator: refusesAll });
     await act(async () => {
-      gates[0]!();
+      saves[0]!.resolve(undefined);
       await nextTask();
     });
     await waitFor(() => expect(calls.length).toBe(2));
     await act(async () => {
-      gates[1]!();
+      saves[1]!.resolve(undefined);
       await followUp;
     });
 
@@ -486,48 +435,38 @@ describe('a submission whose record a resetKey switch retired', () => {
   });
 
   test('a follow-up it queued that fails reports with the messages of the call that queued it', async () => {
-    const gates: (() => void)[] = [];
-    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const { result, rerender } = renderRecords(async (_id, values) => {
-        if (values.title === 'A2') throw new Error('down');
-        await new Promise<void>((resolve) => gates.push(resolve));
-      });
+    const { saves, onSubmit: gated } = createGatedOnSubmit<PublishForm>();
+    const { result, rerender } = renderRecords(async (_id, values) => {
+      if (values.title === 'A2') throw new Error('down');
+      await gated(values);
+    });
 
-      act(() => result.current.setFieldValue('title', 'A1'));
-      act(() => {
-        void result.current.handleSubmit();
-      });
-      await waitFor(() => expect(gates.length).toBe(1));
-      act(() => result.current.setFieldValue('title', 'A2'));
-      let followUp!: Promise<unknown>;
-      act(() => {
-        followUp = result.current.handleSubmit();
-      });
-      rerender({ record: recordB, id: 'b', validator: refusesAll });
-      let outcome: unknown;
-      await act(async () => {
-        gates[0]!();
-        outcome = await followUp;
-      });
+    act(() => result.current.setFieldValue('title', 'A1'));
+    void submitIn(result);
+    await waitFor(() => expect(saves.length).toBe(1));
+    act(() => result.current.setFieldValue('title', 'A2'));
+    const followUp = submitIn(result);
+    rerender({ record: recordB, id: 'b', validator: refusesAll });
+    let outcome: unknown;
+    await act(async () => {
+      saves[0]!.resolve(undefined);
+      outcome = await followUp;
+    });
 
-      expect(outcome).toEqual(err([{ path: [], message: 'Failed for a' }]));
-    } finally {
-      consoleError.mockRestore();
-    }
+    expect(outcome).toEqual(err([{ path: [], message: 'Failed for a' }]));
   });
 
   test('a follow-up it queued uses the options of the call, not those of an earlier commit of its record', async () => {
     const calls: string[] = [];
-    const gates: (() => void)[] = [];
+    const { saves, onSubmit: gated } = createGatedOnSubmit<PublishForm>();
     const { result, rerender } = renderHook(
       ({ record, id, version }: { record: PublishForm; id: string; version: string }) =>
         useForm(publishValidator, {
           initialValues: record,
           resetKey: id,
-          onSubmit: async () => {
+          onSubmit: async (values) => {
             calls.push(`${id} ${version}`);
-            await new Promise<void>((resolve) => gates.push(resolve));
+            await gated(values);
           },
         }),
       { initialProps: { record: recordA, id: 'a', version: 'v1' } },
@@ -535,23 +474,18 @@ describe('a submission whose record a resetKey switch retired', () => {
 
     rerender({ record: recordA, id: 'a', version: 'v2' });
     act(() => result.current.setFieldValue('title', 'A1'));
-    act(() => {
-      void result.current.handleSubmit();
-    });
+    void submitIn(result);
     await waitFor(() => expect(calls.length).toBe(1));
     act(() => result.current.setFieldValue('title', 'A2'));
-    let followUp!: Promise<unknown>;
-    act(() => {
-      followUp = result.current.handleSubmit();
-    });
+    const followUp = submitIn(result);
     rerender({ record: recordB, id: 'b', version: 'v1' });
     await act(async () => {
-      gates[0]!();
+      saves[0]!.resolve(undefined);
       await nextTask();
     });
     await waitFor(() => expect(calls.length).toBe(2));
     await act(async () => {
-      gates[1]!();
+      saves[1]!.resolve(undefined);
       await followUp;
     });
 

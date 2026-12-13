@@ -24,6 +24,7 @@ import {
   inputsAt,
   missesItem,
 } from '../../src/utils';
+import { engineDomException, lazyErrorClass } from '../fixtures/errors';
 
 import type { ParentKinds } from '../../src/types';
 
@@ -1110,23 +1111,6 @@ describe('describesAny', () => {
   });
 });
 
-/**
- * A DOMException of the engine's own: happy-dom replaces the global, but not the one `structuredClone` throws. Its
- * `name` and `message` are getters on its prototype, as in every engine.
- */
-const engineDomException = (message: string, name: string): Error => {
-  let thrown: unknown;
-  try {
-    structuredClone(() => 0);
-  } catch (error) {
-    thrown = error;
-  }
-  const { constructor: Native } = Object.getPrototypeOf(thrown) as {
-    constructor: new (message: string, name: string) => Error;
-  };
-  return new Native(message, name);
-};
-
 describe('deepEqual', () => {
   test('primitives: equal and unequal', () => {
     expect(deepEqual(1, 1)).toBe(true);
@@ -1404,12 +1388,9 @@ describe('deepEqual', () => {
 
   test('an Error whose message is a getter on its prototype, as a DOMException’s is, compares by identity, and the getter doesn’t run', () => {
     let reads = 0;
-    class Lazy extends Error {}
-    Object.defineProperty(Lazy.prototype, 'message', {
-      get: () => {
-        reads += 1;
-        return 'lazy';
-      },
+    const Lazy = lazyErrorClass(() => {
+      reads += 1;
+      return 'lazy';
     });
     const abort = engineDomException('Aborted', 'AbortError');
 
@@ -1439,8 +1420,7 @@ describe('deepEqual', () => {
   });
 
   test('two Errors whose messages are getters, their own or their prototype’s, with no fields, compare by identity, either way round', () => {
-    class Lazy extends Error {}
-    Object.defineProperty(Lazy.prototype, 'message', { get: () => 'from the prototype' });
+    const Lazy = lazyErrorClass(() => 'from the prototype');
     const ownGetter = (): Error => Object.defineProperty(new Lazy(), 'message', { get: () => 'own' });
 
     expect([
@@ -1451,8 +1431,7 @@ describe('deepEqual', () => {
   });
 
   test('an Error whose message is a field differs from one of its class whose message is a getter, either way round', () => {
-    class Lazy extends Error {}
-    Object.defineProperty(Lazy.prototype, 'message', { get: () => 'lazy' });
+    const Lazy = lazyErrorClass();
     // Both hold the same field of their own, so only how each holds its message tells them apart
     const lazy = Object.assign(new Lazy(), { code: 1 });
     const held = Object.assign(new Lazy(), { code: 1 });
@@ -1462,8 +1441,7 @@ describe('deepEqual', () => {
   });
 
   test('an Error that holds its message as a field over a getter on its prototype compares by that message', () => {
-    class Lazy extends Error {}
-    Object.defineProperty(Lazy.prototype, 'message', { get: () => 'lazy' });
+    const Lazy = lazyErrorClass();
     const holding = (message: string): Error =>
       Object.defineProperty(new Lazy(), 'message', { value: message, writable: true, configurable: true });
 

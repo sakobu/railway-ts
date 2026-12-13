@@ -16,8 +16,9 @@ import { render, renderHook, act, waitFor, fireEvent } from '@testing-library/re
 import { Component, StrictMode, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 
 import { useForm } from '../../src/useForm';
+import { engineDomException } from '../fixtures/errors';
 import { createGatedFieldValidator, createGatedOnSubmit, createGatedValidator, nextTask } from '../fixtures/gates';
-import { publishValidator, type PublishForm } from '../fixtures/validators';
+import { alwaysValidValidator, publishValidator, type PublishForm } from '../fixtures/validators';
 
 import type { FormOptions, UseFormReturn } from '../../src/types';
 
@@ -1686,15 +1687,13 @@ describe('initialValues that changes on its own', () => {
 });
 
 describe('values the form treats as one value compare by what they hold, whatever realm made them', () => {
-  const anything = (input: unknown) => ok(input as Record<string, unknown>);
-
   test('an Error replaced by one with another message, or a Map of another realm by one with other entries, is an edit', () => {
     const realm = createContext({});
     const prices = (entries: string): unknown =>
       runInContext(`Object.assign(new Map(${entries}), { label: 'p' })`, realm);
     const coded = (message: string) => Object.assign(new Error(message), { code: 402 });
     const initialValues = { failure: coded('Card declined'), prices: prices('[["a", 1]]') };
-    const { result } = renderHook(() => useForm(anything, { initialValues }));
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
 
     act(() => result.current.setFieldValue('failure', coded('Card expired')));
     expect(result.current.isDirty).toBe(true);
@@ -1704,27 +1703,17 @@ describe('values the form treats as one value compare by what they hold, whateve
   });
 
   test('a DOMException replaced by one with another name and message is an edit', () => {
-    let thrown: unknown;
-    try {
-      structuredClone(() => 0);
-    } catch (error) {
-      thrown = error;
-    }
-    // The engine's own DOMException: happy-dom replaces the global, not the one structuredClone throws
-    const { constructor: Native } = Object.getPrototypeOf(thrown) as {
-      constructor: new (message: string, name: string) => Error;
-    };
-    const initialValues = { failure: new Native('Aborted', 'AbortError') as unknown };
-    const { result } = renderHook(() => useForm(anything, { initialValues }));
+    const initialValues = { failure: engineDomException('Aborted', 'AbortError') as unknown };
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
 
-    act(() => result.current.setFieldValue('failure', new Native('Timed out', 'TimeoutError')));
+    act(() => result.current.setFieldValue('failure', engineDomException('Timed out', 'TimeoutError')));
 
     expect(result.current.isDirty).toBe(true);
   });
 
   test('a RegExp of another realm replaced by an equal one is no edit', () => {
     const initialValues = { pattern: runInNewContext('/a/g') as unknown };
-    const { result } = renderHook(() => useForm(anything, { initialValues }));
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
 
     act(() => result.current.setFieldValue('pattern', runInNewContext('/a/g')));
 
@@ -1749,7 +1738,7 @@ describe('values the form treats as one value compare by what they hold, whateve
     const consoleError = spyOn(console, 'error').mockImplementation(() => {});
     try {
       const { result } = renderHook(() =>
-        useForm(anything, {
+        useForm(alwaysValidValidator, {
           initialValues: {
             failure: new Error('declined'),
             payment: new PaymentError('declined'),
