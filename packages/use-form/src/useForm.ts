@@ -580,11 +580,25 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const validateOnMount = mode === 'mount';
   const touchOnChange = mode === 'live';
 
-  // The latest commit's schema, what the form learns by asking it, and what its mode does, for each write and each
-  // check to read when it runs: so the setters, and the checks they start, act on the form as it is when they are
-  // called, and stay the same functions as the schema and the mode change. The syncs' insertion effect (Following
-  // initialValues, below) writes it, before any layout effect of the commit, a child's included, can write.
-  const latestRef = useRef({ validator, fields, validateOnChange, validateOnBlur, validateOnMount, touchOnChange });
+  // The latest commit's schema, what the form learns by asking it, what its mode does, and its submit options, for each
+  // method and each check to read when it runs: so every method acts on the form as it is when it is called, and stays
+  // the same function as the schema, the mode, onSubmit, savedValues and messages change. A submission takes the submit
+  // options as it starts. The syncs' insertion effect (Following initialValues, below) writes it, before any layout
+  // effect of the commit, a child's included, can write.
+  const latest = {
+    validator,
+    fields,
+    validateOnChange,
+    validateOnBlur,
+    validateOnMount,
+    touchOnChange,
+    onSubmit,
+    savedValues,
+    submitFailedMessage,
+    changedWhileSavingMessage,
+    changedWhileCheckingMessage,
+  };
+  const latestRef = useRef(latest);
 
   // Read out as primitives, so an inline `autoSave` object reruns no effect (Auto-save, below). A `null` from untyped
   // code is off.
@@ -1202,13 +1216,13 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const syncedRef = useRef<{ readonly follow: FollowChecks } | { readonly restarted: boolean } | undefined>(undefined);
 
   // The store catches up with the synced state this render showed before any layout effect of the commit runs, a
-  // child's included, so a child's write or submit acts on that state. Only the parts that run no app code are
-  // here: the latest schema and mode (latestRef) and auto-save's switch, which every follow reads (autoSaveOnRef), then
-  // the syncs, in the render's order, field
-  // validators first, and on a resetKey reset, the switch to a fresh submit scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the
-  // store (State Store, above) notifies.
+  // child's included, so a child's write or submit acts on that state. Only the parts that run no app code are here:
+  // the latest schema and mode (latestRef) and auto-save's switch, which every follow reads (autoSaveOnRef), then the
+  // syncs, in the render's order, field validators first, and on a resetKey reset, the switch to a fresh submit
+  // scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the store
+  // (State Store, above) notifies.
   useInsertionEffect(() => {
-    latestRef.current = { validator, fields, validateOnChange, validateOnBlur, validateOnMount, touchOnChange };
+    latestRef.current = latest;
     autoSaveOnRef.current = autoSaveOn;
     fieldValidatorsRef.current = byPath;
     store.dispatchQuietly({ type: 'SYNC_FIELD_VALIDATORS', fields: onFields });
@@ -1410,9 +1424,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * A record to load goes in `initialValues` instead, which the form follows while it has no unsaved edits.
    *
-   * It needs an object of values: given `null`, `undefined`, a primitive, a list or a function, it changes nothing,
+   * It needs an object of values: a plain object, or a class instance with fields of its own and no type tag of its
+   * own, read by its own keys. Given anything else, such as `null`, a primitive, a list, a function, a `Map`, a `Set`,
+   * a `Date`, a `RegExp`, an `Error`, a typed array or a class instance with no fields of its own, it changes nothing,
    * starts no check, and logs `useForm: setValues needs an object of values, so the call was ignored.` once per form,
-   * with every schema. Any other object is read by its own keys.
+   * with every schema. Into values that are themselves a list, a key that is no index of it is refused.
    *
    * With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain
    * objects given, and the rest applies. A plain object given with keys that loses every one of them is dropped with
@@ -1652,6 +1668,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       validatorsAtCall: ReadonlyMap<FieldPath, RunnableValidator<TValues>>,
     ): Promise<Result<TResult, ValidationError[]>> => {
       const send = dispatchIn(generation);
+      // The latest commit's submit options, taken as the submission starts, so one already running keeps its own
+      const { onSubmit, savedValues, submitFailedMessage, changedWhileSavingMessage, changedWhileCheckingMessage } =
+        latestRef.current;
 
       // Every statement is inside this try and every step is awaited, so its catch sees every throw and rejection
       try {
@@ -1861,15 +1880,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       countAttempt,
       checkSchema,
       afterSchemaLands,
-      onSubmit,
-      savedValues,
       runUncalled,
       recordFollow,
       followChecksOf,
       dispatchIn,
-      submitFailedMessage,
-      changedWhileSavingMessage,
-      changedWhileCheckingMessage,
     ],
   );
 
@@ -1897,10 +1911,14 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const countJoined = (values: TValues): void => {
         try {
           const send = dispatchIn(generation);
-          countAttempt(send, values);
-          // A submission whose save already passed, which the scheduler hasn't let go of yet, answers the call at once
-          const passed = passedRef.current;
-          if (passed?.values === values && passed.generation === generation) send({ type: 'SUBMISSION_PASSED' });
+          try {
+            countAttempt(send, values);
+          } finally {
+            // A submission whose save already passed, which the scheduler hasn't let go of yet, answers the call at
+            // once, the count included when its walk threw after counting
+            const passed = passedRef.current;
+            if (passed?.values === values && passed.generation === generation) send({ type: 'SUBMISSION_PASSED' });
+          }
         } catch (error) {
           logSubmissionError(error);
         }
@@ -2021,10 +2039,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           type: 'RESET_FORM',
         });
 
-        // As on mount: validate, and mark every field the values hold touched
-        if (validateOnMount) recordMountCheck(requestCheck);
+        // As on mount, in the latest commit's mode: validate, and mark every field the values hold touched
+        if (latestRef.current.validateOnMount) recordMountCheck(requestCheck);
       }),
-    [dispatch, runEvent, recordMountCheck, validateOnMount],
+    [dispatch, runEvent, recordMountCheck],
   );
 
   // ===========================================================================

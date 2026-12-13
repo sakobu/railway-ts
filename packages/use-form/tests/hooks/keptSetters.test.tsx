@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
 import { ok } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
@@ -6,6 +6,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 
 import { useForm } from '../../src/useForm';
+import { createGatedOnSubmit } from '../fixtures/gates';
 import { refused } from '../fixtures/lines';
 
 // A setter kept from an earlier render, in an effect with no dependencies, a subscription or a timer, acts on the form
@@ -141,4 +142,108 @@ test('the setters are the same functions after a new schema and a new mode', () 
   expect(result.current.setFieldValue).toBe(setFieldValue);
   expect(result.current.setValues).toBe(setValues);
   expect(result.current.setFieldTouched).toBe(setFieldTouched);
+});
+
+describe('a method kept from an earlier render acts with the latest commit', () => {
+  test('handleSubmit calls the latest onSubmit with the values the latest schema checked', async () => {
+    const onSubmitOne = mock((_values: Values) => {});
+    const onSubmitTwo = mock((_values: Values) => {});
+    const { result, rerender } = renderHook(
+      ({ schema, onSubmit }) => useForm<Values>(schema, { initialValues: { name: 'Ada' }, onSubmit }),
+      { initialProps: { schema: before, onSubmit: onSubmitOne } },
+    );
+    const { handleSubmit, setFieldValue } = result.current;
+
+    rerender({ schema: after, onSubmit: onSubmitTwo });
+    act(() => setFieldValue('company', 'ACME'));
+    await act(() => handleSubmit());
+
+    expect(onSubmitOne).not.toHaveBeenCalled();
+    expect(onSubmitTwo.mock.calls).toEqual([[{ name: 'Ada', company: 'ACME' }]]);
+  });
+
+  test('a submission already running keeps the savedValues it started with', async () => {
+    const { saves, onSubmit } = createGatedOnSubmit<Values>();
+    const savedOne = mock((saved: Values) => saved);
+    const savedTwo = mock((saved: Values) => saved);
+    const { result, rerender } = renderHook(
+      ({ savedValues }) => useForm<Values>(before, { initialValues: { name: 'Ada' }, onSubmit, savedValues }),
+      { initialProps: { savedValues: savedOne } },
+    );
+
+    let submitted!: ReturnType<typeof result.current.handleSubmit>;
+    act(() => {
+      submitted = result.current.handleSubmit();
+    });
+    await act(async () => {
+      while (saves.length === 0) await Promise.resolve();
+    });
+    rerender({ savedValues: savedTwo });
+    await act(async () => {
+      saves[0]!.resolve(undefined);
+      await submitted;
+    });
+
+    expect(savedOne).toHaveBeenCalledTimes(1);
+    expect(savedTwo).not.toHaveBeenCalled();
+  });
+
+  test('handleSubmit kept from an earlier render reports with the latest messages', async () => {
+    const throws = () => {
+      throw new Error('down');
+    };
+    const { result, rerender } = renderHook(
+      ({ submitFailed }) =>
+        useForm<Values>(before, { initialValues: { name: 'Ada' }, onSubmit: throws, messages: { submitFailed } }),
+      { initialProps: { submitFailed: 'First' } },
+    );
+    const { handleSubmit } = result.current;
+
+    rerender({ submitFailed: 'Second' });
+    await act(() => handleSubmit());
+
+    expect(result.current.errors._root).toBe('Second');
+  });
+
+  test('resetForm kept from live mode does what mount mode does, after a switch to mount', () => {
+    const { result, rerender } = renderSwitching(before, 'live');
+    const { resetForm } = result.current;
+
+    rerender({ schema: before, validationMode: 'mount' });
+    act(() => result.current.setFieldTouched('name', false));
+    act(() => resetForm());
+
+    expect(result.current.touched).toEqual({ name: true });
+  });
+
+  test('every method that acts is the same function as onSubmit, savedValues, messages and the mode change', () => {
+    const { result, rerender } = renderHook(
+      ({ mode, submitFailed }) =>
+        useForm<Values>(before, {
+          initialValues: { name: 'Ada' },
+          validationMode: mode,
+          // Inline, so a new function on every render
+          onSubmit: (values) => ok(values),
+          savedValues: (saved) => saved,
+          messages: { submitFailed },
+        }),
+      { initialProps: { mode: 'live' as Mode, submitFailed: 'First' } },
+    );
+    const first = result.current;
+
+    rerender({ mode: 'mount', submitFailed: 'Second' });
+    rerender({ mode: 'blur', submitFailed: 'Third' });
+    const now = result.current;
+
+    expect([
+      now.handleSubmit === first.handleSubmit,
+      now.resetForm === first.resetForm,
+      now.validateForm === first.validateForm,
+      now.setServerErrors === first.setServerErrors,
+      now.clearServerErrors === first.clearServerErrors,
+      now.setFieldValue === first.setFieldValue,
+      now.setValues === first.setValues,
+      now.setFieldTouched === first.setFieldTouched,
+    ]).toEqual([true, true, true, true, true, true, true, true]);
+  });
 });

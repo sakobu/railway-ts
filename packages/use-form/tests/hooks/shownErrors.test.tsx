@@ -1022,3 +1022,65 @@ describe('with auto-save on, an error waits for a touch, as without it', () => {
     });
   });
 });
+
+describe('a Save click that joins a quiet save', () => {
+  test('a Save click that joins a quiet save after it passed is answered by it, even when its count’s walk throws', async () => {
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await withoutAct(async () => {
+        const boom = new Error('boom');
+        // A value whose walk throws while armed: only the count at the join walks the values then
+        let armed = false;
+        const tricky = {
+          get deep() {
+            if (armed) throw boom;
+            return 'x';
+          },
+        };
+        // A schema of your own that, once switched, reports an error at a path the values don't hold
+        let ghost = false;
+        const validator = (input: unknown): Result<Record<string, unknown>, S.ValidationError[]> =>
+          ghost ? err([{ path: ['ghost'], message: 'Ghost is wrong' }]) : ok(input as Record<string, unknown>);
+        const { saves, onSubmit } = createGatedOnSubmit<Record<string, unknown>>();
+        const latest: { form?: UseFormReturn<Record<string, unknown>>; queued: boolean; clicked?: Promise<unknown> } = {
+          queued: false,
+        };
+        const Form = () => {
+          const form = useForm(validator, { initialValues: { name: '' }, onSubmit, autoSave: { delay: 20 } });
+          latest.form = form;
+          useEffect(() => {
+            if (!latest.queued || form.isSubmitting) return;
+            latest.queued = false;
+            armed = true;
+            try {
+              latest.clicked = form.handleSubmit();
+            } finally {
+              armed = false;
+            }
+          }, [form]);
+          return null;
+        };
+        renderElement(<Form />);
+        latest.form?.setFieldValue('tricky', tricky);
+        await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+        latest.queued = true;
+        saves[0]!.resolve(undefined);
+        await waitFor(() => expect(latest.clicked).toBeDefined());
+        await latest.clicked;
+        await nextTask();
+        expect(consoleError).toHaveBeenCalledWith('Form submission error:', boom);
+        expect(latest.form?.submitCount).toBe(1);
+
+        ghost = true;
+        const form = latest.form;
+        await form?.validateForm(form.values);
+        await waitFor(() => expect(latest.form?.errors['ghost']).toBe('Ghost is wrong'));
+
+        // The save that passed answered the attempt, so an error nobody touched waits
+        expect(latest.form?.getFieldError('ghost')).toBeUndefined();
+      });
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
