@@ -245,6 +245,10 @@ export const nowTime = (): number => {
 /** Milliseconds in a day. */
 const MS_PER_DAY = 86_400_000;
 
+/** Milliseconds in an hour, and in a minute. */
+const MS_PER_HOUR = 3_600_000;
+const MS_PER_MINUTE = 60_000;
+
 /** A whole number with at least `digits` digits, zeros in front. */
 const padded = (value: number, digits: number): string => String(value).padStart(digits, '0');
 
@@ -292,6 +296,103 @@ const daysFromCivil = (year: number, month: number, day: number): number => {
   const dayOfYear = Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1;
   const dayOfEra = yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
   return era * 146_097 + dayOfEra - 719_468;
+};
+
+/**
+ * The time of midnight UTC on a day of the calendar, or `undefined` when the calendar doesn't have it: worked back, a
+ * day such as 2021-02-30 is another day's text.
+ *
+ * @param year - The year
+ * @param month - The month, 1 to 12
+ * @param day - The day of the month
+ * @param written - The day's text, `YYYY-MM-DD`, as the caller was given it
+ * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
+ */
+const timeOfCalendarDay = (year: number, month: number, day: number, written: string): number | undefined => {
+  const days = daysFromCivil(year, month, day);
+  return dayText(days) === written ? days * MS_PER_DAY : undefined;
+};
+
+/** A day as `YYYY-MM-DD`, nothing before or after it. */
+const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * The time of midnight UTC on the day a `YYYY-MM-DD` text names, or `undefined` when the text is in no such form, has
+ * something before or after the day, or names a day the calendar doesn't have, such as `2021-02-30`. Worked out with
+ * calendar arithmetic, as {@link dayText} is: no `Date` is made or read, so nothing a test replaces changes it, and
+ * the answer is the same in every time zone.
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text, such as `'2024-03-15'`
+ * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
+ */
+export const timeOfDayText = (text: string): number | undefined => {
+  const parts = DAY_TEXT.exec(text);
+  return parts === null ? undefined : timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), text);
+};
+
+/**
+ * A datetime as ISO 8601 / RFC 3339 writes it: a day, `T`, a time to the second with any fraction of it, and a zone,
+ * `Z` or `±HH:mm`, or none.
+ */
+// eslint-disable-next-line security/detect-unsafe-regex
+const DATE_TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/;
+
+/**
+ * The moment a datetime that names its zone names, as ISO 8601 / RFC 3339 writes one: `YYYY-MM-DDTHH:mm:ss`, a fraction
+ * of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` (`'2024-03-15T10:00:00.000Z'`) and Postgres's JSON
+ * or Python's `isoformat()` write UTC (`'2024-03-15T10:00:00+00:00'`). `NaN` for a datetime that names no zone, whose
+ * moment depends on where it is read. `undefined` for any other text, or for one whose day the calendar doesn't have,
+ * or whose hour, minute, second or offset is out of range, such as an hour of 24. Worked out with calendar arithmetic,
+ * as {@link timeOfDayText} is, so nothing a test replaces changes it; a fraction past the millisecond is cut off, as
+ * `Date.parse` cuts it.
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text, such as `'2024-03-15T10:00:00+05:30'`
+ * @returns The moment in milliseconds since the epoch, `NaN`, or `undefined`
+ */
+export const timeOfDateTimeText = (text: string): number | undefined => {
+  const parts = DATE_TIME_TEXT.exec(text);
+  if (parts === null) return undefined;
+  // The day as the pattern matched it, a string even when a caller passed a value that only writes as one
+  const day = timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), parts[0].slice(0, 10));
+  const hours = Number(parts[4]);
+  const minutes = Number(parts[5]);
+  const seconds = Number(parts[6]);
+  if (day === undefined || hours > 23 || minutes > 59 || seconds > 59) return undefined;
+  const fraction = parts[7] ?? '';
+  const local =
+    day + hours * MS_PER_HOUR + minutes * MS_PER_MINUTE + seconds * 1000 + Number(fraction.slice(0, 3).padEnd(3, '0'));
+  if (parts[8] !== undefined) return local;
+  const sign = parts[9];
+  if (sign === undefined) return Number.NaN;
+  const offsetHours = Number(parts[10]);
+  const offsetMinutes = Number(parts[11]);
+  if (offsetHours > 23 || offsetMinutes > 59) return undefined;
+  const offset = offsetHours * MS_PER_HOUR + offsetMinutes * MS_PER_MINUTE;
+  // A zone east of UTC is ahead of it: its local time is UTC plus the offset
+  return sign === '+' ? local - offset : local + offset;
+};
+
+/**
+ * The time of midnight UTC on the day a text names: `YYYY-MM-DD`, or a datetime in the form `parseISODateTime()` takes
+ * whose moment is exactly midnight UTC, the moment {@link dayOf} reads as that day, and whose written date is that day,
+ * as JSON writes a day's `Date` (`'2024-03-15T00:00:00.000Z'`). `undefined` for any other text: a moment at any other
+ * time, such as a day a date library writes as local midnight with its offset east of UTC
+ * (`'2024-03-15T00:00:00+05:30'`, 18:30 UTC on the 14th), and midnight UTC written on the day before west of UTC, such
+ * as a 7pm event in New York (`'2024-03-14T19:00:00-05:00'`), so no text is read as a day other than the one it writes.
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text
+ * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
+ */
+export const dayTimeOfText = (text: string): number | undefined => {
+  // The day the text writes: a datetime counts only when its moment is that day's midnight UTC
+  const day = timeOfDayText(text.slice(0, 10));
+  return day !== undefined && (text.length === 10 || timeOfDateTimeText(text) === day) ? day : undefined;
 };
 
 /** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */

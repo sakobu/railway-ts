@@ -940,7 +940,7 @@ Coerce untrusted input into typed values.
 function parseNumber(message?: string): Validator<unknown, number>;
 ```
 
-Parse strings and numbers into numbers. `'25'` becomes `25`.
+Parse strings and numbers into numbers. `'25'` becomes `25`. `NaN` fails, as the string `'NaN'` does and as [`number`](#number) fails it, so a number input's `valueAsNumber` left empty fails. `Infinity` passes, as `number()` passes it: add [`finite`](#finite) to fail it.
 
 #### `parseString`
 
@@ -964,7 +964,7 @@ Parse booleans, `0`/`1`, and strings like `'true'`/`'false'`, `'yes'`/`'no'`.
 function parseBigInt(message?: string): Validator<unknown, bigint>;
 ```
 
-Parse BigInt values, strings, and integer numbers into bigints.
+Parse BigInt values, strings, and integer numbers into bigints. An empty or blank string fails, as [`parseNumber`](#parsenumber) fails one, though `BigInt()` reads it as `0n`.
 
 #### `parseDate`
 
@@ -972,7 +972,7 @@ Parse BigInt values, strings, and integer numbers into bigints.
 function parseDate(message?: string): Validator<unknown, Date>;
 ```
 
-Parse Date objects, date strings, and numeric timestamps into Date objects. A `Date`, one from another realm included, passes as it is.
+Parse Date objects, date strings, and numeric timestamps into Date objects. A valid `Date`, one from another realm included, passes as it is, and an invalid one fails, as the same input as a string fails.
 
 #### `parseISODate`
 
@@ -980,7 +980,15 @@ Parse Date objects, date strings, and numeric timestamps into Date objects. A `D
 function parseISODate(message?: string): Validator<unknown, Date>;
 ```
 
-Parse strict ISO date strings (`YYYY-MM-DD`) into Date objects. Validates calendar correctness.
+Parse an ISO date (`YYYY-MM-DD`) into the Date of that day at midnight UTC, which the date checks read as that day in every time zone (see [Date Constraints](#date-constraints)). It also takes a datetime in the form [`parseISODateTime`](#parseisodatetime) takes whose moment is exactly midnight UTC and whose written date is that day, as JSON writes a day's `Date` (`'2021-05-15T00:00:00.000Z'`), so the values a form checked with it pass the same schema on its server. Midnight UTC written on the day before, west of UTC, fails, so a 7pm event in New York on the 14th (`'2021-05-14T19:00:00-05:00'`) is never read as the 15th. Any other datetime fails, and so does text before or after the day: read a moment, such as a timestamp a server sends, with [`parseISODateTime`](#parseisodatetime). A day a date library writes as local midnight with its offset east of UTC, such as `'2021-05-15T00:00:00+05:30'`, is 18:30 UTC on the 14th, so it fails: send a day as `YYYY-MM-DD`. It validates calendar correctness with calendar arithmetic, so its answer and its date are the same in every time zone.
+
+#### `parseISODateTime`
+
+```typescript
+function parseISODateTime(message?: string): Validator<unknown, Date>;
+```
+
+Parse an ISO datetime that names its zone into the Date of that moment: `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` (`'2021-05-15T10:00:00.000Z'`) and a server writes a timestamp (Postgres's JSON, as Supabase sends it, and Python's `isoformat()` write UTC as `'2021-05-15T10:00:00+00:00'`). It takes that full form only, with an uppercase `T` and `Z`: a timestamp without seconds (`'2021-05-15T10:00Z'`), with a space for the `T` (Python's `str()`, Postgres's text output), with a lowercase `t` or `z`, or with an offset written `+0000` or `+00` fails. A datetime that names no zone, such as `'2021-05-15T10:00:00'`, fails: its moment would depend on where it is read. So does a day alone: read a day with [`parseISODate`](#parseisodate). A day written as a datetime is read as that moment: dayjs's `format()` and Luxon's `toISO()` write a picked day as local midnight with its offset, such as `'2024-03-15T00:00:00+05:30'` in India, which is 18:30 UTC on the 14th, the day before on a server in UTC. Send a day as `YYYY-MM-DD` and read it with [`parseISODate`](#parseisodate). It works the moment out with calendar arithmetic and makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past the millisecond is cut off.
 
 #### `parseJSON`
 
@@ -1007,7 +1015,7 @@ function parseEnum<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. Supports case-insensitive key matching. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name as a string such as `'200'`, and the name of a numeric member such as `Half = 0.5` gives `0.5`.
+Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. A string is a member's value, then a member's name, then a member's value as `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its case. So of a numeric enum an empty or blank string fails, as a select left on an empty option gives one, and so does any other way to write a member's number, such as `' 1 '`, `'1.0'`, `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name as a string such as `'200'`, and the name of a numeric member such as `Half = 0.5` gives `0.5`. It gives the member's own value: `-0` gives the member `0`.
 
 ```typescript
 enum Status {
@@ -1090,7 +1098,7 @@ Ensure a string is a valid RFC 4122 UUID.
 function isoDate(message?: string): Validator<string>;
 ```
 
-Ensure a string is a valid ISO 8601 date (`YYYY-MM-DD`). Validates both format and calendar correctness (rejects Feb 30, etc.).
+Ensure a string is a valid ISO 8601 date (`YYYY-MM-DD`). Validates both format and calendar correctness (rejects Feb 30, etc.), with calendar arithmetic: it makes no `Date`, so a test double of `Date` or a mock of one of its methods, such as `toISOString`, changes nothing.
 
 #### `isoTime`
 
@@ -1106,7 +1114,7 @@ Ensure a string is a valid ISO 8601 / RFC 3339 time. Format: `HH:mm:ss[.fraction
 function isoDateTime(message?: string): Validator<string>;
 ```
 
-Ensure a string is a valid ISO 8601 / RFC 3339 datetime. Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Validates both date calendar correctness and time bounds.
+Ensure a string is a valid ISO 8601 / RFC 3339 datetime. Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Validates both date calendar correctness and time bounds. Its day is checked as [`isoDate`](#isodate) checks one, so no test double or mock of `Date` changes it.
 
 #### `isoDuration`
 
@@ -1204,7 +1212,7 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 The rule has one blind spot: a moment that falls exactly on midnight UTC is read as that day. West of UTC, midnight UTC is a local time on the day before: 7pm in New York in winter (8pm in summer), 6pm in Chicago in winter, 4pm in Los Angeles in winter. A date-and-time value at that time is read as the next day, so 7pm on 31 December in New York is outside `dateRange(new Date('2023-01-01'), new Date('2023-12-31'))`. Check a field that holds a date and a time with `pastDate()` and `futureDate()`, which compare moments, not with `dateRange()` or `todayOrFuture()`. A date picker's value, such as a dayjs or Luxon date, goes in as the day it names: see use-form's recipe [Date Fields and Date Pickers](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/docs/RECIPES.md#date-fields-and-date-pickers).
 
-The `Date` in effect at each check decides what a date is, known by its `prototype`: no check calls it to learn that. Only as the schema module loads, and only when that `prototype` holds no date, as under a clock fake written as a plain function and installed before, is it called once, with `0`, to find the real `Date`. Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()`, `isoDate()` and `isoDateTime()`, finds the constructor of its dates through the global `Date`'s `prototype`, again each time the global `Date` is another, and reads every time, now's included, with the `valueOf` their prototype held when they were found ([`timeOf`](#timeof)), which gives a date's time as `getTime` does. With `Date` as the realm gives it, a `Date` of any realm is a date, read without running its own code, with the `valueOf` taken as the schema module loads. Now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, is the date `new Date()` makes at each run. To read a moment's local day, `dateRange()` and `todayOrFuture()` make a date of its time with the constructor found, but `todayOrFuture()` given a time zone reads it through `Intl` and makes none; no other check calls `Date`. They read that day with the date's `getFullYear`, `getMonth` and `getDate`, as [`dayOf`](#dayof) does, and a time zone given to `todayOrFuture()` needs none of them. Under a double that makes no date of a moment's time, or whose dates lack them or give `undefined` or `NaN` from them, a moment's day is its UTC day, as every `Date`'s was before 0.11.0, and the checks, `dayOf()` and `@railway-ts/use-form` read that day. No date is made for an invalid date or a value that is no `Date`, so under any double or mock the checks fail them, and `dayOf()` of them is `undefined`. So a test double that replaces `Date`, installed before the import or after, works with the validators as it does for the code under test, and stops counting once it is removed. A clock fake that is a subclass, as Jest's, Vitest's and Sinon's are, or a plain function or a spy that returns a date, sets now and changes nothing else: a string or a timestamp still parses to the date it names, and a one-shot implementation, such as `mockImplementationOnce` sets, is left to the code under test unless a check against now runs first, or the schema module loads under it. A replacement that wraps a date of its own, as timezone-mock's does, makes what is a date while it is installed, read with its own `valueOf`, and the parsers make its dates. One whose prototype holds no date and that gives none leaves now unknown: every check against now fails, and none throws. A mock of `Date.now` or of `Date.prototype.getTime` changes nothing, and so does one of `Date.prototype.valueOf` set after the schema module loads. One of `valueOf` set before it loads is the `valueOf` it reads with: every date then reads as the mock says, and [`isDate`](#isdate) is true for any object the mock gives a time for, so `date()` and `parseDate()` take it, and so does `@railway-ts/use-form` for a date. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before.
+The `Date` in effect at each check decides what a date is, known by its `prototype`: no check calls it to learn that. Only as the schema module loads, and only when that `prototype` holds no date, as under a clock fake written as a plain function and installed before, is it called once, with `0`, to find the real `Date`. Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()` and `parseISODateTime()`, finds the constructor of its dates through the global `Date`'s `prototype`, again each time the global `Date` is another, and reads every time, now's included, with the `valueOf` their prototype held when they were found ([`timeOf`](#timeof)), which gives a date's time as `getTime` does. With `Date` as the realm gives it, a `Date` of any realm is a date, read without running its own code, with the `valueOf` taken as the schema module loads. Now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, is the date `new Date()` makes at each run. To read a moment's local day, `dateRange()` and `todayOrFuture()` make a date of its time with the constructor found, but `todayOrFuture()` given a time zone reads it through `Intl` and makes none; no other check calls `Date`. They read that day with the date's `getFullYear`, `getMonth` and `getDate`, as [`dayOf`](#dayof) does, and a time zone given to `todayOrFuture()` needs none of them. Under a double that makes no date of a moment's time, or whose dates lack them or give `undefined` or `NaN` from them, a moment's day is its UTC day, as every `Date`'s was before 0.11.0, and the checks, `dayOf()` and `@railway-ts/use-form` read that day. No date is made for an invalid date or a value that is no `Date`, so under any double or mock the checks fail them, and `dayOf()` of them is `undefined`. So a test double that replaces `Date`, installed before the import or after, works with the validators as it does for the code under test, and stops counting once it is removed. A clock fake that is a subclass, as Jest's, Vitest's and Sinon's are, or a plain function or a spy that returns a date, sets now and changes nothing else: a string or a timestamp still parses to the date it names, and a one-shot implementation, such as `mockImplementationOnce` sets, is left to the code under test unless a check against now runs first, or the schema module loads under it. A replacement that wraps a date of its own, as timezone-mock's does, makes what is a date while it is installed, read with its own `valueOf`, and the parsers make its dates. One whose prototype holds no date and that gives none leaves now unknown: every check against now fails, and none throws. A mock of `Date.now` or of `Date.prototype.getTime` changes nothing, and so does one of `Date.prototype.valueOf` set after the schema module loads. One of `valueOf` set before it loads is the `valueOf` it reads with: every date then reads as the mock says, and [`isDate`](#isdate) is true for any object the mock gives a time for, so `date()` and `parseDate()` take it, and so does `@railway-ts/use-form` for a date. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before. `isoDate()` and `isoDateTime()` make no date: they check a day with calendar arithmetic, so no double or mock changes what they take.
 
 #### `dateRange`
 
@@ -1320,7 +1328,7 @@ function enumValue<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. Supports excluding specific values. The default message lists the values that pass, each once: an excluded value is left out, and so is a second member with the same value. With every value excluded, it is `No value is allowed`.
+Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. Supports excluding specific values. The default message lists the values that pass, each once: an excluded value is left out, and so is a second member with the same value. With every value excluded, it is `No value is allowed`.
 
 #### `oneOf`
 
@@ -1649,7 +1657,7 @@ const decoded = S.decodeResult(await res.json(), createdUser); // Result<{ id: s
 - A body that isn't JSON makes `res.json()` throw before `decodeResult` runs. use-form's `handleSubmit` turns that throw into its generic submit error.
 - With use-form, the form shows only the message. To see why a response was rejected, log the `err`'s `cause`.
 - Write each `S.object` in a response schema with `{ strict: false }`. A strict one rejects any field the server adds later, so every reply becomes "Unexpected response", even when the request succeeded. Non-strict still outputs only the declared keys.
-- JSON sends a `Date` as an ISO string, so use `S.parseISODate()` for dates in response schemas, not `S.date()`.
+- JSON sends a `Date` as an ISO string, so use `S.parseISODateTime()` for dates in response schemas, not `S.date()`. A day, sent as `YYYY-MM-DD` or as its `Date`'s JSON (`'…T00:00:00.000Z'`), goes through `S.parseISODate()`.
 
 #### `ROOT_ERROR_KEY`
 
@@ -1757,7 +1765,7 @@ A list or a record that is a Proxy is read through its traps. One whose traps di
 
 When reading the list or the record throws (a getter that throws, a Proxy whose trap throws, a module namespace read in a cycle of modules before its bindings are there), the validator says nothing at that moment, and asking throws nothing. It says what it is made of once reading no longer throws. Run, it lets the error out.
 
-The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate` and `parseURL`. They all say the same frozen object. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
+The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate`, `parseISODateTime` and `parseURL`. They all say the same frozen object. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
 
 Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a `literal()` of an object, an array or a function (it matches by reference, so it can hold more than one value), `parseString()` (it accepts a list or an object too), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`), and a key the function only inherits: `partsOf` returns `undefined` for it. A combinator given what the types reject in place of the list, the record or the one validator it takes, such as `union(5)`, `object(null)` or `required(5)`, or given a `strict` that is no boolean, builds and says nothing too. Parts name validators only, so a list or a record that holds something that is no validator says nothing as well: `union([5])` and `object({ a: 5 })` build and say nothing, and `partsOf` returns `undefined` for such parts under the key. The one exception is above: an entry that `object()` and `discriminatedUnion()` skip when they run is left out, and the rest is said. A list is looked at from index 0 up to its first entry that is no validator, a hole included; a record key by key, in the order `Object.keys` gives, up to its first entry that is no validator and isn't falsy, and a getter after that entry isn't run.
 

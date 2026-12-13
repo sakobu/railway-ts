@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { isErr, isOk, ok, err } from '@/result';
+import { object, required } from '@/schema/core';
 import {
   parseNumber,
   parseBigInt,
@@ -10,8 +12,12 @@ import {
   parseBool,
   parseJSON,
   parseISODate,
+  parseISODateTime,
   parseURL,
 } from '@/schema/parsers';
+import { validate } from '@/schema/utils';
+
+import { inZone, ZONES } from './fixtures/zones';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
@@ -102,6 +108,13 @@ describe('parsers', () => {
       }
     });
 
+    test("fails NaN, as the string 'NaN' does and as number() fails it, and passes Infinity, as number() does", () => {
+      expect(parseNumber()(Number.NaN)).toEqual(err([{ path: [], message: 'Must be a valid number' }]));
+      expect(parseNumber('Enter a number')(Number.NaN)).toEqual(err([{ path: [], message: 'Enter a number' }]));
+      expect(parseNumber()('NaN')).toEqual(err([{ path: [], message: 'Must be a valid number' }]));
+      expect([parseNumber()(Infinity), parseNumber()('-Infinity')]).toEqual([ok(Infinity), ok(-Infinity)]);
+    });
+
     test('should allow custom error message', () => {
       const customMessage = 'Please provide a numeric value';
       const validator = parseNumber(customMessage);
@@ -169,13 +182,15 @@ describe('parsers', () => {
       expect(isErr(validator('3.14'))).toBe(true);
     });
 
-    test('should convert empty string to 0n', () => {
-      const validator = parseBigInt();
-      const result = validator('');
-      expect(isOk(result)).toBe(true);
-      if (isOk(result)) {
-        expect(result.value).toBe(0n);
+    test('fails an empty or blank string, as parseNumber() does, under required() too, where it gave 0n', () => {
+      for (const text of ['', ' ', '\t\n']) {
+        expect([text, parseBigInt()(text)]).toEqual([text, err([{ path: [], message: 'Must be a valid BigInt' }])]);
       }
+      expect(parseBigInt('Enter a whole number')('')).toEqual(err([{ path: [], message: 'Enter a whole number' }]));
+      expect(validate({ amount: '' }, object({ amount: required(parseBigInt()) }))).toEqual(
+        err([{ path: ['amount'], message: 'Must be a valid BigInt' }]),
+      );
+      expect(parseBigInt()(' 12 ')).toEqual(ok(12n));
     });
 
     test('should handle hex and octal strings', () => {
@@ -321,6 +336,12 @@ describe('parsers', () => {
         expect(parseEnum(Http)('200')).toEqual(ok('OK'));
       });
 
+      test("reads a member's value before a member's name: a text that is one member's value and another's name gives the first", () => {
+        expect(parseEnum({ A: 'B', B: 'C' })('B')).toEqual(ok('B'));
+        expect(parseEnum({ A: 'B', B: 1 })('B')).toEqual(ok('B'));
+        expect(parseEnum({ A: 'B', B: 'C' })('b')).toEqual(ok('C'));
+      });
+
       test('a name that reads as a number gives its own member, though another member has that number as its value', () => {
         enum Shadowed {
           One = 1,
@@ -376,6 +397,73 @@ describe('parsers', () => {
         const parser = parseEnum(NumericEnum);
         expect(isErr(parser(3))).toBe(true);
         expect(isErr(parser(-1))).toBe(true);
+      });
+
+      test("a member's value counts only as the text String() writes, so an empty or blank string fails", () => {
+        enum Level {
+          Low = 0,
+          High = 1,
+          Half = 0.5,
+          Below = -1,
+        }
+        const parser = parseEnum(Level);
+
+        expect([parser('0'), parser('1'), parser('0.5'), parser('-1')]).toEqual([
+          ok(Level.Low),
+          ok(Level.High),
+          ok(Level.Half),
+          ok(Level.Below),
+        ]);
+        for (const text of [
+          '',
+          ' ',
+          '\t\n',
+          '0x1',
+          '0b1',
+          '0o1',
+          '1e0',
+          '1.0',
+          ' 1 ',
+          '+1',
+          '01',
+          '.5',
+          '-0',
+          '5e-1',
+        ]) {
+          expect([text, parser(text)]).toEqual([text, err([{ path: [], message: 'Must be a valid enum value' }])]);
+        }
+      });
+
+      test('a select left on its empty option fails, under required() too, where it gave the member whose value is 0', () => {
+        const schema = object({ level: required(parseEnum(NumericEnum)) });
+
+        expect(validate({ level: '' }, schema)).toEqual(
+          err([{ path: ['level'], message: 'Must be a valid enum value' }]),
+        );
+        expect(validate({ level: '0' }, schema)).toEqual(ok({ level: NumericEnum.Low }));
+      });
+
+      test("gives the member's own value: -0 gives the member 0, and NaN a member whose value is NaN", () => {
+        enum Odd {
+          Zero = 0,
+          Unknown = Number.NaN,
+        }
+        const zero = parseEnum(Odd)(-0);
+
+        expect(isOk(zero) && Object.is(zero.value, Odd.Zero)).toBe(true);
+        expect(parseEnum(Odd)(Number.NaN)).toEqual(ok(Odd.Unknown));
+        expect(parseEnum(Odd)('NaN')).toEqual(ok(Odd.Unknown));
+        expect(parseEnum(NumericEnum)(Number.NaN)).toEqual(err([{ path: [], message: 'Must be a valid enum value' }]));
+      });
+
+      test('a key the enum only inherits is no member, by its name or its value', () => {
+        const inherited: Record<string, number> = Object.assign(Object.create({ Ghost: 9 }), { Real: 1 });
+
+        expect([parseEnum(inherited)('Ghost'), parseEnum(inherited)(9)]).toEqual([
+          err([{ path: [], message: 'Must be a valid enum value' }]),
+          err([{ path: [], message: 'Must be a valid enum value' }]),
+        ]);
+        expect(parseEnum(inherited)('real')).toEqual(ok(1));
       });
     });
 
@@ -554,6 +642,18 @@ describe('parsers', () => {
           expect(result.error[0]?.message || '').toBe('Must be a valid date');
         }
       }
+    });
+
+    test('fails an invalid Date, as the same input as a string fails, one from another realm included', () => {
+      const valid = new Date('2023-05-15T12:00:00Z');
+      const taken = parseDate()(valid);
+
+      expect(parseDate()(new Date('nope'))).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+      expect(parseDate('Pick a day')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Pick a day' }]));
+      expect(parseDate()(runInNewContext('new Date(Number.NaN)'))).toEqual(
+        err([{ path: [], message: 'Must be a valid date' }]),
+      );
+      expect(isOk(taken) && taken.value === valid).toBe(true);
     });
 
     test('should allow custom error message', () => {
@@ -742,13 +842,7 @@ describe('parsers', () => {
       const validator = parseISODate();
 
       // Valid cases - ISO date strings
-      const validIsoDateInputs = [
-        '2023-05-15',
-        '2023-01-01',
-        '2023-12-31',
-        '2023-05-15T12:00:00Z',
-        '2023-05-15T12:00:00.000Z',
-      ];
+      const validIsoDateInputs = ['2023-05-15', '2023-01-01', '2023-12-31'];
 
       for (const input of validIsoDateInputs) {
         const result = validator(input);
@@ -776,6 +870,8 @@ describe('parsers', () => {
         'not a date',
         'May 15, 2023', // not ISO format
         '20230515', // missing separators
+        '2023-05-15T12:00:00Z', // a datetime: parseISODateTime() reads it
+        '2023-05-15T12:00:00.000Z',
         true,
         false,
         42,
@@ -815,6 +911,140 @@ describe('parsers', () => {
       if (isErr(result)) {
         expect(result.error[0]?.path || []).toEqual(path);
       }
+    });
+  });
+
+  describe('parseISODate() reads a day', () => {
+    test('takes YYYY-MM-DD, or a moment at exactly midnight UTC whose written date is that day, in every time zone, and fails any other moment and any text around the day', () => {
+      const may15 = Date.UTC(2021, 4, 15);
+      const taken: ReadonlyArray<readonly [string, number]> = [
+        ['2021-05-15', may15],
+        // A day's Date as JSON writes it, so a form's own values pass the same schema on its server
+        ['2021-05-15T00:00:00.000Z', may15],
+        ['2021-05-15T00:00:00Z', may15],
+        ['2021-05-15T00:00:00+00:00', may15],
+        // The same moment written with an offset whose local date is that day too, as dayjs's format() writes it in India
+        ['2021-05-15T05:30:00+05:30', may15],
+        // A day before 1970, such as a birth date, whose midnight UTC is a negative time
+        ['1960-01-01', Date.UTC(1960, 0, 1)],
+        ['1960-01-01T00:00:00.000Z', Date.UTC(1960, 0, 1)],
+      ];
+      const failed = [
+        '2021-05-15T10:00:00',
+        '2021-05-15T00:00:00',
+        '2021-05-15T00:00:00.001Z',
+        '2021-05-15T10:00:00+00:00',
+        // Midnight UTC on the 15th, written on the 14th west of UTC: a 7pm event in New York, 4pm in Los Angeles
+        '2021-05-14T19:00:00-05:00',
+        '2021-05-14T16:00:00-08:00',
+        '2021-05-14T20:00:00-04:00',
+        // Midnight UTC, but not in the form parseISODateTime() takes
+        '2021-05-15T00:00Z',
+        '2021-05-15T00:00:00+0000',
+        '2021-05-15t00:00:00z',
+        // A day picked in India, written as dayjs's format() writes it: 18:30 UTC on the 14th
+        '2021-05-15T00:00:00+05:30',
+        '2021-05-15 ',
+        ' 2021-05-15',
+        '2021-05-15 10:00',
+        '2021-02-30',
+      ];
+
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const [text, time] of taken) {
+            const parsed = parseISODate()(text);
+            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, time]);
+          }
+          for (const text of failed) {
+            expect([zone, text, parseISODate()(text)]).toEqual([
+              zone,
+              text,
+              err([{ path: [], message: 'Must be a valid ISO date string' }]),
+            ]);
+          }
+        });
+      }
+    });
+
+    test('takes its own output as JSON writes it: a form and a server checking one schema agree on the day', () => {
+      const schema = object({ day: required(parseISODate()) });
+      const atForm = validate({ day: '2021-05-15' }, schema);
+      // As onSubmit sends the form's values: as JSON text, which writes a Date as an ISO string
+      const body = JSON.stringify(isOk(atForm) ? atForm.value : undefined);
+      const sent: unknown = JSON.parse(body);
+
+      expect(sent).toEqual({ day: '2021-05-15T00:00:00.000Z' });
+      expect(validate(sent, schema)).toEqual(atForm);
+    });
+  });
+
+  describe('parseISODateTime()', () => {
+    test('takes a datetime that names its zone, Z or any offset, as that moment, the same in every time zone', () => {
+      const taken: ReadonlyArray<readonly [string, number]> = [
+        ['2021-05-15T10:00:00Z', Date.UTC(2021, 4, 15, 10)],
+        // A day as JSON writes a Date: midnight UTC, which the checks read as that day
+        ['2021-05-15T00:00:00.000Z', Date.UTC(2021, 4, 15)],
+        // UTC as Postgres, Supabase and Python's isoformat() write it
+        ['2021-05-15T10:00:00+00:00', Date.UTC(2021, 4, 15, 10)],
+        ['2021-05-15T10:00:00.123456+00:00', Date.UTC(2021, 4, 15, 10, 0, 0, 123)],
+        ['2021-05-15T10:00:00-00:00', Date.UTC(2021, 4, 15, 10)],
+        ['2021-05-15T10:00:00+05:00', Date.UTC(2021, 4, 15, 5)],
+        ['2021-05-15T01:00:00+05:00', Date.UTC(2021, 4, 14, 20)],
+        ['2021-05-15T22:30:00-08:30', Date.UTC(2021, 4, 16, 7)],
+        ['2021-05-15T10:00:00.1239Z', Date.UTC(2021, 4, 15, 10, 0, 0, 123)],
+      ];
+      const failed: unknown[] = [
+        '2021-05-15',
+        '2021-05-15T10:00:00',
+        '2021-05-15T10:00:00.000',
+        '2021-05-15T10:00Z',
+        '2021-05-15 10:00:00Z',
+        '2021-05-15T10:00:00Z ',
+        '2021-05-15T24:00:00Z',
+        '2021-05-15T10:00:00+24:00',
+        '2021-05-15T10:00:00+0500',
+        '2021-02-30T10:00:00Z',
+        'not a date',
+        Date.UTC(2021, 4, 15),
+        new Date(Date.UTC(2021, 4, 15)),
+        null,
+      ];
+
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const [text, time] of taken) {
+            const parsed = parseISODateTime()(text);
+            expect([zone, text, isOk(parsed) && parsed.value.getTime()]).toEqual([zone, text, time]);
+          }
+          for (const value of failed) {
+            expect([zone, value, parseISODateTime()(value)]).toEqual([
+              zone,
+              value,
+              err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+            ]);
+          }
+        });
+      }
+    });
+
+    test('takes every Date as JSON writes it, as that Date', () => {
+      for (let time = Date.parse('0000-01-01T00:00:00.001Z'); time < 253_402_300_800_000; time += 98_765_432_109) {
+        const parsed = parseISODateTime()(new Date(time).toJSON());
+        expect([time, isOk(parsed) && parsed.value.getTime()]).toEqual([time, time]);
+      }
+    });
+
+    test('should allow custom error message', () => {
+      expect(parseISODateTime('Send a timestamp')('2021-05-15')).toEqual(
+        err([{ path: [], message: 'Send a timestamp' }]),
+      );
+    });
+
+    test('should include path in error', () => {
+      expect(parseISODateTime()('2021-05-15', ['event', 'at'])).toEqual(
+        err([{ path: ['event', 'at'], message: 'Must be a valid ISO datetime string' }]),
+      );
     });
   });
 

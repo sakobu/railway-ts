@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 
 import { ok, err, isResult } from '@/result';
-import { date, number, object, optional, parseISODate, required, string } from '@/schema';
+import { date, number, object, optional, parseISODate, parseISODateTime, required, string } from '@/schema';
 import { decodeResult } from '@/schema/decode';
 
 import type { AsyncValidator, ValidationError } from '@/schema/core';
@@ -88,13 +88,16 @@ describe('decodeResult', () => {
     );
   });
 
-  test('a Date sent as JSON: date() is rejected with a cause, parseISODate() decodes it', () => {
+  test('a Date sent as JSON: date() is rejected with a cause, parseISODate() too, as it reads a day, and parseISODateTime() decodes it', () => {
     const at = new Date('2026-11-23T10:00:00Z');
     const sent = overTheWire(ok({ createdAt: at }));
     expect(decodeResult(sent, object({ createdAt: required(date()) }))).toEqual(
       failed([{ path: ['value', 'createdAt'], message: 'Must be a Date object' }]),
     );
-    expect(decodeResult(sent, object({ createdAt: required(parseISODate()) }))).toEqual(ok({ createdAt: at }));
+    expect(decodeResult(sent, object({ createdAt: required(parseISODate()) }))).toEqual(
+      failed([{ path: ['value', 'createdAt'], message: 'Must be a valid ISO date string' }]),
+    );
+    expect(decodeResult(sent, object({ createdAt: required(parseISODateTime()) }))).toEqual(ok({ createdAt: at }));
   });
 
   test.each([

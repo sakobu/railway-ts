@@ -384,6 +384,7 @@ describe('partsOf', () => {
       ['parseDate', S.parseDate()],
       ['parseBool', S.parseBool()],
       ['parseISODate', S.parseISODate()],
+      ['parseISODateTime', S.parseISODateTime()],
       ['parseURL', S.parseURL()],
       ['literal of a string', S.literal('a')],
       ['literal of NaN', S.literal(Number.NaN)],

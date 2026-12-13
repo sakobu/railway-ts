@@ -1,49 +1,42 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { isDate, makeDate, timeOf } from './dates';
-import { enumMembers } from './enum-members';
+import { dayTimeOfText, isDate, makeDate, timeOf, timeOfDateTimeText } from './dates';
+import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
 
 import type { Validator } from './core';
+import type { EnumMember } from './enum-members';
 
 /**
  * Create a validator that parses input into a number.
- * Accepts both numbers and string representations of numbers.
+ * Accepts both numbers and string representations of numbers. `NaN` fails, as the string `'NaN'` does and as
+ * `number()` fails it, so a number input's `valueAsNumber` left empty fails. `Infinity` passes, as `number()` passes
+ * it: add `finite()` to fail it.
  *
  * @example
  * const validate = parseNumber();
  * validate('25');           // ok(25)
  * validate(42);             // ok(42)
  * validate('not a number'); // err([{ path: [], message: 'Must be a valid number' }])
+ * validate(Number.NaN);     // err([{ path: [], message: 'Must be a valid number' }])
  *
  * @param message - Custom error message
  * @returns A validator that parses and validates numbers
  */
 export function parseNumber(message: string = 'Must be a valid number'): Validator<unknown, number> {
   return markValue((value, path = []) => {
-    if (typeof value === 'number') {
-      return ok(value);
-    }
-
-    if (typeof value === 'string') {
-      const trimmed = value.trim();
-      if (trimmed === '') {
-        return err([{ path, message }]);
-      }
-
-      const num = Number(trimmed);
-      if (!Number.isNaN(num)) {
-        return ok(num);
-      }
-    }
-
-    return err([{ path, message }]);
+    // The number the input is, or NaN: a blank string is no number, though Number() reads it as 0
+    let num = Number.NaN;
+    if (typeof value === 'number') num = value;
+    else if (typeof value === 'string' && value.trim() !== '') num = Number(value);
+    return Number.isNaN(num) ? err([{ path, message }]) : ok(num);
   });
 }
 
 /**
  * Create a validator that parses input into a BigInt.
- * Accepts BigInt values, strings, and integer numbers.
+ * Accepts BigInt values, strings, and integer numbers. An empty or blank string fails, as `parseNumber()` fails one,
+ * though `BigInt()` reads it as `0n`.
  *
  * @example
  * const validate = parseBigInt();
@@ -59,6 +52,11 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
     // Already a BigInt
     if (typeof value === 'bigint') {
       return ok(value);
+    }
+
+    // A blank string is no number, though BigInt() reads it as 0n
+    if (typeof value === 'string' && value.trim() === '') {
+      return err([{ path, message }]);
     }
 
     // Try to convert string or number to BigInt
@@ -86,16 +84,47 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
 }
 
 /**
+ * The member a text names: a member's value, then a member's name, then a member's value as `String()` writes it, then
+ * a member's name whatever its case. So a member named `'01'` is found by its name though another member's value is 1,
+ * and of a numeric enum `'1'` gives the member 1 where `''`, `' 1 '`, `'1.0'` or `'0x1'` gives none.
+ *
+ * @param members - The enum's members
+ * @param text - The text
+ * @returns The member, or `undefined`
+ */
+const memberOfText = <V extends string | number>(
+  members: readonly EnumMember<V>[],
+  text: string,
+): EnumMember<V> | undefined => {
+  const lowerText = text.toLowerCase();
+  return (
+    members.find(([, member]) => member === text) ??
+    members.find(([key]) => key === text) ??
+    members.find(([, member]) => String(member) === text) ??
+    members.find(([key]) => key.toLowerCase() === lowerText)
+  );
+};
+
+/**
  * Create a validator that parses input into enum values.
- * Handles string/number to enum conversions with flexible matching: a member's value, or its name, gives the member's
- * value. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name
- * as a string such as `'200'`.
+ * A member's value, or its name, gives the member's value: a string is a member's value, then a member's name, then a
+ * member's value as `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its
+ * case. So of a numeric enum an empty or blank string fails, and so does any other way to write a member's number, such
+ * as `' 1 '`, `'1.0'`, `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is
+ * found by its value, or by its name as a string such as `'200'`. It gives the member's own value: `-0` gives the
+ * member `0`.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
  * const validate = parseEnum(Status);
  * validate("PENDING");  // ok("PENDING")
  * validate("pending");  // ok("PENDING") — case-insensitive key match
+ *
+ * @example
+ * enum Level { Low, High }
+ * const validate = parseEnum(Level);
+ * validate("1"); // ok(1)
+ * validate("");  // err([{ path: [], message: 'Must be a valid enum value' }]) — an empty select
  *
  * @param enumObject - The enum object to parse values into
  * @param message - Custom error message
@@ -106,53 +135,18 @@ export function parseEnum<T extends Record<string, string | number>>(
   message: string = `Must be a valid enum value`,
 ): Validator<unknown, T[keyof T]> {
   return markValue((value, path = []) => {
-    // The enum's members, without the reverse entries of a numeric enum
-    const enumEntries = enumMembers(enumObject);
-    // eslint-disable-next-line unicorn/prefer-set-has
-    const enumValues = enumEntries.map(([, val]) => val);
-
-    // Already a valid enum value
-    if (enumValues.includes(value as T[keyof T])) {
-      return ok(value as T[keyof T]);
-    }
-
-    // For strings
-    if (typeof value === 'string') {
-      // Try exact key match, before the number the string reads as: a member named '01' is found by its name, though
-      // another member's value is 1
-      const exactEntry = enumEntries.find(([key]) => key === value);
-      if (exactEntry) {
-        return ok(exactEntry[1] as T[keyof T]);
-      }
-
-      // Try parsing as a number for numeric enums
-      const parsed = Number(value);
-      if (!Number.isNaN(parsed) && enumValues.includes(parsed as T[keyof T])) {
-        return ok(parsed as T[keyof T]);
-      }
-
-      // Try case-insensitive key match
-      const lowerValue = value.toLowerCase();
-      const caseInsensitiveEntry = enumEntries.find(([key]) => key.toLowerCase() === lowerValue);
-      if (caseInsensitiveEntry) {
-        return ok(caseInsensitiveEntry[1] as T[keyof T]);
-      }
-    }
-
-    return err([
-      {
-        path,
-        message,
-      },
-    ]);
+    // A text's four readings share one list of the members; any other value is found without listing them
+    const member =
+      typeof value === 'string' ? memberOfText(enumMembers(enumObject), value) : memberOfValue(enumObject, value);
+    return member === undefined ? err([{ path, message }]) : ok(member[1]);
   });
 }
 
 /**
  * Create a validator that parses input into a Date object.
- * Accepts Date objects, date strings, and numeric timestamps. A `Date`, one from another realm included, passes as it
- * is. A clock fake written as a plain function, which gives the same date whatever it is given, doesn't change the
- * date a string or a timestamp gives.
+ * Accepts Date objects, date strings, and numeric timestamps. A valid `Date`, one from another realm included, passes
+ * as it is, and an invalid one fails, as the same input as a string fails. A clock fake written as a plain function,
+ * which gives the same date whatever it is given, doesn't change the date a string or a timestamp gives.
  *
  * @example
  * const validate = parseDate();
@@ -165,16 +159,11 @@ export function parseEnum<T extends Record<string, string | number>>(
  */
 export function parseDate(message: string = 'Must be a valid date'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
-    if (isDate(value)) {
-      return ok(value);
-    }
-
-    const dateValue = typeof value === 'string' || typeof value === 'number' ? makeDate(value) : undefined;
-    if (dateValue === undefined || Number.isNaN(timeOf(dateValue))) {
-      return err([{ path, message }]);
-    }
-
-    return ok(dateValue);
+    // The date the input is or names; an invalid one fails, given as a Date or made of the input
+    let dateValue: Date | undefined;
+    if (isDate(value)) dateValue = value;
+    else if (typeof value === 'string' || typeof value === 'number') dateValue = makeDate(value);
+    return dateValue === undefined || Number.isNaN(timeOf(dateValue)) ? err([{ path, message }]) : ok(dateValue);
   });
 }
 
@@ -283,43 +272,73 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
 }
 
 /**
- * Create a validator that parses ISO date strings (YYYY-MM-DD) into Date objects.
- * Performs strict validation of the date format and validity.
+ * The date the `Date` in effect makes of a time, made from the time, not a text, so a double that reads a text its own
+ * way makes the same date. `undefined` for no time, for `NaN`, which a datetime that names no zone gives, and for a date
+ * that reads as no valid date, as under a double whose dates no check can read: what `parseDate()` fails.
+ *
+ * @param time - The time in milliseconds since the epoch, `NaN`, or `undefined`
+ * @returns The date, or `undefined`
+ */
+const dateOfTime = (time: number | undefined): Date | undefined => {
+  const date = time === undefined || Number.isNaN(time) ? undefined : makeDate(time);
+  return date === undefined || Number.isNaN(timeOf(date)) ? undefined : date;
+};
+
+/**
+ * Create a validator that parses an ISO date (YYYY-MM-DD) into the Date of that day at midnight UTC, which the date
+ * checks read as that day in every time zone. It also takes a datetime in the form `parseISODateTime()` takes whose
+ * moment is exactly midnight UTC and whose written date is that day, as JSON writes a day's `Date`
+ * (`'2021-05-15T00:00:00.000Z'`), so the values a form checked with it pass the same schema on its server. Any other
+ * datetime fails, and so does text before or after the day: read a moment, such as a timestamp a server sends, with
+ * `parseISODateTime()`. A day a date library writes as local midnight with its offset east of UTC, such as
+ * `'2021-05-15T00:00:00+05:30'`, is 18:30 UTC on the 14th, so it fails: send a day as `YYYY-MM-DD`. It checks the day
+ * with calendar arithmetic and makes the `Date` from that day's time, so its answer and its date are the same in every
+ * time zone.
  *
  * @example
  * const validate = parseISODate();
- * validate('2021-05-15'); // ok(Date)
- * validate('15/05/2021'); // err([{ path: [], message: 'Must be a valid ISO date string' }])
- * validate('2021-02-30'); // err(...) — invalid calendar date
+ * validate('2021-05-15');               // ok(Date) — 2021-05-15T00:00:00.000Z
+ * validate('15/05/2021');               // err([{ path: [], message: 'Must be a valid ISO date string' }])
+ * validate('2021-02-30');               // err(...) — invalid calendar date
+ * validate('2021-05-15T00:00:00.000Z'); // ok(Date) — a day's Date as JSON writes it
+ * validate('2021-05-15T10:00:00.000Z'); // err(...) — a moment: use parseISODateTime()
  *
  * @param message - Custom error message
  * @returns A validator that parses and validates ISO date strings
  */
 export function parseISODate(message: string = 'Must be a valid ISO date string'): Validator<unknown, Date> {
   return markValue((value, path = []) => {
-    if (typeof value !== 'string') {
-      return err([{ path, message }]);
-    }
+    const date = dateOfTime(typeof value === 'string' ? dayTimeOfText(value) : undefined);
+    return date === undefined ? err([{ path, message }]) : ok(date);
+  });
+}
 
-    if (!/^\d{4}-\d{2}-\d{2}/.test(value)) {
-      return err([{ path, message }]);
-    }
-
-    const date = makeDate(value);
-    if (date === undefined || Number.isNaN(timeOf(date))) {
-      return err([{ path, message }]);
-    }
-
-    const originalMonth = value.slice(5, 7);
-    const originalDay = value.slice(8, 10);
-    const parsedMonth = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const parsedDay = String(date.getUTCDate()).padStart(2, '0');
-
-    if (originalMonth !== parsedMonth || originalDay !== parsedDay) {
-      return err([{ path, message }]);
-    }
-
-    return ok(date);
+/**
+ * Create a validator that parses an ISO datetime that names its zone into the Date of that moment: an ISO 8601 / RFC
+ * 3339 datetime, `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` and
+ * a server writes a timestamp, in that full form only: no seconds, a space for the `T`, a lowercase `t` or `z`, or an
+ * offset written `+0000` fails. A datetime that names no zone fails, since its moment would depend on where it is read,
+ * and so does a day alone: read a day with `parseISODate()`. A day written as a datetime is read as that moment:
+ * dayjs's `format()` writes a day picked in India as `'2024-03-15T00:00:00+05:30'`, which is 18:30 UTC on the 14th, the
+ * day before on a server in UTC, so send a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then
+ * makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past the
+ * millisecond is cut off.
+ *
+ * @example
+ * const validate = parseISODateTime();
+ * validate('2021-05-15T10:00:00.000Z');  // ok(Date) — as JSON writes a Date
+ * validate('2021-05-15T10:00:00+05:30'); // ok(Date) — 2021-05-15T04:30:00.000Z
+ * validate('2021-05-15T10:00:00');       // err([{ path: [], message: 'Must be a valid ISO datetime string' }])
+ * validate('2021-05-15');                // err(...) — a day: use parseISODate()
+ *
+ * @param message - Custom error message
+ * @returns A validator that parses and validates ISO datetime strings
+ */
+export function parseISODateTime(message: string = 'Must be a valid ISO datetime string'): Validator<unknown, Date> {
+  return markValue((value, path = []) => {
+    // A datetime that names no zone has no one moment (NaN), so it makes no date
+    const date = dateOfTime(typeof value === 'string' ? timeOfDateTimeText(value) : undefined);
+    return date === undefined ? err([{ path, message }]) : ok(date);
   });
 }
 

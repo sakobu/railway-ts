@@ -89,6 +89,7 @@ const builds = {
   parseDate: () => schema.parseDate(),
   parseEnum: () => schema.parseEnum({ A: 'a' }),
   parseISODate: () => schema.parseISODate(),
+  parseISODateTime: () => schema.parseISODateTime(),
   parseJSON: () => schema.parseJSON(),
   parseNumber: () => schema.parseNumber(),
   parseString: () => schema.parseString(),

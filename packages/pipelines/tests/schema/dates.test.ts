@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
-import { err, isOk } from '@/result';
+import { err, isOk, ok } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
 import {
   dateConstructorOf,
@@ -14,10 +14,12 @@ import {
   makeDate,
   nowTime,
   timeOf,
+  timeOfDateTimeText,
+  timeOfDayText,
   timeReadWith,
   valueOfDates,
 } from '@/schema/dates';
-import { parseDate, parseISODate } from '@/schema/parsers';
+import { parseDate, parseISODate, parseISODateTime } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
 import { inZone, ZONES } from './fixtures/zones';
@@ -75,15 +77,6 @@ class WrappedDate {
   valueOf(): number {
     return wrappedOf(this).valueOf();
   }
-  toISOString(): string {
-    return wrappedOf(this).toISOString();
-  }
-  getUTCMonth(): number {
-    return wrappedOf(this).getUTCMonth();
-  }
-  getUTCDate(): number {
-    return wrappedOf(this).getUTCDate();
-  }
   getFullYear(): number {
     return wrappedOf(this).getFullYear();
   }
@@ -92,6 +85,28 @@ class WrappedDate {
   }
   getDate(): number {
     return wrappedOf(this).getDate();
+  }
+}
+
+/**
+ * A replacement for `Date` shaped as timezone-mock's, which reads a text its own way: a day alone is midnight in its
+ * own zone, five hours west of UTC, and a fraction past the millisecond throws.
+ */
+class OwnReadingDate {
+  readonly d: Date;
+  constructor(...given: [] | [string | number]) {
+    const [first] = given;
+    if (typeof first === 'string' && /\.\d{4,}/.test(first)) throw new TypeError('Unhandled date format');
+    if (given.length === 0) this.d = new RealDate();
+    else if (typeof first === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(first))
+      this.d = new RealDate(`${first}T00:00:00-05:00`);
+    else this.d = new RealDate(given[0]);
+  }
+  getTime(): number {
+    return this.d.getTime();
+  }
+  valueOf(): number {
+    return this.d.getTime();
   }
 }
 
@@ -220,7 +235,8 @@ describe('the constructor of the dates a Date makes', () => {
       // Were now read through the mock, it would be 2100, and a year ahead would be past
       expect(isOk(futureDate()(aYearAhead))).toBe(true);
       expect(isOk(pastDate()(aYearAhead))).toBe(false);
-      // The dates the parsers and the ISO checks make are read with it too: through the mock, an invalid one reads valid
+      // The dates the parsers make are read with it too, and the ISO checks make none: through the mock, an invalid one
+      // would read valid
       expect(parseDate()('nope')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
       expect(parseISODate()('2021-13-45')).toEqual(err([{ path: [], message: 'Must be a valid ISO date string' }]));
       expect(isoDate()('2021-13-45')).toEqual(err([{ path: [], message: 'Invalid ISO date format' }]));
@@ -609,6 +625,127 @@ describe('the day of a Date', () => {
     }
   });
 
+  test('timeOfDayText() is midnight UTC of the day a YYYY-MM-DD text names, as Date.parse reads it, from year 0 to 9999 and around leap days', () => {
+    const texts = [
+      '0000-01-01',
+      '0000-02-29',
+      '1582-10-04',
+      '1582-10-15',
+      '1900-02-28',
+      '1969-12-31',
+      '1970-01-01',
+      '2000-02-29',
+      '2024-02-29',
+      '2100-03-01',
+      '9999-12-31',
+    ];
+    for (const text of texts) {
+      expect([text, timeOfDayText(text)]).toEqual([text, Date.parse(`${text}T00:00:00.000Z`)]);
+    }
+    // A fixed spread over every day from 0000-01-01 to 9999-12-31
+    for (let time = Date.parse('0000-01-01T00:00:00.000Z'); time < 253_402_300_800_000; time += 997 * MS_PER_DAY) {
+      expect([time, timeOfDayText(isoDay(time))]).toEqual([time, time]);
+    }
+  });
+
+  test('timeOfDayText() is undefined for a day the calendar lacks, and for any text that is more or less than the day', () => {
+    const texts = [
+      '',
+      '2021-02-29',
+      '2100-02-29',
+      '2021-00-10',
+      '2021-13-01',
+      '2021-04-31',
+      '2021-04-00',
+      '2021-5-15',
+      '20210515',
+      '+002021-05-15',
+      ' 2021-05-15',
+      '2021-05-15 ',
+      '2021-05-15\n',
+      '2021-05-15 10:00',
+      '2021-05-15T10:00:00',
+      '2021-05-15T01:00:00+05:00',
+    ];
+    for (const text of texts) expect([text, timeOfDayText(text)]).toEqual([text, undefined]);
+  });
+
+  test('timeOfDateTimeText() is the moment a datetime that names its zone names, as Date.parse reads it, and NaN for one that names none', () => {
+    const zones = ['Z', '+00:00', '-00:00', '+05:30', '-08:00', '+14:00', '-12:00', '+23:59'];
+    // A fixed spread over every moment from 0000-01-02 to 9999-12-30, each with each zone
+    for (let time = Date.parse('0000-01-02T00:00:00.000Z'); time < 253_402_128_000_000; time += 1_234_567_890_123) {
+      const local = new Date(time).toISOString().slice(0, 23);
+      for (const zone of zones) {
+        const text = `${local}${zone}`;
+        expect([text, timeOfDateTimeText(text)]).toEqual([text, Date.parse(text)]);
+      }
+      expect([local, timeOfDateTimeText(local)]).toEqual([local, Number.NaN]);
+    }
+    expect(timeOfDateTimeText('2021-05-15T10:00:00.1239Z')).toBe(Date.UTC(2021, 4, 15, 10, 0, 0, 123));
+    expect(timeOfDateTimeText('2021-05-15T10:00:00.5Z')).toBe(Date.UTC(2021, 4, 15, 10, 0, 0, 500));
+  });
+
+  test('timeOfDateTimeText() is undefined for a day the calendar lacks, a time or an offset out of range, and any other text', () => {
+    const texts = [
+      '',
+      '2021-05-15',
+      '2021-02-29T10:00:00Z',
+      '2021-05-15T24:00:00Z',
+      '2021-05-15T10:60:00Z',
+      '2021-05-15T10:00:60Z',
+      '2021-05-15T10:00:00+24:00',
+      '2021-05-15T10:00:00+05:60',
+      '2021-05-15T10:00Z',
+      '2021-05-15 10:00:00Z',
+      '2021-05-15T10:00:00z',
+      '2021-05-15T10:00:00+0500',
+      '2021-05-15T10:00:00.Z',
+      ' 2021-05-15T10:00:00Z',
+      '2021-05-15T10:00:00Z ',
+    ];
+    for (const text of texts) expect([text, timeOfDateTimeText(text)]).toEqual([text, undefined]);
+  });
+
+  test('isoDateTime() takes a datetime that names no zone, which parseISODateTime() fails, and one that names its zone, as before', () => {
+    expect(isoDateTime()('2024-01-15T14:30:00')).toEqual(ok('2024-01-15T14:30:00'));
+    expect(isoDateTime()('2024-01-15T14:30:00.5')).toEqual(ok('2024-01-15T14:30:00.5'));
+    expect(isoDateTime()('2024-01-15T01:00:00+05:00')).toEqual(ok('2024-01-15T01:00:00+05:00'));
+    expect(parseISODateTime()('2024-01-15T14:30:00')).toEqual(
+      err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+    );
+  });
+
+  test('isoDateTime() takes a value that is no string but whose text is a datetime, as before, without a throw', () => {
+    // As a date library's value, such as Luxon's DateTime, writes its text
+    const written = { toString: () => '2021-05-15T10:00:00Z' };
+    const listed = ['2021-05-15T10:00:00+05:00'];
+
+    const fromWritten = isoDateTime()(written as never);
+    const fromListed = isoDateTime()(listed as never);
+
+    expect(isOk(fromWritten) && Object.is(fromWritten.value, written)).toBe(true);
+    expect(isOk(fromListed) && Object.is(fromListed.value, listed)).toBe(true);
+    expect(isoDateTime()({ toString: () => '2021-02-30T10:00:00Z' } as never)).toEqual(
+      err([{ path: [], message: 'Invalid ISO datetime format' }]),
+    );
+  });
+
+  test('isoDate() and isoDateTime() check a day by the calendar, so a mock of toISOString changes nothing', () => {
+    const { toISOString } = Date.prototype;
+    // As jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2030-01-01T00:00:00.000Z') sets it
+    Date.prototype.toISOString = () => '2030-01-01T00:00:00.000Z';
+    try {
+      expect(isoDate()('2024-01-15')).toEqual(ok('2024-01-15'));
+      expect(isoDateTime()('2024-01-15T10:00:00Z')).toEqual(ok('2024-01-15T10:00:00Z'));
+      expect(isoDate()('2030-02-30')).toEqual(err([{ path: [], message: 'Invalid ISO date format' }]));
+      expect(isoDateTime()('2030-02-30T10:00:00Z')).toEqual(
+        err([{ path: [], message: 'Invalid ISO datetime format' }]),
+      );
+    } finally {
+      Date.prototype.toISOString = toISOString;
+    }
+  });
+
   test('is the day a Date at midnight UTC stands for in every time zone, and the local day of any other Date', () => {
     const evening = '2024-03-15T20:00:00.000Z';
     const dayOfEvening: Record<string, string> = {
@@ -817,6 +954,61 @@ describe('the day of a Date', () => {
 });
 
 describe('the validators that check or make a Date', () => {
+  test('parseISODate() and parseISODateTime() make the date from the time they work out, so a double that reads a text its own way makes the same date', () => {
+    const may15 = RealDate.UTC(2021, 4, 15);
+
+    underDate(OwnReadingDate, () => {
+      const day = parseISODate()('2021-05-15');
+      const moment = parseISODateTime()('2021-05-15T10:00:00.123456+00:00');
+
+      expect(isOk(day) && day.value).toBeInstanceOf(OwnReadingDate);
+      expect([isOk(day) && timeOf(day.value), isOk(moment) && timeOf(moment.value)]).toEqual([
+        may15,
+        may15 + 36_000_123,
+      ]);
+    });
+  });
+
+  test('parseISODate() and parseISODateTime() fail where the date they make reads as no valid date, as parseDate() does', () => {
+    // A double whose prototype holds a getTime but no valueOf of its own: no check can read the dates it makes
+    class GetTimeOnly {
+      readonly time: number;
+      constructor(...given: [] | [string | number]) {
+        this.time = typeof given[0] === 'number' ? given[0] : 0;
+      }
+      getTime(): number {
+        return this.time;
+      }
+    }
+
+    underDate(GetTimeOnly, () => {
+      expect(parseISODate()('2021-05-15')).toEqual(err([{ path: [], message: 'Must be a valid ISO date string' }]));
+      expect(parseISODateTime()('2021-05-15T10:00:00Z')).toEqual(
+        err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+      );
+      expect(parseDate()('2021-05-15')).toEqual(err([{ path: [], message: 'Must be a valid date' }]));
+    });
+  });
+
+  test('parseISODateTime() fails a datetime that names no zone under a double that makes one fixed date of anything', () => {
+    // A double whose dates read, but that ignores what it is given: it would make a valid date of NaN
+    class FrozenDate {
+      getTime(): number {
+        return 1_621_072_800_000;
+      }
+      valueOf(): number {
+        return 1_621_072_800_000;
+      }
+    }
+
+    underDate(FrozenDate, () => {
+      expect(parseISODateTime()('2021-05-15T10:00:00')).toEqual(
+        err([{ path: [], message: 'Must be a valid ISO datetime string' }]),
+      );
+      expect(isOk(parseISODateTime()('2021-05-15T10:00:00Z'))).toBe(true);
+    });
+  });
+
   test('date() takes a Date from another realm, and one whose getTime throws, as their time says', () => {
     class Odd extends Date {
       override getTime(): number {

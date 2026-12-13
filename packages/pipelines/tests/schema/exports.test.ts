@@ -60,6 +60,7 @@ const SAYS: Record<keyof typeof S, Says> = {
   parseDate: 'value',
   parseBool: 'value',
   parseISODate: 'value',
+  parseISODateTime: 'value',
   parseURL: 'value',
   // A rule: a step of a chain
   between: 'nothing',
@@ -157,6 +158,7 @@ const BUILD: Record<Exclude<keyof typeof S, OtherExports>, () => unknown> = {
   parseBool: () => S.parseBool(),
   parseString: () => S.parseString(),
   parseISODate: () => S.parseISODate(),
+  parseISODateTime: () => S.parseISODateTime(),
   parseURL: () => S.parseURL(),
   parseJSON: () => S.parseJSON(),
   between: () => S.between(1, 2),

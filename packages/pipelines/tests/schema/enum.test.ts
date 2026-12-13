@@ -470,5 +470,26 @@ describe('enum validators', () => {
       expect(enumValue({ A: 'a' }, 'Pick one', ['a'])('z')).toEqual(err([{ path: [], message: 'Pick one' }]));
       expect(enumValue({ A: 'a' }, undefined, ['a'])('z')).toEqual(err([{ path: [], message: 'No value is allowed' }]));
     });
+
+    test("gives the member's own value, as parseEnum() does: -0 gives the member 0, and NaN a member whose value is NaN", () => {
+      enum Odd {
+        Zero = 0,
+        Unknown = Number.NaN,
+      }
+      const zero = enumValue(Odd)(-0);
+
+      expect(isOk(zero) && Object.is(zero.value, Odd.Zero)).toBe(true);
+      expect(enumValue(Odd)(Number.NaN)).toEqual(ok(Odd.Unknown));
+      expect(enumValue(Odd, undefined, [Odd.Zero])(-0)).toEqual(
+        err([{ path: [], message: 'Selected value is excluded from valid enum values' }]),
+      );
+    });
+
+    test('a key the enum only inherits is no member, as parseEnum() reads it', () => {
+      const inherited: Record<string, number> = Object.assign(Object.create({ Ghost: 9 }), { Real: 1 });
+
+      expect(enumValue(inherited)(9)).toEqual(err([{ path: [], message: 'Value must be one of: 1' }]));
+      expect(enumValue(inherited)(1)).toEqual(ok(1));
+    });
   });
 });
