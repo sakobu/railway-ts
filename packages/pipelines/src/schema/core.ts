@@ -1,4 +1,5 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
+import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
 import { mark, markAsked, markValue } from './parts';
@@ -227,10 +228,10 @@ export function object<T extends Record<string, unknown>>(
 
         const result = validator(value, fieldPath);
 
-        if (result instanceof Promise) {
+        if (isPromiseLike(result)) {
           if (abortEarly && allErrors.length > 0) continue;
           pendingResults.push(
-            result.then((r) => {
+            Promise.resolve(result).then((r) => {
               if (isOk(r)) {
                 if (present || r.value !== undefined) setKey(validatedObj, key, r.value);
               } else {

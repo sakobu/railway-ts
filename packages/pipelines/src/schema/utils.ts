@@ -1,4 +1,5 @@
 /* eslint-disable unicorn/no-array-reduce */
+import { isPromiseLike } from '../internal/answers';
 import { isErr, ok, err, type Result, match } from '../result';
 
 import { _withAbortEarly } from './core';
@@ -281,10 +282,9 @@ export function validate<T>(
   const path = Array.isArray(pathOrOptions) ? pathOrOptions : [];
   const options = Array.isArray(pathOrOptions) ? maybeOptions : pathOrOptions;
 
-  if (options?.abortEarly) {
-    return _withAbortEarly(true, () => validator(value, path));
-  }
-  return validator(value, path);
+  const answer = options?.abortEarly ? _withAbortEarly(true, () => validator(value, path)) : validator(value, path);
+  // A thenable, or a promise of another realm, is handed back as a native promise
+  return isPromiseLike(answer) ? Promise.resolve(answer) : answer;
 }
 
 /**
@@ -304,8 +304,8 @@ export function is(value: unknown, validator: Validator<unknown, unknown>): bool
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean>;
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean> {
   const result = _withAbortEarly(true, () => validator(value));
-  if (result instanceof Promise) {
-    return result.then((r) => r.ok);
+  if (isPromiseLike(result)) {
+    return Promise.resolve(result).then((r) => r.ok);
   }
   return result.ok;
 }
@@ -371,8 +371,8 @@ export function validateAndFormatResult<T>(
 ): ValidationResult<T> | Promise<ValidationResult<T>> {
   const run = () => {
     const result = schema(input);
-    if (result instanceof Promise) {
-      return result.then((r) =>
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result).then((r) =>
         match(r, {
           ok: (data) => ({ valid: true as const, data }),
           err: (errors) => ({ valid: false as const, errors: formatErrors(errors) }),

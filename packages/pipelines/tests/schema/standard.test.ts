@@ -1,6 +1,8 @@
 import { describe, test, expect } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
+import { foreignPromiseOf, thenableOf, throwingThen } from '@tests/fixtures/thenables';
+
 import { err, ok } from '@/result';
 import { object, required } from '@/schema/core';
 import { number } from '@/schema/number';
@@ -264,6 +266,36 @@ describe('Standard Schema', () => {
         throw runInNewContext('Object.assign(new Error("x"), { message: 42 })');
       });
       expect(numbered['~standard'].validate(1)).toEqual({ issues: [{ message: 'Error: 42' }] });
+    });
+
+    test('awaits an answer that is a promise of another realm or a thenable, and one that rejects gives its message', async () => {
+      const answering = (answer: PromiseLike<unknown>) =>
+        toStandardSchema((() => answer) as unknown as AsyncValidator<unknown, string>);
+      const refused = Promise.reject(new Error('refused'));
+      // Handled here, so the rejection is not reported before the adapter reads it
+      refused.catch(() => {});
+
+      expect(await answering(foreignPromiseOf(ok('x')))['~standard'].validate(1)).toEqual({ value: 'x' });
+      expect(await answering(thenableOf(Promise.resolve(ok('x'))))['~standard'].validate(1)).toEqual({ value: 'x' });
+      expect(await answering(thenableOf(refused))['~standard'].validate(1)).toEqual({
+        issues: [{ message: 'refused' }],
+      });
+    });
+
+    test("an answer that can't be read as a Result gives one issue, Validator gave no Result, sync and async", async () => {
+      const noResult = { issues: [{ message: 'Validator gave no Result' }] };
+      const answers: unknown[] = [undefined, null, 42, {}, { ok: false, error: 'x' }, { ok: false, error: [null] }];
+      for (const answer of answers) {
+        const sync = toStandardSchema((() => answer) as unknown as Validator<unknown, string>);
+        const async = toStandardSchema((async () => answer) as unknown as AsyncValidator<unknown, string>);
+        expect([answer, sync['~standard'].validate(1)]).toEqual([answer, noResult]);
+        expect([answer, await async['~standard'].validate(1)]).toEqual([answer, noResult]);
+      }
+    });
+
+    test("a then that throws as it is read is the validator's throw, and gives its message", () => {
+      const schema = toStandardSchema((() => throwingThen()) as unknown as Validator<unknown, string>);
+      expect(schema['~standard'].validate(1)).toEqual({ issues: [{ message: 'then' }] });
     });
 
     test('type inference: InferInput resolves to unknown', () => {

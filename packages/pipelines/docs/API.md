@@ -308,17 +308,19 @@ function filterWith<T, E2>(
 
 ```typescript
 function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
-function tapWith<T>(fn: (value: T) => Promise<void>): <E>(result: Result<T, E>) => Promise<Result<T, E>>;
+function tapWith<T>(fn: (value: T) => PromiseLike<void>): <E>(result: Result<T, E>) => Promise<Result<T, E>>;
 ```
 
-Supports both sync and async side effects.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, is awaited, and the function returns a native promise of the Result.
 
 #### `tapErrWith`
 
 ```typescript
 function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
-function tapErrWith<E>(fn: (error: E) => Promise<void>): <T>(result: Result<T, E>) => Promise<Result<T, E>>;
+function tapErrWith<E>(fn: (error: E) => PromiseLike<void>): <T>(result: Result<T, E>) => Promise<Result<T, E>>;
 ```
+
+Supports both sync and async side effects, as [`tapWith`](#tapwith) does.
 
 #### `orElseWith`
 
@@ -511,10 +513,10 @@ function filterWith<T>(predicate: (value: T) => boolean): (option: Option<T>) =>
 
 ```typescript
 function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Option<T>;
-function tapWith<T>(fn: (value: T) => Promise<void>): (option: Option<T>) => Promise<Option<T>>;
+function tapWith<T>(fn: (value: T) => PromiseLike<void>): (option: Option<T>) => Promise<Option<T>>;
 ```
 
-Supports both sync and async side effects.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, is awaited, and the function returns a native promise of the Option.
 
 #### `mapToResultWith`
 
@@ -561,7 +563,7 @@ type MaybeAsyncValidator<I, O = I> = (
 ) => Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>;
 ```
 
-A validator that may return either sync or async. Used when mixing sync and async field validators.
+A validator that may return either sync or async. Used when mixing sync and async field validators. An answer is async when its `then` is a function: a `Promise` of any realm, such as an iframe's or `node:vm`'s, or any other thenable, as `@railway-ts/use-form` reads one. What reads the answer, a combinator such as `object()` or `union()`, or [`validate`](#validate), [`is`](#is), [`validateAndFormatResult`](#validateandformatresult) and [`toStandardSchema`](#tostandardschema), awaits it and gives a native promise. A wrapper such as `required()`, `optional()`, `emptyAsOptional()`, `withParts()` or `discriminatedUnion()` hands on its validator's answer as it is.
 
 #### `Schema<T>`
 
@@ -1723,7 +1725,7 @@ function toStandardSchema<O>(validator: Validator<unknown, O>): StandardSchemaV1
 function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>): StandardSchemaV1<unknown, O>;
 ```
 
-Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
+Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any realm or any other thenable, is awaited. An answer that can't be read as a `Result` gives one issue, `Validator gave no Result`.
 
 ```typescript
 const standardSchema = toStandardSchema(object({ name: required(string()), email: required(email()) }));

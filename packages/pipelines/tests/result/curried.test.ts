@@ -1,5 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 
+import { foreignPromiseOf, thenableOf } from '@tests/fixtures/thenables';
+
 import { pipe } from '@/composition';
 import {
   ok,
@@ -14,6 +16,17 @@ import {
   orElse,
   orElseWith,
 } from '@/result';
+
+/** A side effect that ends a millisecond later, given as a thenable that is no Promise of any realm, and what it logs. */
+const laterEffect = (order: string[]): PromiseLike<void> =>
+  thenableOf(
+    new Promise<void>((resolve) => {
+      setTimeout(() => {
+        order.push('effect');
+        resolve();
+      }, 1);
+    }),
+  );
 
 describe('Result curried helpers', () => {
   describe('mapWith', () => {
@@ -126,6 +139,41 @@ describe('Result curried helpers', () => {
       const result = doTap(err('fail'));
       // Err short-circuits synchronously even with async overload
       expect(result as unknown).toEqual(err('fail'));
+    });
+  });
+
+  describe('tapWith and tapErrWith with a thenable', () => {
+    test('tapWith() awaits a side effect that gives a thenable or a promise of another realm, and is typed as a promise', async () => {
+      const order: string[] = [];
+      // The type is checked: a tap whose effect gives a thenable gives a promise
+      const tapped: Promise<Result<number, string>> = tapWith((_: number) => laterEffect(order))(ok(5));
+      expect(tapped).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(ok(5));
+      order.push('after');
+      expect(order).toEqual(['effect', 'after']);
+
+      const foreign: Promise<Result<number, string>> = tapWith((_: number) => foreignPromiseOf(undefined))(ok(5));
+      expect(foreign).toBeInstanceOf(Promise);
+      expect(await foreign).toEqual(ok(5));
+    });
+
+    test('a side effect that gives nothing stays sync, and is typed so', () => {
+      const order: string[] = [];
+      // The type is checked: a tap whose effect gives nothing gives the Result itself
+      const same: Result<number, string> = tapWith((n: number) => {
+        order.push(String(n));
+      })(ok(5));
+      expect(same).toEqual(ok(5));
+      expect(order).toEqual(['5']);
+    });
+
+    test('tapErrWith() awaits a side effect that gives a thenable, and is typed as a promise', async () => {
+      const order: string[] = [];
+      const tapped: Promise<Result<number, string>> = tapErrWith((_: string) => laterEffect(order))(err('boom'));
+      expect(tapped).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(err('boom'));
+      order.push('after');
+      expect(order).toEqual(['effect', 'after']);
     });
   });
 

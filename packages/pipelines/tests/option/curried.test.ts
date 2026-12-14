@@ -1,5 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 
+import { thenableOf } from '@tests/fixtures/thenables';
+
 import { pipe } from '@/composition';
 import {
   type Option,
@@ -13,6 +15,17 @@ import {
   mapToResultWith,
 } from '@/option';
 import { ok, err } from '@/result';
+
+/** A side effect that ends a millisecond later, given as a thenable that is no Promise of any realm, and what it logs. */
+const laterEffect = (order: string[]): PromiseLike<void> =>
+  thenableOf(
+    new Promise<void>((resolve) => {
+      setTimeout(() => {
+        order.push('effect');
+        resolve();
+      }, 1);
+    }),
+  );
 
 describe('Option curried helpers', () => {
   describe('mapWith', () => {
@@ -113,6 +126,18 @@ describe('Option curried helpers', () => {
       const result = doTap(input);
       // None short-circuits synchronously even with async overload
       expect(result as unknown).toEqual(none());
+    });
+  });
+
+  describe('tapWith with a thenable', () => {
+    test('awaits a side effect that gives a thenable, and is typed as a promise', async () => {
+      const order: string[] = [];
+      // The type is checked: a tap whose effect gives a thenable gives a promise
+      const tapped: Promise<Option<number>> = tapWith((_: number) => laterEffect(order))(some(5));
+      expect(tapped).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(some(5));
+      order.push('after');
+      expect(order).toEqual(['effect', 'after']);
     });
   });
 

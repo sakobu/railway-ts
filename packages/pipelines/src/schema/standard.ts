@@ -1,5 +1,6 @@
+import { isPromiseLike } from '../internal/answers';
 import { thrownMessage } from '../internal/thrown';
-import { isOk } from '../result';
+import { isOk, type Result } from '../result';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
@@ -51,8 +52,26 @@ function mapErrors(errors: ValidationError[]): StandardSchemaV1.Issue[] {
   return errors.map((e) => ({ message: e.message, path: e.path }));
 }
 
+/**
+ * The Standard Schema result for a validator's answer. An answer that can't be read as a `Result`, whose reading throws,
+ * as for `undefined` or an `error` that is no list of issues, gives one issue, `Validator gave no Result`, never the
+ * adapter's own `TypeError`.
+ */
+const issuesOf = <O>(result: Result<O, ValidationError[]>): StandardSchemaV1.Result<O> => {
+  try {
+    return isOk(result) ? { value: result.value } : { issues: mapErrors(result.error) };
+  } catch {
+    return { issues: [{ message: 'Validator gave no Result' }] };
+  }
+};
+
 /** The message of the issue for a throw or a rejection whose value can't be read or made a string. */
 const VALIDATOR_THREW = "Validator threw a value that can't be made a string";
+
+/** The one issue for what a validator threw or rejected with. */
+const threw = (error: unknown): StandardSchemaV1.Result<never> => ({
+  issues: [{ message: thrownMessage(error, VALIDATOR_THREW) }],
+});
 
 /**
  * Wrap a validator as a Standard Schema v1 object.
@@ -60,7 +79,8 @@ const VALIDATOR_THREW = "Validator threw a value that can't be made a string";
  * Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a
  * rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of
  * any realm, when that is a string, or else the value as `String` gives it, or, when making that throws,
- * `Validator threw a value that can't be made a string`.
+ * `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any realm or any
+ * other thenable, is awaited. An answer that can't be read as a `Result` gives one issue, `Validator gave no Result`.
  *
  * The returned object satisfies the `StandardSchemaV1` interface, making
  * it compatible with tRPC, TanStack Form/Router, React Hook Form, Hono,
@@ -88,14 +108,11 @@ export function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>):
       validate(value) {
         try {
           const result = validator(value);
-          if (result instanceof Promise) {
-            return result
-              .then((r) => (isOk(r) ? { value: r.value } : { issues: mapErrors(r.error) }))
-              .catch((error: unknown) => ({ issues: [{ message: thrownMessage(error, VALIDATOR_THREW) }] }));
-          }
-          return isOk(result) ? { value: result.value } : { issues: mapErrors(result.error) };
+          // A thenable, or a promise of another realm, is awaited as a native promise
+          if (isPromiseLike(result)) return Promise.resolve(result).then(issuesOf, threw);
+          return issuesOf(result);
         } catch (error) {
-          return { issues: [{ message: thrownMessage(error, VALIDATOR_THREW) }] };
+          return threw(error);
         }
       },
       types: undefined as unknown as StandardSchemaV1.Types<unknown, O>,

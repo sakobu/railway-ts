@@ -1,3 +1,4 @@
+import { isPromiseLike } from '@/internal/answers';
 import { isErrorOfAnyRealm, textOf, thrownMessage } from '@/internal/thrown';
 import { none, some, type Option } from '@/option';
 
@@ -888,7 +889,8 @@ export function filterWith<T, E2>(
 /**
  * Curried version of `tap`. Returns a function that performs a side effect on the Ok value
  * without changing the Result. Err values pass through untouched. Supports both sync and async
- * side effects.
+ * side effects: one that gives a promise of any realm, or any other thenable, is awaited, and the
+ * function returns a native promise of the Result.
  *
  * @example
  * const log = tapWith((n: number) => console.log("value:", n));
@@ -907,20 +909,24 @@ export function filterWith<T, E2>(
  * @param fn - The side-effect function to execute on the Ok value
  * @returns A function that takes a Result, performs the side effect if Ok, and returns the original Result
  */
-export function tapWith<T>(fn: (value: T) => Promise<void>): <E>(result: Result<T, E>) => Promise<Result<T, E>>;
+export function tapWith<T>(fn: (value: T) => PromiseLike<void>): <E>(result: Result<T, E>) => Promise<Result<T, E>>;
 export function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
-export function tapWith<T>(fn: (value: T) => MaybeAsync<void>): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
+export function tapWith<T>(
+  fn: (value: T) => void | PromiseLike<void>,
+): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
   return (result) => {
     if (!result.ok) return result;
     const out = fn(result.value);
-    if (out instanceof Promise) return out.then(() => result);
+    if (isPromiseLike(out)) return Promise.resolve(out).then(() => result);
     return result;
   };
 }
 
 /**
  * Curried version of `tapErr`. Returns a function that performs a side effect on the Err value
- * without changing the Result. Ok values pass through untouched.
+ * without changing the Result. Ok values pass through untouched. Supports both sync and async
+ * side effects: one that gives a promise of any realm, or any other thenable, is awaited, and the
+ * function returns a native promise of the Result.
  *
  * @example
  * const logErr = tapErrWith((msg: string) => console.error("error:", msg));
@@ -942,15 +948,15 @@ export function tapWith<T>(fn: (value: T) => MaybeAsync<void>): <E>(result: Resu
  * @param fn - The side-effect function to execute on the Err value
  * @returns A function that takes a Result, performs the side effect if Err, and returns the original Result
  */
-export function tapErrWith<E>(fn: (error: E) => Promise<void>): <T>(result: Result<T, E>) => Promise<Result<T, E>>;
+export function tapErrWith<E>(fn: (error: E) => PromiseLike<void>): <T>(result: Result<T, E>) => Promise<Result<T, E>>;
 export function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
 export function tapErrWith<E>(
-  fn: (error: E) => MaybeAsync<void>,
+  fn: (error: E) => void | PromiseLike<void>,
 ): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
   return (result) => {
     if (result.ok) return result;
     const out = fn(result.error);
-    if (out instanceof Promise) return out.then(() => result);
+    if (isPromiseLike(out)) return Promise.resolve(out).then(() => result);
     return result;
   };
 }

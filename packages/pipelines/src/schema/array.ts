@@ -1,3 +1,4 @@
+import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
@@ -42,11 +43,11 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
         const itemPath = [...parentPath, i.toString()];
         const result = itemValidator(item as I, itemPath);
 
-        if (result instanceof Promise) {
+        if (isPromiseLike(result)) {
           if (abortEarly && allErrors.length > 0) continue;
           const index = i;
           pendingResults.push(
-            result.then((r) => {
+            Promise.resolve(result).then((r) => {
               if (isOk(r)) {
                 // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
                 validatedItems[index] = r.value;
