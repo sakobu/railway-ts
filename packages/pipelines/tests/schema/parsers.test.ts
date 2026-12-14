@@ -621,7 +621,7 @@ describe('parsers', () => {
       }
 
       // Valid cases - strings that can be parsed as dates
-      const validStringInputs = ['2023-05-15', '2023-05-15T12:00:00Z', 'May 15, 2023'];
+      const validStringInputs = ['2023-05-15', '2023-05-15T12:00:00Z', 'Mon, 15 May 2023 12:00:00 GMT'];
 
       for (const input of validStringInputs) {
         const result = validator(input);
@@ -644,6 +644,7 @@ describe('parsers', () => {
       const invalidInputs = [
         'not a date',
         '2023-99-99', // invalid date format
+        'May 15, 2023', // text each engine reads its own way
         true,
         false,
         null,
@@ -693,6 +694,151 @@ describe('parsers', () => {
       if (isErr(result)) {
         expect(result.error[0]?.path || []).toEqual(path);
       }
+    });
+  });
+
+  describe('parseDate() reads text', () => {
+    test('takes a day, an ISO datetime that names its zone, and what a Date writes of itself, as the moment each names, in every time zone', () => {
+      const moment = '2026-12-15T01:30:00.000Z';
+      const cases: [string, string][] = [
+        ['2026-12-14', '2026-12-14T00:00:00.000Z'],
+        ['+002026-12-14', '2026-12-14T00:00:00.000Z'],
+        ['2026-12-14T00:00:00.000Z', '2026-12-14T00:00:00.000Z'],
+        [moment, moment],
+        ['2026-12-14T19:30:00-06:00', moment],
+        ['2026-12-15T07:00:00+05:30', moment],
+        ['2026-12-15T01:30:00+00:00', moment],
+        ['2026-12-15T01:30Z', moment],
+        ['2026-12-15T01:30:00.123456+00:00', '2026-12-15T01:30:00.123Z'],
+        ['+275760-09-13T00:00:00.000Z', '+275760-09-13T00:00:00.000Z'],
+        ['-271821-04-20T00:00:00.000Z', '-271821-04-20T00:00:00.000Z'],
+        ['-000001-12-31T12:00:00.000Z', '-000001-12-31T12:00:00.000Z'],
+        ['Tue Dec 15 2026 01:30:00 GMT+0000 (Coordinated Universal Time)', moment],
+        ['Mon Dec 14 2026 19:30:00 GMT-0600 (Central Standard Time)', moment],
+        ['Tue Dec 15 2026 07:00:00 GMT+0530', moment],
+        ['Tue, 15 Dec 2026 01:30:00 GMT', moment],
+        ['Sat, 01 Jan 0000 00:00:00 GMT', '0000-01-01T00:00:00.000Z'],
+        ['Fri, 31 Dec -0001 00:00:00 GMT', '-000001-12-31T00:00:00.000Z'],
+        ['Sat Sep 13 275760 00:00:00 GMT+0000', '+275760-09-13T00:00:00.000Z'],
+      ];
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const [text, expected] of cases) {
+            const result = parseDate()(text);
+            expect([zone, text, isOk(result) ? result.value.toISOString() : result]).toEqual([zone, text, expected]);
+          }
+        });
+      }
+    });
+
+    test('takes back what toISOString(), toString() and toUTCString() write, in every time zone', () => {
+      const times = [
+        Date.UTC(2026, 11, 15, 1, 30),
+        Date.UTC(1969, 6, 20, 20, 17),
+        Date.UTC(2024, 1, 29, 12),
+        Date.UTC(1999, 11, 31, 23, 59, 59),
+      ];
+      // A zone's offset before about 1900 can hold seconds, which toString() doesn't write: those dates go through UTC
+      const far = [8.64e15, -8.64e15, Date.UTC(-1, 0, 1), Date.parse('0000-03-01T00:00:00Z')];
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const time of times) {
+            const made = new Date(time);
+            for (const text of [made.toISOString(), made.toString(), made.toUTCString()]) {
+              const result = parseDate()(text);
+              expect([zone, text, isOk(result) && result.value.getTime()]).toEqual([zone, text, time]);
+            }
+          }
+          for (const time of far) {
+            const made = new Date(time);
+            for (const text of [made.toISOString(), made.toUTCString()]) {
+              const result = parseDate()(text);
+              expect([zone, text, isOk(result) && result.value.getTime()]).toEqual([zone, text, time]);
+            }
+          }
+        });
+      }
+    });
+
+    test('reads an ISO datetime that names no zone as local time where the check runs, as a datetime-local input means it', () => {
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          const local = new Date(2026, 11, 14, 19, 30).getTime();
+          const read = ['2026-12-14T19:30', '2026-12-14T19:30:00', '+002026-12-14T19:30:00.000'].map((text) => {
+            const result = parseDate()(text);
+            return isOk(result) && result.value.getTime();
+          });
+          const withFraction = parseDate()('2026-12-14T19:30:15.5');
+          expect([zone, read, isOk(withFraction) && withFraction.value.getTime()]).toEqual([
+            zone,
+            [local, local, local],
+            local + 15_500,
+          ]);
+        });
+      }
+    });
+
+    test('fails any other text with its message, in every time zone: a year or month alone, a space for the T, a day the calendar lacks, typed and local forms, and text no Date writes', () => {
+      const texts = [
+        '',
+        '2026',
+        '2026-12',
+        '2026-W51',
+        '2026-12-14 19:30:00',
+        '2026-12-15 01:30:00+00',
+        ' 2026-12-14 ',
+        '2026-12-14t19:30:00z',
+        '2026-12-14T19:30:00+0000',
+        '2026-12-14T19',
+        '2026-02-30',
+        '2026-02-30T10:00:00Z',
+        '2026-13-01',
+        '2026-12-14T24:00',
+        '2026-12-14T19:60',
+        '2026-12-14T19:30:60',
+        '2026-12-14T19:30:00+24:00',
+        '2026-12-14T19:30:00+05:60',
+        '-000000-01-01T00:00:00.000Z',
+        '+275760-09-13T00:00:00.001Z',
+        '12/14/2026',
+        '14/12/2026',
+        '01/02/2026',
+        '14.12.2026',
+        '12/14/2026, 7:30:00 PM',
+        'Dec 14, 2026',
+        '14 Dec 2026',
+        '2026/12/14',
+        '12-14-2026',
+        'May 15 2021',
+        'nope 1',
+        '1',
+        '12',
+        '0',
+        'Mon Dec 14 2026',
+        'Tue, 15 Dec 2026 01:30:00 +0000',
+        'Mon, 15 Dec 2026 01:30:00 GMT',
+        'Tue Dec 15 02026 01:30:00 GMT+0000',
+        'Tue Dec 15 -0000 01:30:00 GMT+0000',
+        'Tue Dec 15 2026 01:30:00 GMT+2400',
+        'Tue Dec 15 2026 01:30:00 GMT',
+        'Tue Dec 15 2026 01:30:00 GMT+0000 (a (b))',
+        'tue, 15 dec 2026 01:30:00 gmt',
+        'Tus, 15 Dec 2026 01:30:00 GMT',
+        'Tue, 15 Dek 2026 01:30:00 GMT',
+        'Tue Dek 15 2026 01:30:00 GMT+0000',
+      ];
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const text of texts) {
+            expect([zone, text, parseDate()(text, ['day'])]).toEqual([
+              zone,
+              text,
+              err([{ path: ['day'], message: 'Must be a valid date' }]),
+            ]);
+          }
+        });
+      }
+      expect(parseDate('Pick a day')('nope 1')).toEqual(err([{ path: [], message: 'Pick a day' }]));
     });
   });
 

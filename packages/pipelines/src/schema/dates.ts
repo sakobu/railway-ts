@@ -261,6 +261,15 @@ const MS_PER_MINUTE = 60_000;
 const padded = (value: number, digits: number): string => String(value).padStart(digits, '0');
 
 /**
+ * A day of the calendar as {@link dayText} writes it: `YYYY-MM-DD`, and a year outside 0 to 9999 with its sign and six
+ * digits, as `toISOString` writes it.
+ */
+const dayTextOf = (year: number, month: number, day: number): string => {
+  const yearText = year >= 0 && year <= 9999 ? padded(year, 4) : `${year < 0 ? '-' : '+'}${padded(Math.abs(year), 6)}`;
+  return `${yearText}-${padded(month, 2)}-${padded(day, 2)}`;
+};
+
+/**
  * The day `days` whole days after 1970-01-01, as `toISOString` gives it up to the `T`: `YYYY-MM-DD`, and a year
  * outside 0 to 9999 with its sign and six digits, such as `+275760-09-13`. Worked out with calendar arithmetic, through
  * a calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years. No `Date` is
@@ -284,8 +293,7 @@ export const dayText = (days: number): string => {
   const day = dayOfYear - Math.floor((153 * monthFromMarch + 2) / 5) + 1;
   const month = monthFromMarch < 10 ? monthFromMarch + 3 : monthFromMarch - 9;
   const year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
-  const yearText = year >= 0 && year <= 9999 ? padded(year, 4) : `${year < 0 ? '-' : '+'}${padded(Math.abs(year), 6)}`;
-  return `${yearText}-${padded(month, 2)}-${padded(day, 2)}`;
+  return dayTextOf(year, month, day);
 };
 
 /**
@@ -306,19 +314,62 @@ const daysFromCivil = (year: number, month: number, day: number): number => {
   return era * 146_097 + dayOfEra - 719_468;
 };
 
+/** Whether a year of the calendar `Date` uses is a leap year: every fourth, but not every hundredth, but every 400th. */
+const isLeapYear = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+
 /**
- * The time of midnight UTC on a day of the calendar, or `undefined` when the calendar doesn't have it: worked back, a
- * day such as 2021-02-30 is another day's text.
+ * The time of midnight UTC on a day of the calendar, or `undefined` when the calendar doesn't have it, such as
+ * 2021-02-30 or a 13th month.
  *
- * @param year - The year
+ * @param year - The year, 0 for 1 BC
  * @param month - The month, 1 to 12
  * @param day - The day of the month
- * @param written - The day's text, `YYYY-MM-DD`, as the caller was given it
  * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
  */
-const timeOfCalendarDay = (year: number, month: number, day: number, written: string): number | undefined => {
-  const days = daysFromCivil(year, month, day);
-  return dayText(days) === written ? days * MS_PER_DAY : undefined;
+const timeOfCalendarDay = (year: number, month: number, day: number): number | undefined => {
+  // February, then the months of 31 days, which alternate from January and again from August
+  const days = month === 2 ? (isLeapYear(year) ? 29 : 28) : 30 + ((month + Math.floor(month / 8)) % 2);
+  return month >= 1 && month <= 12 && day >= 1 && day <= days
+    ? daysFromCivil(year, month, day) * MS_PER_DAY
+    : undefined;
+};
+
+/**
+ * The time a day and a time of day name, read as UTC, or `undefined` when the calendar doesn't have the day, or the
+ * hour, minute or second is out of range, such as an hour of 24. A fraction past the millisecond is cut off, as
+ * `Date.parse` cuts it.
+ */
+const timeOfDayAndTime = (
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number,
+  seconds: number,
+  fraction: string,
+): number | undefined => {
+  const midnight = timeOfCalendarDay(year, month, day);
+  if (midnight === undefined || hours > 23 || minutes > 59 || seconds > 59) return undefined;
+  return (
+    midnight +
+    hours * MS_PER_HOUR +
+    minutes * MS_PER_MINUTE +
+    seconds * 1000 +
+    Number(fraction.slice(0, 3).padEnd(3, '0'))
+  );
+};
+
+/**
+ * How far ahead of UTC a zone is, in milliseconds: `Z`, or an offset written `±HH:mm` or `±HHmm`. `undefined` for an
+ * offset whose hours pass 23 or whose minutes pass 59.
+ */
+const offsetOf = (zone: string): number | undefined => {
+  if (zone === 'Z') return 0;
+  const hours = Number(zone.slice(1, 3));
+  const minutes = Number(zone.slice(-2));
+  if (hours > 23 || minutes > 59) return undefined;
+  const offset = hours * MS_PER_HOUR + minutes * MS_PER_MINUTE;
+  return zone.startsWith('-') ? -offset : offset;
 };
 
 /** A day as `YYYY-MM-DD`, nothing before or after it. */
@@ -337,7 +388,7 @@ const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
  */
 export const timeOfDayText = (text: string): number | undefined => {
   const parts = DAY_TEXT.exec(text);
-  return parts === null ? undefined : timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), text);
+  return parts === null ? undefined : timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]));
 };
 
 /**
@@ -345,7 +396,7 @@ export const timeOfDayText = (text: string): number | undefined => {
  * `Z` or `±HH:mm`, or none.
  */
 // eslint-disable-next-line security/detect-unsafe-regex
-const DATE_TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/;
+const DATE_TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/;
 
 /**
  * The moment a datetime that names its zone names, as ISO 8601 / RFC 3339 writes one: `YYYY-MM-DDTHH:mm:ss`, a fraction
@@ -364,24 +415,131 @@ const DATE_TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d
 export const timeOfDateTimeText = (text: string): number | undefined => {
   const parts = DATE_TIME_TEXT.exec(text);
   if (parts === null) return undefined;
-  // The day as the pattern matched it, a string even when a caller passed a value that only writes as one
-  const day = timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), parts[0].slice(0, 10));
-  const hours = Number(parts[4]);
-  const minutes = Number(parts[5]);
-  const seconds = Number(parts[6]);
-  if (day === undefined || hours > 23 || minutes > 59 || seconds > 59) return undefined;
-  const fraction = parts[7] ?? '';
-  const local =
-    day + hours * MS_PER_HOUR + minutes * MS_PER_MINUTE + seconds * 1000 + Number(fraction.slice(0, 3).padEnd(3, '0'));
-  if (parts[8] !== undefined) return local;
-  const sign = parts[9];
-  if (sign === undefined) return Number.NaN;
-  const offsetHours = Number(parts[10]);
-  const offsetMinutes = Number(parts[11]);
-  if (offsetHours > 23 || offsetMinutes > 59) return undefined;
-  const offset = offsetHours * MS_PER_HOUR + offsetMinutes * MS_PER_MINUTE;
+  const local = timeOfDayAndTime(
+    Number(parts[1]),
+    Number(parts[2]),
+    Number(parts[3]),
+    Number(parts[4]),
+    Number(parts[5]),
+    Number(parts[6]),
+    parts[7] ?? '',
+  );
+  const zone = parts[8];
+  if (local === undefined) return undefined;
+  if (zone === undefined) return Number.NaN;
+  const offset = offsetOf(zone);
   // A zone east of UTC is ahead of it: its local time is UTC plus the offset
-  return sign === '+' ? local - offset : local + offset;
+  return offset === undefined ? undefined : local - offset;
+};
+
+/**
+ * A date as ECMAScript's date format writes it, from a whole day up: `YYYY-MM-DD`, with a year of four digits or of a
+ * sign and six, as `toISOString` writes one outside 0 to 9999, then, if any, `T`, the hour and minute, the second, a
+ * fraction of it, and `Z` or `±HH:mm`.
+ */
+const ISO_DATE_TEXT =
+  /^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+/**
+ * What a `Date`'s `toString()` writes: `Www Mmm DD YYYY HH:mm:ss GMT±HHMM`, and the zone's name in brackets, if any. The
+ * weekday's and the month's names are checked against {@link WEEKDAYS} and {@link MONTHS}.
+ */
+const OWN_TEXT =
+  /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT([+-]\d{4})(?: \([^()]*\))?$/;
+
+/** What a `Date`'s `toUTCString()` writes, as an HTTP date is written: `Www, DD Mmm YYYY HH:mm:ss GMT`. */
+const UTC_TEXT = /^([A-Z][a-z]{2}), (\d{2}) ([A-Z][a-z]{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT$/;
+
+/** The days of the week, from Sunday, and the months, as a `Date` writes them. */
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * The moment a date that `toString()` or `toUTCString()` wrote names, or `undefined` when no `Date` would write it so:
+ * its weekday must be the one its day falls on, and its year is written with four digits at least, and a `-` before
+ * year 0 only.
+ */
+const timeOfWrittenDate = (
+  weekday: string,
+  month: string,
+  day: string,
+  year: string,
+  time: string,
+  zone: string,
+): number | undefined => {
+  const yearNumber = Number(year);
+  if (year !== `${yearNumber < 0 ? '-' : ''}${padded(Math.abs(yearNumber), 4)}`) return undefined;
+  // A name that is no month's gives month 0, which the calendar doesn't have
+  const local = timeOfDayAndTime(
+    yearNumber,
+    MONTHS.indexOf(month) + 1,
+    Number(day),
+    Number(time.slice(0, 2)),
+    Number(time.slice(3, 5)),
+    Number(time.slice(6, 8)),
+    '',
+  );
+  const offset = offsetOf(zone);
+  if (local === undefined || offset === undefined) return undefined;
+  // 1970-01-01 was a Thursday, the fifth day from Sunday
+  const weekdayOfDay = ((Math.floor(local / MS_PER_DAY) % 7) + 11) % 7;
+  return WEEKDAYS.indexOf(weekday) === weekdayOfDay ? local - offset : undefined;
+};
+
+/**
+ * What `parseDate()` reads a text as: the moment it names, or, for an ISO datetime that names no zone, which is local
+ * time, its text in full, `YYYY-MM-DDTHH:mm:ss.sss`, for the `Date` in effect to read as local time. It reads:
+ * - a day, `YYYY-MM-DD`: its midnight UTC;
+ * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z` or `±HH:mm`: that moment;
+ *   with no zone, the text in full;
+ * - each with a year of a sign and six digits too, as `toISOString` writes one outside 0 to 9999, but `-000000`;
+ * - what a `Date`'s `toString()` and `toUTCString()` write, its weekday the one its day falls on: that moment.
+ * Only `T` and `Z` in capitals, an hour to 23, a minute and a second to 59. `undefined` for any other text, and for a
+ * day the calendar doesn't have, such as `2021-02-30`. Worked out with calendar arithmetic, as {@link dayText} is, so
+ * the answer is the same in every engine and time zone, and nothing a test replaces changes it.
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text
+ * @returns The moment in milliseconds since the epoch, the full text of a local datetime, or `undefined`
+ */
+export const readDateText = (text: string): number | string | undefined => {
+  const iso = ISO_DATE_TEXT.exec(text);
+  if (iso !== null) {
+    const [, year, month, day, hours = '00', minutes = '00', seconds = '00', fraction = '', zone] = iso;
+    const yearNumber = Number(year);
+    const monthNumber = Number(month);
+    const dayNumber = Number(day);
+    const local =
+      year === '-000000'
+        ? undefined
+        : timeOfDayAndTime(
+            yearNumber,
+            monthNumber,
+            dayNumber,
+            Number(hours),
+            Number(minutes),
+            Number(seconds),
+            fraction,
+          );
+    if (local === undefined) return undefined;
+    // A datetime that names no zone is local time: the Date in effect reads it
+    if (iso[4] !== undefined && zone === undefined) {
+      const written = dayTextOf(yearNumber, monthNumber, dayNumber);
+      return `${written}T${hours}:${minutes}:${seconds}.${fraction.slice(0, 3).padEnd(3, '0')}`;
+    }
+    const offset = offsetOf(zone ?? 'Z');
+    return offset === undefined ? undefined : local - offset;
+  }
+  const own = OWN_TEXT.exec(text);
+  if (own !== null) {
+    const [, weekday = '', month = '', day = '', year = '', time = '', zone = ''] = own;
+    return timeOfWrittenDate(weekday, month, day, year, time, zone);
+  }
+  const utc = UTC_TEXT.exec(text);
+  if (utc === null) return undefined;
+  const [, weekday = '', day = '', month = '', year = '', time = ''] = utc;
+  return timeOfWrittenDate(weekday, month, day, year, time, 'Z');
 };
 
 /**

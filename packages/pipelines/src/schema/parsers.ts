@@ -1,6 +1,6 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { dayTimeOfText, isDate, makeDate, timeOf, timeOfDateTimeText } from './dates';
+import { dayTimeOfText, isDate, makeDate, readDateText, timeOf, timeOfDateTimeText } from './dates';
 import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
 
@@ -144,17 +144,36 @@ export function parseEnum<T extends Record<string, string | number>>(
   });
 }
 
+/** A date that reads as a valid date, or `undefined` for no date and one that reads as none. */
+const validDate = (date: Date | undefined): Date | undefined =>
+  date === undefined || Number.isNaN(timeOf(date)) ? undefined : date;
+
 /**
  * Create a validator that parses input into a Date object.
- * Accepts Date objects, date strings, and numeric timestamps. A valid `Date`, one from another realm included, passes
- * as it is, and an invalid one fails, as the same input as a string fails. A clock fake written as a plain function,
- * which gives the same date whatever it is given, doesn't change the date a string or a timestamp gives.
+ *
+ * Accepts a `Date`, a numeric timestamp, and text in these forms, read with calendar arithmetic, so the answer is the
+ * same in every engine:
+ * - a day, `YYYY-MM-DD`, as a date input gives it: the `Date` of that day at midnight UTC, which the date checks read
+ *   as that day in every time zone;
+ * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z` or `±HH:mm`, as JSON,
+ *   dayjs, Luxon and Postgres write one: that moment. With no zone, as a `datetime-local` input gives it, it is local
+ *   time where the check runs;
+ * - a year of a sign and six digits in either, as `toISOString` writes one outside 0 to 9999;
+ * - what a `Date`'s `toString()` and `toUTCString()` write, as `String(date)` and an HTTP date give them: that moment.
+ *
+ * Any other text fails, since each engine reads it its own way: a year or a month alone, a space in place of the `T`,
+ * lowercase letters, text around the date, a day the calendar doesn't have, such as `'2021-02-30'`, and every typed or
+ * local form, such as `'12/14/2026'` or `'May 15 2021'`. Read those with a date library and pass the `Date`. A valid
+ * `Date`, one from another realm included, passes as it is, and an invalid one fails. A clock fake written as a plain
+ * function, which gives the same date whatever it is given, doesn't change the date a string or a timestamp gives.
  *
  * @example
  * const validate = parseDate();
- * validate('1990-05-15');    // ok(Date)
- * validate(1621036800000);   // ok(Date)
- * validate('not a date');    // err([{ path: [], message: 'Must be a valid date' }])
+ * validate('1990-05-15');               // ok(Date) — 1990-05-15T00:00:00.000Z
+ * validate('2021-05-15T10:00:00.000Z'); // ok(Date)
+ * validate(1621036800000);              // ok(Date)
+ * validate('2021-02-30');               // err([{ path: [], message: 'Must be a valid date' }])
+ * validate('May 15 2021');              // err(...) — read it with a date library
  *
  * @param message - Custom error message
  * @returns A validator that parses and validates dates
@@ -163,9 +182,14 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
   return markValue((value, path = []) => {
     // The date the input is or names; an invalid one fails, given as a Date or made of the input
     let dateValue: Date | undefined;
-    if (isDate(value)) dateValue = value;
-    else if (typeof value === 'string' || typeof value === 'number') dateValue = makeDate(value);
-    return dateValue === undefined || Number.isNaN(timeOf(dateValue)) ? err([{ path, message }]) : ok(dateValue);
+    if (isDate(value)) dateValue = validDate(value);
+    else if (typeof value === 'number') dateValue = validDate(makeDate(value));
+    else if (typeof value === 'string') {
+      const read = readDateText(value);
+      // A local datetime is read by the Date in effect; a moment's date is made from its time
+      dateValue = typeof read === 'string' ? validDate(makeDate(read)) : dateOfTime(read);
+    }
+    return dateValue === undefined ? err([{ path, message }]) : ok(dateValue);
   });
 }
 
@@ -281,10 +305,8 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
  * @param time - The time in milliseconds since the epoch, `NaN`, or `undefined`
  * @returns The date, or `undefined`
  */
-const dateOfTime = (time: number | undefined): Date | undefined => {
-  const date = time === undefined || Number.isNaN(time) ? undefined : makeDate(time);
-  return date === undefined || Number.isNaN(timeOf(date)) ? undefined : date;
-};
+const dateOfTime = (time: number | undefined): Date | undefined =>
+  time === undefined || Number.isNaN(time) ? undefined : validDate(makeDate(time));
 
 /**
  * Create a validator that parses an ISO date (YYYY-MM-DD) into the Date of that day at midnight UTC, which the date

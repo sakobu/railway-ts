@@ -985,19 +985,51 @@ describe('the day of a Date', () => {
 });
 
 describe('the validators that check or make a Date', () => {
-  test('parseISODate() and parseISODateTime() make the date from the time they work out, so a double that reads a text its own way makes the same date', () => {
+  test('parseISODate(), parseISODateTime() and parseDate() make the date from the time they work out, so a double that reads a text its own way makes the same date', () => {
     const may15 = RealDate.UTC(2021, 4, 15);
 
     underDate(OwnReadingDate, () => {
       const day = parseISODate()('2021-05-15');
       const moment = parseISODateTime()('2021-05-15T10:00:00.123456+00:00');
+      const parsed = ['2021-05-15', '2021-05-15T10:00:00.123456+00:00', 'Sat, 15 May 2021 10:00:00 GMT'].map((text) => {
+        const result = parseDate()(text);
+        return isOk(result) && timeOf(result.value);
+      });
 
       expect(isOk(day) && day.value).toBeInstanceOf(OwnReadingDate);
       expect([isOk(day) && timeOf(day.value), isOk(moment) && timeOf(moment.value)]).toEqual([
         may15,
         may15 + 36_000_123,
       ]);
+      expect(parsed).toEqual([may15, may15 + 36_000_123, may15 + 36_000_000]);
     });
+  });
+
+  test('parseDate() hands a datetime that names no zone, which is local time, to the Date in effect in full, as ECMAScript writes it', () => {
+    const given: unknown[] = [];
+    /** A double that wraps a date of its own, as timezone-mock's does, and records what it is given */
+    class Recording {
+      readonly d: Date;
+      constructor(...made: [] | [string | number]) {
+        this.d = made.length === 0 ? new RealDate() : new RealDate(made[0]);
+        given.push(made[0]);
+      }
+      getTime(): number {
+        return this.d.getTime();
+      }
+      valueOf(): number {
+        return this.d.getTime();
+      }
+    }
+    underDate(Recording, () => {
+      const local = parseDate()('2021-05-15T10:00');
+      const far = parseDate()('+012021-05-15T10:00:15.5');
+      expect([isOk(local) && timeOf(local.value), isOk(far) && timeOf(far.value)]).toEqual([
+        new RealDate(2021, 4, 15, 10).getTime(),
+        new RealDate('+012021-05-15T10:00:15.500').getTime(),
+      ]);
+    });
+    expect(given).toEqual(['2021-05-15T10:00:00.000', '+012021-05-15T10:00:15.500']);
   });
 
   test('parseISODate() and parseISODateTime() fail where the date they make reads as no valid date, as parseDate() does', () => {
