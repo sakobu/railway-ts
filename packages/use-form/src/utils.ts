@@ -911,8 +911,10 @@ const carriesTheSame = (
   for (const key of CARRIED) {
     const fromA = carriedBy(a, key);
     const fromB = carriedBy(b, key);
+    // Neither holds the field: nothing to compare. One that holds it and one that doesn't differ below, since no value
+    // is ABSENT. One held by a getter can't be read, so it differs, unread
     if (fromA === ABSENT && fromB === ABSENT) continue;
-    if (fromA === ABSENT || fromB === ABSENT || fromA === IN_GETTER || fromB === IN_GETTER) return false;
+    if (fromA === IN_GETTER || fromB === IN_GETTER) return false;
     if (!sameCarried(a, b, fromA, fromB, path, running)) return false;
   }
   return true;
