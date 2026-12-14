@@ -12,10 +12,10 @@ import type { EnumEntries } from './enum-members';
  * Works with both string and numeric enums. Of a numeric enum it takes the values only: a name, such as `'Low'` of
  * `enum Level { Low }`, fails, as `parseEnum` reads the enum. Every member counts, whatever its name, such as `'01'`
  * or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. The enum is read by the keys
- * `Object.keys` gives, each time the validator runs, so a member added to it afterwards passes. The default message is made when a value fails, and
- * lists the values that pass then, each once, and is given again while a later failure finds the same enum and
- * excluded values: an excluded value is left out. With every value excluded, it is
- * `No value is allowed`.
+ * `Object.keys` gives, each time the validator runs, so a member added to it afterwards passes. The default message is
+ * made when a value fails, and lists the values that pass then, each once: an excluded value is left out. With every
+ * value excluded, it is `No value is allowed`. It is given again while a later failure finds the same enum and excluded
+ * values.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
