@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { costOf } from '@tests/fixtures/cost';
+import { costRatio } from '@tests/fixtures/cost';
 
 import { err, isErr, isOk, ok } from '@/result';
 import { enumValue } from '@/schema/enum';
@@ -426,10 +426,13 @@ describe('enum validators', () => {
     test('a failing value costs about a pass through the enum, not a new list of its members and a new message', () => {
       const members = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`K${i}`, `value-${i}`]));
       const validator = enumValue(members);
-      const failing = costOf(() => validator('zzz'), 200);
-      const passing = costOf(() => validator('value-1999'), 200);
+      const ratio = costRatio(
+        () => validator('zzz'),
+        () => validator('value-1999'),
+        40,
+      );
       // Listing and naming 2,000 members at each failure cost 4.6 to 7.9 passes; a kept message, 2 to 2.3
-      expect(failing / passing).toBeLessThan(3.3);
+      expect(ratio).toBeLessThan(3.3);
     });
 
     test('an enum changed in a value, a key or its size, or excluded values changed, give the message as they are then', () => {

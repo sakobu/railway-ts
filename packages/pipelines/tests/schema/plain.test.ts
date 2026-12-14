@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
 import * as S from '@/schema';
+import { rememberedMessage } from '@/schema/plain';
 
 class User {
   name = 'Ada';
@@ -154,5 +155,29 @@ describe('isPlainObject', () => {
     const value: unknown = JSON.parse('{"name":"Ada"}');
     const name: unknown = S.isPlainObject(value) ? value['name'] : undefined;
     expect(name).toBe('Ada');
+  });
+});
+
+describe('rememberedMessage', () => {
+  test('makes the message once while the list holds the same primitives, and again when it changes or holds an object', () => {
+    let made = 0;
+    const messageOf = rememberedMessage((values) => {
+      made += 1;
+      return values.map(String).join(', ');
+    });
+    const list: unknown[] = ['a', 'b'];
+    expect([messageOf(list), messageOf(list), made]).toEqual(['a, b', 'a, b', 1]);
+    // Another list that holds the same values gives the same message, made once
+    expect([messageOf(['a', 'b']), made]).toEqual(['a, b', 1]);
+    list[1] = 'c';
+    expect([messageOf(list), messageOf(list), made]).toEqual(['a, c', 'a, c', 2]);
+    // NaN matches NaN, and 0 matches -0, as includes matches them
+    list.push(Number.NaN, 0);
+    expect([messageOf(list), made]).toEqual(['a, c, NaN, 0', 3]);
+    list[3] = -0;
+    expect([messageOf(list), made]).toEqual(['a, c, NaN, 0', 3]);
+    // A list that holds an object is named at each failure, since its own code names it
+    list.push({ toString: () => 'R' });
+    expect([messageOf(list), messageOf(list), made]).toEqual(['a, c, NaN, 0, R', 'a, c, NaN, 0, R', 5]);
   });
 });

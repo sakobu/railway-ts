@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
-import { costOf } from '@tests/fixtures/cost';
+import { costRatio } from '@tests/fixtures/cost';
 
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
@@ -290,10 +290,13 @@ describe('date - validators', () => {
       const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
       const inside = new Date('2023-06-15');
       const outside = new Date('2024-06-15');
-      const failing = costOf(() => range(outside), 20_000);
-      const passing = costOf(() => range(inside), 20_000);
+      const ratio = costRatio(
+        () => range(outside),
+        () => range(inside),
+        4000,
+      );
       // A new message at each failure cost 4.6 to 5.1 passes; a kept one, 1.0 to 1.1
-      expect(failing / passing).toBeLessThan(2.2);
+      expect(ratio).toBeLessThan(2.2);
     });
 
     test('compares days, so the last minute of the last day passes in every time zone, and the message names the days given', () => {

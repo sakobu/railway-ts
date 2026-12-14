@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
-import { costOf } from '@tests/fixtures/cost';
+import { costRatio } from '@tests/fixtures/cost';
 
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
@@ -341,10 +341,13 @@ describe('array - oneOf and stringEnum make a message once while their list hold
       ['stringEnum', stringEnum(list)],
     ];
     for (const [name, validator] of validators) {
-      const failing = costOf(() => validator('zzz'), 200);
-      const passing = costOf(() => validator('value-1999'), 200);
+      const ratio = costRatio(
+        () => validator('zzz'),
+        () => validator('value-1999'),
+        40,
+      );
       // Naming 2,000 values at each failure cost 17 to 56 passes through the list, under Bun and Node
-      expect([name, failing / passing < 6]).toEqual([name, true]);
+      expect([name, ratio < 6]).toEqual([name, true]);
     }
   });
 
