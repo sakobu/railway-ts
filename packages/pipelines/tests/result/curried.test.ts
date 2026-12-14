@@ -157,6 +157,24 @@ describe('Result curried helpers', () => {
       expect(await foreign).toEqual(ok(5));
     });
 
+    test('a side effect whose promise or thenable gives back a value is awaited too, and typed as a promise', async () => {
+      const saved: number[] = [];
+      const save = (n: number): Promise<number> => {
+        saved.push(n);
+        return Promise.resolve(n);
+      };
+      // The types are checked: what a side effect's promise gives back doesn't make the tap sync
+      const byPromise: Promise<Result<number, string>> = tapWith(save)(ok(5));
+      const byThenable: Promise<Result<number, string>> = tapWith((n: number) => thenableOf(Promise.resolve([n])))(
+        ok(6),
+      );
+      const onError: Promise<Result<number, string>> = tapErrWith((e: string) => Promise.resolve(e.length))(
+        err('boom'),
+      );
+      expect([await byPromise, await byThenable, await onError]).toEqual([ok(5), ok(6), err('boom')]);
+      expect(saved).toEqual([5]);
+    });
+
     test('a side effect that gives nothing stays sync, and is typed so', () => {
       const order: string[] = [];
       // The type is checked: a tap whose effect gives nothing gives the Result itself

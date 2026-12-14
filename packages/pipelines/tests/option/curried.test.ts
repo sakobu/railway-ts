@@ -141,6 +141,15 @@ describe('Option curried helpers', () => {
     });
   });
 
+  describe('tapWith with a side effect that gives back a value', () => {
+    test('awaits it, and is typed as a promise', async () => {
+      // The type is checked: what a side effect's promise gives back doesn't make the tap sync
+      const tapped: Promise<Option<number>> = tapWith((n: number) => thenableOf(Promise.resolve(n * 2)))(some(5));
+      expect(tapped).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(some(5));
+    });
+  });
+
   describe('mapToResultWith', () => {
     test('converts Some to Ok', () => {
       const toResult = mapToResultWith('not found');

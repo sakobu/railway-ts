@@ -498,8 +498,8 @@ export function filterWith<T>(predicate: (value: T) => boolean): (option: Option
 /**
  * Curried version of `tap`. Returns a function that performs a side effect on the Some value
  * without changing the Option. None values pass through untouched. Supports both sync and async
- * side effects: one that gives a promise of any realm, or any other thenable, is awaited, and the
- * function returns a native promise of the Option.
+ * side effects: one that gives a promise of any realm, or any other thenable, whatever it settles to,
+ * is awaited, and the function returns a native promise of the Option.
  *
  * @example
  * const log = tapWith((n: number) => console.log("value:", n));
@@ -518,9 +518,9 @@ export function filterWith<T>(predicate: (value: T) => boolean): (option: Option
  * @param fn - The side-effect function to execute on the Some value
  * @returns A function that takes an Option, performs the side effect if Some, and returns the original Option
  */
-export function tapWith<T>(fn: (value: T) => PromiseLike<void>): (option: Option<T>) => Promise<Option<T>>;
+export function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): (option: Option<T>) => Promise<Option<T>>;
 export function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Option<T>;
-export function tapWith<T>(fn: (value: T) => void | PromiseLike<void>): (option: Option<T>) => MaybeAsync<Option<T>> {
+export function tapWith<T>(fn: (value: T) => unknown): (option: Option<T>) => MaybeAsync<Option<T>> {
   return (option: Option<T>) => {
     if (!option.some) return option;
     const out = fn(option.value);
