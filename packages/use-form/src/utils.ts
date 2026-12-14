@@ -758,7 +758,11 @@ const passes = (check: BuiltIn, value: object): boolean => {
  * @returns Whether its contents are kept out of its own fields
  */
 const holdsContentsElsewhere = (value: object, tag: string): boolean =>
-  CONTAINERS.some((Kind) => value instanceof Kind) ||
+  // Spelled out rather than looped over CONTAINERS: under Bun a callback per kind costs a File comparison half again
+  value instanceof Map ||
+  value instanceof Set ||
+  value instanceof WeakMap ||
+  value instanceof WeakSet ||
   ArrayBuffer.isView(value) ||
   (typeof Blob !== 'undefined' && value instanceof Blob) ||
   (CONTAINER_TAGS.has(tag) && CONTAINER_CHECKS.some((check) => passes(check, value)));
@@ -881,7 +885,8 @@ const ABSENT = Symbol('no such field');
  * none, or {@link IN_GETTER} where a getter holds it.
  */
 const carriedBy = (error: object, key: string): unknown => {
-  const held = Object.getOwnPropertyDescriptor(error, key);
+  // Most errors carry none of these: asking whether it holds the field costs less than reading its descriptor
+  const held = Object.hasOwn(error, key) ? Object.getOwnPropertyDescriptor(error, key) : undefined;
   return held === undefined ? ABSENT : 'value' in held ? held.value : IN_GETTER;
 };
 
@@ -903,16 +908,33 @@ const carriesTheSame = (
   path: FieldPath,
   running: Array<readonly [object, object]>,
 ): boolean => {
+  for (const key of CARRIED) {
+    const fromA = carriedBy(a, key);
+    const fromB = carriedBy(b, key);
+    if (fromA === ABSENT && fromB === ABSENT) continue;
+    if (fromA === ABSENT || fromB === ABSENT || fromA === IN_GETTER || fromB === IN_GETTER) return false;
+    if (!sameCarried(a, b, fromA, fromB, path, running)) return false;
+  }
+  return true;
+};
+
+/**
+ * Whether two values that errors `a` and `b` carry are the same, by the rules of {@link deepEqual}. The pair of errors is
+ * running while they are compared, so an error that carries itself, as its own cause, is settled by the comparison
+ * already running on it.
+ */
+const sameCarried = (
+  a: object,
+  b: object,
+  fromA: unknown,
+  fromB: unknown,
+  path: FieldPath,
+  running: Array<readonly [object, object]>,
+): boolean => {
   if (running.some(([x, y]) => x === a && y === b)) return true;
   running.push([a, b]);
   try {
-    return CARRIED.every((key) => {
-      const fromA = carriedBy(a, key);
-      const fromB = carriedBy(b, key);
-      if (fromA === IN_GETTER || fromB === IN_GETTER) return false;
-      if (fromA === ABSENT || fromB === ABSENT) return fromA === fromB;
-      return walkDifferences(fromA, fromB, path, running, never);
-    });
+    return walkDifferences(fromA, fromB, path, running, never);
   } finally {
     running.pop();
   }
