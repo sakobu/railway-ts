@@ -1,3 +1,4 @@
+import { isErrorOfAnyRealm, textOf, thrownMessage } from '@/internal/thrown';
 import { none, some, type Option } from '@/option';
 
 import type { MaybeAsync } from '@/composition';
@@ -362,13 +363,17 @@ export function match<T, E, R1, R2>(
  * @param result - The Result to unwrap
  * @param errorMsg - Optional custom error message to use if Result is an error
  * @returns The contained value
- * @throws If the Result is an error
+ * @throws If the Result is an error: an `Error` whose message is `errorMsg`, or else
+ * `Cannot unwrap an error Result: ` and the error as `String` gives it, or `its error can't be made a string` when that
+ * throws
  */
 export function unwrap<T, E>(result: Result<T, E>, errorMsg?: string): T {
   if (result.ok) {
     return result.value;
   }
-  throw new Error(errorMsg || `Cannot unwrap an error Result: ${String(result.error)}`);
+  throw new Error(
+    errorMsg || `Cannot unwrap an error Result: ${textOf(result.error, "its error can't be made a string")}`,
+  );
 }
 
 /**
@@ -638,10 +643,18 @@ export function mapToOption<T, E>(result: Result<T, E>): Option<T> {
   return result.ok ? some(result.value) : none();
 }
 
+/** What `fromTry` and `fromTryWithError` say of a thrown value that can't be read or made a string. */
+const FUNCTION_THREW = "Function threw a value that can't be made a string";
+
+/** What `fromPromise` says of a rejection whose value can't be read or made a string. */
+const PROMISE_REJECTED = "Promise rejected with a value that can't be made a string";
+
 /**
  * Safely executes a function that might throw and converts the result into a Result type.
  * If the function executes successfully, returns an Ok variant with the return value.
- * If the function throws an error, returns an Error variant containing the error message as a string.
+ * If the function throws, returns an Error variant whose error is always a string: the `Error`'s `message`, for an
+ * `Error` of any realm, such as an iframe's or `node:vm`'s, when that is a string; or else the thrown value as `String`
+ * gives it; or, when making that throws, `Function threw a value that can't be made a string`. It never throws itself.
  *
  * @example
  * const parseJson = (str: string) => fromTry(() => JSON.parse(str));
@@ -656,7 +669,7 @@ export function fromTry<T>(f: () => T): Result<T, string> {
   try {
     return ok(f());
   } catch (error) {
-    return err(error instanceof Error ? error.message : String(error));
+    return err(thrownMessage(error, FUNCTION_THREW));
   }
 }
 
@@ -664,6 +677,9 @@ export function fromTry<T>(f: () => T): Result<T, string> {
  * Safely executes a function that might throw and converts the result into a Result type.
  * Unlike fromTry, this preserves the full Error object instead of just the message.
  * Use this when you need access to error stack traces or custom error properties.
+ * An `Error` of any realm, such as an iframe's or `node:vm`'s, is kept as it is. Any other thrown value becomes a new
+ * `Error`, whose message is the value as `String` gives it, or, when that throws,
+ * `Function threw a value that can't be made a string`. It never throws itself.
  *
  * @example
  * const result = fromTryWithError(() => JSON.parse('invalid'));
@@ -678,13 +694,15 @@ export function fromTryWithError<T>(f: () => T): Result<T, Error> {
   try {
     return ok(f());
   } catch (error) {
-    return err(error instanceof Error ? error : new Error(String(error)));
+    return err(isErrorOfAnyRealm(error) ? error : new Error(textOf(error, FUNCTION_THREW)));
   }
 }
 
 /**
  * Converts a Promise to a Result, capturing any errors that occur during promise resolution.
- * Returns error messages as strings for simplicity.
+ * Returns error messages as strings for simplicity: the `Error`'s `message`, for an `Error` of any realm, when that is
+ * a string; or else the rejection's value as `String` gives it; or, when making that throws,
+ * `Promise rejected with a value that can't be made a string`. It never rejects itself.
  *
  * @example
  * const result = await fromPromise(fetch('https://api.example.com/data'));
@@ -700,7 +718,7 @@ export async function fromPromise<T>(promise: Promise<T>): Promise<Result<T, str
     const value = await promise;
     return ok(value);
   } catch (error) {
-    return err(error instanceof Error ? error.message : String(error));
+    return err(thrownMessage(error, PROMISE_REJECTED));
   }
 }
 
@@ -720,7 +738,7 @@ export async function fromPromise<T>(promise: Promise<T>): Promise<Result<T, str
  *   fetch('https://api.example.com/data'),
  *   (error) => ({
  *     code: error instanceof Error ? 500 : 400,
- *     message: error instanceof Error ? error.message : String(error)
+ *     message: error instanceof Error ? error.message : 'Request failed'
  *   })
  * );
  *

@@ -155,7 +155,7 @@ const message = match(result, {
 function unwrap<T, E>(result: Result<T, E>, errorMsg?: string): T;
 ```
 
-Extract the Ok value, throwing if Err. **Prototyping only** — prefer `match` or `unwrapOr`.
+Extract the Ok value, throwing if Err. **Prototyping only** — prefer `match` or `unwrapOr`. It throws an `Error` whose message is `errorMsg`, or else `Cannot unwrap an error Result: ` and the error as `String` gives it, or `its error can't be made a string` when that throws, as it does for an object with no prototype.
 
 #### `unwrapOr`
 
@@ -231,7 +231,7 @@ Convert to Option. Ok becomes Some, Err becomes None.
 function fromTry<T>(f: () => T): Result<T, string>;
 ```
 
-Execute a function that might throw. Returns Ok on success, Err with the error message on throw.
+Execute a function that might throw. Returns Ok on success, Err with the error message on throw. The error is always a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, when that is a string; or else the thrown value as `String` gives it; or, when making that throws, `Function threw a value that can't be made a string`. It never throws itself.
 
 #### `fromTryWithError`
 
@@ -239,7 +239,7 @@ Execute a function that might throw. Returns Ok on success, Err with the error m
 function fromTryWithError<T>(f: () => T): Result<T, Error>;
 ```
 
-Like `fromTry`, but preserves the full Error object (stack trace, custom properties).
+Like `fromTry`, but preserves the full Error object (stack trace, custom properties). An `Error` of any realm is kept as it is. Any other thrown value becomes a new `Error`, whose message is the value as `String` gives it, or, when that throws, `Function threw a value that can't be made a string`. It never throws itself.
 
 #### `fromPromise`
 
@@ -247,7 +247,7 @@ Like `fromTry`, but preserves the full Error object (stack trace, custom propert
 function fromPromise<T>(promise: Promise<T>): Promise<Result<T, string>>;
 ```
 
-Convert a Promise to a Result. Rejects become Err with the error message as a string.
+Convert a Promise to a Result. Rejects become Err with the error message as a string: the `Error`'s `message`, for an `Error` of any realm, when that is a string; or else the value as `String` gives it; or, when making that throws, `Promise rejected with a value that can't be made a string`. It never rejects itself.
 
 #### `fromPromiseWithError`
 
@@ -1723,7 +1723,7 @@ function toStandardSchema<O>(validator: Validator<unknown, O>): StandardSchemaV1
 function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>): StandardSchemaV1<unknown, O>;
 ```
 
-Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message` when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
+Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`.
 
 ```typescript
 const standardSchema = toStandardSchema(object({ name: required(string()), email: required(email()) }));

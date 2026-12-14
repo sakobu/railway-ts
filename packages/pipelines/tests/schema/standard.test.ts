@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { err, ok } from '@/result';
 import { object, required } from '@/schema/core';
@@ -246,6 +247,23 @@ describe('Standard Schema', () => {
         expect([said, sync['~standard'].validate('anything')]).toEqual([said, { issues: [{ message: said }] }]);
         expect([said, await async['~standard'].validate('anything')]).toEqual([said, { issues: [{ message: said }] }]);
       }
+    });
+
+    test('an Error from another realm gives its message, sync and async, as one from this realm does', async () => {
+      const foreign = (): unknown => runInNewContext('new Error("boom")');
+      const sync = toStandardSchema(() => {
+        throw foreign();
+      });
+      const async = toStandardSchema(async () => {
+        throw foreign();
+      });
+      expect(sync['~standard'].validate(1)).toEqual({ issues: [{ message: 'boom' }] });
+      expect(await async['~standard'].validate(1)).toEqual({ issues: [{ message: 'boom' }] });
+      // One whose message is no string is named as String gives it, as one from this realm is
+      const numbered = toStandardSchema(() => {
+        throw runInNewContext('Object.assign(new Error("x"), { message: 42 })');
+      });
+      expect(numbered['~standard'].validate(1)).toEqual({ issues: [{ message: 'Error: 42' }] });
     });
 
     test('type inference: InferInput resolves to unknown', () => {

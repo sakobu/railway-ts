@@ -80,7 +80,7 @@ type ApiError = { status: number; message: string };
 
 const apiCall = fromPromiseWithError<number, ApiError>(Promise.reject(new Error('Not Found')), (error) => ({
   status: 404,
-  message: error instanceof Error ? error.message : String(error),
+  message: error instanceof Error ? error.message : 'Request failed',
 }));
 console.log('fromPromiseWithError:', await apiCall);
 // { ok: false, error: { status: 404, message: "Not Found" } }

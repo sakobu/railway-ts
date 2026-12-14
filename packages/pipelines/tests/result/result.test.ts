@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { isSome, isNone, some } from '@/option';
 import {
@@ -850,6 +851,111 @@ describe('Result', () => {
           message: 'Transformed error',
         });
       }
+    });
+  });
+
+  describe('a caught value that is no Error, or an Error from another realm', () => {
+    const threw = "Function threw a value that can't be made a string";
+    const rejected = "Promise rejected with a value that can't be made a string";
+    const unwrapped = "Cannot unwrap an error Result: its error can't be made a string";
+    const revoked = (): object => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      return proxy;
+    };
+    const throwingMessage = (): Error =>
+      Object.defineProperty(new Error('hidden'), 'message', {
+        get() {
+          throw new Error('inner');
+        },
+      });
+    // Values that String() can't convert, and an Error whose message can't be read
+    const cantBeMade: ReadonlyArray<readonly [string, () => unknown]> = [
+      ['an object with no prototype', () => Object.create(null)],
+      [
+        'an object whose toString throws',
+        () => ({
+          toString() {
+            throw new Error('inner');
+          },
+        }),
+      ],
+      ['an Error whose message throws as it is read', throwingMessage],
+      ['a revoked Proxy', revoked],
+    ];
+    const foreign = (): unknown => runInNewContext('new Error("boom")');
+    const numbered = (): Error => Object.assign(new Error('x'), { message: 42 });
+
+    test('fromTry() gives a string for every caught value, and the message of an Error from any realm', () => {
+      for (const [label, make] of cantBeMade) {
+        expect([
+          label,
+          fromTry(() => {
+            throw make();
+          }),
+        ]).toEqual([label, err(threw)]);
+      }
+      expect(
+        fromTry(() => {
+          throw foreign();
+        }),
+      ).toEqual(err('boom'));
+      expect(
+        fromTry(() => {
+          throw numbered();
+        }),
+      ).toEqual(err('Error: 42'));
+    });
+
+    test('fromTryWithError() keeps an Error from any realm as it is, and makes an Error of anything else, never throwing', () => {
+      const own = throwingMessage();
+      const kept = fromTryWithError(() => {
+        throw own;
+      });
+      expect(isErr(kept) && kept.error).toBe(own);
+      const fromAnotherRealm = foreign();
+      const keptForeign = fromTryWithError(() => {
+        throw fromAnotherRealm;
+      });
+      expect(isErr(keptForeign) && keptForeign.error === fromAnotherRealm).toBe(true);
+
+      for (const [label, make] of cantBeMade.filter(([label]) => !label.startsWith('an Error'))) {
+        const made = fromTryWithError(() => {
+          throw make();
+        });
+        expect([label, isErr(made) && made.error instanceof Error, isErr(made) && made.error.message]).toEqual([
+          label,
+          true,
+          threw,
+        ]);
+      }
+      const fromString = fromTryWithError(() => {
+        throw 'raw';
+      });
+      expect(isErr(fromString) && fromString.error.message).toBe('raw');
+    });
+
+    test('fromPromise() resolves to a string for every rejection, and the message of an Error from any realm', async () => {
+      for (const [label, make] of cantBeMade) {
+        expect([label, await fromPromise(Promise.reject(make()))]).toEqual([label, err(rejected)]);
+      }
+      expect(await fromPromise(Promise.reject(foreign()))).toEqual(err('boom'));
+      expect(await fromPromise(Promise.reject(numbered()))).toEqual(err('Error: 42'));
+    });
+
+    test("unwrap() throws its own Error for an error String() can't convert, and a message given needs no conversion", () => {
+      for (const [label, make] of cantBeMade) {
+        const error = make();
+        let thrown: unknown;
+        try {
+          unwrap(err(error));
+        } catch (error_) {
+          thrown = error_;
+        }
+        expect([label, thrown instanceof Error && thrown.message]).toEqual([label, unwrapped]);
+        expect(() => unwrap(err(error), 'Custom')).toThrow('Custom');
+      }
+      expect(() => unwrap(err(new Error('x')))).toThrow('Cannot unwrap an error Result: Error: x');
     });
   });
 
