@@ -3,7 +3,7 @@ import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
 import { mark, markValue } from './parts';
-import { oneOfMessage } from './plain';
+import { oneOfMessage, rememberedMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
@@ -192,7 +192,8 @@ export function unique<T>(
  *
  * Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, a list
  * or a function matches by reference. The list is read each time the validator runs, so a value added to it afterwards
- * passes, and one taken out fails. The default message is made when a value fails, from the list as it is then: it
+ * passes, and one taken out fails. The default message is made when a value fails, from the list as it is then, and
+ * given again while a later failure finds the list holding the same primitives, so failing values share one message: it
  * names each allowed value once, as `includes` matches them, as `literal()` names it, without quotes, and a hole in the
  * list as `undefined`: `Value must be one of: pending, approved`. For an empty list it is `No value is allowed`.
  * Naming the values never throws, so a failing value always gets its message.
@@ -211,9 +212,10 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
   // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
   // any substring of it
   if (!Array.isArray(allowedValues)) throw new TypeError('oneOf() takes a list of the allowed values');
+  const messageOf = rememberedMessage(oneOfMessage);
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {
-      return err([{ path, message: message ?? oneOfMessage(allowedValues) }]);
+      return err([{ path, message: message ?? messageOf(allowedValues) }]);
     }
     return ok(value);
   };
@@ -248,12 +250,13 @@ export function stringEnum<T extends string>(
   // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
   // any substring of it
   if (!Array.isArray(allowedValues)) throw new TypeError('stringEnum() takes a list of the allowed values');
+  const messageOf = rememberedMessage(oneOfMessage);
   return markValue((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message: message ?? 'Value must be a string' }]);
     }
     if (!allowedValues.includes(value as T)) {
-      return err([{ path, message: message ?? oneOfMessage(allowedValues) }]);
+      return err([{ path, message: message ?? messageOf(allowedValues) }]);
     }
     return ok(value as T);
   });

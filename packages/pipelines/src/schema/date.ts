@@ -62,7 +62,7 @@ const rangeMessage = (minDay: number, maxDay: number): string =>
  * bound must be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`,
  * with a message given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and
  * one made invalid fails every date. The default message is made when a value fails, and names the bounds' days as that
- * run read them, or `Invalid Date` for a bound made invalid.
+ * run read them, or `Invalid Date` for a bound made invalid; it is given again while a run reads the same days.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
@@ -87,6 +87,19 @@ export function dateRange(
   checkBound(min, 'min');
   checkBound(max, 'max');
 
+  // The default message, kept while a run reads the bounds' days the same; a bound made invalid, NaN, is named each time
+  let namedMin = Number.NaN;
+  let namedMax = Number.NaN;
+  let named = '';
+  const messageFor = (minDay: number, maxDay: number): string => {
+    if (minDay !== namedMin || maxDay !== namedMax) {
+      named = rangeMessage(minDay, maxDay);
+      namedMin = minDay;
+      namedMax = maxDay;
+    }
+    return named;
+  };
+
   return (value, path = []) => {
     const day = dayNumberOf(value);
     // Each bound's day is read once a run, for the check and the message alike
@@ -94,7 +107,7 @@ export function dateRange(
     const maxDay = dayNumberOf(max);
     // Written so that NaN on any side fails
     if (!(day >= minDay && day <= maxDay)) {
-      return err([{ path, message: message ?? rangeMessage(minDay, maxDay) }]);
+      return err([{ path, message: message ?? messageFor(minDay, maxDay) }]);
     }
     return ok(value);
   };

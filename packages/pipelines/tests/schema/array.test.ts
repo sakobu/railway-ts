@@ -1,6 +1,8 @@
 import { describe, test, expect } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
+import { costOf } from '@tests/fixtures/cost';
+
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
 import { number, optional, string } from '@/schema';
@@ -328,6 +330,50 @@ describe('array - oneOf and stringEnum name their list as it is when a value fai
     expect(reads).toBe(1);
     oneOf([red], 'Pick red')('RED');
     expect(reads).toBe(1);
+  });
+});
+
+describe('array - oneOf and stringEnum make a message once while their list holds the same values', () => {
+  test('a failing value costs about a pass through the list, not a new message, while the list holds the same values', () => {
+    const list = Array.from({ length: 2000 }, (_, i) => `value-${i}`);
+    const validators: readonly (readonly [string, (value: unknown) => unknown])[] = [
+      ['oneOf', oneOf<unknown>(list)],
+      ['stringEnum', stringEnum(list)],
+    ];
+    for (const [name, validator] of validators) {
+      const failing = costOf(() => validator('zzz'), 200);
+      const passing = costOf(() => validator('value-1999'), 200);
+      // Naming 2,000 values at each failure cost 17 to 56 passes through the list, under Bun and Node
+      expect([name, failing / passing < 6]).toEqual([name, true]);
+    }
+  });
+
+  test('a list changed at an index, in its length, or holding an object, is named as it is then', () => {
+    const list: unknown[] = ['a', 'b'];
+    const validator = oneOf(list);
+    const said = () => {
+      const result = validator('z');
+      return isErr(result) ? result.error[0]?.message : undefined;
+    };
+    expect(said()).toBe('Value must be one of: a, b');
+    list[1] = 'c';
+    expect(said()).toBe('Value must be one of: a, c');
+    list.push('d');
+    expect(said()).toBe('Value must be one of: a, c, d');
+    list.length = 1;
+    expect(said()).toBe('Value must be one of: a');
+    // An object's name is read at each failure, so one whose name changes is named as it is then
+    const color = { name: 'RED', toString: (): string => color.name };
+    list.push(color);
+    expect(said()).toBe('Value must be one of: a, RED');
+    color.name = 'CRIMSON';
+    expect(said()).toBe('Value must be one of: a, CRIMSON');
+    // NaN, and 0 and -0, are the same values as includes matches them
+    const numbers = [Number.NaN, 0];
+    const byNumber = oneOf(numbers);
+    expect(byNumber(1)).toEqual(err([{ path: [], message: 'Value must be one of: NaN, 0' }]));
+    numbers[1] = -0;
+    expect(byNumber(1)).toEqual(err([{ path: [], message: 'Value must be one of: NaN, 0' }]));
   });
 });
 

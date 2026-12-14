@@ -1,3 +1,5 @@
+import { sameValueZero } from './plain';
+
 type EnumObject = Readonly<Record<string, string | number>>;
 
 /** A member of an enum, as its name and its value. */
@@ -37,6 +39,56 @@ export const enumMembers = <T extends EnumObject>(enumObject: T): EnumMember<T[k
     if (reverseKeyOf(enumObject, member) !== key) members.push([key, member]);
   }
   return members;
+};
+
+/** An enum's own enumerable entries, read as {@link enumMembers} reads the enum: its keys, and their values. */
+export type EnumEntries = { readonly keys: readonly string[]; readonly values: readonly unknown[] };
+
+/**
+ * An enum's own enumerable entries, reverse entries included, in the order `for…in` gives them, or `undefined` when a
+ * value is no primitive, whose name in a message its own code gives. Two reads that give the same entries give the same
+ * members.
+ *
+ * Not part of the package's API.
+ *
+ * @param enumObject - The enum object
+ * @returns Its entries, or `undefined`
+ */
+export const entriesOf = (enumObject: EnumObject): EnumEntries | undefined => {
+  const keys: string[] = [];
+  const values: unknown[] = [];
+  for (const key in enumObject) {
+    if (!Object.hasOwn(enumObject, key)) continue;
+    // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above
+    const value: unknown = enumObject[key];
+    if (typeof value === 'object' || typeof value === 'function') return undefined;
+    keys.push(key);
+    values.push(value);
+  }
+  return { keys, values };
+};
+
+/**
+ * Whether an enum holds the entries {@link entriesOf} read from it, key by key and value by value, as `includes` matches
+ * values, and no more. It makes nothing.
+ *
+ * Not part of the package's API.
+ *
+ * @param enumObject - The enum object as it is now
+ * @param entries - The entries read before
+ * @returns Whether they are the same
+ */
+export const holdsEntries = (enumObject: EnumObject, entries: EnumEntries): boolean => {
+  let i = 0;
+  for (const key in enumObject) {
+    if (!Object.hasOwn(enumObject, key)) continue;
+    // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above; an index below the length, checked first
+    if (i >= entries.keys.length || key !== entries.keys[i] || !sameValueZero(enumObject[key], entries.values[i])) {
+      return false;
+    }
+    i += 1;
+  }
+  return i === entries.keys.length;
 };
 
 /**

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { costOf } from '@tests/fixtures/cost';
+
 import { err, isErr, isOk, ok } from '@/result';
 import { enumValue } from '@/schema/enum';
 import { parseEnum } from '@/schema/parsers';
@@ -417,6 +419,53 @@ describe('enum validators', () => {
       delete roles['Admin'];
       expect(isErr(byValue('admin'))).toBe(true);
       expect(isErr(parsed('admin'))).toBe(true);
+    });
+  });
+
+  describe('enumValue() makes its message once while the enum and the excluded values stay the same', () => {
+    test('a failing value costs about a pass through the enum, not a new list of its members and a new message', () => {
+      const members = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`K${i}`, `value-${i}`]));
+      const validator = enumValue(members);
+      const failing = costOf(() => validator('zzz'), 200);
+      const passing = costOf(() => validator('value-1999'), 200);
+      // Listing and naming 2,000 members at each failure cost 4.6 to 7.9 passes; a kept message, 2 to 2.3
+      expect(failing / passing).toBeLessThan(3.3);
+    });
+
+    test('an enum changed in a value, a key or its size, or excluded values changed, give the message as they are then', () => {
+      const roles: Record<string, string> = { Admin: 'admin', User: 'user' };
+      const excluded: string[] = [];
+      const validator = enumValue(roles, undefined, excluded);
+      const said = () => {
+        const result = validator('z');
+        return isErr(result) ? result.error[0]?.message : undefined;
+      };
+      expect(said()).toBe('Value must be one of: admin, user');
+      roles['User'] = 'member';
+      expect(said()).toBe('Value must be one of: admin, member');
+      roles['Guest'] = 'guest';
+      expect(said()).toBe('Value must be one of: admin, member, guest');
+      delete roles['Admin'];
+      expect(said()).toBe('Value must be one of: member, guest');
+      excluded.push('guest');
+      expect(said()).toBe('Value must be one of: member');
+      // A key renamed with the same value is another member, read again
+      delete roles['Guest'];
+      roles['Visitor'] = 'guest';
+      excluded.length = 0;
+      expect(said()).toBe('Value must be one of: member, guest');
+    });
+
+    test('a member or an excluded value that is an object is named at each failure, as it names itself then', () => {
+      const color = { name: 'RED', toString: (): string => color.name };
+      const byMember = enumValue({ Color: color } as unknown as Record<string, string>);
+      const exclusion = { toString: (): string => 'X' };
+      const byExcluded = enumValue({ A: 'a' }, undefined, [exclusion] as unknown as string[]);
+      expect(byMember('z')).toEqual(err([{ path: [], message: 'Value must be one of: RED' }]));
+      color.name = 'CRIMSON';
+      expect(byMember('z')).toEqual(err([{ path: [], message: 'Value must be one of: CRIMSON' }]));
+      expect(byExcluded('z')).toEqual(err([{ path: [], message: 'Value must be one of: a' }]));
+      expect(byExcluded('z')).toEqual(err([{ path: [], message: 'Value must be one of: a' }]));
     });
   });
 

@@ -171,6 +171,86 @@ export const oneOfMessage = (values: readonly unknown[]): string =>
   values.length === 0 ? 'No value is allowed' : `Value must be one of: ${namesInMessage(values)}`;
 
 /**
+ * Whether two values are the same as `includes` and a `Set` match them: `NaN` is `NaN`, and `0` is `-0`.
+ *
+ * Not part of the package's API.
+ *
+ * @param a - A value
+ * @param b - Another
+ * @returns Whether they are the same
+ */
+export const sameValueZero = (a: unknown, b: unknown): boolean => a === b || (Number.isNaN(a) && Number.isNaN(b));
+
+/** Whether a value is a primitive, whose name in a message can't change. */
+const isPrimitive = (value: unknown): boolean =>
+  value === null || (typeof value !== 'object' && typeof value !== 'function');
+
+/**
+ * Whether a list holds `named`, value by value, as {@link sameValueZero} matches them, and no more. It reads the list by
+ * its indexes and makes nothing.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list as it is now
+ * @param named - The values a message was made from
+ * @returns Whether the list holds the same values
+ */
+export const holdsSame = (values: readonly unknown[], named: readonly unknown[]): boolean => {
+  const { length } = values;
+  if (length !== named.length) return false;
+  for (let i = 0; i < length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
+    if (!sameValueZero(values[i], named[i])) return false;
+  }
+  return true;
+};
+
+/**
+ * A copy of a list's values, read by its indexes, when every one is a primitive, or `undefined` when one is an object
+ * or a function, whose name its own code gives and may give differently next time.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list
+ * @returns The copy, or `undefined`
+ */
+export const primitivesOf = (values: readonly unknown[]): unknown[] | undefined => {
+  const copy: unknown[] = [];
+  const { length } = values;
+  for (let i = 0; i < length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    const value = values[i];
+    if (!isPrimitive(value)) return undefined;
+    copy.push(value);
+  }
+  return copy;
+};
+
+/**
+ * One validator's default message for a list, made by `make` from the list as it is when a value fails, and given
+ * again while a later failure finds the list holding the same values ({@link holdsSame}). It is kept only for a list
+ * of primitives ({@link primitivesOf}): a list that holds an object is named at each failure. So a failing value costs
+ * a pass through the list, not a new message, and failing values share one message, whatever the list's length.
+ *
+ * Not part of the package's API.
+ *
+ * @param make - Makes the message from the list
+ * @returns The validator's message for a list
+ */
+export const rememberedMessage = (
+  make: (values: readonly unknown[]) => string,
+): ((values: readonly unknown[]) => string) => {
+  let named: readonly unknown[] | undefined;
+  let message = '';
+  return (values) => {
+    if (named !== undefined && holdsSame(values, named)) return message;
+    message = make(values);
+    named = primitivesOf(values);
+    return message;
+  };
+};
+
+/**
  * Writes `key` of an object as a key of its own. Assigning a key named `__proto__` sets the object's prototype and
  * writes no key, so that one is defined. Every other key is assigned, which is the fast way.
  *
