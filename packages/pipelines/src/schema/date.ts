@@ -2,6 +2,7 @@ import { err, ok } from '../result';
 
 import { dayNumberOf, dayReaderIn, dayText, isDate, localDayNumber, nowTime, timeOf } from './dates';
 import { markValue } from './parts';
+import { rememberedMessage } from './plain';
 
 import type { Validator } from './core';
 
@@ -44,11 +45,12 @@ const checkBound = (bound: Date, name: 'min' | 'max'): void => {
 };
 
 /** A bound's day in `dateRange`'s default message: `YYYY-MM-DD`, or `Invalid Date` for a bound made invalid. */
-const boundText = (day: number): string => (Number.isNaN(day) ? 'Invalid Date' : dayText(day));
+const boundText = (day: unknown): string =>
+  typeof day === 'number' && !Number.isNaN(day) ? dayText(day) : 'Invalid Date';
 
-/** `dateRange`'s default message, made when a value fails, from the bounds' days as that run read them. */
-const rangeMessage = (minDay: number, maxDay: number): string =>
-  `Must be between ${boundText(minDay)} and ${boundText(maxDay)}`;
+/** `dateRange`'s default message, made when a value fails, from the bounds' days as that run read them, min first. */
+const rangeMessage = (days: readonly unknown[]): string =>
+  `Must be between ${days.map((day) => boundText(day)).join(' and ')}`;
 
 /**
  * Create a validator that ensures a Date is on a day within a specified range, both days included.
@@ -87,29 +89,17 @@ export function dateRange(
   checkBound(min, 'min');
   checkBound(max, 'max');
 
-  // The default message, kept while a run reads the same days for the bounds; a bound made invalid, NaN, is named at
-  // each failure
-  let namedMin = Number.NaN;
-  let namedMax = Number.NaN;
-  let named = '';
-  const messageFor = (minDay: number, maxDay: number): string => {
-    if (minDay !== namedMin || maxDay !== namedMax) {
-      named = rangeMessage(minDay, maxDay);
-      namedMin = minDay;
-      namedMax = maxDay;
-    }
-    return named;
-  };
+  // The default message, kept while a run reads the same days for the bounds
+  const messageFor = rememberedMessage(rangeMessage);
 
   return (value, path = []) => {
     const day = dayNumberOf(value);
-    // Each bound's day is read once a run, for the check and the message alike
+    // Each bound's day is read at most once a run, for the check and the message alike, and max's only when the check
+    // or the message needs it. Written so that NaN on any side fails
     const minDay = dayNumberOf(min);
+    if (!(day >= minDay)) return err([{ path, message: message ?? messageFor([minDay, dayNumberOf(max)]) }]);
     const maxDay = dayNumberOf(max);
-    // Written so that NaN on any side fails
-    if (!(day >= minDay && day <= maxDay)) {
-      return err([{ path, message: message ?? messageFor(minDay, maxDay) }]);
-    }
+    if (!(day <= maxDay)) return err([{ path, message: message ?? messageFor([minDay, maxDay]) }]);
     return ok(value);
   };
 }
