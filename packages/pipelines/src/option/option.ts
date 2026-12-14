@@ -1,4 +1,4 @@
-import { isPromiseLike } from '@/internal/answers';
+import { mapAnswer } from '@/internal/answers';
 import { type Result, ok, err } from '@/result';
 
 import type { MaybeAsync } from '@/composition';
@@ -523,9 +523,7 @@ export function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Optio
 export function tapWith<T>(fn: (value: T) => unknown): (option: Option<T>) => MaybeAsync<Option<T>> {
   return (option: Option<T>) => {
     if (!option.some) return option;
-    const out = fn(option.value);
-    if (isPromiseLike(out)) return Promise.resolve(out).then(() => option);
-    return option;
+    return mapAnswer(fn(option.value), () => option);
   };
 }
 

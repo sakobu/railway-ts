@@ -1,4 +1,4 @@
-import { isPromiseLike } from '@/internal/answers';
+import { mapAnswer } from '@/internal/answers';
 import { isErrorOfAnyRealm, textOf, thrownMessage } from '@/internal/thrown';
 import { none, some, type Option } from '@/option';
 
@@ -914,9 +914,7 @@ export function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) =>
 export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
   return (result) => {
     if (!result.ok) return result;
-    const out = fn(result.value);
-    if (isPromiseLike(out)) return Promise.resolve(out).then(() => result);
-    return result;
+    return mapAnswer(fn(result.value), () => result);
   };
 }
 
@@ -953,9 +951,7 @@ export function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>)
 export function tapErrWith<E>(fn: (error: E) => unknown): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
   return (result) => {
     if (result.ok) return result;
-    const out = fn(result.error);
-    if (isPromiseLike(out)) return Promise.resolve(out).then(() => result);
-    return result;
+    return mapAnswer(fn(result.error), () => result);
   };
 }
 

@@ -1,4 +1,4 @@
-import { isPromiseLike } from '../internal/answers';
+import { mapAnswer } from '../internal/answers';
 import { thrownMessage } from '../internal/thrown';
 
 import type { Result } from '../result';
@@ -127,10 +127,9 @@ export function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>):
       vendor: 'railway-ts',
       validate(value) {
         try {
-          const result = validator(value);
-          // A thenable, or a promise of another realm, is awaited as a native promise
-          if (isPromiseLike(result)) return Promise.resolve(result).then(issuesOf, threw);
-          return issuesOf(result);
+          // A thenable, or a promise of another realm, is awaited as a native promise, whose rejection is the
+          // validator's throw
+          return mapAnswer(validator(value), issuesOf, threw);
         } catch (error) {
           return threw(error);
         }

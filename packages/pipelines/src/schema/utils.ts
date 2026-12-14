@@ -1,5 +1,5 @@
 /* eslint-disable unicorn/no-array-reduce */
-import { isPromiseLike } from '../internal/answers';
+import { isPromiseLike, mapAnswer } from '../internal/answers';
 import { isErr, ok, err, type Result, match } from '../result';
 
 import { _withAbortEarly } from './core';
@@ -303,11 +303,10 @@ export function validate<T>(
 export function is(value: unknown, validator: Validator<unknown, unknown>): boolean;
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean>;
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean> {
-  const result = _withAbortEarly(true, () => validator(value));
-  if (isPromiseLike(result)) {
-    return Promise.resolve(result).then((r) => r.ok);
-  }
-  return result.ok;
+  return mapAnswer(
+    _withAbortEarly(true, () => validator(value)),
+    (result) => result.ok,
+  );
 }
 
 /**
@@ -369,21 +368,12 @@ export function validateAndFormatResult<T>(
   schema: MaybeAsyncValidator<unknown, T>,
   options?: ValidateOptions,
 ): ValidationResult<T> | Promise<ValidationResult<T>> {
-  const run = () => {
-    const result = schema(input);
-    if (isPromiseLike(result)) {
-      return Promise.resolve(result).then((r) =>
-        match(r, {
-          ok: (data) => ({ valid: true as const, data }),
-          err: (errors) => ({ valid: false as const, errors: formatErrors(errors) }),
-        }),
-      );
-    }
-    return match(result, {
+  const format = (result: Result<T, ValidationError[]>): ValidationResult<T> =>
+    match(result, {
       ok: (data) => ({ valid: true as const, data }),
       err: (errors) => ({ valid: false as const, errors: formatErrors(errors) }),
     });
-  };
+  const run = () => mapAnswer(schema(input), format);
 
   if (options?.abortEarly) {
     return _withAbortEarly(true, run);
