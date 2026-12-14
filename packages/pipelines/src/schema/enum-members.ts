@@ -72,8 +72,8 @@ export const entriesOf = (enumObject: EnumObject): EnumEntries | undefined => {
 };
 
 /**
- * Whether an enum holds the entries {@link entriesOf} read from it, key by key and value by value, as `includes` matches
- * values, and no more. It makes nothing.
+ * Whether an enum holds the entries {@link entriesOf} read from it, key by key and value by value, as `includes`
+ * matches values, and no more. It makes nothing.
  *
  * Not part of the package's API.
  *
@@ -85,7 +85,7 @@ export const holdsEntries = (enumObject: EnumObject, entries: EnumEntries): bool
   let i = 0;
   for (const key in enumObject) {
     if (!Object.hasOwn(enumObject, key)) continue;
-    // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above; an index below the length, checked first
+    // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, and an index checked first
     if (i >= entries.keys.length || key !== entries.keys[i] || !sameValueZero(enumObject[key], entries.values[i])) {
       return false;
     }

@@ -54,8 +54,8 @@ function mapErrors(errors: ValidationError[]): StandardSchemaV1.Issue[] {
 
 /**
  * Whether a validator's errors are a list of issues as Standard Schema reads one: each a non-null object with a string
- * `message`, and a `path` that is a list or isn't there, as Standard Schema's issue may have none. Read as what they may
- * be at run time, whatever the types say.
+ * `message`, and a `path` that is a list or isn't there, as Standard Schema's issue may have none. Read as what they
+ * may be at run time, whatever the types say.
  */
 const isIssueList = (errors: unknown): boolean =>
   Array.isArray(errors) &&
@@ -99,8 +99,8 @@ const threw = (error: unknown): StandardSchemaV1.Result<never> => ({
  * any realm, when that is a string, or else the value as `String` gives it, or, when making that throws,
  * `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any realm or any
  * other thenable, is awaited. An answer that can't be read as a `Result`, one whose `ok` is no boolean, or whose
- * `error` is no list of issues each with a string `message` and a `path` that is a list or isn't there, gives one issue,
- * `Validator gave no Result`.
+ * `error` is no list of issues each with a string `message` and a `path` that is a list or isn't there, gives one
+ * issue, `Validator gave no Result`.
  *
  * The returned object satisfies the `StandardSchemaV1` interface, making
  * it compatible with tRPC, TanStack Form/Router, React Hook Form, Hono,

@@ -295,7 +295,8 @@ describe('date - validators', () => {
         () => range(inside),
         4000,
       );
-      // A new message at each failure cost 4.6 to 5.1 passes; a kept one, 1.0 to 1.1
+      // A new message at each failure cost 4.2 to 4.7 passes, and at least 3.6 on a busy machine; a kept one, 1.1 to
+      // 1.2
       expect(ratio).toBeLessThan(2.2);
     });
 

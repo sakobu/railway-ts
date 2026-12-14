@@ -193,8 +193,8 @@ export const isPrimitive = (value: unknown): boolean =>
   value === null || (typeof value !== 'object' && typeof value !== 'function');
 
 /**
- * Whether a list holds `named`, value by value, as {@link sameValueZero} matches them, and no more. It reads the list by
- * its indexes and makes nothing.
+ * Whether a list holds `named`, value by value, as {@link sameValueZero} matches them, and no more. It reads the list
+ * by its indexes and makes nothing.
  *
  * Not part of the package's API.
  *

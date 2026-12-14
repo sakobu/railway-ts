@@ -17,7 +17,7 @@ import {
   orElseWith,
 } from '@/result';
 
-/** A side effect that ends a millisecond later, given as a thenable that is no Promise of any realm, and what it logs. */
+/** A side effect that ends a millisecond later, as a thenable that is no Promise of any realm, and what it logs. */
 const laterEffect = (order: string[]): PromiseLike<void> =>
   thenableOf(
     new Promise<void>((resolve) => {

@@ -431,8 +431,9 @@ describe('enum validators', () => {
         () => validator('value-1999'),
         40,
       );
-      // Listing and naming 2,000 members at each failure cost 4.6 to 7.9 passes; a kept message, 2 to 2.3
-      expect(ratio).toBeLessThan(3.3);
+      // Listing and naming 2,000 members at each failure cost at least 6.6 passes, under Bun and Node, with coverage or
+      // not; a kept message 2.1 to 2.3, and 3.4 once in about 175 runs on a machine kept busy past its cores
+      expect(ratio).toBeLessThan(4.5);
     });
 
     test('an enum changed in a value, a key or its size, or excluded values changed, give the message as they are then', () => {

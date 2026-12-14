@@ -35,8 +35,9 @@ export const textOf = (value: unknown, fallback: string): string => {
 };
 
 /**
- * What a thrown or rejected value says: an `Error`'s `message`, for an `Error` of any realm ({@link isErrorOfAnyRealm}),
- * when that is a string; or else the value as `String` gives it; or `fallback`, when reading or making either throws.
+ * What a thrown or rejected value says: an `Error`'s `message`, for an `Error` of any realm
+ * ({@link isErrorOfAnyRealm}), when that is a string; or else the value as `String` gives it; or `fallback`, when
+ * reading or making either throws.
  *
  * Not part of the package's API.
  *

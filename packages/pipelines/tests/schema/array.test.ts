@@ -346,7 +346,8 @@ describe('array - oneOf and stringEnum make a message once while their list hold
         () => validator('value-1999'),
         40,
       );
-      // Naming 2,000 values at each failure cost 17 to 56 passes through the list, under Bun and Node
+      // Naming 2,000 values at each failure cost at least 18 passes through the list; a kept message 1.4 to 3.8, under
+      // Bun and Node, with coverage or not
       expect([name, ratio < 6]).toEqual([name, true]);
     }
   });

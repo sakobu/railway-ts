@@ -87,7 +87,8 @@ export function dateRange(
   checkBound(min, 'min');
   checkBound(max, 'max');
 
-  // The default message, kept while a run reads the bounds' days the same; a bound made invalid, NaN, is named each time
+  // The default message, kept while a run reads the same days for the bounds; a bound made invalid, NaN, is named at
+  // each failure
   let namedMin = Number.NaN;
   let namedMax = Number.NaN;
   let named = '';
