@@ -511,6 +511,37 @@ describe('the Date in effect', () => {
     });
   });
 
+  test('a double that holds a time past what a Date holds, ±8.64e15, holds an invalid date: every check fails it, a range with it as a bound throws, and it has no day', () => {
+    underDate(TimeOnly, () => {
+      for (const time of [Infinity, -Infinity, 8.64e15 + 1, -8.64e15 - 1, 8.64e16]) {
+        const held = new TimeOnly(time);
+        expect([time, isDate(held), timeOf(held), dayOf(held)]).toEqual([time, true, Number.NaN, undefined]);
+        expect([
+          date()(held),
+          parseDate()(held),
+          pastDate()(held as never),
+          futureDate()(held as never),
+          todayOrFuture()(held as never),
+        ]).toEqual([
+          err([{ path: [], message: 'Invalid Date' }]),
+          err([{ path: [], message: 'Must be a valid date' }]),
+          err([{ path: [], message: 'Must be a date in the past' }]),
+          err([{ path: [], message: 'Must be a date in the future' }]),
+          err([{ path: [], message: 'Must be today or a future date' }]),
+        ]);
+        expect(() => dateRange(new TimeOnly(0) as never, held as never)).toThrow(
+          new TypeError('dateRange() takes a valid Date as max'),
+        );
+        expect(() => dateRange(held as never, new TimeOnly(0) as never, 'In range')).toThrow(
+          new TypeError('dateRange() takes a valid Date as min'),
+        );
+      }
+      // The ends of what a Date holds are still times, and days
+      expect([timeOf(new TimeOnly(8.64e15)), dayOf(new TimeOnly(8.64e15))]).toEqual([8.64e15, '+275760-09-13']);
+      expect([timeOf(new TimeOnly(-8.64e15)), dayOf(new TimeOnly(-8.64e15))]).toEqual([-8.64e15, '-271821-04-20']);
+    });
+  });
+
   test('a double whose constructor ignores what it is given gives no day to an invalid date or to what is no Date: the checks fail them, without a throw', () => {
     /** A clock fake written by hand: a wrapper whose every date is now, whatever it is given */
     class FrozenDate {

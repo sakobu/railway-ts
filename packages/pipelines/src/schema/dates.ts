@@ -185,9 +185,13 @@ export const timeReadWith = (valueOf: ReadsTime, value: unknown): number | undef
  */
 export const isDate = (value: unknown): value is Date => timeReadWith(datesInEffect().read, value) !== undefined;
 
+/** The latest time a `Date` holds, and minus it the earliest: a real `Date` holds any other time as `NaN`. */
+const MAX_TIME = 8.64e15;
+
 /**
  * The time of a `Date` ({@link isDate}), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that
- * is no `Date`. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which
+ * is no `Date`. A time past what a `Date` holds, ±8.64e15 ms, is `NaN` too, as a real `Date` holds it, so a test double
+ * that holds any number, such as `Infinity`, holds an invalid date. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which
  * runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds, and
  * a mock of `Date.prototype.getTime` changes nothing. A mock of `Date.prototype.valueOf` set after the schema module
  * loads changes nothing either; one set before is the `valueOf` it reads with. The date validators read every time
@@ -201,7 +205,11 @@ export const isDate = (value: unknown): value is Date => timeReadWith(datesInEff
  * @param value - The value to read
  * @returns The date's time in milliseconds since the epoch, or `NaN`
  */
-export const timeOf = (value: unknown): number => timeReadWith(datesInEffect().read, value) ?? Number.NaN;
+export const timeOf = (value: unknown): number => {
+  const time = timeReadWith(datesInEffect().read, value) ?? Number.NaN;
+  // Written so that NaN stays NaN
+  return Math.abs(time) <= MAX_TIME ? time : Number.NaN;
+};
 
 /**
  * A date made from a string or a time by the constructor of the dates the `Date` in effect makes, or `undefined` when
@@ -412,7 +420,7 @@ type ReadsDay = (time: number) => number;
 export const localDayNumber: ReadsDay = (time) => {
   // No date is made of NaN or a time past what a Date holds, so a double that ignores what it is given, or holds any
   // number, can't give it a day; written so that NaN fails
-  if (!(Math.abs(time) <= 8.64e15)) return Number.NaN;
+  if (!(Math.abs(time) <= MAX_TIME)) return Number.NaN;
   const date = makeDate(time);
   let days = Number.NaN;
   try {
