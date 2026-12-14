@@ -33,7 +33,8 @@ Dates that passed when they shouldn't now fail: `parseDate()` reads text the sam
 
 - **Fixed:** a test double of `Date` that holds a time past what a `Date` holds, ±8.64e15 ms, such as `Infinity`, holds an invalid date. `timeOf()` gives `NaN` for it, so every check fails it, `dateRange()` throws for it as a bound, and `dayOf()` gives `undefined`.
 - **Cost,** measured on 1,024 different texts of each form against 0.12.0, under Node 26 and Bun 1.4:
-  - `parseDate()` of a day or a datetime that names its zone takes 0.19 to 0.31 µs, where 0.12.0 took 0.08 to 0.21 µs;
-  - of a datetime that names no zone, it takes 0.4 to 0.52 µs, where 0.12.0 took 0.1 to 0.18 µs;
-  - `parseISODate()`, `parseISODateTime()` and `isoDate()` take 33 to 53% less: about 0.1 µs for a day.
-- **Size:** the schema module takes 8.13 kB minified and brotli-compressed, where 0.12.0 takes 7.39 kB.
+  - `parseDate()` of a day takes 0.12 to 0.17 µs, where 0.12.0 took 0.08 to 0.09 µs;
+  - of a datetime that names its zone, or what `toUTCString()` writes, it takes 0.21 to 0.35 µs, where 0.12.0 took 0.11 to 0.22 µs;
+  - of a datetime that names no zone, it takes 0.39 to 0.52 µs, where 0.12.0 took 0.1 to 0.18 µs, since the engine still reads its local time;
+  - `parseISODate()`, `parseISODateTime()` and `isoDate()` take 25 to 42% less: 0.11 to 0.16 µs for a day.
+- **Size:** the schema module takes 8.23 kB minified and brotli-compressed, where 0.12.0 takes 7.39 kB.
