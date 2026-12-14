@@ -438,14 +438,19 @@ export const timeOfDateTimeText = (text: string): number | undefined => {
  * fraction of it, and `Z` or `±HH:mm`.
  */
 const ISO_DATE_TEXT =
+  // Each part has a fixed length but the fraction, which only a zone or the end follows: time linear in the text
+  // eslint-disable-next-line security/detect-unsafe-regex
   /^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
 /**
  * What a `Date`'s `toString()` writes: `Www Mmm DD YYYY HH:mm:ss GMT±HHMM`, and the zone's name in brackets, if any. The
- * weekday's and the month's names are checked against {@link WEEKDAYS} and {@link MONTHS}.
+ * name is the engine's own: V8 writes it in the locale, with brackets of its own in some, such as Hebrew's
+ * `'(שעון ישראל (חורף))'`, so anything in the outer brackets is taken. The weekday's and the month's names are checked
+ * against {@link WEEKDAYS} and {@link MONTHS}.
  */
-const OWN_TEXT =
-  /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT([+-]\d{4})(?: \([^()]*\))?$/;
+// One open run, the zone's name, which only the closing bracket and the end follow: time linear in the text
+// eslint-disable-next-line security/detect-unsafe-regex
+const OWN_TEXT = /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT([+-]\d{4})(?: \(.*\))?$/;
 
 /** What a `Date`'s `toUTCString()` writes, as an HTTP date is written: `Www, DD Mmm YYYY HH:mm:ss GMT`. */
 const UTC_TEXT = /^([A-Z][a-z]{2}), (\d{2}) ([A-Z][a-z]{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT$/;

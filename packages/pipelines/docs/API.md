@@ -978,7 +978,7 @@ Parse Date objects, date strings, and numeric timestamps into Date objects. A va
 - a day, `YYYY-MM-DD`, as a date input gives it: the `Date` of that day at midnight UTC, which the date checks read as that day everywhere (see [Date Constraints](#date-constraints));
 - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z` or `±HH:mm`, as JSON, dayjs, Luxon and Postgres's JSON write one: that moment. With no zone, as a `datetime-local` input gives it, it is local time where the check runs;
 - a year of a sign and six digits in either, as `toISOString()` writes one outside 0 to 9999, such as `'+275760-09-13T00:00:00.000Z'`;
-- what a `Date`'s `toString()` and `toUTCString()` write, as `String(date)` and an HTTP date give them, with the weekday its day falls on: that moment.
+- what a `Date`'s `toString()` and `toUTCString()` write, as `String(date)` and an HTTP date give them, with the weekday its day falls on: that moment. The zone's name that `toString()` writes in brackets is the engine's own, in any language: V8 writes it in the locale, with brackets of its own in some, such as Hebrew's.
 
 Only `T` and `Z` in capitals, an hour to 23, and a minute and a second to 59. Any other text fails, since each engine reads it its own way, and some as another day than the one typed: a year or a month alone (`'2026'`, or `'2026-12'`, as a month input gives it), a space in place of the `T` (`'2026-12-14 19:30:00'`, as Postgres's text output and Python's `str()` write it), text around the date, a day the calendar doesn't have (`'2021-02-30'`, which Node reads as 2 March), and every typed or local form, such as `'12/14/2026'`, `'Dec 14, 2026'` or `'nope 1'`. Read those with a date library and pass the `Date`.
 

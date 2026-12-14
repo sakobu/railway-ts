@@ -720,6 +720,11 @@ describe('parsers', () => {
         ['Sat, 01 Jan 0000 00:00:00 GMT', '0000-01-01T00:00:00.000Z'],
         ['Fri, 31 Dec -0001 00:00:00 GMT', '-000001-12-31T00:00:00.000Z'],
         ['Sat Sep 13 275760 00:00:00 GMT+0000', '+275760-09-13T00:00:00.000Z'],
+        // The zone's name is the engine's own: V8 writes it in the locale, with brackets of its own in some
+        ['Mon Dec 14 2026 19:30:00 GMT-0600 (שעון מרכז ארה״ב (חורף))', moment],
+        ['Tue Dec 15 2026 03:30:00 GMT+0200 (Izrael (czas standardowy))', moment],
+        ['Mon Dec 14 2026 19:30:00 GMT-0600 (за центральним стандартним часом (CST))', moment],
+        ['Tue Dec 15 2026 01:30:00 GMT+0000 (a (b))', moment],
       ];
       for (const zone of ZONES) {
         inZone(zone, () => {
@@ -821,7 +826,8 @@ describe('parsers', () => {
         'Tue Dec 15 -0000 01:30:00 GMT+0000',
         'Tue Dec 15 2026 01:30:00 GMT+2400',
         'Tue Dec 15 2026 01:30:00 GMT',
-        'Tue Dec 15 2026 01:30:00 GMT+0000 (a (b))',
+        'Tue Dec 15 2026 01:30:00 GMT+0000 (a',
+        'Tue Dec 15 2026 01:30:00 GMT+0000 a)',
         'tue, 15 dec 2026 01:30:00 gmt',
         'Tus, 15 Dec 2026 01:30:00 GMT',
         'Tue, 15 Dek 2026 01:30:00 GMT',
