@@ -260,11 +260,35 @@ describe('date - validators', () => {
       expect(validator(new Date('2023-08-15'))).toEqual(err([{ path: [], message: 'In range' }]));
     });
 
+    test('its default message is made when a value fails, from the bounds as that run read them, and names a bound made invalid Invalid Date', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+      const validator = dateRange(min, max);
+
+      max.setUTCFullYear(2030);
+      expect(isOk(validator(new Date('2025-06-15')))).toBe(true);
+      expect(validator(new Date('2031-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2030-12-31' }]),
+      );
+      min.setUTCFullYear(2024);
+      expect(validator(new Date('2023-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between 2024-01-01 and 2030-12-31' }]),
+      );
+      max.setTime(Number.NaN);
+      expect(validator(new Date('2025-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between 2024-01-01 and Invalid Date' }]),
+      );
+      min.setTime(Number.NaN);
+      expect(validator(new Date('2025-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between Invalid Date and Invalid Date' }]),
+      );
+    });
+
     test('compares days, so the last minute of the last day passes in every time zone, and the message names the days given', () => {
       const refused = err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]);
       for (const zone of ZONES) {
         inZone(zone, () => {
-          // Built in each zone, so the message is the one made there
+          // The message is made where the check runs, from the bounds' days there
           const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
           expect([
             zone,
