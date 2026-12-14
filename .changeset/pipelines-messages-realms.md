@@ -30,4 +30,4 @@ Default messages name what the check just read, and values from another realm ar
   - a value that fails `enumValue()` takes 69–87% less: 40–66 ns for an enum of 3 and 0.12–0.42 µs for 20, where 0.13.0 took 0.15–0.21 µs and 0.88–1.39 µs;
   - a value that fails `dateRange()` costs the same; `literal()` 15–19 ns, where it took 10–12 ns;
   - reading whether an answer is async: `union()` of 5 members 8–10% more; `object()`, `array()`, `is()`, `validate()`, `toStandardSchema()` and a sync tap within 3% under Node; under Bun, within 2% but for a sync tap, 7.6 → 9.3 ns.
-- **Size:** the schema module takes 8.64 kB, where 0.13.0 took 8.23 kB; `result` 1.02 kB, where it took 855 B; `option` 581 B, where it took 540 B. The two packages take 22.86 kB, under the 23 kB limit.
+- **Size:** the schema module takes 8.65 kB, where 0.13.0 took 8.23 kB; `result` 1.02 kB, where it took 855 B; `option` 581 B, where it took 540 B. The two packages take 22.86 kB, under the 23 kB limit.
