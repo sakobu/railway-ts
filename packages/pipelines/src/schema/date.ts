@@ -4,6 +4,7 @@ import { dayNumberOf, dayReaderIn, dayText, isDate, localDayNumber, nowTime, tim
 import { markValue } from './parts';
 
 import type { Validator } from './core';
+import type { ReadsDay } from './dates';
 
 /**
  * Create a validator that ensures a value is a valid Date object.
@@ -97,9 +98,11 @@ export function dateRange(
 }
 
 /**
- * Create a validator that ensures a Date is in the past. An invalid date fails, and so does a value that is no `Date`,
- * such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces `Date`
- * sets it.
+ * Create a validator that ensures a Date is in the past. It compares moments, for a field with a time of day: a day,
+ * such as `parseDate()` makes of `'2024-03-15'`, is the moment midnight UTC, so check a field that holds a day with
+ * {@link todayOrPast} or {@link beforeToday}, which compare days. An invalid date fails, and so does a value that is
+ * no `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that
+ * replaces `Date` sets it.
  *
  * @example
  * const validate = pastDate();
@@ -118,9 +121,11 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
 }
 
 /**
- * Create a validator that ensures a Date is in the future. An invalid date fails, and so does a value that is no
- * `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that replaces
- * `Date` sets it.
+ * Create a validator that ensures a Date is in the future. It compares moments, for a field with a time of day: a day,
+ * such as `parseDate()` makes of `'2024-03-15'`, is the moment midnight UTC, so check a field that holds a day with
+ * {@link todayOrFuture} or {@link afterToday}, which compare days. An invalid date fails, and so does a value that is
+ * no `Date`, such as a timestamp or a date string. Now is read through `Date` at each run, so a clock fake that
+ * replaces `Date` sets it.
  *
  * @example
  * const validate = futureDate();
@@ -140,8 +145,11 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
   };
 }
 
-/** Options for {@link todayOrFuture}. */
-export type TodayOrFutureOptions = {
+/**
+ * Options for the checks that compare a day with today: {@link todayOrFuture}, {@link todayOrPast},
+ * {@link beforeToday} and {@link afterToday}.
+ */
+export type TodayOptions = {
   /**
    * The IANA time zone today, and a moment's day, are read in, such as `'America/Chicago'`; where the check runs when
    * not given. A name that isn't an IANA time zone `Intl` knows throws, and so does an offset, such as `'+05:30'`,
@@ -150,6 +158,34 @@ export type TodayOrFutureOptions = {
    */
   timeZone?: string | undefined;
 };
+
+/** Options for {@link todayOrFuture}: the {@link TodayOptions} every check against today takes. */
+export type TodayOrFutureOptions = TodayOptions;
+
+/**
+ * What reads today's day, and a moment's, for the check `name`: where the check runs, or in the time zone the options
+ * give.
+ *
+ * @throws {RangeError} When the time zone isn't an IANA time zone `Intl` knows, or is an offset
+ */
+const dayReaderFor = (name: string, options: TodayOptions | undefined): ReadsDay => {
+  const timeZone = options?.timeZone;
+  const localDay = timeZone === undefined ? localDayNumber : dayReaderIn(timeZone);
+  if (localDay === undefined) {
+    throw new RangeError(`${name}() takes an IANA time zone, such as 'America/Chicago'`);
+  }
+  return localDay;
+};
+
+/**
+ * A validator that passes a Date whose day, read with `localDay` as {@link dayOf} reads it, `holds` against today's,
+ * read with `localDay` at each run. An invalid date and a value that is no `Date` have no day, `NaN`, which `holds`
+ * must fail, as every comparison with `NaN` does.
+ */
+const dayAgainstToday =
+  (holds: (day: number, today: number) => boolean, message: string, localDay: ReadsDay): Validator<Date> =>
+  (value, path = []) =>
+    holds(dayNumberOf(value, localDay), localDay(nowTime())) ? ok(value) : err([{ path, message }]);
 
 /**
  * Create a validator that ensures a Date is on today or a later day.
@@ -162,7 +198,8 @@ export type TodayOrFutureOptions = {
  * IANA time zone `timeZone` when given: a server that checks a booking made in a browser can build its check with the
  * user's time zone, which the browser reads with `Intl.DateTimeFormat().resolvedOptions().timeZone`. An invalid date
  * fails, and so does a value that is no `Date`, such as a timestamp or a date string. Now is read through `Date` at
- * each run, so a clock fake that replaces `Date` sets it.
+ * each run, so a clock fake that replaces `Date` sets it. {@link todayOrPast}, {@link beforeToday} and
+ * {@link afterToday} compare days the same way.
  *
  * @example
  * const validate = todayOrFuture();
@@ -175,22 +212,85 @@ export type TodayOrFutureOptions = {
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the future
  * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
- * {@link TodayOrFutureOptions})
+ * {@link TodayOptions})
  */
 export function todayOrFuture(
   message: string = 'Must be today or a future date',
   options?: TodayOrFutureOptions,
 ): Validator<Date> {
-  const timeZone = options?.timeZone;
-  const localDay = timeZone === undefined ? localDayNumber : dayReaderIn(timeZone);
-  if (localDay === undefined) {
-    throw new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
-  }
-  return (value, path = []) => {
-    // Written so that NaN on either side fails
-    if (!(dayNumberOf(value, localDay) >= localDay(nowTime()))) {
-      return err([{ path, message }]);
-    }
-    return ok(value);
-  };
+  return dayAgainstToday((day, today) => day >= today, message, dayReaderFor('todayOrFuture', options));
+}
+
+/**
+ * Create a validator that ensures a Date is on today or an earlier day, as a birth date is.
+ *
+ * It compares days as {@link todayOrFuture} does, so `chain(parseDate(), todayOrPast())` takes today's date and fails
+ * tomorrow's in every time zone, at any hour, where {@link pastDate}, which compares moments, takes tomorrow's date from
+ * 6pm in Chicago in winter. A moment counts as its local day, so west of UTC a moment at the local time that is
+ * midnight UTC, such as 7pm in New York in winter, is read as the next day. Today is the local date of now, read at each
+ * run, where the check runs or in the IANA time zone `timeZone` when given. An invalid date fails, and so does a value
+ * that is no `Date`, such as a timestamp or a date string.
+ *
+ * @example
+ * const birthDate = chain(parseDate(), todayOrPast());
+ * // On 15 March 2024, in every time zone, at any hour:
+ * birthDate('2024-03-15'); // ok(Date)
+ * birthDate('2024-03-16'); // err([{ path: [], message: 'Must be today or a past date' }])
+ *
+ * @param message - Custom error message
+ * @param options - The time zone today and a moment's day are read in
+ * @returns A validator that checks if a date is today or in the past
+ * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
+ * {@link TodayOptions})
+ */
+export function todayOrPast(message: string = 'Must be today or a past date', options?: TodayOptions): Validator<Date> {
+  return dayAgainstToday((day, today) => day <= today, message, dayReaderFor('todayOrPast', options));
+}
+
+/**
+ * Create a validator that ensures a Date is on a day before today.
+ *
+ * It compares days as {@link todayOrFuture} does, so `chain(parseDate(), beforeToday())` fails today's date and later
+ * ones in every time zone, at any hour, where {@link pastDate}, which compares moments, takes tomorrow's date from 6pm in
+ * Chicago in winter, and today's from 9am in Tokyo. A moment counts as its local day, so west of UTC a moment at the
+ * local time that is midnight UTC, such as 7pm in New York in winter, is read as the next day. Today is the local date
+ * of now, read at each run, where the check runs or in the IANA time zone `timeZone` when given. An invalid date fails,
+ * and so does a value that is no `Date`, such as a timestamp or a date string.
+ *
+ * @example
+ * const validate = beforeToday();
+ * validate(new Date('1990-05-15')); // ok(Date)
+ *
+ * @param message - Custom error message
+ * @param options - The time zone today and a moment's day are read in
+ * @returns A validator that checks if a date is before today
+ * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
+ * {@link TodayOptions})
+ */
+export function beforeToday(message: string = 'Must be a date before today', options?: TodayOptions): Validator<Date> {
+  return dayAgainstToday((day, today) => day < today, message, dayReaderFor('beforeToday', options));
+}
+
+/**
+ * Create a validator that ensures a Date is on a day after today.
+ *
+ * It compares days as {@link todayOrFuture} does, so `chain(parseDate(), afterToday())` fails today's date and earlier
+ * ones in every time zone, at any hour, where {@link futureDate}, which compares moments, takes today's date until 9am
+ * in Tokyo. A moment counts as its local day, so west of UTC a moment at the local time that is midnight UTC, such as
+ * 7pm in New York in winter, is read as the next day. Today is the local date of now, read at each run, where the check
+ * runs or in the IANA time zone `timeZone` when given. An invalid date fails, and so does a value that is no `Date`,
+ * such as a timestamp or a date string.
+ *
+ * @example
+ * const validate = afterToday();
+ * validate(new Date('2999-01-01')); // ok(Date)
+ *
+ * @param message - Custom error message
+ * @param options - The time zone today and a moment's day are read in
+ * @returns A validator that checks if a date is after today
+ * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
+ * {@link TodayOptions})
+ */
+export function afterToday(message: string = 'Must be a date after today', options?: TodayOptions): Validator<Date> {
+  return dayAgainstToday((day, today) => day > today, message, dayReaderFor('afterToday', options));
 }

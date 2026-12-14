@@ -3,7 +3,16 @@ import { runInNewContext } from 'node:vm';
 
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
-import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
+import {
+  afterToday,
+  beforeToday,
+  date,
+  dateRange,
+  futureDate,
+  pastDate,
+  todayOrFuture,
+  todayOrPast,
+} from '@/schema/date';
 import { parseDate } from '@/schema/parsers';
 import { chain } from '@/schema/utils';
 
@@ -610,6 +619,179 @@ describe('date - validators', () => {
     });
   });
 
+  describe('todayOrPast(), beforeToday() and afterToday()', () => {
+    test('the birth-date recipe takes today and refuses tomorrow in every time zone, at any hour of the day: chain(parseDate(), todayOrPast())', () => {
+      const birthDate = chain(parseDate(), todayOrPast());
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const [hours, minutes] of [
+            [0, 0],
+            [12, 0],
+            [18, 30],
+            [23, 59],
+          ] as const) {
+            setSystemTime(new Date(2024, 2, 15, hours, minutes));
+            expect([
+              zone,
+              hours,
+              isOk(birthDate('2024-03-15')),
+              isOk(birthDate('2024-03-14')),
+              isOk(birthDate('2024-03-16')),
+            ]).toEqual([zone, hours, true, true, false]);
+          }
+        });
+      }
+    });
+
+    test('beforeToday() takes only an earlier day, and afterToday() only a later one, in every time zone, at any hour of the day', () => {
+      const before = chain(parseDate(), beforeToday());
+      const after = chain(parseDate(), afterToday());
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          for (const [hours, minutes] of [
+            [0, 0],
+            [12, 0],
+            [18, 30],
+            [23, 59],
+          ] as const) {
+            setSystemTime(new Date(2024, 2, 15, hours, minutes));
+            expect([
+              zone,
+              hours,
+              [before('2024-03-14'), before('2024-03-15'), before('2024-03-16')].map((result) => isOk(result)),
+              [after('2024-03-14'), after('2024-03-15'), after('2024-03-16')].map((result) => isOk(result)),
+            ]).toEqual([zone, hours, [true, false, false], [false, false, true]]);
+          }
+        });
+      }
+    });
+
+    test('read a picked day as that day where pastDate() and futureDate() read the moment midnight UTC: tomorrow from 6pm in Chicago, today from 9am in Tokyo', () => {
+      const day = (text: string): Date => new Date(`${text}T00:00:00.000Z`);
+      inZone('America/Chicago', () => {
+        for (const now of ['2025-12-30T23:59:00.000Z', '2025-12-31T00:00:00.000Z', '2025-12-31T01:00:00.000Z']) {
+          // 5:59pm, 6pm and 7pm on 30 December in Chicago
+          setSystemTime(new Date(now));
+          const tomorrow = day('2025-12-31');
+          expect([
+            now,
+            isOk(beforeToday()(tomorrow)),
+            isOk(todayOrPast()(tomorrow)),
+            isOk(afterToday()(tomorrow)),
+          ]).toEqual([now, false, false, true]);
+        }
+        // At 7pm pastDate() takes tomorrow, as #126 shows
+        expect(isOk(pastDate()(day('2025-12-31')))).toBe(true);
+      });
+      inZone('Asia/Tokyo', () => {
+        for (const now of ['2025-12-30T23:00:00.000Z', '2025-12-31T00:00:00.000Z', '2025-12-31T01:00:00.000Z']) {
+          // 8am, 9am and 10am on 31 December in Tokyo
+          setSystemTime(new Date(now));
+          const today = day('2025-12-31');
+          expect([now, isOk(afterToday()(today)), isOk(beforeToday()(today)), isOk(todayOrPast()(today))]).toEqual([
+            now,
+            false,
+            false,
+            true,
+          ]);
+        }
+        // At 8am futureDate() takes today, as #126 shows
+        setSystemTime(new Date('2025-12-30T23:00:00.000Z'));
+        expect(isOk(futureDate()(day('2025-12-31')))).toBe(true);
+      });
+    });
+
+    test('a moment counts as its local day: one late on yesterday is before today, and one early today is not', () => {
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          setSystemTime(new Date(2024, 2, 15, 12));
+          const late = new Date(2024, 2, 14, 23, 59);
+          const early = new Date(2024, 2, 15, 0, 1);
+          expect([
+            zone,
+            [beforeToday()(late), todayOrPast()(late), afterToday()(late)].map((result) => isOk(result)),
+            [beforeToday()(early), todayOrPast()(early), afterToday()(early)].map((result) => isOk(result)),
+          ]).toEqual([zone, [true, true, false], [false, true, false]]);
+        });
+      }
+    });
+
+    test('fail an invalid date and a value that is no Date, with their default messages or the ones they were given, at the path given', () => {
+      setSystemTime(new Date(2024, 2, 15, 12));
+      const tomorrow = new Date(2024, 2, 16, 12);
+      const yesterday = new Date(2024, 2, 14, 12);
+      expect([
+        todayOrPast()(tomorrow, ['born']),
+        beforeToday()(tomorrow, ['born']),
+        afterToday()(yesterday, ['due']),
+      ]).toEqual([
+        err([{ path: ['born'], message: 'Must be today or a past date' }]),
+        err([{ path: ['born'], message: 'Must be a date before today' }]),
+        err([{ path: ['due'], message: 'Must be a date after today' }]),
+      ]);
+      for (const value of [
+        new Date(Number.NaN),
+        yesterday.getTime(),
+        '2024-03-14',
+        { valueOf: () => yesterday.getTime() },
+      ]) {
+        expect([todayOrPast('Not later')(value as never), beforeToday('Earlier')(value as never)]).toEqual([
+          err([{ path: [], message: 'Not later' }]),
+          err([{ path: [], message: 'Earlier' }]),
+        ]);
+      }
+      expect(afterToday('Later')(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Later' }]));
+      expect(afterToday()(tomorrow)).toEqual(ok(tomorrow));
+    });
+
+    test('with a time zone, today and a moment’s day are read there, wherever the check runs, and one Intl doesn’t know, or an offset, throws as it is built', () => {
+      // 22:00 on 15 March in Chicago, 16 March in UTC and Tokyo
+      const now = new Date('2024-03-16T03:00:00.000Z');
+      const inChicago = { timeZone: 'America/Chicago' };
+      for (const zone of ['UTC', 'Asia/Tokyo', 'America/Chicago']) {
+        inZone(zone, () => {
+          setSystemTime(now);
+          expect([
+            zone,
+            isOk(chain(parseDate(), todayOrPast(undefined, inChicago))('2024-03-15')),
+            isOk(chain(parseDate(), beforeToday(undefined, inChicago))('2024-03-15')),
+            isOk(chain(parseDate(), afterToday(undefined, inChicago))('2024-03-16')),
+            // 23:59 on 14 March in Chicago
+            isOk(beforeToday(undefined, inChicago)(new Date('2024-03-15T04:59:00.000Z'))),
+          ]).toEqual([zone, true, false, true, true]);
+        });
+      }
+      for (const [name, build] of [
+        ['todayOrPast', (timeZone: string) => todayOrPast(undefined, { timeZone })],
+        ['beforeToday', (timeZone: string) => beforeToday(undefined, { timeZone })],
+        ['afterToday', (timeZone: string) => afterToday('Later', { timeZone })],
+      ] as const) {
+        for (const timeZone of ['Mars/Olympus', '', '+05:30']) {
+          expect(() => build(timeZone)).toThrow(
+            new RangeError(`${name}() takes an IANA time zone, such as 'America/Chicago'`),
+          );
+        }
+      }
+      expect(isOk(todayOrPast(undefined, { timeZone: undefined })(new Date()))).toBe(true);
+    });
+
+    test('read today at each run, not as they are built', () => {
+      setSystemTime(new Date(2026, 0, 10, 23, 0));
+      const before = beforeToday();
+      const after = afterToday();
+      setSystemTime(new Date(2026, 0, 11, 9, 0));
+      expect([isOk(before(new Date(2026, 0, 10, 9, 0))), isOk(after(new Date(2026, 0, 11, 9, 0)))]).toEqual([
+        true,
+        false,
+      ]);
+    });
+
+    test('have a length of 0, as todayOrFuture() has, so curry() calls each at once, and give validators of length 1', () => {
+      expect([todayOrPast, beforeToday, afterToday, todayOrFuture].map((build) => build.length)).toEqual([0, 0, 0, 0]);
+      expect([todayOrPast(), beforeToday(), afterToday()].map((validator) => validator.length)).toEqual([1, 1, 1]);
+    });
+  });
+
   test("a value that is no Date fails all four, though it would pass as a time: a timestamp, a date string, or an object whose valueOf() gives a time, as a date library's value does", () => {
     const past = Date.parse('2000-01-01T00:00:00.000Z');
     const future = Date.parse('2999-01-01T00:00:00.000Z');
@@ -626,7 +808,7 @@ describe('date - validators', () => {
     }
   });
 
-  test('pastDate(), futureDate() and todayOrFuture() read now through the Date constructor, so a test that replaces Date and not Date.now() sets the clock of all three', () => {
+  test('pastDate(), futureDate() and the day checks read now through the Date constructor, so a test that replaces Date and not Date.now() sets the clock of all of them', () => {
     const RealDate = Date;
     const now = RealDate.parse('2030-01-01T12:00:00.000Z');
     class FrozenDate extends RealDate {
@@ -640,6 +822,11 @@ describe('date - validators', () => {
       expect(pastDate()(lastYear)).toEqual(ok(lastYear));
       expect(futureDate()(lastYear)).toEqual(err([{ path: [], message: 'Must be a date in the future' }]));
       expect(todayOrFuture()(lastYear)).toEqual(err([{ path: [], message: 'Must be today or a future date' }]));
+      expect([todayOrPast()(lastYear), beforeToday()(lastYear), afterToday()(lastYear)]).toEqual([
+        ok(lastYear),
+        ok(lastYear),
+        err([{ path: [], message: 'Must be a date after today' }]),
+      ]);
     } finally {
       globalThis.Date = RealDate;
     }
@@ -675,6 +862,11 @@ describe('date - validators', () => {
       );
       expect(isOk(todayOrFuture(undefined, { timeZone: 'Asia/Tokyo' })(new RealDate('2030-01-01')))).toBe(true);
       expect(isOk(todayOrFuture(undefined, { timeZone: 'Asia/Tokyo' })(new RealDate('2029-12-31')))).toBe(false);
+      expect([
+        isOk(beforeToday()(new RealDate('2029-12-31'))),
+        isOk(afterToday()(new RealDate('2031-06-01T00:00:00.000Z'))),
+        isOk(todayOrPast(undefined, { timeZone: 'Asia/Tokyo' })(new RealDate('2030-01-02'))),
+      ]).toEqual([true, true, false]);
       expect(frozen.getTime()).toBe(frozenTime);
     } finally {
       globalThis.Date = RealDate;

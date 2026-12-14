@@ -1,10 +1,11 @@
-import { number, object, string, todayOrFuture, union, validate } from '@railway-ts/pipelines/schema';
+import { number, object, string, todayOrFuture, todayOrPast, union, validate } from '@railway-ts/pipelines/schema';
 
 // A consumer of the built package, type-checked by `bun run test:package` with exactOptionalPropertyTypes on.
 // An option whose absence means "use the default" must accept an explicit undefined, so a conditional option
 // like `{ strict: maybe }` compiles.
 import type { Result } from '@railway-ts/pipelines/result';
 import type {
+  TodayOptions,
   TodayOrFutureOptions,
   UnionOptions,
   ValidateOptions,
@@ -24,6 +25,7 @@ export const validateOptions: AcceptsUndefined<ValidateOptions> = {};
 export const validationError: AcceptsUndefined<ValidationError> = {};
 export const unionOptions: AcceptsUndefined<UnionOptions> = {};
 export const todayOrFutureOptions: AcceptsUndefined<TodayOrFutureOptions> = {};
+export const todayOptions: AcceptsUndefined<TodayOptions> = {};
 export const objectOptions: AcceptsUndefined<NonNullable<Parameters<typeof object>[1]>> = {};
 
 declare const maybe: boolean | undefined;
@@ -45,3 +47,4 @@ export const either: Validator<unknown, string | number> = union([string(), numb
 });
 export const error: ValidationError = { path: [], message: 'Invalid', cause: maybeCause };
 export const today: Validator<Date> = todayOrFuture(undefined, { timeZone: maybeText });
+export const born: Validator<Date> = todayOrPast(undefined, { timeZone: maybeText });

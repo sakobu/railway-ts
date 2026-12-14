@@ -403,8 +403,12 @@ export const dayTimeOfText = (text: string): number | undefined => {
   return day !== undefined && (text.length === 10 || timeOfDateTimeText(text) === day) ? day : undefined;
 };
 
-/** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
-type ReadsDay = (time: number) => number;
+/**
+ * What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't.
+ *
+ * Not part of the package's API.
+ */
+export type ReadsDay = (time: number) => number;
 
 /**
  * The local day of a time, where the check runs, as whole days since 1970-01-01: the year, month and day of a date
@@ -502,8 +506,8 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
  * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it,
  * and under a double that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC
- * day. `dateRange()` and `todayOrFuture()` compare days read the same way, and `@railway-ts/use-form` gives a date
- * input its value with it.
+ * day. `dateRange()` and the day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`,
+ * compare days read the same way, and `@railway-ts/use-form` gives a date input its value with it.
  *
  * @example
  * dayOf(new Date('2024-03-15'));           // '2024-03-15', in every time zone
