@@ -3,7 +3,7 @@ import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
 import { mark, markAsked, markValue } from './parts';
-import { isObjectRecord, isPlainObject, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
+import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -437,10 +437,8 @@ export function literal<T>(
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
-  const isReference =
-    (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
   const check = literalCheck(expectedValue, message);
-  return isReference ? check : markValue(check);
+  return isPrimitive(expectedValue) ? markValue(check) : check;
 }
 
 /**
@@ -450,9 +448,17 @@ export function literal<T>(
 const literalCheck = <T>(expectedValue: T, message: string | undefined): Validator<unknown, T> => {
   // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
   const isNaNLiteral = Number.isNaN(expectedValue);
+  // A primitive's name can't change, so its message, made at its first failure, is kept; a record names itself at each
+  let kept: string | undefined;
+  const defaultMessage = (): string => {
+    if (kept !== undefined) return kept;
+    const made = `Value must be ${nameInMessage(expectedValue, "'")}`;
+    if (isPrimitive(expectedValue)) kept = made;
+    return made;
+  };
   return (value, path = []) => {
     if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
-      return err([{ path, message: message ?? `Value must be ${nameInMessage(expectedValue, "'")}` }]);
+      return err([{ path, message: message ?? defaultMessage() }]);
     }
     return ok(expectedValue);
   };
