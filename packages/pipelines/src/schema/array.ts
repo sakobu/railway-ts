@@ -224,15 +224,15 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
 /**
  * Create a validator that ensures a value is a string and one of the allowed enum values.
  *
+ * The list is read each time the validator runs, and the default message is made when a value fails, from the list as
+ * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list.
+ *
  * @example
  * const validate = stringEnum(['admin', 'user']);
  * validate('admin'); // ok("admin")
  * validate(42);      // err([{ path: [], message: 'Value must be a string' }])
  * validate('other'); // err([{ path: [], message: 'Value must be one of: admin, user' }])
  * stringEnum(['admin', 'user'], 'Pick a role')(42); // err([{ path: [], message: 'Pick a role' }])
- *
- * The list is read each time the validator runs, and the default message is made when a value fails, from the list as
- * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list.
  *
  * @param allowedValues - Array of acceptable string enum values
  * @param message - Custom error message, for every failure, a value that is no string included. When none is given, a
