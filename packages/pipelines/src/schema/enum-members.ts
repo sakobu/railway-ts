@@ -1,4 +1,4 @@
-import { sameValueZero } from './plain';
+import { isOwnField, sameValueZero } from './plain';
 
 type EnumObject = Readonly<Record<string, string | number>>;
 
@@ -6,14 +6,16 @@ type EnumObject = Readonly<Record<string, string | number>>;
 export type EnumMember<V> = readonly [name: string, value: V];
 
 /**
- * The key of a reverse entry whose value is `member`, when `member` names a numeric member of the enum.
+ * The key of a reverse entry whose value is `member`, when `member` names a numeric member of the enum: a key of the
+ * enum as `Object.keys` gives them, as every reading of the enum takes its keys.
  * `enum Level { Low }` compiles to `{ Low: 0, 0: 'Low' }`: the reverse entry of `Low` has the value `'Low'` and the
  * key `'0'`, its number as a key. An entry is a reverse entry when its key is the one this gives for its value: told by
  * what it is, not by how its key reads, so a member named `'01'` or `200` stays a member, and the reverse entry of a
  * member such as `Half = 0.5` is one.
  */
 const reverseKeyOf = (enumObject: EnumObject, member: unknown): string | undefined => {
-  if (typeof member !== 'string' || !Object.hasOwn(enumObject, member)) return undefined;
+  // A key of the enum as Object.keys gives them, as every reading of the enum takes its keys
+  if (typeof member !== 'string' || !isOwnField(enumObject, member)) return undefined;
   // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above
   const named = enumObject[member];
   return typeof named === 'number' ? String(named) : undefined;

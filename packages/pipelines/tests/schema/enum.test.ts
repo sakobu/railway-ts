@@ -576,6 +576,14 @@ describe('enum validators', () => {
       );
     });
 
+    test("reads the enum by the keys Object.keys gives: a name held only by a key it doesn't give makes no reverse entry", () => {
+      const levels: Record<string, string | number> = { 0: 'Low' };
+      Object.defineProperty(levels, 'Low', { value: 0, enumerable: false, configurable: true, writable: true });
+      expect(enumValue(levels)('Low')).toEqual(ok('Low'));
+      expect(enumValue(levels)('z')).toEqual(err([{ path: [], message: 'Value must be one of: Low' }]));
+      expect(parseEnum(levels)('Low')).toEqual(ok('Low'));
+    });
+
     test('a key the enum only inherits is no member, as parseEnum() reads it', () => {
       const inherited: Record<string, number> = Object.assign(Object.create({ Ghost: 9 }), { Real: 1 });
 
