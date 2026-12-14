@@ -454,6 +454,19 @@ describe('enum validators', () => {
       roles['Visitor'] = 'guest';
       excluded.length = 0;
       expect(said()).toBe('Value must be one of: member, guest');
+      // The last entry deleted
+      delete roles['Visitor'];
+      expect(said()).toBe('Value must be one of: member');
+    });
+
+    test('a key renamed with its value kept changes which entries are members, and the message as it is then', () => {
+      // A numeric member's reverse entry, 0: 'Low', is a member once no key Low holds 0
+      const levels: Record<string, string | number> = { Low: 0, 0: 'Low' };
+      const validator = enumValue(levels);
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: 0' }]));
+      delete levels['Low'];
+      levels['Lowest'] = 0;
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: Low, 0' }]));
     });
 
     test('a member or an excluded value that is an object is named at each failure, as it names itself then', () => {
