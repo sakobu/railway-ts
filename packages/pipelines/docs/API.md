@@ -881,7 +881,7 @@ Treat an empty string, an empty array, an empty plain object ([`isPlainObject`](
 function literal<T>(expectedValue: T, message?: string): Validator<unknown, T>;
 ```
 
-Accept only an exact value match. Values compare as in [`oneOf`](#oneof): `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference, so only that very value passes. The default message names a primitive, as `Value must be 'active'`. A record ([`isObjectRecord`](#isobjectrecord): a plain object, or an instance of a class that sets no type tag of its own) is named by the string `String` gives it, read once as the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record that `String` can't convert, or whose string is empty or a type tag such as `[object Object]`, any other object (an array, a `Date`, a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`. Naming a value never throws, so `literal()` builds for any value.
+Accept only an exact value match. Values compare as in [`oneOf`](#oneof): `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference, so only that very value passes. The default message is made when a value fails, and names a primitive, as `Value must be 'active'`. A record ([`isObjectRecord`](#isobjectrecord): a plain object, or an instance of a class that sets no type tag of its own) is named by the string `String` gives it then: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record that `String` can't convert, or whose string is empty or a type tag such as `[object Object]`, any other object (an array, a `Date`, a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`. Naming a value never throws, so a failing value always gets its message.
 
 ```typescript
 const validate = literal('active');
@@ -1031,7 +1031,7 @@ function parseEnum<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. A string is a member's value, then a member's name, then a member's value as `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its case. So of a numeric enum an empty or blank string fails, as a select left on an empty option gives one, and so does any other way to write a member's number, such as `' 1 '`, `'1.0'`, `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name as a string such as `'200'`, and the name of a numeric member such as `Half = 0.5` gives `0.5`. It gives the member's own value: `-0` gives the member `0`.
+Parse input into TypeScript enum values: a member's value, or its name, gives the member's value. A string is a member's value, then a member's name, then a member's value as `String()` writes it, such as `'1'` for 1 or `'0.5'` for 0.5, then a member's name whatever its case. So of a numeric enum an empty or blank string fails, as a select left on an empty option gives one, and so does any other way to write a member's number, such as `' 1 '`, `'1.0'`, `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is found by its value, or by its name as a string such as `'200'`, and the name of a numeric member such as `Half = 0.5` gives `0.5`. It gives the member's own value: `-0` gives the member `0`. The enum is read each time the validator runs, so a member added to it afterwards is found.
 
 ```typescript
 enum Status {
@@ -1363,7 +1363,7 @@ unique<{ id: number }>('Duplicate ID', (item) => item.id);
 function stringEnum<T extends string>(allowedValues: T[], message?: string): Validator<unknown, T>;
 ```
 
-Validate that a value is a string and one of the allowed values. Combines `string()` + membership check. A message given is used for every failure, a value that is no string included. With none, a value that is no string fails with `'Value must be a string'`, and a string that isn't allowed with `'Value must be one of: '` and the allowed values.
+Validate that a value is a string and one of the allowed values. Combines `string()` + membership check. A message given is used for every failure, a value that is no string included. With none, a value that is no string fails with `'Value must be a string'`, and a string that isn't allowed with `'Value must be one of: '` and the allowed values, made as [`oneOf`](#oneof) makes it: from the list as it is when the value fails, each value once, or `No value is allowed` for an empty list. The list is read each time the validator runs. Building it with anything but a list, such as a string, throws a `TypeError`.
 
 #### `enumValue`
 
@@ -1375,7 +1375,7 @@ function enumValue<T extends Record<string, string | number>>(
 ): Validator<unknown, T[keyof T]>;
 ```
 
-Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. Supports excluding specific values. The default message lists the values that pass, each once: an excluded value is left out, and so is a second member with the same value. With every value excluded, it is `No value is allowed`.
+Validate against a TypeScript enum's values. Of a numeric enum it takes the values only: a name, such as `'Low'` of `enum Level { Low }`, fails, as [`parseEnum`](#parseenum) reads the enum, and the default message lists the values only. Every member counts, whatever its name, such as `'01'` or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. Supports excluding specific values. The enum is read each time the validator runs, so a member added to it afterwards passes. The default message is made when a value fails, and lists the values that pass then, each once: an excluded value is left out, and so is a second member with the same value. With every value excluded, it is `No value is allowed`.
 
 #### `oneOf`
 
@@ -1383,7 +1383,7 @@ Validate against a TypeScript enum's values. Of a numeric enum it takes the valu
 function oneOf<T>(allowedValues: T[], message?: string): Validator<T>;
 ```
 
-Ensure a value is one of the allowed values. Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference. The default message names each allowed value as [`literal`](#literal) does, without quotes, and a hole in the list as `undefined`: `Value must be one of: pending, approved`. Building it with anything but a list, such as a string, throws a `TypeError`. Naming the values never throws, so `oneOf()` builds for any list of values.
+Ensure a value is one of the allowed values. Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, an array or a function matches by reference. The list is read each time the validator runs, so a value added to it afterwards passes, and one taken out fails. The default message is made when a value fails, from the list as it is then: it names each allowed value once, as `includes` matches them, as [`literal`](#literal) names it, without quotes, and a hole in the list as `undefined`: `Value must be one of: pending, approved`. For an empty list it is `No value is allowed`. Building it with anything but a list, such as a string, throws a `TypeError`. Naming the values never throws, so a failing value always gets its message.
 
 ### Unions
 

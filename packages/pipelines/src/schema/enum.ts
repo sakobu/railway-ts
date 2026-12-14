@@ -2,6 +2,7 @@ import { err, ok } from '../result';
 
 import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
+import { oneOfMessage } from './plain';
 
 import type { Validator } from './core';
 
@@ -9,8 +10,9 @@ import type { Validator } from './core';
  * Create a validator for TypeScript enum values.
  * Works with both string and numeric enums. Of a numeric enum it takes the values only: a name, such as `'Low'` of
  * `enum Level { Low }`, fails, as `parseEnum` reads the enum. Every member counts, whatever its name, such as `'01'`
- * or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. The default message lists
- * the values that pass, each once: an excluded value is left out. With every value excluded, it is
+ * or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. The enum is read each time
+ * the validator runs, so a member added to it afterwards passes. The default message is made when a value fails, and
+ * lists the values that pass then, each once: an excluded value is left out. With every value excluded, it is
  * `No value is allowed`.
  *
  * @example
@@ -43,8 +45,7 @@ export function enumValue<T extends Record<string, string | number>>(
       const passing = [...new Set(enumMembers(enumObject).map(([, held]) => held))].filter(
         (held) => !excluded.includes(held),
       );
-      const defaultMessage = passing.length > 0 ? `Value must be one of: ${passing.join(', ')}` : 'No value is allowed';
-      return err([{ path, message: message || defaultMessage }]);
+      return err([{ path, message: message || oneOfMessage(passing) }]);
     }
 
     if (excludedValues && excludedValues.includes(member[1])) {

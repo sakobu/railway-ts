@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { err, isErr, isOk, ok } from '@/result';
 import { enumValue } from '@/schema/enum';
+import { parseEnum } from '@/schema/parsers';
 
 describe('enum validators', () => {
   // Define test enums
@@ -404,6 +405,21 @@ describe('enum validators', () => {
       }
     });
   });
+  describe('enumValue() and parseEnum() read the enum each time they run', () => {
+    test('a member added after the build passes and is named, and one deleted fails', () => {
+      const roles: Record<string, string> = { Admin: 'admin', User: 'user' };
+      const byValue = enumValue(roles);
+      const parsed = parseEnum(roles);
+      roles['Guest'] = 'guest';
+      expect(byValue('guest')).toEqual(ok('guest'));
+      expect(parsed('Guest')).toEqual(ok('guest'));
+      expect(byValue('other')).toEqual(err([{ path: [], message: 'Value must be one of: admin, user, guest' }]));
+      delete roles['Admin'];
+      expect(isErr(byValue('admin'))).toBe(true);
+      expect(isErr(parsed('admin'))).toBe(true);
+    });
+  });
+
   describe('enumValue() and the keys an enum compiles to', () => {
     enum Opacity {
       Clear = 0,

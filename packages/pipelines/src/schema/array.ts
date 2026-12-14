@@ -2,7 +2,7 @@ import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
 import { mark, markValue } from './parts';
-import { namesInMessage } from './plain';
+import { oneOfMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
@@ -190,9 +190,11 @@ export function unique<T>(
  * Create a validator that ensures a value is one of the allowed values.
  *
  * Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, a list
- * or a function matches by reference. The default message names each allowed value as `literal()` does, without
- * quotes, and a hole in the list as `undefined`: `Value must be one of: pending, approved`. Naming the values never
- * throws, so `oneOf()` builds for any list of values.
+ * or a function matches by reference. The list is read each time the validator runs, so a value added to it afterwards
+ * passes, and one taken out fails. The default message is made when a value fails, from the list as it is then: it
+ * names each allowed value once, as `includes` matches them, as `literal()` names it, without quotes, and a hole in the
+ * list as `undefined`: `Value must be one of: pending, approved`. For an empty list it is `No value is allowed`.
+ * Naming the values never throws, so a failing value always gets its message.
  *
  * @example
  * const validate = oneOf(['pending', 'approved', 'rejected']);
@@ -208,10 +210,9 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
   // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
   // any substring of it
   if (!Array.isArray(allowedValues)) throw new TypeError('oneOf() takes a list of the allowed values');
-  const failure = message === undefined ? `Value must be one of: ${namesInMessage(allowedValues)}` : message;
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {
-      return err([{ path, message: failure }]);
+      return err([{ path, message: message ?? oneOfMessage(allowedValues) }]);
     }
     return ok(value);
   };
@@ -227,11 +228,15 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
  * validate('other'); // err([{ path: [], message: 'Value must be one of: admin, user' }])
  * stringEnum(['admin', 'user'], 'Pick a role')(42); // err([{ path: [], message: 'Pick a role' }])
  *
+ * The list is read each time the validator runs, and the default message is made when a value fails, from the list as
+ * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list.
+ *
  * @param allowedValues - Array of acceptable string enum values
  * @param message - Custom error message, for every failure, a value that is no string included. When none is given, a
  * value that is no string fails with `'Value must be a string'`, and any other with `'Value must be one of: '` and the
  * allowed values.
  * @returns A validator that checks if a value is a string and in the allowed list
+ * @throws {TypeError} When `allowedValues` is not a list
  */
 export function stringEnum<T extends string>(
   allowedValues: T[],
@@ -239,13 +244,15 @@ export function stringEnum<T extends string>(
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
-  const notOne = message ?? `Value must be one of: ${allowedValues.join(', ')}`;
+  // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
+  // any substring of it
+  if (!Array.isArray(allowedValues)) throw new TypeError('stringEnum() takes a list of the allowed values');
   return markValue((value, path = []) => {
     if (typeof value !== 'string') {
       return err([{ path, message: message ?? 'Value must be a string' }]);
     }
     if (!allowedValues.includes(value as T)) {
-      return err([{ path, message: notOne }]);
+      return err([{ path, message: message ?? oneOfMessage(allowedValues) }]);
     }
     return ok(value as T);
   });

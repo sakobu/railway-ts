@@ -1198,22 +1198,30 @@ describe('core - literal validator', () => {
     expect(isOk(literal(red)(red))).toBe(true);
   });
 
-  test("literal() reads a record's name once, as the schema is built, and not with a message of its own", () => {
+  test('literal() names a record when a value fails, by the string it gives then, and not with a message of its own', () => {
     let reads = 0;
-    const red = {
-      toString: () => {
+    const color = {
+      name: 'RED',
+      toString(): string {
         reads += 1;
-        return 'RED';
+        return this.name;
       },
     };
-    const validator = literal(red);
+    const validator = literal(color);
+    expect(reads).toBe(0);
+    expect(isOk(validator(color))).toBe(true);
+    expect(reads).toBe(0);
+    expect(validator('RED')).toEqual(err([{ path: [], message: "Value must be 'RED'" }]));
     expect(reads).toBe(1);
-    validator('RED');
-    validator(red);
-    validator({});
-    expect(reads).toBe(1);
-    literal(red, 'Must be red')('RED');
-    expect(reads).toBe(1);
+    color.name = 'CRIMSON';
+    expect(validator({})).toEqual(err([{ path: [], message: "Value must be 'CRIMSON'" }]));
+    expect(reads).toBe(2);
+    literal(color, 'Must be red')('RED');
+    expect(reads).toBe(2);
+  });
+
+  test('literal() has a length of 1, as curry() reads it, with its message made when a value fails', () => {
+    expect(literal).toHaveLength(1);
   });
 
   test('literal() names a record by the string String() gives it, Symbol.toPrimitive included', () => {

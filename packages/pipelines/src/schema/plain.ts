@@ -131,10 +131,11 @@ export const nameInMessage = (value: unknown, quote = ''): string => {
 };
 
 /**
- * How a default message names the values of a list: each as {@link nameInMessage} names it, joined by `, `. It reads
- * the list by its indexes, up to the length it has when naming starts, as `join` does: a value whose own code adds to
- * the list while it is named doesn't make naming go on. A hole is named `undefined`, the value `includes` matches
- * there. The names are joined into one string, which the validator keeps as small as `join` makes it.
+ * How a default message names the values of a list: each value once, as `includes` matches them, so `NaN` once and
+ * `0` and `-0` as one value, named as the first of them; each as {@link nameInMessage} names it, joined by `, `. Two
+ * objects are two values, though both may be named `the expected object`. It reads the list by its indexes, up to the
+ * length it has when naming starts, as `join` does: a value whose own code adds to the list while it is named doesn't
+ * make naming go on. A hole is named `undefined`, the value `includes` matches there.
  *
  * Not part of the package's API.
  *
@@ -143,13 +144,31 @@ export const nameInMessage = (value: unknown, quote = ''): string => {
  */
 export const namesInMessage = (values: readonly unknown[]): string => {
   const names: string[] = [];
+  const named = new Set<unknown>();
   const { length } = values;
   for (let i = 0; i < length; i += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
-    names.push(nameInMessage(values[i]));
+    const value = values[i];
+    // A Set matches values as includes does
+    if (named.has(value)) continue;
+    named.add(value);
+    names.push(nameInMessage(value));
   }
   return names.join(', ');
 };
+
+/**
+ * The default message of a check that a value is one of a list's values, made when a value fails, from the list as it
+ * is then: `Value must be one of: ` and its values, each once ({@link namesInMessage}), or `No value is allowed` for an
+ * empty list. It never throws.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list the check read
+ * @returns The message
+ */
+export const oneOfMessage = (values: readonly unknown[]): string =>
+  values.length === 0 ? 'No value is allowed' : `Value must be one of: ${namesInMessage(values)}`;
 
 /**
  * Writes `key` of an object as a key of its own. Assigning a key named `__proto__` sets the object's prototype and
