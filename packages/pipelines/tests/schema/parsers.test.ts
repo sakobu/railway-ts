@@ -193,6 +193,23 @@ describe('parsers', () => {
       expect(parseBigInt()(' 12 ')).toEqual(ok(12n));
     });
 
+    test('uses a message given for every failure, a number that is no integer included, and with none keeps each default', () => {
+      const amount = parseBigInt('Enter a whole number');
+      for (const value of [1.5, Number.NaN, Infinity, -Infinity, '1.5', '', {}, null]) {
+        expect([value, amount(value, ['amount'])]).toEqual([
+          value,
+          err([{ path: ['amount'], message: 'Enter a whole number' }]),
+        ]);
+      }
+      expect(parseBigInt()(1.5)).toEqual(err([{ path: [], message: 'Cannot convert non-integer number to BigInt' }]));
+      expect(parseBigInt()('1.5')).toEqual(err([{ path: [], message: 'Must be a valid BigInt' }]));
+      expect(parseBigInt(undefined)(Number.NaN)).toEqual(
+        err([{ path: [], message: 'Cannot convert non-integer number to BigInt' }]),
+      );
+      // curry() reads the length: the message stays a parameter with a default
+      expect(parseBigInt).toHaveLength(0);
+    });
+
     test('should handle hex and octal strings', () => {
       const validator = parseBigInt();
       const hexResult = validator('0xFF');

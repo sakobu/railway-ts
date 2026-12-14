@@ -100,6 +100,19 @@ describe('date - validators', () => {
       }
     });
 
+    test('uses a message given for every failure, an invalid date included, and with none keeps each default', () => {
+      expect(date('Pick a date')(new Date('nope'), ['day'])).toEqual(err([{ path: ['day'], message: 'Pick a date' }]));
+      expect(date('Pick a date')(runInNewContext('new Date(Number.NaN)'))).toEqual(
+        err([{ path: [], message: 'Pick a date' }]),
+      );
+      expect(date('Pick a date')('2024-01-15')).toEqual(err([{ path: [], message: 'Pick a date' }]));
+      expect(date()(new Date('nope'))).toEqual(err([{ path: [], message: 'Invalid Date' }]));
+      expect(date()('2024-01-15')).toEqual(err([{ path: [], message: 'Must be a Date object' }]));
+      expect(date(undefined)(new Date(Number.NaN))).toEqual(err([{ path: [], message: 'Invalid Date' }]));
+      // curry() reads the length: the message stays a parameter with a default
+      expect(date).toHaveLength(0);
+    });
+
     test('should work in chains with other date validators', () => {
       const validator = chain(date(), futureDate());
       const tomorrow = new Date();

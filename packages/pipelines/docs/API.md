@@ -920,7 +920,7 @@ Ensure the value is a boolean.
 function date(message?: string): Validator<unknown, Date>;
 ```
 
-Ensure the value is a valid Date object. A `Date` from another realm, such as an iframe or `node:vm`, is one. Its time is read without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none.
+Ensure the value is a valid Date object. A `Date` from another realm, such as an iframe or `node:vm`, is one. Its time is read without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. A message given is used for every failure. With none, a value that is no `Date` fails with `'Must be a Date object'`, and an invalid date with `'Invalid Date'`.
 
 #### `bigint`
 
@@ -964,7 +964,7 @@ Parse booleans, `0`/`1`, and strings like `'true'`/`'false'`, `'yes'`/`'no'`.
 function parseBigInt(message?: string): Validator<unknown, bigint>;
 ```
 
-Parse BigInt values, strings, and integer numbers into bigints. An empty or blank string fails, as [`parseNumber`](#parsenumber) fails one, though `BigInt()` reads it as `0n`.
+Parse BigInt values, strings, and integer numbers into bigints. An empty or blank string fails, as [`parseNumber`](#parsenumber) fails one, though `BigInt()` reads it as `0n`. A message given is used for every failure, a number that is no integer included. With none, such a number, as `1.5`, `NaN` or `Infinity`, fails with `'Cannot convert non-integer number to BigInt'`, and anything else with `'Must be a valid BigInt'`.
 
 #### `parseDate`
 
@@ -1316,7 +1316,7 @@ unique<{ id: number }>('Duplicate ID', (item) => item.id);
 function stringEnum<T extends string>(allowedValues: T[], message?: string): Validator<unknown, T>;
 ```
 
-Validate that a value is a string and one of the allowed values. Combines `string()` + membership check.
+Validate that a value is a string and one of the allowed values. Combines `string()` + membership check. A message given is used for every failure, a value that is no string included. With none, a value that is no string fails with `'Value must be a string'`, and a string that isn't allowed with `'Value must be one of: '` and the allowed values.
 
 #### `enumValue`
 

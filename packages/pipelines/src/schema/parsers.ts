@@ -44,10 +44,17 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
  * validate(123n);               // ok(123n)
  * validate(42);                 // ok(42n)
  *
- * @param message - Custom error message
+ * @param message - Custom error message, for every failure, a number that is no integer included. When none is given, a
+ * number that is no integer, such as `1.5`, `NaN` or `Infinity`, fails with `'Cannot convert non-integer number to
+ * BigInt'`, and anything else with `'Must be a valid BigInt'`.
  * @returns A validator that parses and validates BigInt values
  */
-export function parseBigInt(message: string = 'Must be a valid BigInt'): Validator<unknown, bigint> {
+export function parseBigInt(
+  // A default, not an optional parameter, so that parseBigInt.length is 0, as curry() reads it
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  message: string | undefined = undefined,
+): Validator<unknown, bigint> {
+  const notBigInt = message ?? 'Must be a valid BigInt';
   return markValue((value, path = []) => {
     // Already a BigInt
     if (typeof value === 'bigint') {
@@ -56,7 +63,7 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
 
     // A blank string is no number, though BigInt() reads it as 0n
     if (typeof value === 'string' && value.trim() === '') {
-      return err([{ path, message }]);
+      return err([{ path, message: notBigInt }]);
     }
 
     // Try to convert string or number to BigInt
@@ -64,22 +71,17 @@ export function parseBigInt(message: string = 'Must be a valid BigInt'): Validat
       try {
         // For numbers, check they're integers first
         if (typeof value === 'number' && !Number.isInteger(value)) {
-          return err([
-            {
-              path,
-              message: 'Cannot convert non-integer number to BigInt',
-            },
-          ]);
+          return err([{ path, message: message ?? 'Cannot convert non-integer number to BigInt' }]);
         }
 
         const bigIntValue = BigInt(value);
         return ok(bigIntValue);
       } catch {
-        return err([{ path, message }]);
+        return err([{ path, message: notBigInt }]);
       }
     }
 
-    return err([{ path, message }]);
+    return err([{ path, message: notBigInt }]);
   });
 }
 

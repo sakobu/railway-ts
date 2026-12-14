@@ -225,21 +225,27 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
  * validate('admin'); // ok("admin")
  * validate(42);      // err([{ path: [], message: 'Value must be a string' }])
  * validate('other'); // err([{ path: [], message: 'Value must be one of: admin, user' }])
+ * stringEnum(['admin', 'user'], 'Pick a role')(42); // err([{ path: [], message: 'Pick a role' }])
  *
  * @param allowedValues - Array of acceptable string enum values
- * @param message - Custom error message
+ * @param message - Custom error message, for every failure, a value that is no string included. When none is given, a
+ * value that is no string fails with `'Value must be a string'`, and any other with `'Value must be one of: '` and the
+ * allowed values.
  * @returns A validator that checks if a value is a string and in the allowed list
  */
 export function stringEnum<T extends string>(
   allowedValues: T[],
-  message: string = `Value must be one of: ${allowedValues.join(', ')}`,
+  // A default, not an optional parameter, so that stringEnum.length is 1, as curry() reads it
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  message: string | undefined = undefined,
 ): Validator<unknown, T> {
+  const notOne = message ?? `Value must be one of: ${allowedValues.join(', ')}`;
   return markValue((value, path = []) => {
     if (typeof value !== 'string') {
-      return err([{ path, message: 'Value must be a string' }]);
+      return err([{ path, message: message ?? 'Value must be a string' }]);
     }
     if (!allowedValues.includes(value as T)) {
-      return err([{ path, message }]);
+      return err([{ path, message: notOne }]);
     }
     return ok(value as T);
   });

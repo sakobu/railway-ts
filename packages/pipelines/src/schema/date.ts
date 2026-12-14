@@ -15,26 +15,25 @@ import type { Validator } from './core';
  * const validate = date();
  * validate(new Date());      // ok(Date)
  * validate('not a date');    // err([{ path: [], message: 'Must be a Date object' }])
+ * validate(new Date('nope')); // err([{ path: [], message: 'Invalid Date' }])
+ * date('Pick a date')(new Date('nope')); // err([{ path: [], message: 'Pick a date' }])
  *
- * @param message - Custom error message
+ * @param message - Custom error message, for every failure: a value that is no `Date` and an invalid date. When none is
+ * given, the first fails with `'Must be a Date object'` and the second with `'Invalid Date'`.
  * @returns A validator that checks if value is a valid Date
  */
-export function date(message: string = 'Must be a Date object'): Validator<unknown, Date> {
+export function date(
+  // A default, not an optional parameter, so that date.length is 0, as curry() reads it
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  message: string | undefined = undefined,
+): Validator<unknown, Date> {
   return markValue((value, path = []) => {
     if (!isDate(value)) {
-      return err([{ path, message }]);
+      return err([{ path, message: message ?? 'Must be a Date object' }]);
     }
-
-    // Check for Invalid Date
     if (Number.isNaN(timeOf(value))) {
-      return err([
-        {
-          path,
-          message: 'Invalid Date',
-        },
-      ]);
+      return err([{ path, message: message ?? 'Invalid Date' }]);
     }
-
     return ok(value);
   });
 }
