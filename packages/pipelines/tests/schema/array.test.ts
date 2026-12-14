@@ -377,6 +377,21 @@ describe('array - oneOf and stringEnum make a message once while their list hold
   });
 });
 
+describe('array - the message kept is the one made from the values it names', () => {
+  test('a value whose own code changes the list while it is named is named as it was read, and the list read again', () => {
+    const list: unknown[] = ['a', 'placeholder'];
+    list[1] = {
+      toString: () => {
+        list[1] = 'b';
+        return 'X';
+      },
+    };
+    const validator = oneOf(list);
+    expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, X' }]));
+    expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, b' }]));
+  });
+});
+
 describe('array - stringEnum given no list', () => {
   test('throws a TypeError when it is built with anything but a list, with either message, as oneOf() does', () => {
     const notLists: unknown[] = ['admin', new Set(['a']), { length: 1, 0: 'a' }, null, undefined, 5];

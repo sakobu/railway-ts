@@ -2,7 +2,7 @@ import { err, ok } from '../result';
 
 import { entriesOf, enumMembers, holdsEntries, memberOfValue } from './enum-members';
 import { markValue } from './parts';
-import { holdsSame, oneOfMessage, primitivesOf } from './plain';
+import { holdsSame, oneOfMessage } from './plain';
 
 import type { Validator } from './core';
 import type { EnumEntries } from './enum-members';
@@ -47,15 +47,17 @@ export function enumValue<T extends Record<string, string | number>>(
     if (named !== undefined && holdsEntries(enumObject, named.entries) && holdsSame(excluded, named.excluded)) {
       return named.message;
     }
+    // What is kept is read before the message is made, so a member whose own code changes the enum as it is named
+    // leaves nothing kept
+    const entries = entriesOf(enumObject);
+    const kept = [...excluded];
     // The values that pass, each once (oneOfMessage names each once): two members can share a value, and an excluded
     // value fails
     const passing = enumMembers(enumObject)
       .map(([, held]) => held)
       .filter((held) => !excluded.includes(held));
     const message = oneOfMessage(passing);
-    const entries = entriesOf(enumObject);
-    const kept = primitivesOf(excluded);
-    named = entries === undefined || kept === undefined ? undefined : { entries, excluded: kept, message };
+    named = entries === undefined ? undefined : { entries, excluded: kept, message };
     return message;
   };
 

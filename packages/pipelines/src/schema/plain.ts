@@ -244,8 +244,10 @@ export const rememberedMessage = (
   let message = '';
   return (values) => {
     if (named !== undefined && holdsSame(values, named)) return message;
-    message = make(values);
+    // The values kept are the ones the message names: read first, so a value whose own code changes the list as it is
+    // named leaves no other values kept
     named = primitivesOf(values);
+    message = make(named ?? values);
     return message;
   };
 };

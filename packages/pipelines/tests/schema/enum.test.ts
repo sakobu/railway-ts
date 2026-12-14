@@ -469,6 +469,19 @@ describe('enum validators', () => {
       expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: Low, 0' }]));
     });
 
+    test('a member whose own code changes the enum while it is named is named as it was read, and the enum read again', () => {
+      const roles: Record<string, unknown> = { A: 'a' };
+      roles['B'] = {
+        toString: () => {
+          delete roles['B'];
+          return 'X';
+        },
+      };
+      const validator = enumValue(roles as Record<string, string>);
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, X' }]));
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a' }]));
+    });
+
     test('a member or an excluded value that is an object is named at each failure, as it names itself then', () => {
       const color = { name: 'RED', toString: (): string => color.name };
       const byMember = enumValue({ Color: color } as unknown as Record<string, string>);
