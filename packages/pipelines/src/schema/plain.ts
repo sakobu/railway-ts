@@ -91,7 +91,7 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
 };
 
 /**
- * The name a record gives itself, as `String` reads it, once, as a schema is built. There is none for any other
+ * The name a record gives itself, as `String` reads it when a default message names it. There is none for any other
  * object, for an empty name or a type tag such as `[object Object]`, or where telling a record or reading its name
  * throws: a revoked Proxy fails the record check, and an object without a prototype or with a `toString` that throws
  * fails `String`.
