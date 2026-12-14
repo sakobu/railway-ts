@@ -36,4 +36,4 @@ Dates that passed when they shouldn't now fail: `parseDate()` reads text the sam
   - `parseDate()` of a day or a datetime that names its zone takes 0.19 to 0.31 µs, where 0.12.0 took 0.08 to 0.21 µs;
   - of a datetime that names no zone, it takes 0.4 to 0.52 µs, where 0.12.0 took 0.1 to 0.18 µs;
   - `parseISODate()`, `parseISODateTime()` and `isoDate()` take 33 to 53% less: about 0.1 µs for a day.
-- **Size:** the schema module takes 8.07 kB minified and brotli-compressed, where 0.12.0 takes 7.39 kB.
+- **Size:** the schema module takes 8.13 kB minified and brotli-compressed, where 0.12.0 takes 7.39 kB.
