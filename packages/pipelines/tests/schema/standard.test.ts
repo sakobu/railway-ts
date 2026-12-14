@@ -296,7 +296,7 @@ describe('Standard Schema', () => {
         { ok: false, error: [{}] },
         { ok: false, error: [{ message: 42, path: [] }] },
         { ok: false, error: [{ message: 'm', path: 'a' }] },
-        { ok: false, error: [{ message: 'm', path: [] }, { message: 'n' }] },
+        { ok: false, error: [{ message: 'm', path: [] }, { path: [] }] },
       ];
       for (const answer of answers) {
         const sync = toStandardSchema((() => answer) as unknown as Validator<unknown, string>);
@@ -304,6 +304,15 @@ describe('Standard Schema', () => {
         expect([answer, sync['~standard'].validate(1)]).toEqual([answer, noResult]);
         expect([answer, await async['~standard'].validate(1)]).toEqual([answer, noResult]);
       }
+    });
+
+    test("an issue with no path is passed on with its message, as Standard Schema's issue may have none", async () => {
+      const answer = { ok: false, error: [{ message: 'Pick one' }, { message: 'Too long', path: undefined }] };
+      const sync = toStandardSchema((() => answer) as unknown as Validator<unknown, string>);
+      const async = toStandardSchema((async () => answer) as unknown as AsyncValidator<unknown, string>);
+      const expected = { issues: [{ message: 'Pick one' }, { message: 'Too long' }] };
+      expect(sync['~standard'].validate(1)).toEqual(expected);
+      expect(await async['~standard'].validate(1)).toEqual(expected);
     });
 
     test("a then that throws as it is read is the validator's throw, and gives its message", () => {
