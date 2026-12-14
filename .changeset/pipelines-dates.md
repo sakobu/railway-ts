@@ -2,7 +2,7 @@
 '@railway-ts/pipelines': minor
 ---
 
-Dates that passed when they shouldn't now fail: `parseDate()` reads text the same way in every engine, and three new checks compare a day with today, where `pastDate()` and `futureDate()` compared the moment midnight UTC. A message given to `date()`, `parseBigInt()` or `stringEnum()` now covers every failure. Fixes #126, #133, #122, #134 and #129.
+Dates that passed when they shouldn't now fail: `parseDate()` reads text the same way in every engine, and three new checks compare a day with today, where `pastDate()` and `futureDate()` compare the moment midnight UTC. A message given to `date()`, `parseBigInt()` or `stringEnum()` now covers every failure. Fixes #126, #133, #122, #134 and #129.
 
 - **Breaking:** `parseDate()` reads text with calendar arithmetic, the same in every engine and time zone, and only in these forms:
   - a day, `YYYY-MM-DD`: midnight UTC, as before;

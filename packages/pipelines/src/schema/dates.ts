@@ -191,9 +191,9 @@ const MAX_TIME = 8.64e15;
 /**
  * The time of a `Date` ({@link isDate}), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that
  * is no `Date`. A time past what a `Date` holds, ±8.64e15 ms, is `NaN` too, as a real `Date` holds it, so a test double
- * that holds any number, such as `Infinity`, holds an invalid date. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which
- * runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds, and
- * a mock of `Date.prototype.getTime` changes nothing. A mock of `Date.prototype.valueOf` set after the schema module
+ * that holds a time past it, such as `Infinity`, holds an invalid date. It reads with the `valueOf` of the dates the
+ * `Date` in effect makes: `Date.prototype.valueOf`, which runs none of the value's own code, so a subclass whose
+ * `getTime` says another time is read by the time it holds, and a mock of `Date.prototype.getTime` changes nothing. A mock of `Date.prototype.valueOf` set after the schema module
  * loads changes nothing either; one set before is the `valueOf` it reads with. The date validators read every time
  * with it.
  *

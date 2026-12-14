@@ -743,7 +743,8 @@ describe('parsers', () => {
         Date.UTC(2024, 1, 29, 12),
         Date.UTC(1999, 11, 31, 23, 59, 59),
       ];
-      // A zone's offset before about 1900 can hold seconds, which toString() doesn't write: those dates go through UTC
+      // A zone's offset in the past can hold seconds, as Monrovia's did until 1972, which toString() doesn't write: those
+      // dates go through UTC
       const far = [8.64e15, -8.64e15, Date.UTC(-1, 0, 1), Date.parse('0000-03-01T00:00:00Z')];
       for (const zone of ZONES) {
         inZone(zone, () => {

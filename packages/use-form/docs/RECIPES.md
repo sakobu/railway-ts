@@ -1817,7 +1817,7 @@ The picker keeps text that is no day when the form empties the field from elsewh
 
 A server that checks the same schema has a today of its own: on a server in UTC it is already tomorrow from 6pm in Chicago in winter. Send the user's time zone with the form and give it to `todayOrFuture()` there: see pipelines' recipe [Today on a Server](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/RECIPES.md#today-on-a-server).
 
-A date field is checked against today with the day checks, which compare days: `todayOrFuture()`, `todayOrPast()` for a birth date, `beforeToday()` and `afterToday()`. A field that holds a date and a time is a moment, not a day: check it with `pastDate()` and `futureDate()`, which compare moments, and to which a day is the moment midnight UTC, so `pastDate()` takes tomorrow's date from 6pm in Chicago in winter. West of UTC, a moment at the local time that is midnight UTC, such as 7pm in New York in winter, is read as the next day by `dateRange()` and `todayOrFuture()`.
+A date field is checked against today with the day checks, which compare days: `todayOrFuture()`, `todayOrPast()` for a birth date, `beforeToday()` and `afterToday()`. A field that holds a date and a time is a moment, not a day: check it with `pastDate()` and `futureDate()`, which compare moments, and to which a day is the moment midnight UTC, so `pastDate()` takes tomorrow's date from 6pm in Chicago in winter. West of UTC, a moment at the local time that is midnight UTC, such as 7pm in New York in winter, is read as the next day by `dateRange()` and the day checks.
 
 ---
 
