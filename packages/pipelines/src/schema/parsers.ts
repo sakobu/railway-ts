@@ -156,8 +156,8 @@ const validDate = (date: Date | undefined): Date | undefined =>
  * - a day, `YYYY-MM-DD`, as a date input gives it: the `Date` of that day at midnight UTC, which the date checks read
  *   as that day in every time zone;
  * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z` or `±HH:mm`, as JSON,
- *   dayjs, Luxon and Postgres write one, or `±HHmm`, as Python's `strftime('%z')` and PHP write an offset: that moment.
- *   With no zone, as a `datetime-local` input gives it, it is local time where the check runs;
+ *   dayjs, Luxon and Postgres write one, or `±HHmm`, as Python's `strftime('%z')` and PHP's `DATE_ISO8601` write an
+ *   offset: that moment. With no zone, as a `datetime-local` input gives it, it is local time where the check runs;
  * - a year of a sign and six digits in either, as `toISOString` writes one outside 0 to 9999;
  * - what a `Date`'s `toString()` and `toUTCString()` write, as `String(date)` and an HTTP date give them: that moment.
  *
@@ -341,10 +341,11 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
  * Create a validator that parses an ISO datetime that names its zone into the Date of that moment: an ISO 8601 / RFC
  * 3339 datetime, `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` and
  * a server writes a timestamp, in that full form only: no seconds, a space for the `T`, a lowercase `t` or `z`, or an
- * offset written `+0000` fails. `parseDate()` reads an offset written `+0000`, and a datetime with no seconds. A datetime that names no zone fails, since its moment would depend on where it is read,
- * and so does a day alone: read a day with `parseISODate()`. A day written as a datetime is read as that moment:
- * dayjs's `format()` writes a day picked in India as `'2024-03-15T00:00:00+05:30'`, which is 18:30 UTC on the 14th, the
- * day before on a server in UTC, so send a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then
+ * offset written `+0000` fails; `parseDate()` reads a datetime without seconds, and an offset written `+0000`. A
+ * datetime that names no zone fails, since its moment would depend on where it is read, and so does a day alone: read a
+ * day with `parseISODate()`. A day written as a datetime is read as that moment: dayjs's `format()` writes a day picked
+ * in India as `'2024-03-15T00:00:00+05:30'`, which is 18:30 UTC on the 14th, the day before on a server in UTC, so send
+ * a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then
  * makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past the
  * millisecond is cut off.
  *

@@ -6,7 +6,7 @@ Dates that passed when they shouldn't now fail: `parseDate()` reads text the sam
 
 - **Breaking:** `parseDate()` reads text with calendar arithmetic, the same in every engine and time zone, and only in these forms:
   - a day, `YYYY-MM-DD`: midnight UTC, as before;
-  - an ISO datetime, with seconds, a fraction of them and a zone each optional: that moment, or, with no zone, local time, as before. The zone is `Z`, `±HH:mm`, or `±HHmm` as Python's `strftime('%z')` and PHP write it;
+  - an ISO datetime, with seconds, a fraction of them and a zone each optional: that moment, or, with no zone, local time, as before. The zone is `Z`, `±HH:mm`, or `±HHmm` as Python's `strftime('%z')` and PHP's `DATE_ISO8601` write it;
   - a year of a sign and six digits, as `toISOString()` writes one;
   - what `toString()` and `toUTCString()` write.
 
@@ -36,4 +36,4 @@ Dates that passed when they shouldn't now fail: `parseDate()` reads text the sam
   - `parseDate()` of a day or a datetime that names its zone takes 0.19 to 0.31 µs, where 0.12.0 took 0.08 to 0.21 µs;
   - of a datetime that names no zone, it takes 0.4 to 0.52 µs, where 0.12.0 took 0.1 to 0.18 µs;
   - `parseISODate()`, `parseISODateTime()` and `isoDate()` take 33 to 53% less: about 0.1 µs for a day.
-- **Size:** the schema module takes 8.05 kB minified and brotli-compressed, where 0.12.0 takes 7.39 kB.
+- **Size:** the schema module takes 8.07 kB minified and brotli-compressed, where 0.12.0 takes 7.39 kB.

@@ -193,9 +193,9 @@ const MAX_TIME = 8.64e15;
  * is no `Date`. A time past what a `Date` holds, ±8.64e15 ms, is `NaN` too, as a real `Date` holds it, so a test double
  * that holds a time past it, such as `Infinity`, holds an invalid date. It reads with the `valueOf` of the dates the
  * `Date` in effect makes: `Date.prototype.valueOf`, which runs none of the value's own code, so a subclass whose
- * `getTime` says another time is read by the time it holds, and a mock of `Date.prototype.getTime` changes nothing. A mock of `Date.prototype.valueOf` set after the schema module
- * loads changes nothing either; one set before is the `valueOf` it reads with. The date validators read every time
- * with it.
+ * `getTime` says another time is read by the time it holds, and a mock of `Date.prototype.getTime` changes nothing. A
+ * mock of `Date.prototype.valueOf` set after the schema module loads changes nothing either; one set before is the
+ * `valueOf` it reads with. The date validators read every time with it.
  *
  * @example
  * timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
@@ -435,22 +435,25 @@ export const timeOfDateTimeText = (text: string): number | undefined => {
 /**
  * A date as ECMAScript's date format writes it, from a whole day up: `YYYY-MM-DD`, with a year of four digits or of a
  * sign and six, as `toISOString` writes one outside 0 to 9999, then, if any, `T`, the hour and minute, the second, a
- * fraction of it, and `Z` or `±HH:mm`, or `±HHmm` as Python's `strftime('%z')` and PHP write an offset.
+ * fraction of it, and `Z` or `±HH:mm`, or `±HHmm` as Python's `strftime('%z')` and PHP's `DATE_ISO8601` write an
+ * offset.
  */
 const ISO_DATE_TEXT =
-  // Each part has a fixed length but the fraction, which only a zone or the end follows: time linear in the text
+  // Each part has a bounded length but the fraction, which only a zone or the end follows: time linear in the text
   // eslint-disable-next-line security/detect-unsafe-regex
   /^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /**
  * What a `Date`'s `toString()` writes: `Www Mmm DD YYYY HH:mm:ss GMT±HHMM`, and the zone's name in brackets, if any. The
- * name is the engine's own: V8 writes it in the locale, with brackets of its own in some, such as Hebrew's
- * `'(שעון ישראל (חורף))'`, so anything in the outer brackets is taken. The weekday's and the month's names are checked
- * against {@link WEEKDAYS} and {@link MONTHS}.
+ * name is the engine's own: V8 writes it in the locale, and in some, such as Hebrew, it holds brackets of its own, one
+ * level deep: `'(שעון ישראל (חורף))'`. So a name in brackets that holds balanced brackets one level deep is taken, and
+ * nothing else after the offset. The weekday's and the month's names are checked against {@link WEEKDAYS} and
+ * {@link MONTHS}.
  */
-// One open run, the zone's name, which only the closing bracket and the end follow: time linear in the text
-// eslint-disable-next-line security/detect-unsafe-regex
-const OWN_TEXT = /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT([+-]\d{4})(?: \(.*\))?$/;
+const OWN_TEXT =
+  // The name's parts start with a bracket or with none, so each character matches one way: time linear in the text
+  // eslint-disable-next-line security/detect-unsafe-regex
+  /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT([+-]\d{4})(?: \((?:[^()]|\([^()]*\))*\))?$/;
 
 /** What a `Date`'s `toUTCString()` writes, as an HTTP date is written: `Www, DD Mmm YYYY HH:mm:ss GMT`. */
 const UTC_TEXT = /^([A-Z][a-z]{2}), (\d{2}) ([A-Z][a-z]{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT$/;
@@ -496,8 +499,7 @@ const timeOfWrittenDate = (
  * time, its text in full, `YYYY-MM-DDTHH:mm:ss.sss`, for the `Date` in effect to read as local time. It reads:
  * - a day, `YYYY-MM-DD`: its midnight UTC;
  * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z`, `±HH:mm` or `±HHmm`: that
- *   moment;
- *   with no zone, the text in full;
+ *   moment; with no zone, the text in full;
  * - each with a year of a sign and six digits too, as `toISOString` writes one outside 0 to 9999, but `-000000`;
  * - what a `Date`'s `toString()` and `toUTCString()` write, its weekday the one its day falls on: that moment.
  * Only `T` and `Z` in capitals, an hour to 23, a minute and a second to 59. `undefined` for any other text, and for a

@@ -1130,7 +1130,7 @@ Ensure a string is a valid ISO 8601 / RFC 3339 time. Format: `HH:mm:ss[.fraction
 function isoDateTime(message?: string): Validator<string>;
 ```
 
-Ensure a string is a valid ISO 8601 / RFC 3339 datetime. Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Validates both date calendar correctness and time bounds. Its day is checked as [`isoDate`](#isodate) checks one, so no test double or mock of `Date` changes it.
+Ensure a string is a valid ISO 8601 / RFC 3339 datetime. Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Validates both date calendar correctness and time bounds. Its day is checked as [`isoDate`](#isodate) checks one, so no test double or mock of `Date` changes it. A datetime without seconds, or with an offset written `+0530`, fails: [`parseDate`](#parsedate) reads both.
 
 #### `isoDuration`
 
