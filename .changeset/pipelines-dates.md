@@ -6,7 +6,7 @@ Dates that passed when they shouldn't now fail: `parseDate()` reads text the sam
 
 - **Breaking:** `parseDate()` reads text with calendar arithmetic, the same in every engine and time zone, and only in these forms:
   - a day, `YYYY-MM-DD`: midnight UTC, as before;
-  - an ISO datetime, with seconds, a fraction of them and a zone each optional: that moment, or, with no zone, local time, as before;
+  - an ISO datetime, with seconds, a fraction of them and a zone each optional: that moment, or, with no zone, local time, as before. The zone is `Z`, `±HH:mm`, or `±HHmm` as Python's `strftime('%z')` and PHP write it;
   - a year of a sign and six digits, as `toISOString()` writes one;
   - what `toString()` and `toUTCString()` write.
 

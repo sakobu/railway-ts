@@ -435,12 +435,12 @@ export const timeOfDateTimeText = (text: string): number | undefined => {
 /**
  * A date as ECMAScript's date format writes it, from a whole day up: `YYYY-MM-DD`, with a year of four digits or of a
  * sign and six, as `toISOString` writes one outside 0 to 9999, then, if any, `T`, the hour and minute, the second, a
- * fraction of it, and `Z` or `±HH:mm`.
+ * fraction of it, and `Z` or `±HH:mm`, or `±HHmm` as Python's `strftime('%z')` and PHP write an offset.
  */
 const ISO_DATE_TEXT =
   // Each part has a fixed length but the fraction, which only a zone or the end follows: time linear in the text
   // eslint-disable-next-line security/detect-unsafe-regex
-  /^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+  /^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /**
  * What a `Date`'s `toString()` writes: `Www Mmm DD YYYY HH:mm:ss GMT±HHMM`, and the zone's name in brackets, if any. The
@@ -495,7 +495,8 @@ const timeOfWrittenDate = (
  * What `parseDate()` reads a text as: the moment it names, or, for an ISO datetime that names no zone, which is local
  * time, its text in full, `YYYY-MM-DDTHH:mm:ss.sss`, for the `Date` in effect to read as local time. It reads:
  * - a day, `YYYY-MM-DD`: its midnight UTC;
- * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z` or `±HH:mm`: that moment;
+ * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z`, `±HH:mm` or `±HHmm`: that
+ *   moment;
  *   with no zone, the text in full;
  * - each with a year of a sign and six digits too, as `toISOString` writes one outside 0 to 9999, but `-000000`;
  * - what a `Date`'s `toString()` and `toUTCString()` write, its weekday the one its day falls on: that moment.
