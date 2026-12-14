@@ -34,7 +34,8 @@ import type {
  * @param listIndex - A list operation's index as a number, or undefined when it is no whole number: the call is then
  *   ignored, and logged once per form
  * @param writeList - Writes the field's new list, as `setFieldValue` does, with how the write moves the rows for a
- *   push, an insert, a remove and a swap, so the form moves each row's touches with it
+ *   push, an insert, a remove and a swap, so the form moves each row's touches with it. A push or an insert is refused
+ *   where the schema has no field at the list's new last index, as past a tuple's end.
  * @param getFieldProps - Function to get props for native text inputs. Each binding getter is given the field an item
  *   names, or why it names none ({@link itemFieldsOf}): one that names none reads as a missing field, and its change
  *   and blur are ignored and logged with the line for why.
@@ -64,7 +65,7 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
   arrayValue: readonly TItem[],
   listForWrite: () => readonly unknown[] | undefined,
   listIndex: (index: number) => number | undefined,
-  writeList: (field: FieldPath, value: unknown, rows?: RowMove) => void,
+  writeList: (field: FieldPath, list: readonly unknown[], rows?: RowMove) => void,
   getFieldProps: (item: ItemField) => NativeFieldProps,
   getSelectFieldProps: (item: ItemField) => NativeSelectProps,
   getSliderProps: (item: ItemField) => NativeSliderProps,
@@ -113,7 +114,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
 
     /**
      * Adds a new item to the end of the array, untouched, as an inserted item is.
-     * The form state is updated immutably and all subscribed components re-render.
+     * The form state is updated immutably and all subscribed components re-render. Where the schema has no field at the
+     * new item's index, as past a tuple's end, nothing changes, and the write is reported as a write there is.
      *
      * @param value - The item to add to the array
      *
@@ -153,7 +155,8 @@ export const createArrayHelpers = <TItem = unknown, TFieldPaths extends string =
     /**
      * Inserts an item at the specified index in the array.
      * Items at and after the index are shifted to the right, their touches with them, so the new item starts untouched.
-     * If the index is out of bounds, it's clamped to valid range [0, length].
+     * If the index is out of bounds, it's clamped to valid range [0, length]. Where the schema has no field at the
+     * list's new last index, as past a tuple's end, nothing changes, and the write is reported as a write there is.
      *
      * @param index - The zero-based insertion position: a whole number, or the call is ignored and logged once per form
      * @param value - The item to insert

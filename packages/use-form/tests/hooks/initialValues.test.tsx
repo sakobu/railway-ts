@@ -1,4 +1,5 @@
 import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from 'bun:test';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { err, ok } from '@railway-ts/pipelines/result';
 import {
@@ -15,8 +16,9 @@ import { render, renderHook, act, waitFor, fireEvent } from '@testing-library/re
 import { Component, StrictMode, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 
 import { useForm } from '../../src/useForm';
+import { engineDomException } from '../fixtures/errors';
 import { createGatedFieldValidator, createGatedOnSubmit, createGatedValidator, nextTask } from '../fixtures/gates';
-import { publishValidator, type PublishForm } from '../fixtures/validators';
+import { alwaysValidValidator, publishValidator, type PublishForm } from '../fixtures/validators';
 
 import type { FormOptions, UseFormReturn } from '../../src/types';
 
@@ -1681,5 +1683,89 @@ describe('initialValues that changes on its own', () => {
 
     expect(getByTestId('tags').textContent).toBe('6');
     expect(reports()).toBe(0);
+  });
+});
+
+describe('values the form treats as one value compare by what they hold, whatever realm made them', () => {
+  test('an Error replaced by one with another message, or a Map of another realm by one with other entries, is an edit', () => {
+    const realm = createContext({});
+    const prices = (entries: string): unknown =>
+      runInContext(`Object.assign(new Map(${entries}), { label: 'p' })`, realm);
+    const coded = (message: string) => Object.assign(new Error(message), { code: 402 });
+    const initialValues = { failure: coded('Card declined'), prices: prices('[["a", 1]]') };
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
+
+    act(() => result.current.setFieldValue('failure', coded('Card expired')));
+    expect(result.current.isDirty).toBe(true);
+    act(() => result.current.setFieldValue('failure', initialValues.failure));
+    act(() => result.current.setFieldValue('prices', prices('[["a", 2]]')));
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  test('an AggregateError replaced by one with other inner errors is an edit', () => {
+    const initialValues = { failures: new AggregateError([new Error('a')], 'failed') as unknown };
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
+
+    act(() => result.current.setFieldValue('failures', new AggregateError([new Error('a')], 'failed')));
+    expect(result.current.isDirty).toBe(false);
+    act(() => result.current.setFieldValue('failures', new AggregateError([new Error('b')], 'failed')));
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  test('a DOMException replaced by one with another name and message is an edit', () => {
+    const initialValues = { failure: engineDomException('Aborted', 'AbortError') as unknown };
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
+
+    act(() => result.current.setFieldValue('failure', engineDomException('Timed out', 'TimeoutError')));
+
+    expect(result.current.isDirty).toBe(true);
+  });
+
+  test('a RegExp of another realm replaced by an equal one is no edit', () => {
+    const initialValues = { pattern: runInNewContext('/a/g') as unknown };
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
+
+    act(() => result.current.setFieldValue('pattern', runInNewContext('/a/g')));
+
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  test('initialValues built inline that hold an Error, or a RegExp of another realm, are no new version on each render', () => {
+    class PaymentError extends Error {
+      get [Symbol.toStringTag](): string {
+        return 'PaymentError';
+      }
+    }
+    // An Error whose message is a getter compares by its own fields, as in 0.19.0
+    class HttpError extends Error {
+      constructor(readonly status: number) {
+        super();
+      }
+      override get message(): string {
+        return `HTTP ${this.status}`;
+      }
+    }
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { result } = renderHook(() =>
+        useForm(alwaysValidValidator, {
+          initialValues: {
+            failure: new Error('declined'),
+            payment: new PaymentError('declined'),
+            http: new HttpError(404),
+            aggregate: new AggregateError([new Error('first')], 'failures'),
+            caused: new Error('declined', { cause: new Error('timeout') }),
+            pattern: runInNewContext('/a/g'),
+          },
+        }),
+      );
+
+      act(() => result.current.setFieldValue('note', 'x'));
+
+      expect(result.current.isStale).toBe(false);
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

@@ -3,8 +3,19 @@ import { ROOT_ERROR_KEY, isDate, isObjectRecord, isPlainObject, timeOf } from '@
 import type { ContainerKind, FieldPath, ParentKinds } from './types';
 import type { ValidationError } from '@railway-ts/pipelines/schema';
 
-/** A path segment that is all digits: an index where the container is a list, a key where it is a plain object. */
-export const INDEX = /^\d+$/;
+/**
+ * A path segment that is an index, written as JavaScript writes one: `0`, or digits with no leading zero. Where the
+ * container is a list, a segment is its index only so: `01` names no item, as `list['01']` reads none. Where it is a
+ * plain object, an index is a key like any other.
+ */
+export const INDEX = /^(?:0|[1-9]\d*)$/;
+
+/**
+ * A segment, or an index a list operation or an item binding is given, that is all digits, `01` included. Such a key is
+ * never written into a class instance, as `setFieldValue` writes it. An index given to a list operation or an item
+ * binding as a string of digits is taken as its number.
+ */
+export const DIGITS = /^\d+$/;
 
 /** What a write builds: a list, or an object keyed by strings. */
 type Container = Record<string, unknown> | unknown[];
@@ -188,6 +199,28 @@ export const getValueByPath = <TObj extends Record<string, unknown>, TValue = un
 };
 
 /**
+ * Whether a write at the path these segments make goes into a list the values hold with a segment that is no index of
+ * it ({@link INDEX}), such as `01` or `first`, so it names no item there, as a read of it reads none. The values are
+ * read as {@link getValueByPath} reads them: below a value the form doesn't look inside, a write holds no list on its
+ * way, since it creates what it needs.
+ *
+ * @param values - The form's values
+ * @param segments - The path's segments
+ * @returns Whether the write names no item of a list it goes into
+ */
+export const missesItem = (values: unknown, segments: readonly string[]): boolean => {
+  let current = values;
+  for (const segment of segments) {
+    if (namesNoItem(current, segment)) return true;
+    current = readOwn(current, segment);
+  }
+  return false;
+};
+
+/** Whether `key` names no item of `container`: the container is a list and the key is no index of it ({@link INDEX}). */
+export const namesNoItem = (container: unknown, key: string): boolean => Array.isArray(container) && !INDEX.test(key);
+
+/**
  * A field validator's input at `path`: the value there, as {@link getValueByPath} reads it, except that a path with
  * no segment is the whole of `values`. A validator keyed `''`, or one that lists `''` with `withDeps`, reads the values
  * so. The types reject both unless the values type has an index signature, such as `Record<string, string>`.
@@ -218,8 +251,9 @@ export const inputsAt = (values: Record<string, unknown>, paths: readonly FieldP
  *
  * Internally normalizes bracket notation to dot notation. A parent the object doesn't hold, or holds as `null`, is
  * created as `parents` says it is: a list or an object. Where `parents` doesn't say, it is created from the next
- * segment: a list when that segment is all digits, an object otherwise. `parents` changes nothing about a list or an
- * object the form looks inside that the object holds.
+ * segment: a list when that segment is an index ({@link INDEX}), an object otherwise. Under a list, a segment that is
+ * no index, such as `01`, names no item: the write stops there, and the form refuses it before. `parents` changes
+ * nothing about a list or an object the form looks inside that the object holds.
  *
  * A parent that holds a value the form doesn't look inside ({@link isBranch}), such as a string, a `Date` or a value
  * with a type tag of its own, is created the same way: the write keeps nothing it held, as `setValues` keeps nothing
@@ -293,11 +327,11 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
   let currOld: unknown = holder;
 
   for (const [i, segment] of parts.entries()) {
-    // Where the old container is a list, a segment is its index: all digits, or the write is dropped. Where it is a
-    // plain object, a segment is its key. Below a record that is no plain object, such as a class instance with fields,
-    // only a segment that isn't all digits writes.
+    // Where the old container is a list, a segment is its index, as JavaScript writes one, or the write is dropped.
+    // Where it is a plain object, a segment is its key. Below a record that is no plain object, such as a class
+    // instance with fields, only a segment that isn't all digits writes.
     const inList = Array.isArray(currOld);
-    if (INDEX.test(segment) ? !inList && !isPlainObject(currOld) : inList) break;
+    if (inList ? !INDEX.test(segment) : DIGITS.test(segment) && !isPlainObject(currOld)) break;
     const key = inList ? Number(segment) : segment;
 
     if (i === parts.length - 1) {
@@ -317,7 +351,7 @@ export const setValueByPath = <TObj extends Record<string, unknown>, TValue>(
       nextNew = { ...branch };
     } else {
       // Missing, or a value the form doesn't look inside: created as the schema says it is, or else from the next
-      // segment
+      // segment: a list when it is an index
       const kind = kinds[i] ?? (INDEX.test(parts[i + 1] ?? '') ? 'list' : 'object');
       nextNew = kind === 'list' ? [] : {};
     }
@@ -588,9 +622,11 @@ export const collectFieldPaths = (obj: unknown, prefix = ''): FieldPath[] => {
 
 /**
  * Whether a plain object in `setValues` merges into this value ({@link deepMerge}): a value the form
- * looks inside (see {@link isBranch}) that isn't an array. Its fields read as any object's do.
+ * looks inside (see {@link isBranch}) that isn't an array, that is, a plain object or a class instance with fields of
+ * its own and no type tag of its own. Its fields read as any object's do. `setValues` takes only such a value.
  */
-const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBranch(value) && !Array.isArray(value);
+export const isMergeTarget = (value: unknown): value is Record<string, unknown> =>
+  isBranch(value) && !Array.isArray(value);
 
 /**
  * Merges `source` into `target` for `setValues`, returning a new object.
@@ -602,7 +638,9 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * `File`, `Map`, `Set` or class instance) replaces the value before it, stored as given. A
  * `__proto__` key is skipped: `JSON.parse` makes it an own key, and assigning it would replace the
  * values' prototype. Where the form doesn't look inside `target` itself, nothing of it is kept: the result holds the
- * keys of `source` only. A `source` with no key that applies changes nothing.
+ * keys of `source` only. Where `target` itself is a list, it stays a list, as `setFieldValue` keeps it: each key that
+ * is an index ({@link INDEX}) writes that item, and any other key is skipped, which the form refuses before. A
+ * `source` with no key that applies changes nothing.
  *
  * @param target - The current values (not mutated)
  * @param source - The values to write over them
@@ -616,16 +654,17 @@ const isMergeTarget = (value: unknown): value is Record<string, unknown> => isBr
  * deepMerge({ avatar: oldFile }, { avatar: newFile }); // { avatar: newFile }
  */
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
-  const keys = Object.keys(source);
-  if (keys.every((key) => key === '__proto__')) return target;
-  // What the form looks inside is merged into, a list included: anything else is replaced, as below
-  const result: Record<string, unknown> = isBranch(target) ? { ...target } : {};
+  const intoList = Array.isArray(target);
+  // A key that is no index names no item of a list, as a write with it names none
+  const applied = Object.keys(source).filter((key) => key !== '__proto__' && !namesNoItem(target, key));
+  if (applied.length === 0) return target;
+  // What the form looks inside is merged into, a list kept a list: anything else is replaced, as below
+  const result: Container = intoList ? Array.from<unknown>(target) : isBranch(target) ? { ...target } : {};
 
-  for (const key of keys) {
-    if (key === '__proto__') continue;
+  for (const key of applied) {
     const value = source[key];
     const before = readOwn(target, key);
-    result[key] = isPlainObject(value) && isMergeTarget(before) ? deepMerge(before, value) : value;
+    define(result, key, isPlainObject(value) && isMergeTarget(before) ? deepMerge(before, value) : value);
   }
 
   return result as T;
@@ -656,25 +695,144 @@ const listsKey = (value: object, key: string | number): boolean =>
   Object.prototype.propertyIsEnumerable.call(value, key);
 
 /**
- * Whether a value keeps its contents out of its own fields, as a `Map`, a `Set`, a `WeakMap`, a `WeakSet`, a typed
- * array and a `Blob` do, so only identity tells two of them apart. happy-dom gives a `File` fields of its own, its name
- * among them, but not its contents.
+ * Whether a value is an object, not `null` and not a function: what a comparison reads by its fields when the form
+ * doesn't look inside it. Any such object can be read by key, each field as `unknown`. A function is compared by
+ * identity, whatever fields of its own it holds, since two functions with the same fields can do different things.
  */
-const holdsContentsElsewhere = (value: object): boolean =>
+const isReadable = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null;
+
+/**
+ * The type tag of an object, as `Object.prototype.toString` gives it, such as `[object Map]`, which a value of any
+ * realm has, or `''` where reading it throws. {@link isBranch} reads it too, so reading it runs no code a comparison
+ * didn't.
+ */
+const tagOf = (value: object): string => {
+  try {
+    return Object.prototype.toString.call(value);
+  } catch {
+    return '';
+  }
+};
+
+/** A built-in method or getter, called on any value. */
+type BuiltIn = (this: unknown, ...args: unknown[]) => unknown;
+
+/** Whether a value can be called as a method. */
+const isBuiltIn = (value: unknown): value is BuiltIn => typeof value === 'function';
+
+/** Any object, for a built-in method that takes one as its key. */
+const PROBE = {};
+
+/** The kinds of value that keep their contents in themselves, out of their fields, and tell them apart with `has`. */
+const CONTAINERS = [Map, Set, WeakMap, WeakSet];
+
+/** The type tags of a {@link CONTAINERS} value of any realm. */
+const CONTAINER_TAGS = new Set(['[object Map]', '[object Set]', '[object WeakMap]', '[object WeakSet]']);
+
+/**
+ * This realm's built-in `has` of each {@link CONTAINERS} kind, taken as this module loads: each runs on one of its kind
+ * of any realm, and throws for any other value, a Proxy of one included, without running any code of the value's own.
+ */
+const CONTAINER_CHECKS = CONTAINERS.map((Kind): unknown => Reflect.get(Kind.prototype, 'has')).filter(isBuiltIn);
+
+/** Whether a built-in check runs on the value rather than throwing ({@link CONTAINER_CHECKS}). */
+const passes = (check: BuiltIn, value: object): boolean => {
+  try {
+    check.call(value, PROBE);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether a value keeps its contents out of its own fields, as a `Map`, a `Set`, a `WeakMap`, a `WeakSet`, a typed
+ * array and a `Blob` do, so only identity tells two of them apart. One of this realm is told by its class, at no cost.
+ * A `Map`, `Set`, `WeakMap` or `WeakSet` of another realm, such as an iframe or `node:vm`, is told by its type tag, and
+ * a built-in check that runs none of its code confirms it. happy-dom gives a `File` fields of its own, its name among
+ * them, but not its contents.
+ *
+ * @param value - The value
+ * @param tag - Its type tag ({@link tagOf})
+ * @returns Whether its contents are kept out of its own fields
+ */
+const holdsContentsElsewhere = (value: object, tag: string): boolean =>
+  // Spelled out rather than looped over CONTAINERS: under Bun a callback per kind costs a File comparison half again
   value instanceof Map ||
   value instanceof Set ||
   value instanceof WeakMap ||
   value instanceof WeakSet ||
   ArrayBuffer.isView(value) ||
-  (typeof Blob !== 'undefined' && value instanceof Blob);
+  (typeof Blob !== 'undefined' && value instanceof Blob) ||
+  (CONTAINER_TAGS.has(tag) && CONTAINER_CHECKS.some((check) => passes(check, value)));
+
+/**
+ * This realm's `RegExp.prototype` getters of a regular expression's source and of each of its flags, which run on a
+ * `RegExp` of any realm and throw for any other value, without running any code of the value's own. A flag this engine
+ * doesn't have is left out, for both sides alike.
+ */
+const REGEXP_READERS = [
+  'source',
+  'hasIndices',
+  'global',
+  'ignoreCase',
+  'multiline',
+  'dotAll',
+  'unicode',
+  'unicodeSets',
+  'sticky',
+].flatMap((key) => {
+  const held = Reflect.getOwnPropertyDescriptor(RegExp.prototype, key);
+  const read: unknown = held === undefined ? undefined : Reflect.get(held, 'get');
+  return isBuiltIn(read) ? [read] : [];
+});
+
+/**
+ * Whether `b` is a `RegExp` with the source and flags of `a`, which is one: one of this realm, a subclass's included,
+ * told by its class, and one of another realm by its type tag ({@link tagOf}). Both are read part by part with
+ * {@link REGEXP_READERS}, up to the first part that differs, so one of another realm reads as one of this realm and a
+ * subclass's own `toString` doesn't run. A reader throws for a value that is no `RegExp`, so a value that only says it
+ * is one is none.
+ */
+const sameRegExp = (a: object, b: object): boolean => {
+  try {
+    for (const read of REGEXP_READERS) if (read.call(a) !== read.call(b)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether a value is an `Error`: one of this realm, a subclass's included, by its class, even one that sets a type tag
+ * of its own, and one of another realm by its type tag ({@link tagOf}), `[object Error]`.
+ */
+const isError = (value: object, tag: string): boolean => value instanceof Error || tag === '[object Error]';
+
+/** What {@link messageOf} gives for a message held by a getter, which can't be read without the value's own code. */
+const IN_GETTER = Symbol('a message held by a getter');
+
+/**
+ * The message an `Error` holds, read without running its own code: the value of the first `message` field on its chain,
+ * its own or its prototype's, as `new Error()` takes `''` from `Error.prototype`; undefined where there is none; or
+ * {@link IN_GETTER} where that field is a getter, its own or its prototype's, as a `DOMException`'s is.
+ */
+const messageOf = (error: object): unknown => {
+  for (let at: object | null = error; at !== null; at = Reflect.getPrototypeOf(at)) {
+    const held = Object.getOwnPropertyDescriptor(at, 'message');
+    if (held !== undefined) return 'value' in held ? held.value : IN_GETTER;
+  }
+  return undefined;
+};
 
 /**
  * Whether the walk below compares a value the form doesn't look inside (see {@link isBranch}) by its own fields: an
- * object with fields of its own that holds its contents in them, such as an `Error` with fields or an instance of a
- * class that names its own type. Asked only of a value {@link isBranch} has turned down.
+ * object with fields of its own that holds its contents in them, such as an instance of a class that names its own
+ * type. Asked only of a value {@link isBranch} has turned down, with its type tag ({@link tagOf}).
  */
-const comparesByFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !holdsContentsElsewhere(value) && Object.keys(value).length > 0;
+const comparesByFields = (value: object, tag: string): boolean =>
+  !holdsContentsElsewhere(value, tag) && Object.keys(value).length > 0;
 
 /** A `found` for {@link walkDifferences} that stops the walk at the first place two values part. */
 const never = (): boolean => false;
@@ -701,31 +859,132 @@ const walkDifferences = (
   found: (path: FieldPath, before: unknown, after: unknown) => boolean,
 ): boolean => {
   if (Object.is(a, b)) return true;
-  if (a instanceof RegExp && b instanceof RegExp) return a.toString() === b.toString() || found(path, a, b);
   // The form's edits keep an array an array
   if (isBranch(a)) {
     return isBranch(b) && Array.isArray(a) === Array.isArray(b)
       ? walkInside(a, b, path, running, found)
       : found(path, a, b);
   }
-  // Two dates compare by time, read as the schema reads it: one from another realm, or made under a clock fake, too.
-  // Asked after the branches, as a date is none: isDate throws and catches for an object that is no date, which costs
-  // far more than the rest of the walk
-  if (isDate(a) && isDate(b)) {
-    return Object.is(timeOf(a), timeOf(b)) || found(path, a, b);
+  // Two objects the form doesn't look inside compare by what they hold, and part whole, at their own path. Any other
+  // pair, two primitives or two functions among them, compares by identity, which Object.is has ruled out
+  return (isReadable(a) && isReadable(b) && holdsTheSame(a, b, path, running)) || found(path, a, b);
+};
+
+/**
+ * The fields ECMAScript's error constructors give an error, besides its message, for what it carries: its `cause`, an
+ * `AggregateError`'s `errors`, and a `SuppressedError`'s `error` and `suppressed`. Its stack doesn't count, nor the
+ * fields an engine adds of where it was made, such as Bun's `line`, `column` and `sourceURL`.
+ */
+const CARRIED = ['cause', 'errors', 'error', 'suppressed'];
+
+/** What {@link carriedBy} gives for a field an error doesn't hold as its own. */
+const ABSENT = Symbol('no such field');
+
+/**
+ * What an error carries in `key` as its own field, read without running its own code: {@link ABSENT} where it holds
+ * none, or {@link IN_GETTER} where a getter holds it.
+ */
+const carriedBy = (error: object, key: string): unknown => {
+  // Most errors carry none of these: asking whether it holds the field costs less than reading its descriptor
+  const held = Object.hasOwn(error, key) ? Object.getOwnPropertyDescriptor(error, key) : undefined;
+  return held === undefined ? ABSENT : 'value' in held ? held.value : IN_GETTER;
+};
+
+/**
+ * Whether two errors carry the same ({@link CARRIED}), compared by the rules of {@link deepEqual}, so a nested error
+ * compares as they do. One that carries a field the other doesn't differs from it, and one held by a getter, which
+ * can't be read, differs from anything. A pair met again inside itself, as an error that is its own cause, is settled by
+ * the comparison already running on it.
+ *
+ * @param a - The first error
+ * @param b - The second error
+ * @param path - The path of the errors, `''` at the root
+ * @param running - The pairs of values whose walk is running, outermost first
+ * @returns Whether they carry the same
+ */
+const carriesTheSame = (
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>,
+  path: FieldPath,
+  running: Array<readonly [object, object]>,
+): boolean => {
+  for (const key of CARRIED) {
+    const fromA = carriedBy(a, key);
+    const fromB = carriedBy(b, key);
+    // Neither holds the field: nothing to compare. One that holds it and one that doesn't differ below, since no value
+    // is ABSENT. One held by a getter can't be read, so it differs, unread
+    if (fromA === ABSENT && fromB === ABSENT) continue;
+    if (fromA === IN_GETTER || fromB === IN_GETTER) return false;
+    if (!sameCarried(a, b, fromA, fromB, path, running)) return false;
   }
-  // One the form doesn't look inside that holds its contents in fields of its own compares by them with one of its
-  // own class, so one built anew on every render is no new version. It parts whole, at its own path.
-  if (
-    !isBranch(b) &&
-    comparesByFields(a) &&
-    comparesByFields(b) &&
-    Object.getPrototypeOf(a) === Object.getPrototypeOf(b)
-  ) {
-    return walkInside(a, b, path, running, never) || found(path, a, b);
+  return true;
+};
+
+/**
+ * Whether two values that errors `a` and `b` carry are the same, by the rules of {@link deepEqual}. The pair of errors is
+ * running while they are compared, so an error that carries itself, as its own cause, is settled by the comparison
+ * already running on it.
+ */
+const sameCarried = (
+  a: object,
+  b: object,
+  fromA: unknown,
+  fromB: unknown,
+  path: FieldPath,
+  running: Array<readonly [object, object]>,
+): boolean => {
+  if (running.some(([x, y]) => x === a && y === b)) return true;
+  running.push([a, b]);
+  try {
+    return walkDifferences(fromA, fromB, path, running, never);
+  } finally {
+    running.pop();
   }
-  // Any other value the form doesn't look inside compares by identity, which Object.is has ruled out
-  return found(path, a, b);
+};
+
+/**
+ * Whether two objects the form doesn't look inside hold the same, so one built anew on every render is no new version:
+ * - two dates, by time, read as the schema reads it: one from another realm, or made under a clock fake, too;
+ * - two RegExps, by source and flags, one from another realm too ({@link sameRegExp});
+ * - two `Error`s of one class, where each holds its message as a field, by what they carry: their messages, their
+ *   causes and inner errors ({@link CARRIED}) and their own fields. Their stacks don't count. Two whose messages are getters, their own or their prototype's, as a
+ *   `DOMException`'s are, compare as the others below, and one of each kind differs from the other;
+ * - two others of one class that hold their contents in fields of their own, by those fields
+ *   ({@link comparesByFields}).
+ *
+ * Any other pair holds the same only when it is one value, which the caller has ruled out. It is asked only of a pair
+ * of objects, the first one the form doesn't look inside: the date check throws and catches for an object that is no
+ * date, which costs far more than the rest of the walk, so a `RegExp` of this realm is told by its class before it.
+ * Each value's type tag is read once, and a check that throws for what it doesn't fit runs only where the tag says it
+ * fits.
+ *
+ * @param a - The first value
+ * @param b - The second value
+ * @param path - The path of the values, `''` at the root
+ * @param running - The pairs of values whose walk is running, outermost first
+ * @returns Whether they hold the same
+ */
+const holdsTheSame = (
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>,
+  path: FieldPath,
+  running: Array<readonly [object, object]>,
+): boolean => {
+  if (a instanceof RegExp) return sameRegExp(a, b);
+  if (isDate(a) && isDate(b)) return Object.is(timeOf(a), timeOf(b));
+  const tagA = tagOf(a);
+  if (tagA === '[object RegExp]') return sameRegExp(a, b);
+  if (isBranch(b) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  const tagB = tagOf(b);
+  if (isError(a, tagA) && isError(b, tagB)) {
+    // Two whose messages differ differ, one held by a getter and one held as a field included, since a getter's message
+    // can't be read
+    const message = messageOf(a);
+    if (!Object.is(message, messageOf(b))) return false;
+    if (message !== IN_GETTER) return carriesTheSame(a, b, path, running) && walkInside(a, b, path, running, never);
+    // Two whose messages are getters compare as any value with a type tag of its own
+  }
+  return comparesByFields(a, tagA) && comparesByFields(b, tagB) && walkInside(a, b, path, running, never);
 };
 
 /**
@@ -889,13 +1148,20 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  *   objects field by field. An array only equals an array. An object's class doesn't count,
  *   since `setFieldValue` rebuilds the objects on a field's path as plain objects. Neither does
  *   state in a class's `#private` fields, which only the class can read.
- * - `Date` and `RegExp` compare by value. Two invalid Dates are equal.
+ * - A `Date` compares by its time, and a `RegExp` by its source and flags, one of another realm too.
+ *   Two invalid Dates are equal.
+ * - An `Error` compares by its class and what it carries: its message, its `cause`, an
+ *   `AggregateError`'s `errors`, a `SuppressedError`'s `error` and `suppressed`, and its own fields,
+ *   compared by these rules. Its stack and where it was made don't count. One whose message is a
+ *   getter, its own or its prototype's, as a `DOMException`'s is, compares as the values below, and
+ *   differs from one whose message is a field.
  * - A value with a type tag of its own that holds its contents in fields of its own, such as an
- *   `Error` with fields or an instance of a class that names its own type, compares by those fields
- *   with one of its own class, and differs from a value of any other class.
- * - Every other value compares by identity: `File`, `Blob`, `Map`, `Set` and typed arrays, whose
- *   contents aren't in their fields, and objects with no fields of their own, such as Temporal
- *   values and classes with only private fields.
+ *   instance of a class that names its own type, compares by those fields with one of its own class,
+ *   and differs from a value of any other class.
+ * - Every other value compares by identity: `File`, `Blob`, `Map`, `Set`, `WeakMap`, `WeakSet` (of
+ *   any realm) and typed arrays, whose contents aren't in their fields, functions, whatever fields
+ *   they hold, and objects with no fields of their own, such as Temporal values and classes with only
+ *   private fields.
  * - A value that contains itself compares without looping: a pair met again inside itself is
  *   settled by the comparison already running on it.
  *

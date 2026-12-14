@@ -13,4 +13,5 @@ export type {
   FormMessages,
   AutoSaveOptions,
   ResetKey,
+  Refusal,
 } from './types';

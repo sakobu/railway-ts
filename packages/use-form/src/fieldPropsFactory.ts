@@ -19,6 +19,25 @@ import type { ChangeEvent } from 'react';
 // Native HTML Field Props Factories
 // =============================================================================
 
+/** Writes a bigint inside JSON as its digits, in a string: JSON has no bigint, and `JSON.stringify` throws for one. */
+const bigintAsDigits = (_key: string, value: unknown): unknown => (typeof value === 'bigint' ? String(value) : value);
+
+/**
+ * What a text input or a select shows for a field's value: `''` for none, a string or a number as it is, a bigint as
+ * its digits, a `Date` of any realm as the day it stands for, as the schema tells one and pipelines' `dayOf()` reads
+ * its day, or `''` for an invalid one, and any other value as its JSON, with each bigint inside it as its digits.
+ *
+ * @param raw - The field's value
+ * @returns The value the element shows
+ */
+const textOf = (raw: unknown): string | number => {
+  if (raw == null) return '';
+  if (typeof raw === 'string' || typeof raw === 'number') return raw;
+  if (typeof raw === 'bigint') return String(raw);
+  if (isDate(raw)) return dayOf(raw) ?? '';
+  return JSON.stringify(raw, bigintAsDigits);
+};
+
 /**
  * Creates props for a native text input element bound to a form field.
  * Automatically handles value normalization, change events, and blur tracking.
@@ -31,7 +50,9 @@ import type { ChangeEvent } from 'react';
  * @param formValues - Current form values object
  * @param handleChange - Function to update the field value in form state
  * @param handleBlur - Function to mark the field as touched in form state
- * @returns Props object to spread onto native text input elements
+ * @returns Props object to spread onto native text input elements. A bigint shows as its digits, a `Date` as the day
+ *   it stands for, and any other value that is no string or number as its JSON, with each bigint inside it as its
+ *   digits.
  *
  * @example
  * // Native text input with placeholder
@@ -60,18 +81,7 @@ export const createNativeFieldProps = (
   handleChange: (field: FieldPath, value: unknown) => void,
   handleBlur: (field: FieldPath, isTouched: boolean) => void,
 ): NativeFieldProps => {
-  const raw = getValueByPath(formValues, field);
-
-  // Normalize to string or number for native inputs
-  const value: string | number =
-    raw == null
-      ? ''
-      : typeof raw === 'string' || typeof raw === 'number'
-        ? raw
-        : // A date of any realm, as the schema tells one and reads its day, or '' for an invalid one
-          isDate(raw)
-          ? (dayOf(raw) ?? '')
-          : JSON.stringify(raw);
+  const value = textOf(getValueByPath(formValues, field));
 
   return {
     id: field,
@@ -90,6 +100,8 @@ export const createNativeFieldProps = (
  * Creates props for a native select element bound to a form field.
  * Automatically handles value normalization, change events, and blur tracking.
  * Works with: <select> (single selection only, not multiple)
+ *
+ * It shows a field's value as a text input does: a bigint as its digits, and a `Date` as the day it stands for.
  *
  * The returned props include id, name, value, onChange, and onBlur handlers that
  * are pre-configured to work with the form state management system.
@@ -130,10 +142,7 @@ export const createNativeSelectFieldProps = (
   handleChange: (field: FieldPath, value: unknown) => void,
   handleBlur: (field: FieldPath, isTouched: boolean) => void,
 ): NativeSelectProps => {
-  const raw = getValueByPath(formValues, field);
-
-  // Native select expects primitive value
-  const value = raw == null ? '' : typeof raw === 'string' || typeof raw === 'number' ? raw : JSON.stringify(raw);
+  const value = textOf(getValueByPath(formValues, field));
 
   return {
     id: field,
@@ -259,7 +268,7 @@ export const createNativeSwitchProps = (
  *
  * Note: Native range inputs only support single numeric values, not arrays.
  * For multi-thumb sliders or more complex range inputs, use a UI library adapter.
- * If the field value is an array, only the first element is used.
+ * If the field value is an array, only the first element is used. A bigint shows as its number.
  *
  * @param field - The path to the field in form values (supports dot notation and bracket notation)
  * @param formValues - Current form values object
@@ -302,7 +311,8 @@ export const createNativeSliderProps = (
 ): NativeSliderProps => {
   const raw = getValueByPath(formValues, field);
 
-  const toNumber = (v: unknown): number => (typeof v === 'string' ? Number(v || 0) : typeof v === 'number' ? v : 0);
+  const toNumber = (v: unknown): number =>
+    typeof v === 'string' ? Number(v || 0) : typeof v === 'number' || typeof v === 'bigint' ? Number(v) : 0;
 
   // Native range only supports single values, not arrays
   const value = Array.isArray(raw) ? toNumber(raw[0]) : toNumber(raw);

@@ -16,6 +16,7 @@ import {
   syncValidators,
 } from './formChecks';
 import {
+  INDEX,
   deepEqual,
   deepMerge,
   getValueByPath,
@@ -234,10 +235,15 @@ const withTouched = (
 });
 
 /**
- * A touched key's part below a list: a row index as the form keys it, a whole number from 0 up written without a
- * leading zero, then the rest of the path below that row, if any.
+ * A touched key's part below a list, split into its row and the rest of the path below that row (from its dot, or
+ * empty), or undefined when it names no row: a row's index is written as JavaScript writes one ({@link INDEX}), as the
+ * form keys a row.
  */
-const ROW_KEY = /^(0|[1-9]\d*)(\.[\s\S]*)?$/;
+const rowOf = (below: string): { readonly index: number; readonly rest: string } | undefined => {
+  const dot = below.indexOf('.');
+  const index = dot === -1 ? below : below.slice(0, dot);
+  return INDEX.test(index) ? { index: Number(index), rest: dot === -1 ? '' : below.slice(dot) } : undefined;
+};
 
 /**
  * Where a row's touches go when `move` moves the rows of a list: its new index, or undefined for a removed row.
@@ -275,16 +281,14 @@ const withRowsMoved = (
   const entries: [FieldPath, boolean][] = [];
   let moved = false;
   for (const [key, isTouched] of Object.entries(touched)) {
-    const row = key.startsWith(prefix) ? ROW_KEY.exec(key.slice(prefix.length)) : null;
-    if (row === null) {
+    const row = key.startsWith(prefix) ? rowOf(key.slice(prefix.length)) : undefined;
+    if (row === undefined) {
       entries.push([key, isTouched]);
       continue;
     }
-    const [, index = '', below = ''] = row;
-    const from = Number(index);
-    const to = movedRow(from, move);
-    if (to !== from) moved = true;
-    if (to !== undefined) entries.push([`${prefix}${to}${below}`, isTouched]);
+    const to = movedRow(row.index, move);
+    if (to !== row.index) moved = true;
+    if (to !== undefined) entries.push([`${prefix}${to}${row.rest}`, isTouched]);
   }
   return moved ? Object.fromEntries(entries) : touched;
 };

@@ -2,7 +2,7 @@
 // undefined, so a conditional option like `validationMode: mode` compiles.
 import * as S from '@railway-ts/pipelines/schema';
 
-import { useForm, type AutoSaveOptions, type FormMessages } from '../../src';
+import { useForm, type AutoSaveOptions, type FormMessages, type Refusal } from '../../src';
 
 import type { FormOptions } from '../../src/types';
 
@@ -24,6 +24,14 @@ export const formOptions: AcceptsUndefined<FormOptions<Values>> = {};
 export const fieldValidatorEntries: AcceptsUndefined<NonNullable<FormOptions<Values>['fieldValidators']>> = {};
 export const formMessages: AcceptsUndefined<FormMessages> = {};
 export const autoSaveOptions: AcceptsUndefined<AutoSaveOptions> = {};
+
+// The type onRefusal receives, from the package root: `path` is there, and undefined for a line that names none
+export const refusal: Refusal = {
+  message: 'useForm: a write needs a field path, so the write was ignored.',
+  path: undefined,
+};
+// @ts-expect-error -- path is required, even when it is undefined
+export const refusalWithoutPath: Refusal = { message: 'x' };
 
 declare const maybeMode: 'live' | 'blur' | undefined;
 declare const maybeText: string | undefined;

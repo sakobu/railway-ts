@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { ROOT_ERROR_KEY } from '@railway-ts/pipelines/schema';
 
@@ -22,7 +22,9 @@ import {
   own,
   inputAt,
   inputsAt,
+  missesItem,
 } from '../../src/utils';
+import { engineDomException, lazyErrorClass } from '../fixtures/errors';
 
 import type { ParentKinds } from '../../src/types';
 
@@ -217,6 +219,34 @@ test('a field validator’s input at a path with no segment is the whole of the 
   }
 });
 
+describe('missesItem', () => {
+  test('a write misses an item where it goes into a list with a segment that is no index of it', () => {
+    const values = { items: ['a', { tags: ['x'] }], map: { '01': 'm' } };
+
+    expect(
+      [
+        ['items', '01'],
+        ['items', 'name'],
+        ['items', '1', 'tags', '00'],
+        ['items', '00'],
+      ].map((path) => missesItem(values, path)),
+    ).toEqual([true, true, true, true]);
+    expect(
+      [['items', '1'], ['items', '9'], ['items', '1', 'tags', '0'], ['map', '01'], ['items']].map((path) =>
+        missesItem(values, path),
+      ),
+    ).toEqual([false, false, false, false, false]);
+  });
+
+  test('values that are a list are one it goes into, and below a value the form doesn’t look inside nothing is', () => {
+    expect([missesItem(['a'], ['01']), missesItem(['a'], ['0'])]).toEqual([true, false]);
+    expect([missesItem({ name: 'Ada' }, ['name', '01']), missesItem({ due: new Date() }, ['due', '01'])]).toEqual([
+      false,
+      false,
+    ]);
+  });
+});
+
 describe('setValueByPath', () => {
   /** The values hold something other than the path's type says: a value of the wrong kind is the case. */
   const setLoose = (
@@ -293,6 +323,7 @@ describe('setValueByPath', () => {
   test('a class instance with fields is written into, as setValues merges into it, and takes no all-digit key', () => {
     expect(setValueByPath({ v: new Address() }, 'v.city', 'NY')).toStrictEqual({ v: { street: '1 Main', city: 'NY' } });
     expect(setLoose({ v: new Address() }, 'v.0', 'x')).toStrictEqual({ v: { street: '1 Main', city: 'LA' } });
+    expect(setLoose({ v: new Address() }, 'v.01', 'x')).toStrictEqual({ v: { street: '1 Main', city: 'LA' } });
   });
 
   test('values that are themselves a value the form does not look inside are replaced by a write, as by setValues', () => {
@@ -345,10 +376,19 @@ describe('setValueByPath', () => {
     expect(result).toEqual({ name: 'x', address: { city: 'Bergen', zip: '0150' } });
   });
 
-  test('an all-digit segment under a list is the index, not a key: list.007 writes index 7', () => {
-    const result = setLoose({ list: [] }, 'list.007', 'x');
+  test('a segment under a list is its index only as JavaScript writes one: list.007 names no item, and writes nothing', () => {
+    expect([setLoose({ list: ['a'] }, 'list.007', 'x'), setLoose({ list: ['a'] }, 'list.00', 'x')]).toEqual([
+      { list: ['a'] },
+      { list: ['a'] },
+    ]);
+    expect(setLoose({ list: ['a'] }, 'list.0', 'x')).toEqual({ list: ['x'] });
+  });
 
-    expect(Object.keys(Array.isArray(result.list) ? result.list : {})).toEqual(['7']);
+  test('a segment with a leading zero is a key of a plain object, and a missing parent it follows is created as one', () => {
+    expect([setLoose({ map: {} }, 'map.01', 'x'), setLoose({}, 'map.01', 'x')]).toEqual([
+      { map: { '01': 'x' } },
+      { map: { '01': 'x' } },
+    ]);
   });
 
   test('sets top-level property', () => {
@@ -751,10 +791,17 @@ describe('collectFieldPaths', () => {
 });
 
 describe('deepMerge', () => {
-  test('values that are themselves a list, as fetched JSON may be, are merged into by index, keeping every item', () => {
+  test('values that are themselves a list, as fetched JSON may be, stay a list, merged into by index', () => {
     const rows: Record<string, unknown> = JSON.parse('[{"a":1,"b":2},{"c":3}]');
 
-    expect(deepMerge(rows, { 0: { a: 9 } })).toStrictEqual({ 0: { a: 9, b: 2 }, 1: { c: 3 } });
+    expect<unknown>(deepMerge(rows, { 0: { a: 9 }, 2: 'new' })).toStrictEqual([{ a: 9, b: 2 }, { c: 3 }, 'new']);
+  });
+
+  test('into values that are a list, a key that is no index names no item, and a merge of only such keys keeps them', () => {
+    const rows: Record<string, unknown> = JSON.parse('["a","b"]');
+
+    expect<unknown>(deepMerge(rows, { '01': 'x', name: 'y', 1: 'z' })).toStrictEqual(['a', 'z']);
+    expect(deepMerge(rows, { '01': 'x', name: 'y' })).toBe(rows);
   });
 
   test('a merge that applies no key leaves the values as they are, whatever they are', () => {
@@ -1313,6 +1360,251 @@ describe('deepEqual', () => {
 
     expect(deepEqual(tree('a'), tree('a'))).toBe(true);
     expect(deepEqual(tree('a'), tree('b'))).toBe(false);
+  });
+
+  test('two Errors of one class compare by their messages and their own fields; their stack doesn’t count', () => {
+    const coded = (message: string, code: number) => Object.assign(new Error(message), { code });
+
+    expect(deepEqual(new Error('a'), new Error('a'))).toBe(true);
+    expect(deepEqual(new Error(), new Error())).toBe(true);
+    expect(deepEqual(coded('Card declined', 402), coded('Card declined', 402))).toBe(true);
+    expect(deepEqual(coded('Card declined', 402), coded('Card expired', 402))).toBe(false);
+    expect(deepEqual(coded('Card declined', 402), coded('Card declined', 500))).toBe(false);
+    expect(deepEqual(new Error('a'), new Error('b'))).toBe(false);
+    expect(deepEqual(new TypeError('a'), new Error('a'))).toBe(false);
+  });
+
+  test('two Errors compare by the cause they carry, by the same rules, one with a cause differing from one without', () => {
+    expect([
+      deepEqual(new Error('a', { cause: 1 }), new Error('a', { cause: 1 })),
+      deepEqual(new Error('a', { cause: 1 }), new Error('a', { cause: 2 })),
+      deepEqual(new Error('a', { cause: new Error('b') }), new Error('a', { cause: new Error('b') })),
+      deepEqual(new Error('a', { cause: new Error('b') }), new Error('a', { cause: new Error('c') })),
+      deepEqual(new Error('a', { cause: { code: 1 } }), new Error('a', { cause: { code: 1 } })),
+      deepEqual(new Error('a', { cause: 1 }), new Error('a')),
+      deepEqual(new Error('a'), new Error('a', { cause: undefined })),
+    ]).toEqual([true, false, true, false, true, false, false]);
+  });
+
+  test('an AggregateError compares by the errors it carries, and a SuppressedError by its error and suppressed', () => {
+    expect([
+      deepEqual(new AggregateError([1], 'm'), new AggregateError([1], 'm')),
+      deepEqual(new AggregateError([1], 'm'), new AggregateError([2], 'm')),
+      deepEqual(new AggregateError([new Error('a')], 'm'), new AggregateError([new Error('a')], 'm')),
+      deepEqual(new AggregateError([new Error('a')], 'm'), new AggregateError([new Error('b')], 'm')),
+      deepEqual(new SuppressedError(1, 2, 'm'), new SuppressedError(1, 2, 'm')),
+      deepEqual(new SuppressedError(1, 2, 'm'), new SuppressedError(3, 2, 'm')),
+      deepEqual(new SuppressedError(1, 2, 'm'), new SuppressedError(1, 4, 'm')),
+    ]).toEqual([true, false, true, false, true, false, false]);
+  });
+
+  test('an Error that carries itself compares without looping, and one carried by a getter differs, unread', () => {
+    let reads = 0;
+    const looped = (): Error => {
+      const error = new Error('a');
+      Object.defineProperty(error, 'cause', { value: error, writable: true, configurable: true });
+      return error;
+    };
+    const lazyCause = (): Error =>
+      Object.defineProperty(new Error('a'), 'cause', {
+        get: () => {
+          reads += 1;
+          return 1;
+        },
+      });
+
+    expect([deepEqual(looped(), looped()), deepEqual(lazyCause(), lazyCause())]).toEqual([true, false]);
+    expect(reads).toBe(0);
+  });
+
+  test('two different functions compare by identity, whatever fields of their own they hold', () => {
+    const add = Object.assign((x: number) => x + 1, { label: 'Currency' });
+    const scale = Object.assign((x: number) => x * 100, { label: 'Currency' });
+
+    expect([deepEqual(add, scale), deepEqual({ format: add }, { format: scale }), deepEqual(add, add)]).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  test('an Error whose message is a getter on its prototype, as a DOMException’s is, compares by identity, and the getter doesn’t run', () => {
+    let reads = 0;
+    const Lazy = lazyErrorClass(() => {
+      reads += 1;
+      return 'lazy';
+    });
+    const abort = engineDomException('Aborted', 'AbortError');
+
+    expect([
+      deepEqual(abort, engineDomException('Timed out', 'TimeoutError')),
+      deepEqual(abort, engineDomException('Aborted', 'AbortError')),
+      deepEqual(abort, abort),
+      deepEqual(new Lazy(), new Lazy()),
+    ]).toEqual([false, false, true, false]);
+    expect(reads).toBe(0);
+  });
+
+  test('an Error whose message is a getter but which has fields of its own compares by those fields, as in 0.19.0', () => {
+    class HttpError extends Error {
+      constructor(readonly status: number) {
+        super();
+      }
+      override get message(): string {
+        return `HTTP ${this.status}`;
+      }
+    }
+
+    expect([
+      deepEqual(new HttpError(404), new HttpError(404)),
+      deepEqual(new HttpError(404), new HttpError(500)),
+    ]).toEqual([true, false]);
+  });
+
+  test('two Errors whose messages are getters, their own or their prototype’s, with no fields, compare by identity, either way round', () => {
+    const Lazy = lazyErrorClass(() => 'from the prototype');
+    const ownGetter = (): Error => Object.defineProperty(new Lazy(), 'message', { get: () => 'own' });
+
+    expect([
+      deepEqual(ownGetter(), ownGetter()),
+      deepEqual(ownGetter(), new Lazy()),
+      deepEqual(new Lazy(), ownGetter()),
+    ]).toEqual([false, false, false]);
+  });
+
+  test('an Error whose message is a field differs from one of its class whose message is a getter, either way round', () => {
+    const Lazy = lazyErrorClass();
+    // Both hold the same field of their own, so only how each holds its message tells them apart
+    const lazy = Object.assign(new Lazy(), { code: 1 });
+    const held = Object.assign(new Lazy(), { code: 1 });
+    Object.defineProperty(held, 'message', { value: 'lazy', writable: true, configurable: true });
+
+    expect([deepEqual(held, lazy), deepEqual(lazy, held)]).toEqual([false, false]);
+  });
+
+  test('an Error that holds its message as a field over a getter on its prototype compares by that message', () => {
+    const Lazy = lazyErrorClass();
+    const holding = (message: string): Error =>
+      Object.defineProperty(new Lazy(), 'message', { value: message, writable: true, configurable: true });
+
+    expect([deepEqual(holding('a'), holding('a')), deepEqual(holding('a'), holding('b'))]).toEqual([true, false]);
+  });
+
+  test('a value tagged an Error with no message anywhere on its chain compares by its own fields', () => {
+    const tagged = (code: number): unknown =>
+      Object.assign(Object.create(null) as object, { [Symbol.toStringTag]: 'Error', code });
+
+    expect([deepEqual(tagged(1), tagged(1)), deepEqual(tagged(1), tagged(2))]).toEqual([true, false]);
+  });
+
+  test('an Error subclass with a type tag of its own compares as an Error: by its message and its own fields', () => {
+    class PaymentError extends Error {
+      get [Symbol.toStringTag](): string {
+        return 'PaymentError';
+      }
+    }
+
+    expect([
+      deepEqual(new PaymentError('declined'), new PaymentError('declined')),
+      deepEqual(new PaymentError('declined'), new PaymentError('expired')),
+    ]).toEqual([true, false]);
+  });
+
+  test('Errors of one other realm compare as Errors of this one do, and Errors of two realms differ by class', () => {
+    const foreign = (code: string): unknown => runInNewContext(code);
+
+    expect(
+      deepEqual(
+        foreign("Object.assign(new Error('a'), { code: 1 })"),
+        foreign("Object.assign(new Error('a'), { code: 1 })"),
+      ),
+    ).toBe(false);
+    const realm = runInNewContext('({ make: (message, code) => Object.assign(new Error(message), { code }) })') as {
+      make: (message: string, code: number) => unknown;
+    };
+    expect(deepEqual(realm.make('a', 1), realm.make('a', 1))).toBe(true);
+    expect(deepEqual(realm.make('a', 1), realm.make('b', 1))).toBe(false);
+    expect(deepEqual(realm.make('a', 1), Object.assign(new Error('a'), { code: 1 }))).toBe(false);
+  });
+
+  test('an Error whose message is a getter compares by its fields only, and the getter doesn’t run', () => {
+    let reads = 0;
+    const withGetter = (code: number): Error =>
+      Object.defineProperty(Object.assign(new Error(), { code }), 'message', {
+        get: () => {
+          reads += 1;
+          return 'read';
+        },
+      });
+
+    expect(deepEqual(withGetter(1), withGetter(1))).toBe(true);
+    expect(deepEqual(withGetter(1), withGetter(2))).toBe(false);
+    expect(reads).toBe(0);
+  });
+
+  test('a value with no fields whose type tag throws as it is read compares by identity, and nothing throws', () => {
+    class Unreadable {
+      get [Symbol.toStringTag](): string {
+        throw new Error('tag');
+      }
+    }
+    const one = new Unreadable();
+
+    expect(deepEqual(one, new Unreadable())).toBe(false);
+    expect(deepEqual(one, one)).toBe(true);
+  });
+
+  test('a value that only says it is a RegExp is none, and one that only says it is a Map compares by its fields', () => {
+    class Pretends {
+      constructor(
+        readonly tag: string,
+        readonly label = 'p',
+      ) {}
+      get [Symbol.toStringTag](): string {
+        return this.tag;
+      }
+    }
+
+    expect(deepEqual(new Pretends('RegExp'), new Pretends('RegExp'))).toBe(false);
+    expect(deepEqual(new Pretends('Map'), new Pretends('Map'))).toBe(true);
+    expect(deepEqual(/a/, new Pretends('RegExp'))).toBe(false);
+  });
+
+  test('two RegExps compare by source and flags, of any realm, and a subclass’s own toString doesn’t run', () => {
+    let calls = 0;
+    class Loud extends RegExp {
+      override toString(): string {
+        calls += 1;
+        return super.toString();
+      }
+    }
+
+    expect(deepEqual(runInNewContext('/a/g'), runInNewContext('/a/g'))).toBe(true);
+    expect(deepEqual(/a/g, runInNewContext('/a/g'))).toBe(true);
+    expect(deepEqual(runInNewContext('/a/g'), runInNewContext('/a/i'))).toBe(false);
+    expect(deepEqual(/a/g, /b/g)).toBe(false);
+    expect(deepEqual(/a/dgimsuy, /a/dgimsuy)).toBe(true);
+    expect(deepEqual(/a/v, /a/u)).toBe(false);
+    expect(deepEqual(new Loud('a'), new Loud('a'))).toBe(true);
+    expect(calls).toBe(0);
+    expect(deepEqual(/a/, new Date(0))).toBe(false);
+    expect(deepEqual(new Date(0), /a/)).toBe(false);
+  });
+
+  test('a Map, a Set, a WeakMap and a WeakSet of another realm compare by identity, whatever fields they hold', () => {
+    // Both made in one other realm, so they share a class there
+    const realm = createContext({});
+    const labelled = (made: string): unknown => runInContext(`Object.assign(${made}, { label: 'p' })`, realm);
+
+    for (const [one, other] of [
+      ['new Map([["a", 1]])', 'new Map([["a", 2]])'],
+      ['new Set([1])', 'new Set([2])'],
+      ['new WeakMap()', 'new WeakMap()'],
+      ['new WeakSet()', 'new WeakSet()'],
+    ] as const) {
+      const first = labelled(one);
+      expect([one, deepEqual(first, labelled(other)), deepEqual(first, first)]).toEqual([one, false, true]);
+    }
   });
 });
 

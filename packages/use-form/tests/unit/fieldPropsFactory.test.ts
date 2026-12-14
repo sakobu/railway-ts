@@ -49,6 +49,15 @@ describe('fieldPropsFactory', () => {
     /** What a date input shows for `value` */
     const shown = (value: unknown) => createNativeFieldProps('birthDate', { birthDate: value }, noop, noop).value;
 
+    test('shows a bigint as its digits, and each bigint inside a list or an object as its digits, in a string', () => {
+      expect([shown(10n), shown(-12345678901234567890n), shown([1n, 2n]), shown({ amount: 3n, count: 4 })]).toEqual([
+        '10',
+        '-12345678901234567890',
+        '["1","2"]',
+        '{"amount":"3","count":4}',
+      ]);
+    });
+
     test('converts null to empty string', () => {
       const handleChange = mock(() => {});
       const handleBlur = mock(() => {});
@@ -290,6 +299,24 @@ describe('fieldPropsFactory', () => {
       expect(props.value).toBe('{"type":"complex"}');
     });
 
+    test('shows a bigint and a Date as a text input does: the digits, and the day, or nothing for an invalid date', () => {
+      const shown = (value: unknown) =>
+        createNativeSelectFieldProps(
+          'pick',
+          { pick: value },
+          () => {},
+          () => {},
+        ).value;
+
+      expect([
+        shown(10n),
+        shown([1n]),
+        shown(new Date('2024-03-15T00:00:00.000Z')),
+        shown(new Date(Number.NaN)),
+        shown(runInNewContext(`new Date('2024-03-15T00:00:00.000Z')`)),
+      ]).toEqual(['10', '["1"]', '2024-03-15', '', '2024-03-15']);
+    });
+
     test('generates correct ID from field path', () => {
       const handleChange = mock(() => {});
       const handleBlur = mock(() => {});
@@ -481,6 +508,18 @@ describe('fieldPropsFactory', () => {
   });
 
   describe('createNativeSliderProps', () => {
+    test('shows a bigint as its number, alone or as the first item of a list', () => {
+      const shown = (value: unknown) =>
+        createNativeSliderProps(
+          'volume',
+          { volume: value },
+          () => {},
+          () => {},
+        ).value;
+
+      expect([shown(10n), shown([3n, 4n]), shown(-2n)]).toEqual([10, 3, -2]);
+    });
+
     test('converts null to 0', () => {
       const handleChange = mock(() => {});
       const handleBlur = mock(() => {});

@@ -1964,7 +1964,7 @@ describe('useForm', () => {
       expect(result.current.touched).toEqual({ name: true, self: true });
     });
 
-    test('a value that throws when read returns the generic submit error', async () => {
+    test('a value that throws when read returns the generic submit error, and counts as a submit attempt', async () => {
       const consoleError = silenceConsoleError();
       // Marking every field touched reads the values, and this getter throws
       const throwing = Object.defineProperty({ name: 'John' }, 'boom', {
@@ -1989,6 +1989,7 @@ describe('useForm', () => {
         expect(submitResult.error).toEqual([{ path: [], message: submitErrorMessage }]);
       }
       expect(consoleError).toHaveBeenCalledWith('Form submission error:', expect.any(Error));
+      expect(result.current.submitCount).toBe(1);
       expect(result.current.isSubmitting).toBe(false);
       expect(result.current.errors._root).toBe(submitErrorMessage);
     });
@@ -2558,7 +2559,7 @@ describe('useForm', () => {
       expect(result.current.values.uploads[0]?.file).toBe(file);
     });
 
-    test('arrayHelpers getFieldProps reads a Date as a date input does, and getSelectFieldProps reads it as JSON', () => {
+    test('arrayHelpers getFieldProps and getSelectFieldProps both read a Date as a date input does', () => {
       type Meetings = { meetings: { on: Date }[] };
       const meetingsValidator: Validator<unknown, Meetings> = (input) => ok(input as Meetings);
       const on = new Date('2024-01-15T00:00:00.000Z');
@@ -2566,7 +2567,7 @@ describe('useForm', () => {
       const meetings = result.current.arrayHelpers('meetings');
 
       expect(meetings.getFieldProps(0, 'on').value).toBe('2024-01-15');
-      expect(meetings.getSelectFieldProps(0, 'on').value).toBe('"2024-01-15T00:00:00.000Z"');
+      expect(meetings.getSelectFieldProps(0, 'on').value).toBe('2024-01-15');
     });
 
     test('arrayHelpers getFieldError returns undefined for untouched field', () => {
@@ -4669,5 +4670,22 @@ describe('useForm', () => {
 
       expect(renderToString(<Form />)).toContain('value="Hello"');
     });
+  });
+});
+
+describe('a field that holds a bigint or a Date', () => {
+  test('binds with getFieldProps and getSelectFieldProps without throwing, showing the digits and the day', () => {
+    const { result } = renderHook(() =>
+      useForm((values: unknown) => ok(values as Record<string, unknown>), {
+        initialValues: { amount: 10n, day: new Date('2024-03-15T00:00:00.000Z') },
+      }),
+    );
+
+    expect([
+      result.current.getFieldProps('amount').value,
+      result.current.getSelectFieldProps('amount').value,
+      result.current.getFieldProps('day').value,
+      result.current.getSelectFieldProps('day').value,
+    ]).toEqual(['10', '10', '2024-03-15', '2024-03-15']);
   });
 });

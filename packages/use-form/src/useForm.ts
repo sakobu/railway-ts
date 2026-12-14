@@ -95,6 +95,7 @@ import type {
   NativeFieldProps,
   NativeFileFieldProps,
   NativeRadioGroupOptionProps,
+  ParentKinds,
   RowMove,
   UseFormReturn,
 } from './types';
@@ -542,16 +543,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     onFieldChange,
     messages,
     autoSave,
+    onRefusal,
   } = options;
 
-  // The submit errors useForm writes itself. Read out as strings, so an inline `messages` object keeps the methods
-  // the same.
-  const submitFailedMessage = messages?.submitFailed ?? SUBMIT_ERROR_MESSAGE;
-  const changedWhileSavingMessage = messages?.changedWhileSaving ?? CHANGED_WHILE_SAVING_MESSAGE;
-  const changedWhileCheckingMessage = messages?.changedWhileChecking ?? CHANGED_WHILE_CHECKING_MESSAGE;
-
-  // Normalize: if a Standard Schema v1 object was passed, adapt it into a MaybeAsyncValidator.
-  // useMemo ensures referential stability since fromStandardSchema creates a new function.
+  // Normalize: if a Standard Schema v1 object was passed, adapt it into a MaybeAsyncValidator. useMemo keeps one adapter
+  // per schema, so it isn't made again on every render.
   const validator: MaybeAsyncValidator<unknown, TValues> = useMemo(
     () => (isStandardSchema(validatorOrSchema) ? fromStandardSchema(validatorOrSchema) : validatorOrSchema),
     [validatorOrSchema],
@@ -561,17 +557,19 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // is refused.
   const fields = useMemo(() => schemaFieldsOf(validatorOrSchema), [validatorOrSchema]);
 
-  // The writes the form refuses, and the lines it has logged for them, each once. Created once, so a line logged
-  // stays logged through a new schema, resetForm() and a resetKey change. Each check that asks the schema is given
-  // this render's `fields`.
+  // The writes the form refuses, and the lines it has reported for them, each once. Created once, so a line reported
+  // stays reported through a new schema, resetForm() and a resetKey change. Each check that asks the schema is given
+  // the latest commit's `fields` (latestRef).
   const [refusals] = useState(createRefusals);
+  // They go to the latest commit's onRefusal, or else to console.error. Set in an insertion effect, as latestRef is, so
+  // a write from any effect of the same commit, a child's included, reports to this render's callback.
+  useInsertionEffect(() => {
+    refusals.reportTo(onRefusal);
+  });
 
-  // Derive behavior flags from validationMode
+  // Derive behavior flags from validationMode. Only mount mode's is read in render; the rest are read from latestRef
   const mode = validationMode ?? 'live';
-  const validateOnChange = mode === 'live';
-  const validateOnBlur = mode === 'live' || mode === 'blur';
   const validateOnMount = mode === 'mount';
-  const touchOnChange = mode === 'live';
 
   // Read out as primitives, so an inline `autoSave` object reruns no effect (Auto-save, below). A `null` from untyped
   // code is off.
@@ -581,6 +579,36 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // The field validators that are on in this render, by normalized path, and their fields
   const byPath = useMemo(() => validatorsByPath<TValues>(fieldValidators), [fieldValidators]);
   const onFields = useMemo(() => new Set(byPath.keys()), [byPath]);
+
+  // The latest commit, for each method and each check to read when it runs: so every method acts on the form as it is
+  // when it is called, and stays the same function as any option changes. It holds:
+  // - the schema, what the form learns by asking it, and what the mode does;
+  // - whether auto-save is on, which every follow reads, so each reads one answer: the sync's in the commit that
+  //   switches it, one a layout effect of that commit makes, and a save's answer that settles while the form is hidden
+  //   in an `<Activity>`, where auto-save's own effect (effect A) isn't running;
+  // - the field validators: a field check reads its validator from here when it runs, so an inline object keeps the
+  //   methods the same;
+  // - onFieldChange, which setFieldValue fires;
+  // - the submit options and the submit errors useForm writes itself, which a submission takes as it starts.
+  // The syncs' insertion effect (Following initialValues, below) writes it first, before any layout effect, passive
+  // effect or event handler of the commit, a child's included, can run, so each gets this render's.
+  const latest = {
+    validator,
+    fields,
+    validateOnChange: mode === 'live',
+    validateOnBlur: mode === 'live' || mode === 'blur',
+    validateOnMount,
+    touchOnChange: mode === 'live',
+    autoSaveOn,
+    fieldValidators: byPath,
+    onFieldChange,
+    onSubmit,
+    savedValues,
+    submitFailedMessage: messages?.submitFailed ?? SUBMIT_ERROR_MESSAGE,
+    changedWhileSavingMessage: messages?.changedWhileSaving ?? CHANGED_WHILE_SAVING_MESSAGE,
+    changedWhileCheckingMessage: messages?.changedWhileChecking ?? CHANGED_WHILE_CHECKING_MESSAGE,
+  };
+  const latestRef = useRef(latest);
 
   // ===========================================================================
   // State Store
@@ -605,11 +633,6 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   useInsertionEffect(() => {
     store.setInitialValues(initialValues);
   });
-
-  // The latest commit's field validators. A field check reads its validator from here when it runs, so no method
-  // depends on fieldValidators, and an inline object keeps the methods the same. The insertion effect that syncs the
-  // store with the props (Following initialValues, below) writes it.
-  const fieldValidatorsRef = useRef(byPath);
 
   // One public call is one event, and the calls made while it runs, such as from onFieldChange, join it. Its checks
   // run in one pass once the outermost call returns (checkRecorded, below). An event with no caller runs as its own
@@ -664,20 +687,6 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
     onValuesChangeRef.current?.(formState.values, prevValuesRef.current);
     prevValuesRef.current = formState.values;
   }, [formState.values]);
-
-  // --- onFieldChange ---
-  // Fired imperatively from setFieldValue. Updated in an insertion effect, like the store's initial values,
-  // so a setFieldValue from any effect of the same commit, a child's included, gets this render's callback.
-  const onFieldChangeRef = useRef(onFieldChange);
-  useInsertionEffect(() => {
-    onFieldChangeRef.current = onFieldChange;
-  });
-
-  // Whether auto-save is on, as the latest commit says, for the form to check a record it follows while it is on. The
-  // syncs' insertion effect (Following initialValues, below) sets it before it syncs, so every follow reads one answer:
-  // the sync's in the commit that switches it, one a layout effect of that commit makes, and a save's answer that
-  // settles while the form is hidden in an `<Activity>`, where auto-save's own effect (effect A) isn't running.
-  const autoSaveOnRef = useRef(autoSaveOn);
 
   // Auto-save's view of the submissions (Auto-save, below), set up before the first submit scheduler. Every
   // scheduler, the one a resetKey reset makes included, reports each settle here, so auto-save decides again once no
@@ -749,8 +758,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // ===========================================================================
 
   /**
-   * Runs the schema check under `id`: starts it, then ends it with the errors of a result, or with none on a throw or
-   * rejection, which leaves the errors as they were. The throw or rejection still reaches the caller.
+   * Runs the schema check under `id` with `validator`, the schema its caller runs with: starts it, then ends it with the
+   * errors of a result, or with none on a throw or rejection, which leaves the errors as they were. The throw or
+   * rejection still reaches the caller.
    *
    * When its end lands, `onLanded` gets its id and its outcome. It lands when the check was still current as its end
    * was written, and `write` applied that end: not once a newer schema check or a reset replaced it, nor once `write`
@@ -761,6 +771,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       write: (action: FormAction<TValues>) => void,
       id: CheckId,
       values: TValues,
+      validator: MaybeAsyncValidator<unknown, TValues>,
       onLanded: (id: CheckId, outcome: SchemaOutcome<TValues>) => void,
     ): SchemaAnswer<TValues> | Promise<SchemaAnswer<TValues>> => {
       const end = (outcome: SchemaOutcome<TValues>): void => {
@@ -787,7 +798,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         () => end({ values, result: undefined, errors: undefined }),
       );
     },
-    [store, validator],
+    [store],
   );
 
   /**
@@ -828,7 +839,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         end('gated');
         return;
       }
-      const validator = fieldValidatorsRef.current.get(key);
+      const validator = latestRef.current.fieldValidators.get(key);
       if (!validator || !sameInputs(validator.inputs, check.inputs)) {
         end({ error: undefined });
         return;
@@ -881,7 +892,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const gated = gatedFieldsOf(checks.fields);
       if (errors && gated.length > 0 && deepEqual(values, outcome.values)) {
         for (const key of gated) {
-          const validator = fieldValidatorsRef.current.get(key);
+          const validator = latestRef.current.fieldValidators.get(key);
           if (!validator) continue;
           const inputs = inputsAt(outcome.values, validator.inputs);
           if (!gateRejects(errors, inputs)) released.push([key, inputs]);
@@ -934,7 +945,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       // Only a check of the values the form holds moves its field checks on (afterSchemaLands)
       const held = deepEqual(values, store.getState().values);
       return mapAnswer(
-        checkSchema(dispatch, store.takeCheckId(), values, (id, outcome) => {
+        checkSchema(dispatch, store.takeCheckId(), values, latestRef.current.validator, (id, outcome) => {
           if (held) afterSchemaLands(id, outcome, logValidationError);
         }),
         (answer) => answer.result,
@@ -1019,7 +1030,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const named = [...record.named];
       const reaches = (input: FieldPath): boolean =>
         overlapsAny(input, paths) || named.some((field) => isPathAffected(field, input));
-      const validators = Array.from(fieldValidatorsRef.current).filter(([, validator]) =>
+      const validators = Array.from(latestRef.current.fieldValidators).filter(([, validator]) =>
         validator.inputs.some(reaches),
       );
 
@@ -1039,7 +1050,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         try {
           // Nothing awaits the schema check, so a rejection is logged, and leaves it with no result
           schemaErrors = mapAnswer(
-            checkSchema(dispatch, schemaId, values, (id, outcome) =>
+            checkSchema(dispatch, schemaId, values, latestRef.current.validator, (id, outcome) =>
               afterSchemaLands(id, outcome, (error) => report(error)),
             ),
             (answer): SchemaErrors => answer.errors,
@@ -1130,7 +1141,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * were keeps running.
    *
    * It asks for a check when the form checks a record it follows, as `FormOptions.initialValues` says, judged on the
-   * state before the follow. While auto-save is on, as the latest commit says (autoSaveOnRef), it always does: an
+   * state before the follow. While auto-save is on, as the latest commit says (latestRef), it always does: an
    * auto-save form checks its values on its own, so `isValid` and `errors` describe the record it holds. In `live` mode
    * the check reaches each path the follow changed ({@link changedPaths}), so it re-runs the validators whose inputs it
    * changed, as an edit of them would.
@@ -1139,22 +1150,20 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * @param after - The state right after the follow
    * @returns What it asks to check
    */
-  const followChecksOf = useCallback(
-    (prev: FormState<TValues>, after: FormState<TValues>): FollowChecks => {
-      const blurred = validateOnBlur && Object.values(prev.touched).some(Boolean);
-      const check =
-        validateOnChange ||
-        validateOnMount ||
-        blurred ||
-        prev.submitCount > 0 ||
-        autoSaveOnRef.current ||
-        !isValidState(prev) ||
-        isValidatingState(prev);
-      if (!check) return NO_FOLLOW_CHECKS;
-      return { check, paths: new Set(validateOnChange ? changedPaths(prev.values, after.values) : []) };
-    },
-    [validateOnChange, validateOnBlur, validateOnMount],
-  );
+  const followChecksOf = useCallback((prev: FormState<TValues>, after: FormState<TValues>): FollowChecks => {
+    const { validateOnChange, validateOnBlur, validateOnMount } = latestRef.current;
+    const blurred = validateOnBlur && Object.values(prev.touched).some(Boolean);
+    const check =
+      validateOnChange ||
+      validateOnMount ||
+      blurred ||
+      prev.submitCount > 0 ||
+      latestRef.current.autoSaveOn ||
+      !isValidState(prev) ||
+      isValidatingState(prev);
+    if (!check) return NO_FOLLOW_CHECKS;
+    return { check, paths: new Set(validateOnChange ? changedPaths(prev.values, after.values) : []) };
+  }, []);
 
   /**
    * Records what one follow, or several merged ({@link mergeFollowChecks}), asks to check ({@link followChecksOf}), so
@@ -1173,9 +1182,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const recordFollow = useCallback(
     (requestCheck: RequestCheck, follow: FollowChecks): void => {
       if (follow.check) requestCheck({ paths: follow.paths });
-      if (validateOnMount) recordMountCheck(requestCheck);
+      if (latestRef.current.validateOnMount) recordMountCheck(requestCheck);
     },
-    [recordMountCheck, validateOnMount],
+    [recordMountCheck],
   );
 
   // Tells whether initialValues changes on its own, from how its versions line up with the form's own updates
@@ -1191,13 +1200,12 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   const syncedRef = useRef<{ readonly follow: FollowChecks } | { readonly restarted: boolean } | undefined>(undefined);
 
   // The store catches up with the synced state this render showed before any layout effect of the commit runs, a
-  // child's included, so a child's write or submit acts on that state. Only the parts that run no app code are
-  // here: auto-save's switch, which every follow reads (autoSaveOnRef), then the syncs, in the render's order, field
-  // validators first, and on a resetKey reset, the switch to a fresh submit scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the
-  // store (State Store, above) notifies.
+  // child's included, so a child's write or submit acts on that state. Only the parts that run no app code are here:
+  // the latest commit (latestRef), which every follow reads, then the syncs, in the render's order, field validators first, and on a resetKey reset, the switch to a fresh submit
+  // scheduler. Quietly, since an insertion effect mustn't schedule a render: the layout effect that flushes the store
+  // (State Store, above) notifies.
   useInsertionEffect(() => {
-    autoSaveOnRef.current = autoSaveOn;
-    fieldValidatorsRef.current = byPath;
+    latestRef.current = latest;
     store.dispatchQuietly({ type: 'SYNC_FIELD_VALIDATORS', fields: onFields });
     const prev = store.getState();
     store.dispatchQuietly({ type: 'SYNC_INITIAL_VALUES', initialValues, resetKey });
@@ -1286,20 +1294,18 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   );
 
   /**
-   * Writes a field's value: the body of {@link setFieldValue}, and of the array helpers' writer, which also says how a
-   * list write moves its rows. A write the schema refuses changes nothing, and moves no row either.
+   * Writes a field's value the form took: the body of {@link setFieldValue}, and of the array helpers' writer, which
+   * also says how a list write moves its rows. Each judges its write first: one the schema refuses changes nothing, and
+   * moves no row either.
    *
    * @param field - The field path
    * @param value - The new value
+   * @param parents - What the schema says of each parent on the way, so a parent the write creates is created as that
    * @param shouldValidate - Whether to check after the write
    * @param rows - How the write moves the list's rows, for `touched` to follow them, or undefined
    */
-  const writeField = useCallback(
-    (field: FieldPath, value: unknown, shouldValidate: boolean, rows: RowMove | undefined): void => {
-      // What the schema says of each parent on the way, so a parent the write creates is created as that, or
-      // undefined when the write is refused, which then moves no row either
-      const parents = refusals.parentsToWrite(field, fields);
-      if (parents === undefined) return;
+  const writeAt = useCallback(
+    (field: FieldPath, value: unknown, parents: ParentKinds, shouldValidate: boolean, rows?: RowMove): void => {
       runEvent((requestCheck) => {
         const key = normalizePath(field);
         // Store the value first, so onFieldChange and any setFieldValue calls it makes build on it. The pass validates
@@ -1310,15 +1316,15 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           shouldValidate ? [key] : undefined,
         );
 
-        onFieldChangeRef.current?.(field, value, store.getState().values);
+        latestRef.current.onFieldChange?.(field, value, store.getState().values);
 
         // Mark touched on first change for immediate error visibility
-        if (touchOnChange && !own(store.getState().touched, key)) {
+        if (latestRef.current.touchOnChange && !own(store.getState().touched, key)) {
           dispatch({ type: 'SET_FIELD_TOUCHED', field, isTouched: true });
         }
       });
     },
-    [store, dispatch, runEvent, applyEdit, refusals, fields, touchOnChange],
+    [store, dispatch, runEvent, applyEdit],
   );
 
   /**
@@ -1356,16 +1362,33 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * };
    */
   const setFieldValue = useCallback(
-    <TValue>(field: FieldPath, value: TValue, shouldValidate = validateOnChange): void =>
-      writeField(field, value, shouldValidate, undefined),
-    [writeField, validateOnChange],
+    <TValue>(field: FieldPath, value: TValue, shouldValidate = latestRef.current.validateOnChange): void => {
+      // What the schema says of each parent on the way, or undefined when the write is refused
+      const parents = refusals.parentsToWrite(field, latestRef.current.fields, store.getState().values);
+      if (parents !== undefined) writeAt(field, value, parents, shouldValidate);
+    },
+    [store, refusals, writeAt],
   );
 
   // The array helpers' writer: a list write as setFieldValue makes it, with how it moves the rows, so `touched` follows
-  // them through an insert, a remove and a swap
+  // them through an insert, a remove and a swap. One that adds an item (`push`, `insert`) is a write at the list's new
+  // last index too, judged once the list's own path is: refused, with that index's line, where the schema has no field
+  // there, as past a tuple's end.
   const writeList = useCallback(
-    (field: FieldPath, value: unknown, rows?: RowMove): void => writeField(field, value, validateOnChange, rows),
-    [writeField, validateOnChange],
+    (field: FieldPath, list: readonly unknown[], rows?: RowMove): void => {
+      const { fields, validateOnChange } = latestRef.current;
+      const { values } = store.getState();
+      const parents = refusals.parentsToWrite(field, fields, values);
+      if (parents === undefined) return;
+      if (
+        rows?.kind === 'insert' &&
+        refusals.parentsToWrite(`${field}.${list.length - 1}`, fields, values) === undefined
+      ) {
+        return;
+      }
+      writeAt(field, list, parents, validateOnChange, rows);
+    },
+    [store, refusals, writeAt],
   );
 
   /**
@@ -1380,9 +1403,11 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    *
    * A record to load goes in `initialValues` instead, which the form follows while it has no unsaved edits.
    *
-   * It needs an object of values: given `null`, `undefined`, a primitive, a list or a function, it changes nothing,
+   * It needs an object of values: a plain object, or a class instance with fields of its own and no type tag of its
+   * own, read by its own keys. Given anything else, such as `null`, a primitive, a list, a function, a `Map`, a `Set`,
+   * a `Date`, a `RegExp`, an `Error`, a typed array or a class instance with no fields of its own, it changes nothing,
    * starts no check, and logs `useForm: setValues needs an object of values, so the call was ignored.` once per form,
-   * with every schema. Any other object is read by its own keys.
+   * with every schema. Into values that are themselves a list, a key that is no index of it is refused.
    *
    * With a railway schema, each key the schema has no field for is dropped and logged once, at any depth of the plain
    * objects given, and the rest applies. A plain object given with keys that loses every one of them is dropped with
@@ -1414,18 +1439,18 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * };
    */
   const setValues = useCallback(
-    (newValues: DeepPartial<TValues>, shouldValidate = validateOnChange): void => {
+    (newValues: DeepPartial<TValues>, shouldValidate = latestRef.current.validateOnChange): void => {
       // Anything but an object of values changes nothing, with every schema, and is logged once per form
       if (!refusals.takesValues(newValues)) return;
       runEvent((requestCheck) => {
-        // Each key is a path it writes: the ones the schema has no field for are dropped, and the rest applies. When
-        // every key is dropped, nothing applies. It names no field: its check reaches what it changed, and with nothing
-        // changed, it's a schema check only
-        const values = refusals.valuesToApply(newValues, fields);
+        // Each key is a path it writes: the ones the schema has no field for are dropped, and into values that are a
+        // list, the ones that are no index of it, and the rest applies. When every key is dropped, nothing applies. It
+        // names no field: its check reaches what it changed, and with nothing changed, it's a schema check only
+        const values = refusals.valuesToApply(newValues, latestRef.current.fields, store.getState().values);
         applyEdit({ type: 'SET_VALUES', values }, requestCheck, shouldValidate ? [] : undefined);
       });
     },
-    [runEvent, applyEdit, refusals, fields, validateOnChange],
+    [store, runEvent, applyEdit, refusals],
   );
 
   /**
@@ -1470,6 +1495,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           isTouched,
         });
 
+        const { validateOnChange, validateOnBlur } = latestRef.current;
         if (shouldValidate === undefined && validateOnChange) {
           // Live mode's default: typing already checked the field, so only its first touch checks, and only the schema
           if (!wasTouched) requestCheck();
@@ -1480,7 +1506,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
         }
       });
     },
-    [store, dispatch, runEvent, refusals, validateOnBlur, validateOnChange],
+    [store, dispatch, runEvent, refusals],
   );
 
   // ===========================================================================
@@ -1572,6 +1598,9 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    */
   const countAttempt = useCallback(
     (send: (action: FormAction<TValues>) => void, values: TValues): void => {
+      // Counted before the values are walked, so it counts whatever its outcome: one whose values throw as they are
+      // walked, as a getter that throws does, fails with the submit error, and is still an attempt
+      send({ type: 'INCREMENT_SUBMIT_COUNT' });
       const { clientErrors, serverErrors } = store.getState();
       send({
         type: 'MARK_ALL_TOUCHED',
@@ -1579,7 +1608,6 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           new Set([...collectFieldPaths(values), ...Object.keys(clientErrors), ...Object.keys(serverErrors)]),
         ),
       });
-      send({ type: 'INCREMENT_SUBMIT_COUNT' });
     },
     [store],
   );
@@ -1607,7 +1635,8 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
    * @param asked - Whether the app asked for it by the time it starts: it then counts as a submit attempt
    * @param generation - The generation current at that call
    * @param staleShown - Whether `isStale` read true at that call: the app chose to overwrite
-   * @param validatorsAtCall - The field validators at that call, for a record a `resetKey` reset retired
+   * @param atCall - The commit at that call, for a record a `resetKey` reset retired: its schema, its submit options and
+   *   its field validators
    * @returns Promise<Result<TResult, ValidationError[]>> - `onSubmit`'s Result, the validated data, or errors
    */
   const runSubmission = useCallback(
@@ -1616,9 +1645,22 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       asked: boolean,
       generation: number,
       staleShown: boolean,
-      validatorsAtCall: ReadonlyMap<FieldPath, RunnableValidator<TValues>>,
+      atCall: typeof latest,
     ): Promise<Result<TResult, ValidationError[]>> => {
       const send = dispatchIn(generation);
+      // The commit the submission reads, as dispatchIn writes: the latest while its record is current, or, once a
+      // resetKey switch retired the record, the one of the call that queued it, so a follow-up queued on one record
+      // never saves through the next record's onSubmit
+      const commitNow = (): typeof latest => (store.getState().generation === generation ? latestRef.current : atCall);
+      // The schema and the submit options, taken as it starts, so one already running keeps its own
+      const {
+        validator,
+        onSubmit,
+        savedValues,
+        submitFailedMessage,
+        changedWhileSavingMessage,
+        changedWhileCheckingMessage,
+      } = commitNow();
 
       // Every statement is inside this try and every step is awaited, so its catch sees every throw and rejection
       try {
@@ -1693,7 +1735,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           // Starts and ends the schema check (await handles both sync and async validators). When it lands, the field
           // checks still waiting move on with it if the submission stops here: its schema failed, threw or rejected.
           // Otherwise its field step's checks replace them, so no validator runs twice.
-          const answer = await checkSchema(send, checkId, values, (id, outcome) => {
+          const answer = await checkSchema(send, checkId, values, validator, (id, outcome) => {
             if (!outcome.result || isErr(outcome.result)) afterSchemaLands(id, outcome, logValidationError);
           });
           validationResult = answer.result;
@@ -1719,7 +1761,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           // record had. Their checks show while they run, unless a follow or reset replaced the submitted values.
           const checked = await checkFieldsForSubmit(
             store,
-            store.getState().generation === generation ? fieldValidatorsRef.current : validatorsAtCall,
+            commitNow().fieldValidators,
             values,
             checkId,
             generation,
@@ -1828,15 +1870,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       countAttempt,
       checkSchema,
       afterSchemaLands,
-      onSubmit,
-      savedValues,
       runUncalled,
       recordFollow,
       followChecksOf,
       dispatchIn,
-      submitFailedMessage,
-      changedWhileSavingMessage,
-      changedWhileCheckingMessage,
     ],
   );
 
@@ -1856,25 +1893,29 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
       const { generation, isStale, isSubmitting } = store.getState();
       // What isStale read: a submission running hides it
       const staleShown = isStale && !isSubmitting;
-      // The record's field validators, for a submission that runs once a resetKey switch retired the record
-      const validatorsAtCall = fieldValidatorsRef.current;
+      // The commit at this call, for a submission that runs once a resetKey switch retired the record
+      const atCall = latestRef.current;
       // Counts the running submission this call joins. A scheduler holds one record's submissions, so it writes to this
       // call's generation too. It runs at the call, outside the submission's try, so its throw is logged here, as the
       // submission logs one.
       const countJoined = (values: TValues): void => {
         try {
           const send = dispatchIn(generation);
-          countAttempt(send, values);
-          // A submission whose save already passed, which the scheduler hasn't let go of yet, answers the call at once
-          const passed = passedRef.current;
-          if (passed?.values === values && passed.generation === generation) send({ type: 'SUBMISSION_PASSED' });
+          try {
+            countAttempt(send, values);
+          } finally {
+            // A submission whose save already passed, which the scheduler hasn't let go of yet, answers the call at
+            // once, the count included when its walk threw after counting
+            const passed = passedRef.current;
+            if (passed?.values === values && passed.generation === generation) send({ type: 'SUBMISSION_PASSED' });
+          }
         } catch (error) {
           logSubmissionError(error);
         }
       };
       return submitSchedulerRef.current.submit(
         () => store.getState().values,
-        (values, asked) => runSubmission(values, asked, generation, staleShown, validatorsAtCall),
+        (values, asked) => runSubmission(values, asked, generation, staleShown, atCall),
         asks ? countJoined : undefined,
       );
     },
@@ -1988,10 +2029,10 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
           type: 'RESET_FORM',
         });
 
-        // As on mount: validate, and mark every field the values hold touched
-        if (validateOnMount) recordMountCheck(requestCheck);
+        // As on mount, in the latest commit's mode: validate, and mark every field the values hold touched
+        if (latestRef.current.validateOnMount) recordMountCheck(requestCheck);
       }),
-    [dispatch, runEvent, recordMountCheck, validateOnMount],
+    [dispatch, runEvent, recordMountCheck],
   );
 
   // ===========================================================================
@@ -2002,7 +2043,7 @@ export const useForm = <TValues extends Record<string, unknown>, TResult = TValu
   // reads the store, never a render's state. A submission's settle doesn't decide: it counts (noteSettle, above), and
   // the commit that follows decides. The auto-saver sits above too, since noteSettle reads whether it is on.
 
-  // The latest commit's runAutoSave, so a delay an earlier render started saves through the latest onSubmit. Set
+  // The latest commit's runAutoSave, so a delay an earlier render started runs with the latest delay and state. Set
   // before any effect runs (below).
   const runAutoSaveRef = useRef<() => void>(() => {});
 
