@@ -14,11 +14,12 @@ export type EnumMember<V> = readonly [name: string, value: V];
  * member such as `Half = 0.5` is one.
  */
 const reverseKeyOf = (enumObject: EnumObject, member: unknown): string | undefined => {
-  // A key of the enum as Object.keys gives them, as every reading of the enum takes its keys
-  if (typeof member !== 'string' || !isOwnField(enumObject, member)) return undefined;
-  // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above
+  if (typeof member !== 'string') return undefined;
+  // The value first: only a number makes a reverse entry, and only under a key of the enum as Object.keys gives them,
+  // as every reading of the enum takes its keys, which is asked last, since it costs the most
+  // eslint-disable-next-line security/detect-object-injection -- read only to be checked, as an own key, below
   const named = enumObject[member];
-  return typeof named === 'number' ? String(named) : undefined;
+  return typeof named === 'number' && isOwnField(enumObject, member) ? String(named) : undefined;
 };
 
 /**
