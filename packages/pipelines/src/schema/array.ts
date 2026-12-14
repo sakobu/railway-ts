@@ -188,6 +188,14 @@ export function unique<T>(
 }
 
 /**
+ * Throws a `TypeError` that names the function, `name`, when `values` is no list. The types rule out anything but a
+ * list, but a JavaScript caller can pass a string, whose `includes()` would match any substring of it.
+ */
+const checkList = (values: unknown, name: string): void => {
+  if (!Array.isArray(values)) throw new TypeError(`${name}() takes a list of the allowed values`);
+};
+
+/**
  * Create a validator that ensures a value is one of the allowed values.
  *
  * Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, a list
@@ -209,9 +217,7 @@ export function unique<T>(
  * @throws {TypeError} When `allowedValues` is not a list
  */
 export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
-  // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
-  // any substring of it
-  if (!Array.isArray(allowedValues)) throw new TypeError('oneOf() takes a list of the allowed values');
+  checkList(allowedValues, 'oneOf');
   const messageOf = rememberedMessage(oneOfMessage);
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {
@@ -247,17 +253,12 @@ export function stringEnum<T extends string>(
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
-  // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
-  // any substring of it
-  if (!Array.isArray(allowedValues)) throw new TypeError('stringEnum() takes a list of the allowed values');
-  const messageOf = rememberedMessage(oneOfMessage);
-  return markValue((value, path = []) => {
-    if (typeof value !== 'string') {
-      return err([{ path, message: message ?? 'Value must be a string' }]);
-    }
-    if (!allowedValues.includes(value as T)) {
-      return err([{ path, message: message ?? messageOf(allowedValues) }]);
-    }
-    return ok(value as T);
-  });
+  checkList(allowedValues, 'stringEnum');
+  // A string is checked as oneOf() checks a value, with the same message
+  const isAllowed = oneOf(allowedValues, message);
+  return markValue((value, path = []) =>
+    typeof value === 'string'
+      ? isAllowed(value as T, path)
+      : err([{ path, message: message ?? 'Value must be a string' }]),
+  );
 }
