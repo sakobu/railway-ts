@@ -54,34 +54,20 @@ export function parseBigInt(
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, bigint> {
-  const notBigInt = message ?? 'Must be a valid BigInt';
   return markValue((value, path = []) => {
-    // Already a BigInt
-    if (typeof value === 'bigint') {
-      return ok(value);
+    if (typeof value === 'bigint') return ok(value);
+    if (typeof value === 'number' && !Number.isInteger(value)) {
+      return err([{ path, message: message ?? 'Cannot convert non-integer number to BigInt' }]);
     }
-
     // A blank string is no number, though BigInt() reads it as 0n
-    if (typeof value === 'string' && value.trim() === '') {
-      return err([{ path, message: notBigInt }]);
-    }
-
-    // Try to convert string or number to BigInt
-    if (typeof value === 'string' || typeof value === 'number') {
+    if (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) {
       try {
-        // For numbers, check they're integers first
-        if (typeof value === 'number' && !Number.isInteger(value)) {
-          return err([{ path, message: message ?? 'Cannot convert non-integer number to BigInt' }]);
-        }
-
-        const bigIntValue = BigInt(value);
-        return ok(bigIntValue);
+        return ok(BigInt(value));
       } catch {
-        return err([{ path, message: notBigInt }]);
+        // Text that BigInt() can't read fails below, as anything else does
       }
     }
-
-    return err([{ path, message: notBigInt }]);
+    return err([{ path, message: message ?? 'Must be a valid BigInt' }]);
   });
 }
 
@@ -144,10 +130,6 @@ export function parseEnum<T extends Record<string, string | number>>(
   });
 }
 
-/** A date that reads as a valid date, or `undefined` for no date and one that reads as none. */
-const validDate = (date: Date | undefined): Date | undefined =>
-  date === undefined || Number.isNaN(timeOf(date)) ? undefined : date;
-
 /**
  * Create a validator that parses input into a Date object.
  *
@@ -182,14 +164,14 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
   return markValue((value, path = []) => {
     // The date the input is or names; an invalid one fails, given as a Date or made of the input
     let dateValue: Date | undefined;
-    if (isDate(value)) dateValue = validDate(value);
-    else if (typeof value === 'number') dateValue = validDate(makeDate(value));
+    if (isDate(value)) dateValue = value;
+    else if (typeof value === 'number') dateValue = makeDate(value);
     else if (typeof value === 'string') {
+      // A moment's date is made from its time; a local datetime's text is read by the Date in effect
       const read = readDateText(value);
-      // A local datetime is read by the Date in effect; a moment's date is made from its time
-      dateValue = typeof read === 'string' ? validDate(makeDate(read)) : dateOfTime(read);
+      if (read !== undefined) dateValue = makeDate(read);
     }
-    return dateValue === undefined ? err([{ path, message }]) : ok(dateValue);
+    return dateValue === undefined || Number.isNaN(timeOf(dateValue)) ? err([{ path, message }]) : ok(dateValue);
   });
 }
 
@@ -305,8 +287,10 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
  * @param time - The time in milliseconds since the epoch, `NaN`, or `undefined`
  * @returns The date, or `undefined`
  */
-const dateOfTime = (time: number | undefined): Date | undefined =>
-  time === undefined || Number.isNaN(time) ? undefined : validDate(makeDate(time));
+const dateOfTime = (time: number | undefined): Date | undefined => {
+  const date = time === undefined || Number.isNaN(time) ? undefined : makeDate(time);
+  return date === undefined || Number.isNaN(timeOf(date)) ? undefined : date;
+};
 
 /**
  * Create a validator that parses an ISO date (YYYY-MM-DD) into the Date of that day at midnight UTC, which the date
