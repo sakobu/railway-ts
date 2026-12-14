@@ -440,9 +440,10 @@ const readIsoDate = (text: string): IsoDate | undefined => {
 
 /**
  * The time of midnight UTC on the day a `YYYY-MM-DD` text names, or `undefined` when the text is in no such form, has
- * something before or after the day, or names a day the calendar doesn't have, such as `2021-02-30`. Worked out with
- * calendar arithmetic, as {@link dayText} is: no `Date` is made or read, so nothing a test replaces changes it, and
- * the answer is the same in every time zone.
+ * something before or after the day, or names a day the calendar doesn't have, such as `2021-02-30`, and for a value
+ * that is no string, though its text is a day, so `isoDate()` fails it. Worked out with calendar arithmetic, as
+ * {@link dayText} is: no `Date` is made or read, so nothing a test replaces changes it, and the answer is the same in
+ * every time zone.
  *
  * Not part of the package's API.
  *
@@ -450,6 +451,8 @@ const readIsoDate = (text: string): IsoDate | undefined => {
  * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
  */
 export const timeOfDayText = (text: string): number | undefined => {
+  // isoDate() is given what its caller has: a value that only writes as a day is none
+  if (typeof text !== 'string') return undefined;
   const date = readIsoDate(text);
   return date?.rfc3339 === true && !date.timed ? date.local : undefined;
 };

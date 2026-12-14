@@ -764,6 +764,16 @@ describe('the day of a Date', () => {
     );
   });
 
+  test('isoDate() fails a value that is no string, though its text is a day, as before', () => {
+    for (const value of [{ toString: () => '2021-05-15' }, ['2021-05-15'], new Object('2021-05-15')]) {
+      expect([value, isoDate()(value as never), timeOfDayText(value as never)]).toEqual([
+        value,
+        err([{ path: [], message: 'Invalid ISO date format' }]),
+        undefined,
+      ]);
+    }
+  });
+
   test('isoDate() and isoDateTime() check a day by the calendar, so a mock of toISOString changes nothing', () => {
     const { toISOString } = Date.prototype;
     // As jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2030-01-01T00:00:00.000Z') sets it
