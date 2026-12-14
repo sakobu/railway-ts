@@ -597,12 +597,8 @@ export const dayTimeOfText = (text: string): number | undefined => {
   return day !== undefined && (text.length === 10 || timeOfDateTimeText(text) === day) ? day : undefined;
 };
 
-/**
- * What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't.
- *
- * Not part of the package's API.
- */
-export type ReadsDay = (time: number) => number;
+/** What reads the day of a time, as whole days since 1970-01-01, or `NaN` when it can't. */
+type ReadsDay = (time: number) => number;
 
 /**
  * The local day of a time, where the check runs, as whole days since 1970-01-01: the year, month and day of a date
