@@ -142,7 +142,7 @@ export const nameInMessage = (value: unknown, quote = ''): string => {
  * @param values - The list the schema was given
  * @returns The names in a message
  */
-export const namesInMessage = (values: readonly unknown[]): string => {
+const namesInMessage = (values: readonly unknown[]): string => {
   const names: string[] = [];
   const named = new Set<unknown>();
   const { length } = values;
@@ -207,7 +207,11 @@ export const holdsSame = (values: readonly unknown[], named: readonly unknown[])
   if (length !== named.length) return false;
   for (let i = 0; i < length; i += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
-    if (!sameValueZero(values[i], named[i])) return false;
+    const value = values[i];
+    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
+    const kept = named[i];
+    // sameValueZero, written out: this runs over the whole list at each failure
+    if (value !== kept && !(Number.isNaN(value) && Number.isNaN(kept))) return false;
   }
   return true;
 };
@@ -221,7 +225,7 @@ export const holdsSame = (values: readonly unknown[], named: readonly unknown[])
  * @param values - The list
  * @returns The copy, or `undefined`
  */
-export const primitivesOf = (values: readonly unknown[]): unknown[] | undefined => {
+const primitivesOf = (values: readonly unknown[]): unknown[] | undefined => {
   const copy: unknown[] = [];
   const { length } = values;
   for (let i = 0; i < length; i += 1) {
