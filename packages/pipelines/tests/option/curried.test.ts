@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 
-import { thenableOf } from '@tests/fixtures/thenables';
+import { laterEffect, thenableOf } from '@tests/fixtures/thenables';
 
 import { pipe } from '@/composition';
 import {
@@ -15,17 +15,6 @@ import {
   mapToResultWith,
 } from '@/option';
 import { ok, err } from '@/result';
-
-/** A side effect that ends a millisecond later, as a thenable that is no Promise of any realm, and what it logs. */
-const laterEffect = (order: string[]): PromiseLike<void> =>
-  thenableOf(
-    new Promise<void>((resolve) => {
-      setTimeout(() => {
-        order.push('effect');
-        resolve();
-      }, 1);
-    }),
-  );
 
 describe('Option curried helpers', () => {
   describe('mapWith', () => {

@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
 import { foreignPromiseOf, thenableOf, throwingThen } from '@tests/fixtures/thenables';
+import { cantBeNamed, errorWithMessage, foreignErrorOf } from '@tests/fixtures/thrown';
 
 import { err, ok } from '@/result';
 import { object, required } from '@/schema/core';
@@ -185,32 +186,6 @@ describe('Standard Schema', () => {
 
     // What a validator throws, for each value whose message can't be made without a throw of its own
     const unnamed = "Validator threw a value that can't be made a string";
-    const revoked = () => {
-      const { proxy, revoke } = Proxy.revocable({}, {});
-      revoke();
-      return proxy;
-    };
-    const cantBeNamed: ReadonlyArray<readonly [string, () => unknown]> = [
-      ['an object with no prototype', () => Object.create(null)],
-      [
-        'an object whose toString throws',
-        () => ({
-          toString() {
-            throw new Error('inner');
-          },
-        }),
-      ],
-      [
-        'an Error whose message throws as it is read',
-        () =>
-          Object.defineProperty(new Error('hidden'), 'message', {
-            get() {
-              throw new Error('inner');
-            },
-          }),
-      ],
-      ['a revoked Proxy', revoked],
-    ];
 
     test('a sync validator that throws, or an async validator that rejects with a value whose message would throw, gives one issue with a fixed message', async () => {
       for (const [label, make] of cantBeNamed) {
@@ -230,7 +205,6 @@ describe('Standard Schema', () => {
     });
 
     test("an Error whose message is no string gives the error as String gives it, sync and async, so the issue's message is always a string", async () => {
-      const withMessage = (message: unknown) => Object.assign(new Error('replaced'), { message });
       const cases: ReadonlyArray<readonly [unknown, string]> = [
         [{ code: 1 }, 'Error: [object Object]'],
         [undefined, 'Error'],
@@ -240,10 +214,10 @@ describe('Standard Schema', () => {
 
       for (const [message, said] of cases) {
         const sync = toStandardSchema(() => {
-          throw withMessage(message);
+          throw errorWithMessage(message);
         });
         const async = toStandardSchema(async () => {
-          throw withMessage(message);
+          throw errorWithMessage(message);
         });
 
         expect([said, sync['~standard'].validate('anything')]).toEqual([said, { issues: [{ message: said }] }]);
@@ -252,12 +226,11 @@ describe('Standard Schema', () => {
     });
 
     test('an Error from another realm gives its message, sync and async, as one from this realm does', async () => {
-      const foreign = (): unknown => runInNewContext('new Error("boom")');
       const sync = toStandardSchema(() => {
-        throw foreign();
+        throw foreignErrorOf('boom');
       });
       const async = toStandardSchema(async () => {
-        throw foreign();
+        throw foreignErrorOf('boom');
       });
       expect(sync['~standard'].validate(1)).toEqual({ issues: [{ message: 'boom' }] });
       expect(await async['~standard'].validate(1)).toEqual({ issues: [{ message: 'boom' }] });

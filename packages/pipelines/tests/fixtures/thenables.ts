@@ -19,3 +19,14 @@ export const throwingThen = (): object => ({
     throw new Error('then');
   },
 });
+
+/** A side effect that ends a millisecond later, as a thenable that is no Promise of any realm, and logs `'effect'`. */
+export const laterEffect = (order: string[]): PromiseLike<void> =>
+  thenableOf(
+    new Promise<void>((resolve) => {
+      setTimeout(() => {
+        order.push('effect');
+        resolve();
+      }, 1);
+    }),
+  );
