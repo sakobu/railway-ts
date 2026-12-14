@@ -185,13 +185,17 @@ export const timeReadWith = (valueOf: ReadsTime, value: unknown): number | undef
  */
 export const isDate = (value: unknown): value is Date => timeReadWith(datesInEffect().read, value) !== undefined;
 
+/** The latest time a `Date` holds, and minus it the earliest: a real `Date` holds any other time as `NaN`. */
+const MAX_TIME = 8.64e15;
+
 /**
  * The time of a `Date` ({@link isDate}), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that
- * is no `Date`. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which
- * runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds, and
- * a mock of `Date.prototype.getTime` changes nothing. A mock of `Date.prototype.valueOf` set after the schema module
- * loads changes nothing either; one set before is the `valueOf` it reads with. The date validators read every time
- * with it.
+ * is no `Date`. A time past what a `Date` holds, ±8.64e15 ms, is `NaN` too, as a real `Date` holds it, so a test double
+ * that holds a time past it, such as `Infinity`, holds an invalid date. It reads with the `valueOf` of the dates the
+ * `Date` in effect makes: `Date.prototype.valueOf`, which runs none of the value's own code, so a subclass whose
+ * `getTime` says another time is read by the time it holds, and a mock of `Date.prototype.getTime` changes nothing. A
+ * mock of `Date.prototype.valueOf` set after the schema module loads changes nothing either; one set before is the
+ * `valueOf` it reads with. The date validators read every time with it.
  *
  * @example
  * timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
@@ -201,7 +205,11 @@ export const isDate = (value: unknown): value is Date => timeReadWith(datesInEff
  * @param value - The value to read
  * @returns The date's time in milliseconds since the epoch, or `NaN`
  */
-export const timeOf = (value: unknown): number => timeReadWith(datesInEffect().read, value) ?? Number.NaN;
+export const timeOf = (value: unknown): number => {
+  const time = timeReadWith(datesInEffect().read, value) ?? Number.NaN;
+  // Written so that NaN stays NaN
+  return Math.abs(time) <= MAX_TIME ? time : Number.NaN;
+};
 
 /**
  * A date made from a string or a time by the constructor of the dates the `Date` in effect makes, or `undefined` when
@@ -253,6 +261,15 @@ const MS_PER_MINUTE = 60_000;
 const padded = (value: number, digits: number): string => String(value).padStart(digits, '0');
 
 /**
+ * A day of the calendar as {@link dayText} writes it: `YYYY-MM-DD`, and a year outside 0 to 9999 with its sign and six
+ * digits, as `toISOString` writes it.
+ */
+const dayTextOf = (year: number, month: number, day: number): string => {
+  const yearText = year >= 0 && year <= 9999 ? padded(year, 4) : `${year < 0 ? '-' : '+'}${padded(Math.abs(year), 6)}`;
+  return `${yearText}-${padded(month, 2)}-${padded(day, 2)}`;
+};
+
+/**
  * The day `days` whole days after 1970-01-01, as `toISOString` gives it up to the `T`: `YYYY-MM-DD`, and a year
  * outside 0 to 9999 with its sign and six digits, such as `+275760-09-13`. Worked out with calendar arithmetic, through
  * a calendar that starts each year on 1 March, so its leap day ends the year, and repeats every 400 years. No `Date` is
@@ -276,8 +293,7 @@ export const dayText = (days: number): string => {
   const day = dayOfYear - Math.floor((153 * monthFromMarch + 2) / 5) + 1;
   const month = monthFromMarch < 10 ? monthFromMarch + 3 : monthFromMarch - 9;
   const year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
-  const yearText = year >= 0 && year <= 9999 ? padded(year, 4) : `${year < 0 ? '-' : '+'}${padded(Math.abs(year), 6)}`;
-  return `${yearText}-${padded(month, 2)}-${padded(day, 2)}`;
+  return dayTextOf(year, month, day);
 };
 
 /**
@@ -298,29 +314,136 @@ const daysFromCivil = (year: number, month: number, day: number): number => {
   return era * 146_097 + dayOfEra - 719_468;
 };
 
+/** Whether a year of the calendar `Date` uses is a leap year: every fourth, but not every hundredth, but every 400th. */
+const isLeapYear = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+
+/** The months of 30 days; February aside, the others have 31. */
+const MONTHS_OF_30_DAYS = new Set([4, 6, 9, 11]);
+
 /**
- * The time of midnight UTC on a day of the calendar, or `undefined` when the calendar doesn't have it: worked back, a
- * day such as 2021-02-30 is another day's text.
+ * The time of midnight UTC on a day of the calendar, or `undefined` when the calendar doesn't have it, such as
+ * 2021-02-30 or a 13th month.
  *
- * @param year - The year
+ * @param year - The year, 0 for 1 BC
  * @param month - The month, 1 to 12
  * @param day - The day of the month
- * @param written - The day's text, `YYYY-MM-DD`, as the caller was given it
  * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
  */
-const timeOfCalendarDay = (year: number, month: number, day: number, written: string): number | undefined => {
-  const days = daysFromCivil(year, month, day);
-  return dayText(days) === written ? days * MS_PER_DAY : undefined;
+const timeOfCalendarDay = (year: number, month: number, day: number): number | undefined => {
+  if (month < 1 || month > 12) return undefined;
+  let days = MONTHS_OF_30_DAYS.has(month) ? 30 : 31;
+  if (month === 2) days = isLeapYear(year) ? 29 : 28;
+  return day >= 1 && day <= days ? daysFromCivil(year, month, day) * MS_PER_DAY : undefined;
 };
 
-/** A day as `YYYY-MM-DD`, nothing before or after it. */
-const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
+/**
+ * The time a day and a time of day name, read as UTC, or `undefined` when the calendar doesn't have the day, or the
+ * hour, minute or second is out of range, such as an hour of 24.
+ */
+const timeOfDayAndTime = (
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number,
+  seconds: number,
+  milliseconds: number,
+): number | undefined => {
+  const midnight = timeOfCalendarDay(year, month, day);
+  if (midnight === undefined || hours > 23 || minutes > 59 || seconds > 59) return undefined;
+  return midnight + hours * MS_PER_HOUR + minutes * MS_PER_MINUTE + seconds * 1000 + milliseconds;
+};
+
+/**
+ * The milliseconds a fraction of a second, written after the second's `.`, holds: past the millisecond, it is cut off,
+ * as `Date.parse` cuts it.
+ */
+const millisecondsOf = (fraction: string | undefined): number =>
+  fraction === undefined ? 0 : Number(fraction.slice(0, 3).padEnd(3, '0'));
+
+/**
+ * How far ahead of UTC a zone is, in milliseconds: `Z`, or an offset written `±HH:mm` or `±HHmm`. `undefined` for an
+ * offset whose hours pass 23 or whose minutes pass 59.
+ */
+const offsetOf = (zone: string): number | undefined => {
+  if (zone === 'Z') return 0;
+  const hours = Number(zone.slice(1, 3));
+  const minutes = Number(zone.slice(-2));
+  if (hours > 23 || minutes > 59) return undefined;
+  const offset = hours * MS_PER_HOUR + minutes * MS_PER_MINUTE;
+  return zone.startsWith('-') ? -offset : offset;
+};
+
+/**
+ * A date as ECMAScript's date format writes it, from a whole day up: `YYYY-MM-DD`, with a year of four digits or of a
+ * sign and six, as `toISOString` writes one outside 0 to 9999, then, if any, `T`, the hour and minute, the second, a
+ * fraction of it, and `Z` or `±HH:mm`, or `±HHmm` as Python's `strftime('%z')` and PHP's `DATE_ISO8601` write an
+ * offset.
+ */
+const ISO_DATE_TEXT =
+  // Each part has a bounded length but the fraction, which only a zone or the end follows: time linear in the text
+  // eslint-disable-next-line security/detect-unsafe-regex
+  /^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** A date in ECMAScript's format ({@link readIsoDate}), read. */
+interface IsoDate {
+  /** The day and the time of day it writes, read as UTC. */
+  readonly local: number;
+  /** How far ahead of UTC its zone is, in milliseconds, or `undefined` when it names none. */
+  readonly offset: number | undefined;
+  /** Whether it writes a time of day. */
+  readonly timed: boolean;
+  /**
+   * Whether it is written as RFC 3339 writes it, the form `parseISODate()` and `parseISODateTime()` read: a year of
+   * four digits, and with a time of day, its seconds, and a zone, if any, written `Z` or `±HH:mm`.
+   */
+  readonly rfc3339: boolean;
+  /**
+   * For a datetime that names no zone, which is local time, its text in full, `YYYY-MM-DDTHH:mm:ss.sss`, for the `Date`
+   * in effect to read; `undefined` for any other.
+   */
+  readonly localText: string | undefined;
+}
+
+/**
+ * A text in ECMAScript's date format ({@link ISO_DATE_TEXT}), read with calendar arithmetic, or `undefined` for any
+ * other text, for the year `-000000`, which the format doesn't have, for a day the calendar doesn't have, such as
+ * `2021-02-30`, and for an hour past 23, a minute or a second past 59, or an offset out of range. The readers of ISO
+ * text are each a view of it: {@link timeOfDayText}, {@link timeOfDateTimeText} and {@link readDateText}.
+ */
+const readIsoDate = (text: string): IsoDate | undefined => {
+  const parts = ISO_DATE_TEXT.exec(text);
+  if (parts === null) return undefined;
+  const [, year = '', monthText, dayText, hours, minutes, seconds, fraction, zone] = parts;
+  if (year === '-000000') return undefined;
+  const [yearNumber, month, day] = [Number(year), Number(monthText), Number(dayText)];
+  const timed = hours !== undefined;
+  const milliseconds = millisecondsOf(fraction);
+  const local = timed
+    ? timeOfDayAndTime(yearNumber, month, day, Number(hours), Number(minutes), Number(seconds ?? 0), milliseconds)
+    : timeOfCalendarDay(yearNumber, month, day);
+  const offset = zone === undefined ? undefined : offsetOf(zone);
+  if (local === undefined || (zone !== undefined && offset === undefined)) return undefined;
+  return {
+    local,
+    offset,
+    timed,
+    rfc3339:
+      year.length === 4 &&
+      (!timed || (seconds !== undefined && (zone === undefined || zone === 'Z' || zone.includes(':')))),
+    localText:
+      timed && zone === undefined
+        ? `${dayTextOf(yearNumber, month, day)}T${hours}:${minutes}:${seconds ?? '00'}.${padded(milliseconds, 3)}`
+        : undefined,
+  };
+};
 
 /**
  * The time of midnight UTC on the day a `YYYY-MM-DD` text names, or `undefined` when the text is in no such form, has
- * something before or after the day, or names a day the calendar doesn't have, such as `2021-02-30`. Worked out with
- * calendar arithmetic, as {@link dayText} is: no `Date` is made or read, so nothing a test replaces changes it, and
- * the answer is the same in every time zone.
+ * something before or after the day, or names a day the calendar doesn't have, such as `2021-02-30`, and for a value
+ * that is no string, though its text is a day, so `isoDate()` fails it. Worked out with calendar arithmetic, as
+ * {@link dayText} is: no `Date` is made or read, so nothing a test replaces changes it, and the answer is the same in
+ * every time zone.
  *
  * Not part of the package's API.
  *
@@ -328,16 +451,11 @@ const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
  * @returns That day's midnight UTC in milliseconds since the epoch, or `undefined`
  */
 export const timeOfDayText = (text: string): number | undefined => {
-  const parts = DAY_TEXT.exec(text);
-  return parts === null ? undefined : timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), text);
+  // isoDate() is given what its caller has: a value that only writes as a day is none
+  if (typeof text !== 'string') return undefined;
+  const date = readIsoDate(text);
+  return date?.rfc3339 === true && !date.timed ? date.local : undefined;
 };
-
-/**
- * A datetime as ISO 8601 / RFC 3339 writes it: a day, `T`, a time to the second with any fraction of it, and a zone,
- * `Z` or `±HH:mm`, or none.
- */
-// eslint-disable-next-line security/detect-unsafe-regex
-const DATE_TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))?$/;
 
 /**
  * The moment a datetime that names its zone names, as ISO 8601 / RFC 3339 writes one: `YYYY-MM-DDTHH:mm:ss`, a fraction
@@ -354,26 +472,113 @@ const DATE_TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d
  * @returns The moment in milliseconds since the epoch, `NaN`, or `undefined`
  */
 export const timeOfDateTimeText = (text: string): number | undefined => {
-  const parts = DATE_TIME_TEXT.exec(text);
-  if (parts === null) return undefined;
-  // The day as the pattern matched it, a string even when a caller passed a value that only writes as one
-  const day = timeOfCalendarDay(Number(parts[1]), Number(parts[2]), Number(parts[3]), parts[0].slice(0, 10));
-  const hours = Number(parts[4]);
-  const minutes = Number(parts[5]);
-  const seconds = Number(parts[6]);
-  if (day === undefined || hours > 23 || minutes > 59 || seconds > 59) return undefined;
-  const fraction = parts[7] ?? '';
-  const local =
-    day + hours * MS_PER_HOUR + minutes * MS_PER_MINUTE + seconds * 1000 + Number(fraction.slice(0, 3).padEnd(3, '0'));
-  if (parts[8] !== undefined) return local;
-  const sign = parts[9];
-  if (sign === undefined) return Number.NaN;
-  const offsetHours = Number(parts[10]);
-  const offsetMinutes = Number(parts[11]);
-  if (offsetHours > 23 || offsetMinutes > 59) return undefined;
-  const offset = offsetHours * MS_PER_HOUR + offsetMinutes * MS_PER_MINUTE;
+  const date = readIsoDate(text);
+  if (date?.rfc3339 !== true || !date.timed) return undefined;
   // A zone east of UTC is ahead of it: its local time is UTC plus the offset
-  return sign === '+' ? local - offset : local + offset;
+  return date.offset === undefined ? Number.NaN : date.local - date.offset;
+};
+
+/**
+ * What a `Date`'s `toString()` writes: `Www Mmm DD YYYY HH:mm:ss GMT±HHMM`, and the zone's name in brackets, if any. The
+ * name is the engine's own, in the locale's language, so it is read as V8 and JavaScriptCore read it: as a comment that
+ * runs from its bracket to the end of the text ({@link runsToEnd}). The weekday's and the month's names are checked
+ * against {@link WEEKDAYS} and {@link MONTHS}.
+ */
+const OWN_TEXT =
+  // Fixed parts but the year, a run of digits, and the name, one run to the end: time linear in the text
+  // eslint-disable-next-line security/detect-unsafe-regex
+  /^(?<weekday>[A-Z][a-z]{2}) (?<month>[A-Z][a-z]{2}) (?<day>\d{2}) (?<year>-?\d{4,6}) (?<hours>\d{2}):(?<minutes>\d{2}):(?<seconds>\d{2}) GMT(?<zone>[+-]\d{4})(?: (?<name>\(.*))?$/s;
+
+/** What a `Date`'s `toUTCString()` writes, as an HTTP date is written: `Www, DD Mmm YYYY HH:mm:ss GMT`. */
+const UTC_TEXT =
+  /^(?<weekday>[A-Z][a-z]{2}), (?<day>\d{2}) (?<month>[A-Z][a-z]{2}) (?<year>-?\d{4,6}) (?<hours>\d{2}):(?<minutes>\d{2}):(?<seconds>\d{2}) GMT$/;
+
+/** The character codes of the brackets. */
+const OPENING_BRACKET = 0x28;
+const CLOSING_BRACKET = 0x29;
+
+/**
+ * Whether a zone's name in brackets runs to the end of the text, as V8 and JavaScriptCore read one: a comment whose
+ * brackets, at any depth, closed or not, don't close it before its last character. So every name an engine writes is
+ * taken, one with brackets of its own, as Hebrew's `'(שעון ישראל (חורף))'`, and one that leaves a bracket open, as
+ * Wolof's `'(CDT (waxtu bëccëgu sàntaraal)'`. Text after a comment that closes fails, even where the engines agree on
+ * it, as on `'(a) '`: some of it they read each its own way, such as `'(a) GMT+0500 (b)'`, which V8 reads as another
+ * day and JavaScriptCore as no date.
+ */
+const runsToEnd = (name: string): boolean => {
+  let depth = 0;
+  for (let index = 0; index < name.length; index++) {
+    // A bracket is no surrogate, so a character outside the Basic Multilingual Plane never reads as one
+    const code = name.codePointAt(index);
+    if (code === OPENING_BRACKET) depth++;
+    else if (code === CLOSING_BRACKET && --depth === 0) return index === name.length - 1;
+  }
+  return true;
+};
+
+/** The days of the week, from Sunday, and the months, as a `Date` writes them. */
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * The moment a date that `toString()` or `toUTCString()` wrote names, from the parts {@link OWN_TEXT} or
+ * {@link UTC_TEXT} found, or `undefined` when no `Date` would write it so: its weekday must be the one its day falls
+ * on, its year is written with four digits at least, and a `-` before year 0 only, and its zone's name, if any, must
+ * run to the end ({@link runsToEnd}). `toUTCString()` writes no offset: its `GMT` is `Z`.
+ */
+const timeOfWrittenDate = ({
+  weekday = '',
+  month = '',
+  day,
+  year = '',
+  hours,
+  minutes,
+  seconds,
+  zone = 'Z',
+  name,
+}: Readonly<Record<string, string | undefined>>): number | undefined => {
+  if (name !== undefined && !runsToEnd(name)) return undefined;
+  const yearNumber = Number(year);
+  if (year !== `${yearNumber < 0 ? '-' : ''}${padded(Math.abs(yearNumber), 4)}`) return undefined;
+  // A name that is no month's gives month 0, which the calendar doesn't have
+  const local = timeOfDayAndTime(
+    yearNumber,
+    MONTHS.indexOf(month) + 1,
+    Number(day),
+    Number(hours),
+    Number(minutes),
+    Number(seconds),
+    0,
+  );
+  const offset = offsetOf(zone);
+  if (local === undefined || offset === undefined) return undefined;
+  // 1970-01-01 was a Thursday, the fifth day from Sunday
+  const weekdayOfDay = ((Math.floor(local / MS_PER_DAY) % 7) + 11) % 7;
+  return WEEKDAYS.indexOf(weekday) === weekdayOfDay ? local - offset : undefined;
+};
+
+/**
+ * What `parseDate()` reads a text as: the moment it names, or, for an ISO datetime that names no zone, which is local
+ * time, its text in full, `YYYY-MM-DDTHH:mm:ss.sss`, for the `Date` in effect to read as local time. It reads:
+ * - a day, `YYYY-MM-DD`: its midnight UTC;
+ * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z`, `±HH:mm` or `±HHmm`: that
+ *   moment; with no zone, the text in full;
+ * - each with a year of a sign and six digits too, as `toISOString` writes one outside 0 to 9999, but `-000000`;
+ * - what a `Date`'s `toString()` and `toUTCString()` write, its weekday the one its day falls on: that moment.
+ * Only `T` and `Z` in capitals, an hour to 23, a minute and a second to 59. `undefined` for any other text, and for a
+ * day the calendar doesn't have, such as `2021-02-30`. Worked out with calendar arithmetic, as {@link dayText} is, so
+ * the answer is the same in every engine and time zone, and nothing a test replaces changes it.
+ *
+ * Not part of the package's API.
+ *
+ * @param text - The text
+ * @returns The moment in milliseconds since the epoch, the full text of a local datetime, or `undefined`
+ */
+export const readDateText = (text: string): number | string | undefined => {
+  const iso = readIsoDate(text);
+  if (iso !== undefined) return iso.localText ?? iso.local - (iso.offset ?? 0);
+  const written = (OWN_TEXT.exec(text) ?? UTC_TEXT.exec(text))?.groups;
+  return written === undefined ? undefined : timeOfWrittenDate(written);
 };
 
 /**
@@ -412,7 +617,7 @@ type ReadsDay = (time: number) => number;
 export const localDayNumber: ReadsDay = (time) => {
   // No date is made of NaN or a time past what a Date holds, so a double that ignores what it is given, or holds any
   // number, can't give it a day; written so that NaN fails
-  if (!(Math.abs(time) <= 8.64e15)) return Number.NaN;
+  if (!(Math.abs(time) <= MAX_TIME)) return Number.NaN;
   const date = makeDate(time);
   let days = Number.NaN;
   try {
@@ -494,8 +699,8 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
  * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it,
  * and under a double that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC
- * day. `dateRange()` and `todayOrFuture()` compare days read the same way, and `@railway-ts/use-form` gives a date
- * input its value with it.
+ * day. `dateRange()` and the day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`,
+ * compare days read the same way, and `@railway-ts/use-form` gives a date input its value with it.
  *
  * @example
  * dayOf(new Date('2024-03-15'));           // '2024-03-15', in every time zone

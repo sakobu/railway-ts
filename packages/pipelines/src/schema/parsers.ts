@@ -1,6 +1,6 @@
 import { err, fromTry, mapErr, ok } from '../result';
 
-import { dayTimeOfText, isDate, makeDate, timeOf, timeOfDateTimeText } from './dates';
+import { dayTimeOfText, isDate, makeDate, readDateText, timeOf, timeOfDateTimeText } from './dates';
 import { enumMembers, memberOfValue } from './enum-members';
 import { markValue } from './parts';
 
@@ -44,42 +44,30 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
  * validate(123n);               // ok(123n)
  * validate(42);                 // ok(42n)
  *
- * @param message - Custom error message
+ * @param message - Custom error message, for every failure, a number that is no integer included. When none is given, a
+ * number that is no integer, such as `1.5`, `NaN` or `Infinity`, fails with `'Cannot convert non-integer number to
+ * BigInt'`, and anything else with `'Must be a valid BigInt'`.
  * @returns A validator that parses and validates BigInt values
  */
-export function parseBigInt(message: string = 'Must be a valid BigInt'): Validator<unknown, bigint> {
+export function parseBigInt(
+  // A default, not an optional parameter, so that parseBigInt.length is 0, as curry() reads it
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  message: string | undefined = undefined,
+): Validator<unknown, bigint> {
   return markValue((value, path = []) => {
-    // Already a BigInt
-    if (typeof value === 'bigint') {
-      return ok(value);
+    if (typeof value === 'bigint') return ok(value);
+    if (typeof value === 'number' && !Number.isInteger(value)) {
+      return err([{ path, message: message ?? 'Cannot convert non-integer number to BigInt' }]);
     }
-
     // A blank string is no number, though BigInt() reads it as 0n
-    if (typeof value === 'string' && value.trim() === '') {
-      return err([{ path, message }]);
-    }
-
-    // Try to convert string or number to BigInt
-    if (typeof value === 'string' || typeof value === 'number') {
+    if (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) {
       try {
-        // For numbers, check they're integers first
-        if (typeof value === 'number' && !Number.isInteger(value)) {
-          return err([
-            {
-              path,
-              message: 'Cannot convert non-integer number to BigInt',
-            },
-          ]);
-        }
-
-        const bigIntValue = BigInt(value);
-        return ok(bigIntValue);
+        return ok(BigInt(value));
       } catch {
-        return err([{ path, message }]);
+        // Text that BigInt() can't read fails below, as anything else does
       }
     }
-
-    return err([{ path, message }]);
+    return err([{ path, message: message ?? 'Must be a valid BigInt' }]);
   });
 }
 
@@ -144,15 +132,30 @@ export function parseEnum<T extends Record<string, string | number>>(
 
 /**
  * Create a validator that parses input into a Date object.
- * Accepts Date objects, date strings, and numeric timestamps. A valid `Date`, one from another realm included, passes
- * as it is, and an invalid one fails, as the same input as a string fails. A clock fake written as a plain function,
- * which gives the same date whatever it is given, doesn't change the date a string or a timestamp gives.
+ *
+ * Accepts a `Date`, a numeric timestamp, and text in these forms, read with calendar arithmetic, so the answer is the
+ * same in every engine:
+ * - a day, `YYYY-MM-DD`, as a date input gives it: the `Date` of that day at midnight UTC, which the date checks read
+ *   as that day in every time zone;
+ * - an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z` or `±HH:mm`, as JSON,
+ *   dayjs, Luxon and Postgres write one, or `±HHmm`, as Python's `strftime('%z')` and PHP's `DATE_ISO8601` write an
+ *   offset: that moment. With no zone, as a `datetime-local` input gives it, it is local time where the check runs;
+ * - a year of a sign and six digits in either, as `toISOString` writes one outside 0 to 9999;
+ * - what a `Date`'s `toString()` and `toUTCString()` write, as `String(date)` and an HTTP date give them: that moment.
+ *
+ * Any other text fails, since each engine reads it its own way: a year or a month alone, a space in place of the `T`,
+ * lowercase letters, text around the date, a day the calendar doesn't have, such as `'2021-02-30'`, and every typed or
+ * local form, such as `'12/14/2026'` or `'May 15 2021'`. Read those with a date library and pass the `Date`. A valid
+ * `Date`, one from another realm included, passes as it is, and an invalid one fails. A clock fake written as a plain
+ * function, which gives the same date whatever it is given, doesn't change the date a string or a timestamp gives.
  *
  * @example
  * const validate = parseDate();
- * validate('1990-05-15');    // ok(Date)
- * validate(1621036800000);   // ok(Date)
- * validate('not a date');    // err([{ path: [], message: 'Must be a valid date' }])
+ * validate('1990-05-15');               // ok(Date) — 1990-05-15T00:00:00.000Z
+ * validate('2021-05-15T10:00:00.000Z'); // ok(Date)
+ * validate(1621036800000);              // ok(Date)
+ * validate('2021-02-30');               // err([{ path: [], message: 'Must be a valid date' }])
+ * validate('May 15 2021');              // err(...) — read it with a date library
  *
  * @param message - Custom error message
  * @returns A validator that parses and validates dates
@@ -162,7 +165,12 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
     // The date the input is or names; an invalid one fails, given as a Date or made of the input
     let dateValue: Date | undefined;
     if (isDate(value)) dateValue = value;
-    else if (typeof value === 'string' || typeof value === 'number') dateValue = makeDate(value);
+    else if (typeof value === 'number') dateValue = makeDate(value);
+    else if (typeof value === 'string') {
+      // A moment's date is made from its time; a local datetime's text is read by the Date in effect
+      const read = readDateText(value);
+      if (read !== undefined) dateValue = makeDate(read);
+    }
     return dateValue === undefined || Number.isNaN(timeOf(dateValue)) ? err([{ path, message }]) : ok(dateValue);
   });
 }
@@ -317,12 +325,12 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
  * Create a validator that parses an ISO datetime that names its zone into the Date of that moment: an ISO 8601 / RFC
  * 3339 datetime, `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` and
  * a server writes a timestamp, in that full form only: no seconds, a space for the `T`, a lowercase `t` or `z`, or an
- * offset written `+0000` fails. A datetime that names no zone fails, since its moment would depend on where it is read,
- * and so does a day alone: read a day with `parseISODate()`. A day written as a datetime is read as that moment:
- * dayjs's `format()` writes a day picked in India as `'2024-03-15T00:00:00+05:30'`, which is 18:30 UTC on the 14th, the
- * day before on a server in UTC, so send a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then
- * makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past the
- * millisecond is cut off.
+ * offset written `+0000` fails; `parseDate()` reads a datetime without seconds, and an offset written `+0000`. A
+ * datetime that names no zone fails, since its moment would depend on where it is read, and so does a day alone: read a
+ * day with `parseISODate()`. A day written as a datetime is read as that moment: dayjs's `format()` writes a day picked
+ * in India as `'2024-03-15T00:00:00+05:30'`, which is 18:30 UTC on the 14th, the day before on a server in UTC, so send
+ * a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then makes the `Date` from that time, so its
+ * answer and its date are the same in every time zone. A fraction past the millisecond is cut off.
  *
  * @example
  * const validate = parseISODateTime();

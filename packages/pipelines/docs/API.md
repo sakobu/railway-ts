@@ -611,13 +611,14 @@ type UnionOptions = { collectAllErrors?: boolean | undefined; errorPrefix?: stri
 
 Options for [`union`](#union). When `collectAllErrors` is `true` (the default), a union that fails reports every validator's errors; when `false`, only the first validator's. `errorPrefix` is put before each error message, as `${errorPrefix}: ${message}`.
 
-#### `TodayOrFutureOptions`
+#### `TodayOptions`
 
 ```typescript
-type TodayOrFutureOptions = { timeZone?: string | undefined };
+type TodayOptions = { timeZone?: string | undefined };
+type TodayOrFutureOptions = TodayOptions;
 ```
 
-Options for [`todayOrFuture`](#todayorfuture). `timeZone` is the IANA time zone, such as `'America/Chicago'`, that today and a moment's day are read in. Without it, they are read where the check runs. A name that isn't an IANA time zone `Intl` knows throws a `RangeError` as the validator is built, and so does an offset, such as `'+05:30'`, which `Intl` takes too. Node also takes some older ICU names, such as `'IST'`, which Bun refuses, so pass an IANA name, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives.
+Options for the checks that compare a day with today: [`todayOrFuture`](#todayorfuture), [`todayOrPast`](#todayorpast), [`beforeToday`](#beforetoday) and [`afterToday`](#aftertoday). `TodayOrFutureOptions` is the same type, by the name it had when `todayOrFuture()` was the only one. `timeZone` is the IANA time zone, such as `'America/Chicago'`, that today and a moment's day are read in. Without it, they are read where the check runs. A name that isn't an IANA time zone `Intl` knows throws a `RangeError` as the validator is built, and so does an offset, such as `'+05:30'`, which `Intl` takes too. Node also takes some older ICU names, such as `'IST'`, which Bun refuses, so pass an IANA name, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives.
 
 #### `InferSchemaType<V>`
 
@@ -803,7 +804,7 @@ isDate('2023-06-15'); // false
 function timeOf(value: unknown): number;
 ```
 
-The time of a `Date` ([`isDate`](#isdate)), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that is no `Date`. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds. The date validators read every time with it.
+The time of a `Date` ([`isDate`](#isdate)), as its `getTime()` gives it, or `NaN` for an invalid date and for anything that is no `Date`. A time past what a `Date` holds, ±8.64e15 ms, is `NaN` too, as a real `Date` holds it, so a test double that holds a time past it, such as `Infinity`, holds an invalid date. It reads with the `valueOf` of the dates the `Date` in effect makes: `Date.prototype.valueOf`, which runs none of the value's own code, so a subclass whose `getTime` says another time is read by the time it holds. The date validators read every time with it.
 
 ```typescript
 timeOf(new Date('2023-06-15T00:00:00Z')); // 1686787200000
@@ -817,7 +818,7 @@ timeOf(1686787200000); // NaN: a number is no Date
 function dayOf(value: unknown): string | undefined;
 ```
 
-The day a `Date` ([`isDate`](#isdate)) stands for, as `YYYY-MM-DD`, or `undefined` for an invalid date and for anything that is no `Date`. A `Date` at exactly midnight UTC is that day, wherever it is read: the `Date` that `parseDate()` makes of `'2024-03-15'`, a date input's `valueAsDate`, and either of them back from JSON. Any other `Date` is a moment, and its day is the local one, in the time zone where the check runs: `new Date(2024, 2, 15)`, a date library's `toDate()`, or now. A moment that falls exactly on midnight UTC is read as that day, which west of UTC is the next one: see [Date Constraints](#date-constraints). A year outside 0 to 9999 has its sign and six digits, as in `toISOString()`. It reads the time as [`timeOf`](#timeof) does, so it runs none of the value's own code: a `Date` with no prototype, a subclass that overrides `toISOString` and a mock of `toISOString` don't change it. A moment's local day is read from a date made of its time by the `Date` in effect, so a replacement that sets the time zone, as timezone-mock's does, sets it, and under one that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC day. [`dateRange`](#daterange) and [`todayOrFuture`](#todayorfuture) compare days read the same way, and `@railway-ts/use-form` gives a date input its value with it.
+The day a `Date` ([`isDate`](#isdate)) stands for, as `YYYY-MM-DD`, or `undefined` for an invalid date and for anything that is no `Date`. A `Date` at exactly midnight UTC is that day, wherever it is read: the `Date` that `parseDate()` makes of `'2024-03-15'`, a date input's `valueAsDate`, and either of them back from JSON. Any other `Date` is a moment, and its day is the local one, in the time zone where the check runs: `new Date(2024, 2, 15)`, a date library's `toDate()`, or now. A moment that falls exactly on midnight UTC is read as that day, which west of UTC is the next one: see [Date Constraints](#date-constraints). A year outside 0 to 9999 has its sign and six digits, as in `toISOString()`. It reads the time as [`timeOf`](#timeof) does, so it runs none of the value's own code: a `Date` with no prototype, a subclass that overrides `toISOString` and a mock of `toISOString` don't change it. A moment's local day is read from a date made of its time by the `Date` in effect, so a replacement that sets the time zone, as timezone-mock's does, sets it, and under one that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC day. [`dateRange`](#daterange) and the day checks, [`todayOrFuture`](#todayorfuture), [`todayOrPast`](#todayorpast), [`beforeToday`](#beforetoday) and [`afterToday`](#aftertoday), compare days read the same way, and `@railway-ts/use-form` gives a date input its value with it.
 
 ```typescript
 dayOf(new Date('2024-03-15')); // '2024-03-15', in every time zone
@@ -920,7 +921,7 @@ Ensure the value is a boolean.
 function date(message?: string): Validator<unknown, Date>;
 ```
 
-Ensure the value is a valid Date object. A `Date` from another realm, such as an iframe or `node:vm`, is one. Its time is read without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none.
+Ensure the value is a valid Date object. A `Date` from another realm, such as an iframe or `node:vm`, is one. Its time is read without running the value's own code, and a value that only inherits from `Date.prototype`, such as `Object.create(Date.prototype)`, is none. A message given is used for every failure. With none, a value that is no `Date` fails with `'Must be a Date object'`, and an invalid date with `'Invalid Date'`.
 
 #### `bigint`
 
@@ -964,7 +965,7 @@ Parse booleans, `0`/`1`, and strings like `'true'`/`'false'`, `'yes'`/`'no'`.
 function parseBigInt(message?: string): Validator<unknown, bigint>;
 ```
 
-Parse BigInt values, strings, and integer numbers into bigints. An empty or blank string fails, as [`parseNumber`](#parsenumber) fails one, though `BigInt()` reads it as `0n`.
+Parse BigInt values, strings, and integer numbers into bigints. An empty or blank string fails, as [`parseNumber`](#parsenumber) fails one, though `BigInt()` reads it as `0n`. A message given is used for every failure, a number that is no integer included. With none, such a number, as `1.5`, `NaN` or `Infinity`, fails with `'Cannot convert non-integer number to BigInt'`, and anything else with `'Must be a valid BigInt'`.
 
 #### `parseDate`
 
@@ -972,7 +973,22 @@ Parse BigInt values, strings, and integer numbers into bigints. An empty or blan
 function parseDate(message?: string): Validator<unknown, Date>;
 ```
 
-Parse Date objects, date strings, and numeric timestamps into Date objects. A valid `Date`, one from another realm included, passes as it is, and an invalid one fails, as the same input as a string fails.
+Parse Date objects, date strings, and numeric timestamps into Date objects. A valid `Date`, one from another realm included, passes as it is, and an invalid one fails. A string passes only in these forms, read with calendar arithmetic, so the answer is the same in every engine and time zone:
+
+- a day, `YYYY-MM-DD`, as a date input gives it: the `Date` of that day at midnight UTC, which the date checks read as that day everywhere (see [Date Constraints](#date-constraints));
+- an ISO datetime, `YYYY-MM-DDTHH:mm`, with seconds and a fraction of them if any, and `Z` or `±HH:mm`, as JSON, dayjs, Luxon and Postgres's JSON write one, or `±HHmm`, as Python's `strftime('%z')`, PHP's `DATE_ISO8601` and `date +%z` write an offset: that moment. With no zone, as a `datetime-local` input gives it, it is local time where the check runs;
+- a year of a sign and six digits in either, as `toISOString()` writes one outside 0 to 9999, such as `'+275760-09-13T00:00:00.000Z'`;
+- what a `Date`'s `toString()` and `toUTCString()` write, as `String(date)` and an HTTP date give them, with the weekday its day falls on: that moment. The zone's name that `toString()` writes in brackets is the engine's own, in any language: V8 writes it in the locale, with brackets of its own in some, such as Hebrew's, and one in Wolof leaves a bracket open. So it is read as V8 and Safari's engine read it, as a comment that runs to the end of the text: anything in it is taken, at any depth of brackets, closed or not. Text after it once it closes, such as `'(a) GMT+0500 (b)'`, which Node reads as another day, fails.
+
+Only `T` and `Z` in capitals, an hour to 23, and a minute and a second to 59. Any other text fails, since each engine reads it its own way, and some as another day than the one typed: a year or a month alone (`'2026'`, or `'2026-12'`, as a month input gives it), a space in place of the `T` (`'2026-12-14 19:30:00'`, as Postgres's text output and Python's `str()` write it), text around the date, a day the calendar doesn't have (`'2021-02-30'`, which Node reads as 2 March), and every typed or local form, such as `'12/14/2026'`, `'Dec 14, 2026'` or `'nope 1'`. Read those with a date library and pass the `Date`.
+
+```typescript
+parseDate()('2021-05-15'); // ok(Date): 2021-05-15T00:00:00.000Z
+parseDate()('2021-05-15T10:00:00+05:30'); // ok(Date): 2021-05-15T04:30:00.000Z
+parseDate()('Sat, 15 May 2021 10:00:00 GMT'); // ok(Date): 2021-05-15T10:00:00.000Z
+parseDate()('2021-02-30'); // err: 'Must be a valid date'
+parseDate()('May 15 2021'); // err: 'Must be a valid date'
+```
 
 #### `parseISODate`
 
@@ -988,7 +1004,7 @@ Parse an ISO date (`YYYY-MM-DD`) into the Date of that day at midnight UTC, whic
 function parseISODateTime(message?: string): Validator<unknown, Date>;
 ```
 
-Parse an ISO datetime that names its zone into the Date of that moment: `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` (`'2021-05-15T10:00:00.000Z'`) and a server writes a timestamp (Postgres's JSON, as Supabase sends it, and Python's `isoformat()` write UTC as `'2021-05-15T10:00:00+00:00'`). It takes that full form only, with an uppercase `T` and `Z`: a timestamp without seconds (`'2021-05-15T10:00Z'`), with a space for the `T` (Python's `str()`, Postgres's text output), with a lowercase `t` or `z`, or with an offset written `+0000` or `+00` fails. A datetime that names no zone, such as `'2021-05-15T10:00:00'`, fails: its moment would depend on where it is read. So does a day alone: read a day with [`parseISODate`](#parseisodate). A day written as a datetime is read as that moment: dayjs's `format()` and Luxon's `toISO()` write a picked day as local midnight with its offset, such as `'2024-03-15T00:00:00+05:30'` in India, which is 18:30 UTC on the 14th, the day before on a server in UTC. Send a day as `YYYY-MM-DD` and read it with [`parseISODate`](#parseisodate). It works the moment out with calendar arithmetic and makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past the millisecond is cut off.
+Parse an ISO datetime that names its zone into the Date of that moment: `YYYY-MM-DDTHH:mm:ss`, a fraction of a second if any, and `Z` or `±HH:mm`, as JSON writes a `Date` (`'2021-05-15T10:00:00.000Z'`) and a server writes a timestamp (Postgres's JSON, as Supabase sends it, and Python's `isoformat()` write UTC as `'2021-05-15T10:00:00+00:00'`). It takes that full form only, with an uppercase `T` and `Z`: a timestamp without seconds (`'2021-05-15T10:00Z'`), with a space for the `T` (Python's `str()`, Postgres's text output), with a lowercase `t` or `z`, or with an offset written `+0000` or `+00` fails. [`parseDate`](#parsedate) reads a timestamp without seconds, and an offset written `+0000`. A datetime that names no zone, such as `'2021-05-15T10:00:00'`, fails: its moment would depend on where it is read. So does a day alone: read a day with [`parseISODate`](#parseisodate). A day written as a datetime is read as that moment: dayjs's `format()` and Luxon's `toISO()` write a picked day as local midnight with its offset, such as `'2024-03-15T00:00:00+05:30'` in India, which is 18:30 UTC on the 14th, the day before on a server in UTC. Send a day as `YYYY-MM-DD` and read it with [`parseISODate`](#parseisodate). It works the moment out with calendar arithmetic and makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past the millisecond is cut off.
 
 #### `parseJSON`
 
@@ -1114,7 +1130,7 @@ Ensure a string is a valid ISO 8601 / RFC 3339 time. Format: `HH:mm:ss[.fraction
 function isoDateTime(message?: string): Validator<string>;
 ```
 
-Ensure a string is a valid ISO 8601 / RFC 3339 datetime. Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Validates both date calendar correctness and time bounds. Its day is checked as [`isoDate`](#isodate) checks one, so no test double or mock of `Date` changes it.
+Ensure a string is a valid ISO 8601 / RFC 3339 datetime. Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Validates both date calendar correctness and time bounds. Its day is checked as [`isoDate`](#isodate) checks one, so no test double or mock of `Date` changes it. A datetime without seconds, or with an offset written `+0530`, fails: [`parseDate`](#parsedate) reads both.
 
 #### `isoDuration`
 
@@ -1208,11 +1224,11 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
 
-`dateRange()` and `todayOrFuture()` compare days, and read the day a `Date` stands for as [`dayOf`](#dayof) does. A `Date` at exactly midnight UTC is that day, in every time zone: `parseDate()` and `parseISODate()` make one of `'2024-03-15'`, and a date input's `valueAsDate` is one. Any other `Date` is a moment, such as `new Date(2024, 2, 15)` or `new Date()`, and its day is the local one, in the time zone where the check runs. So a moment's day depends on where the check runs: on a server in UTC, it is the UTC day. `todayOrFuture()` can be given the user's time zone to read today and a moment's day in (see [`todayOrFuture`](#todayorfuture)).
+`dateRange()` and the day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`, compare days, and read the day a `Date` stands for as [`dayOf`](#dayof) does. A `Date` at exactly midnight UTC is that day, in every time zone: `parseDate()` and `parseISODate()` make one of `'2024-03-15'`, and a date input's `valueAsDate` is one. Any other `Date` is a moment, such as `new Date(2024, 2, 15)` or `new Date()`, and its day is the local one, in the time zone where the check runs. So a moment's day depends on where the check runs: on a server in UTC, it is the UTC day. The day checks can be given the user's time zone to read today and a moment's day in (see [`TodayOptions`](#todayoptions)).
 
-The rule has one blind spot: a moment that falls exactly on midnight UTC is read as that day. West of UTC, midnight UTC is a local time on the day before: 7pm in New York in winter (8pm in summer), 6pm in Chicago in winter, 4pm in Los Angeles in winter. A date-and-time value at that time is read as the next day, so 7pm on 31 December in New York is outside `dateRange(new Date('2023-01-01'), new Date('2023-12-31'))`. Check a field that holds a date and a time with `pastDate()` and `futureDate()`, which compare moments, not with `dateRange()` or `todayOrFuture()`. A date picker's value, such as a dayjs or Luxon date, goes in as the day it names: see use-form's recipe [Date Fields and Date Pickers](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/docs/RECIPES.md#date-fields-and-date-pickers).
+The rule has one blind spot: a moment that falls exactly on midnight UTC is read as that day. West of UTC, midnight UTC is a local time on the day before: 7pm in New York in winter (8pm in summer), 6pm in Chicago in winter, 4pm in Los Angeles in winter. A date-and-time value at that time is read as the next day, so 7pm on 31 December in New York is outside `dateRange(new Date('2023-01-01'), new Date('2023-12-31'))`. Check a field that holds a date and a time with `pastDate()` and `futureDate()`, which compare moments, not with `dateRange()` or the day checks. Check a field that holds a day with the day checks, not with `pastDate()` and `futureDate()`: to them a day is the moment midnight UTC, so `pastDate()` takes tomorrow's date from 6pm in Chicago in winter, and today's from 9am in Tokyo. A date picker's value, such as a dayjs or Luxon date, goes in as the day it names: see use-form's recipe [Date Fields and Date Pickers](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/docs/RECIPES.md#date-fields-and-date-pickers).
 
-The `Date` in effect at each check decides what a date is, known by its `prototype`: no check calls it to learn that. Only as the schema module loads, and only when that `prototype` holds no date, as under a clock fake written as a plain function and installed before, is it called once, with `0`, to find the real `Date`. Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()` and `parseISODateTime()`, finds the constructor of its dates through the global `Date`'s `prototype`, again each time the global `Date` is another, and reads every time, now's included, with the `valueOf` their prototype held when they were found ([`timeOf`](#timeof)), which gives a date's time as `getTime` does. With `Date` as the realm gives it, a `Date` of any realm is a date, read without running its own code, with the `valueOf` taken as the schema module loads. Now, which `pastDate()`, `futureDate()` and `todayOrFuture()` read, is the date `new Date()` makes at each run. To read a moment's local day, `dateRange()` and `todayOrFuture()` make a date of its time with the constructor found, but `todayOrFuture()` given a time zone reads it through `Intl` and makes none; no other check calls `Date`. They read that day with the date's `getFullYear`, `getMonth` and `getDate`, as [`dayOf`](#dayof) does, and a time zone given to `todayOrFuture()` needs none of them. Under a double that makes no date of a moment's time, or whose dates lack them or give `undefined` or `NaN` from them, a moment's day is its UTC day, as every `Date`'s was before 0.11.0, and the checks, `dayOf()` and `@railway-ts/use-form` read that day. No date is made for an invalid date or a value that is no `Date`, so under any double or mock the checks fail them, and `dayOf()` of them is `undefined`. So a test double that replaces `Date`, installed before the import or after, works with the validators as it does for the code under test, and stops counting once it is removed. A clock fake that is a subclass, as Jest's, Vitest's and Sinon's are, or a plain function or a spy that returns a date, sets now and changes nothing else: a string or a timestamp still parses to the date it names, and a one-shot implementation, such as `mockImplementationOnce` sets, is left to the code under test unless a check against now runs first, or the schema module loads under it. A replacement that wraps a date of its own, as timezone-mock's does, makes what is a date while it is installed, read with its own `valueOf`, and the parsers make its dates. One whose prototype holds no date and that gives none leaves now unknown: every check against now fails, and none throws. A mock of `Date.now` or of `Date.prototype.getTime` changes nothing, and so does one of `Date.prototype.valueOf` set after the schema module loads. One of `valueOf` set before it loads is the `valueOf` it reads with: every date then reads as the mock says, and [`isDate`](#isdate) is true for any object the mock gives a time for, so `date()` and `parseDate()` take it, and so does `@railway-ts/use-form` for a date. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before. `isoDate()` and `isoDateTime()` make no date: they check a day with calendar arithmetic, so no double or mock changes what they take.
+The `Date` in effect at each check decides what a date is, known by its `prototype`: no check calls it to learn that. Only as the schema module loads, and only when that `prototype` holds no date, as under a clock fake written as a plain function and installed before, is it called once, with `0`, to find the real `Date`. Every validator that checks or makes a date, these and `date()`, `parseDate()`, `parseISODate()` and `parseISODateTime()`, finds the constructor of its dates through the global `Date`'s `prototype`, again each time the global `Date` is another, and reads every time, now's included, with the `valueOf` their prototype held when they were found ([`timeOf`](#timeof)), which gives a date's time as `getTime` does. With `Date` as the realm gives it, a `Date` of any realm is a date, read without running its own code, with the `valueOf` taken as the schema module loads. Now, which `pastDate()`, `futureDate()` and the day checks read, is the date `new Date()` makes at each run. To read a moment's local day, `dateRange()` and the day checks make a date of its time with the constructor found, but a day check given a time zone reads it through `Intl` and makes none; no other check calls `Date`. They read that day with the date's `getFullYear`, `getMonth` and `getDate`, as [`dayOf`](#dayof) does, and a time zone given to a day check needs none of them. Under a double that makes no date of a moment's time, or whose dates lack them or give `undefined` or `NaN` from them, a moment's day is its UTC day, as every `Date`'s was before 0.11.0, and the checks, `dayOf()` and `@railway-ts/use-form` read that day. No date is made for an invalid date or a value that is no `Date`, so under any double or mock the checks fail them, and `dayOf()` of them is `undefined`. A double that holds a time past what a `Date` holds, ±8.64e15 ms, holds an invalid date, as a real `Date` would: the checks fail it, `dateRange()` throws for it as a bound, and `dayOf()` of it is `undefined`. So a test double that replaces `Date`, installed before the import or after, works with the validators as it does for the code under test, and stops counting once it is removed. A clock fake that is a subclass, as Jest's, Vitest's and Sinon's are, or a plain function or a spy that returns a date, sets now and changes nothing else: a string or a timestamp still parses to the date it names, and a one-shot implementation, such as `mockImplementationOnce` sets, is left to the code under test unless a check against now runs first, or the schema module loads under it. A replacement that wraps a date of its own, as timezone-mock's does, makes what is a date while it is installed, read with its own `valueOf`, and the parsers make its dates. One whose prototype holds no date and that gives none leaves now unknown: every check against now fails, and none throws. A mock of `Date.now` or of `Date.prototype.getTime` changes nothing, and so does one of `Date.prototype.valueOf` set after the schema module loads. One of `valueOf` set before it loads is the `valueOf` it reads with: every date then reads as the mock says, and [`isDate`](#isdate) is true for any object the mock gives a time for, so `date()` and `parseDate()` take it, and so does `@railway-ts/use-form` for a date. A mock of another method of `Date.prototype`, such as `toISOString`, reaches the dates the validators make, as it did before. `isoDate()` and `isoDateTime()` make no date: they check a day with calendar arithmetic, so no double or mock changes what they take.
 
 #### `dateRange`
 
@@ -1235,7 +1251,7 @@ in2023(new Date('2024-01-01')); // err: 'Must be between 2023-01-01 and 2023-12-
 function pastDate(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is in the past. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
+Ensure a Date is in the past. It compares moments, for a field with a time of day. To it a day, such as `parseDate()` makes of `'2024-03-15'`, is the moment midnight UTC, so it takes tomorrow's date from 6pm in Chicago in winter: check a field that holds a day with [`todayOrPast`](#todayorpast) or [`beforeToday`](#beforetoday). An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 #### `futureDate`
 
@@ -1243,21 +1259,52 @@ Ensure a Date is in the past. An invalid date fails, and so does a value that is
 function futureDate(message?: string): Validator<Date>;
 ```
 
-Ensure a Date is in the future. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
+Ensure a Date is in the future. It compares moments, for a field with a time of day. To it a day, such as `parseDate()` makes of `'2024-03-15'`, is the moment midnight UTC, so it takes today's date until 9am in Tokyo: check a field that holds a day with [`todayOrFuture`](#todayorfuture) or [`afterToday`](#aftertoday). An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
 #### `todayOrFuture`
 
 ```typescript
-function todayOrFuture(message?: string, options?: TodayOrFutureOptions): Validator<Date>;
+function todayOrFuture(message?: string, options?: TodayOptions): Validator<Date>;
 ```
 
-Ensure a Date is on today or a later day. It compares days, read as [`dayOf`](#dayof) reads them, so `chain(parseDate(), todayOrFuture())` takes today's date in every time zone. West of UTC, a moment at the local time that is midnight UTC, such as 7pm in New York in winter, is read as the next day, so 7pm yesterday passes as today (see [Date Constraints](#date-constraints)). Today is the local date of now, read at each run, so a validator built before midnight takes only the new day after it. Local means where the check runs, or in the IANA time zone `timeZone` when it is given: today is the date there, and a moment counts as its day there. Any other `timeZone` throws a `RangeError` as the validator is built: see [`TodayOrFutureOptions`](#todayorfutureoptions) for which names it takes. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
+Ensure a Date is on today or a later day. It compares days, read as [`dayOf`](#dayof) reads them, so `chain(parseDate(), todayOrFuture())` takes today's date in every time zone. West of UTC, a moment at the local time that is midnight UTC, such as 7pm in New York in winter, is read as the next day, so 7pm yesterday passes as today (see [Date Constraints](#date-constraints)). Today is the local date of now, read at each run, so a validator built before midnight takes only the new day after it. Local means where the check runs, or in the IANA time zone `timeZone` when it is given: today is the date there, and a moment counts as its day there. Any other `timeZone` throws a `RangeError` as the validator is built: see [`TodayOptions`](#todayoptions) for which names it takes. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string.
 
-A server that checks what a browser sent has a today of its own: on a server in UTC it is already tomorrow from 6pm in Chicago in winter. Build its check with the user's time zone, which the browser reads with `Intl.DateTimeFormat().resolvedOptions().timeZone`: see the recipe [Today on a Server](./RECIPES.md#today-on-a-server), which also covers a zone the client made up. Only `todayOrFuture()` takes a time zone: [`dateRange`](#daterange) and [`dayOf`](#dayof) read a moment's day where they run, so send a server days, as a date input gives them, which every check reads the same everywhere.
+A server that checks what a browser sent has a today of its own: on a server in UTC it is already tomorrow from 6pm in Chicago in winter. Build its check with the user's time zone, which the browser reads with `Intl.DateTimeFormat().resolvedOptions().timeZone`: see the recipe [Today on a Server](./RECIPES.md#today-on-a-server), which also covers a zone the client made up. Only the day checks take a time zone: [`dateRange`](#daterange) and [`dayOf`](#dayof) read a moment's day where they run, so send a server days, as a date input gives them, which every check reads the same everywhere.
 
 ```typescript
 todayOrFuture()(new Date()); // ok(Date)
 todayOrFuture(undefined, { timeZone: 'America/Chicago' })(new Date('2024-03-15')); // ok(Date) through 15 March 2024 in Chicago
+```
+
+#### `todayOrPast`
+
+```typescript
+function todayOrPast(message?: string, options?: TodayOptions): Validator<Date>;
+```
+
+Ensure a Date is on today or an earlier day, as a birth date is. It compares days as [`todayOrFuture`](#todayorfuture) does, so `chain(parseDate(), todayOrPast())` takes today's date and fails tomorrow's in every time zone, at any hour, where `pastDate()` takes tomorrow's date from 6pm in Chicago in winter. Today, a moment's day and `timeZone` are as for `todayOrFuture()`. An invalid date fails, and so does a value that is no `Date`. The default message is `'Must be today or a past date'`.
+
+#### `beforeToday`
+
+```typescript
+function beforeToday(message?: string, options?: TodayOptions): Validator<Date>;
+```
+
+Ensure a Date is on a day before today. It compares days as [`todayOrFuture`](#todayorfuture) does, so `chain(parseDate(), beforeToday())` fails today's date and later ones in every time zone, at any hour. Today, a moment's day and `timeZone` are as for `todayOrFuture()`. An invalid date fails, and so does a value that is no `Date`. The default message is `'Must be a date before today'`.
+
+#### `afterToday`
+
+```typescript
+function afterToday(message?: string, options?: TodayOptions): Validator<Date>;
+```
+
+Ensure a Date is on a day after today. It compares days as [`todayOrFuture`](#todayorfuture) does, so `chain(parseDate(), afterToday())` fails today's date and earlier ones in every time zone, at any hour, where `futureDate()` takes today's date until 9am in Tokyo. Today, a moment's day and `timeZone` are as for `todayOrFuture()`. An invalid date fails, and so does a value that is no `Date`. The default message is `'Must be a date after today'`.
+
+```typescript
+// On 15 March 2024, in every time zone, at any hour
+todayOrPast()(new Date('2024-03-15')); // ok(Date)
+beforeToday()(new Date('2024-03-15')); // err: 'Must be a date before today'
+afterToday()(new Date('2024-03-16')); // ok(Date)
 ```
 
 ### Boolean Constraints
@@ -1316,7 +1363,7 @@ unique<{ id: number }>('Duplicate ID', (item) => item.id);
 function stringEnum<T extends string>(allowedValues: T[], message?: string): Validator<unknown, T>;
 ```
 
-Validate that a value is a string and one of the allowed values. Combines `string()` + membership check.
+Validate that a value is a string and one of the allowed values. Combines `string()` + membership check. A message given is used for every failure, a value that is no string included. With none, a value that is no string fails with `'Value must be a string'`, and a string that isn't allowed with `'Value must be one of: '` and the allowed values.
 
 #### `enumValue`
 

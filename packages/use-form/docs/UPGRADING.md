@@ -2,6 +2,14 @@
 
 What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
 
+## To 0.21
+
+- **Requires pipelines 0.13.**
+  - **`parseDate()` text:** with a railway schema, `parseDate()` fails a text field's date unless it is a day (`YYYY-MM-DD`), an ISO datetime, or what a `Date` writes of itself with `toString()` or `toUTCString()`. Typed and local forms, such as `'12/14/2026'`, `'Dec 14, 2026'` or `'2026-12-14 19:30'`, fail with its message, where each engine read them its own way, some as another day. A date input's and a `datetime-local` input's text pass as before. **Do:** bind a date field to `<input type="date">`, or read typed text with a date library and set the `Date`.
+  - **Messages:** a message given to `date()`, `parseBigInt()` or `stringEnum()` shows for every failure, where an invalid date showed `'Invalid Date'`, a number that is no integer showed `'Cannot convert non-integer number to BigInt'`, and a value that is no string showed `'Value must be a string'`.
+- **A date field compares days with the day checks.** `pastDate()` and `futureDate()` compare moments, and to them a day is the moment midnight UTC: a birth date checked with `pastDate()` took tomorrow's date from 6pm in Chicago in winter. **Do:** check a field that holds a day with the new `todayOrPast()`, `beforeToday()` or `afterToday()`, or with `todayOrFuture()`. Keep `pastDate()` and `futureDate()` for a field with a time of day.
+- **Test doubles of `Date`:** under one that holds a time past what a `Date` holds, such as `Infinity`, a date input shows that date as empty, and two such dates compare equal, as two invalid dates do.
+
 ## To 0.20
 
 - **A path under a list names an item only by an index written as JavaScript writes one.** A write to `items.01`, or to any other key under a list that is no index, such as `items.name`, is refused and logged, where `items.01` wrote item 1. **Do:** build item paths from numbers, `` `items.${index}` ``, and read an index from a select's text with `Number()` first. An array helper's index can still be a string of digits.

@@ -327,6 +327,22 @@ describe('array - stringEnum validator', () => {
     }
   });
 
+  test('uses a message given for every failure, a value that is no string included, and with none keeps each default', () => {
+    const role = stringEnum(['admin', 'user'], 'Pick a role');
+    for (const value of [42, null, undefined, {}, 'other']) {
+      expect([value, role(value, ['role'])]).toEqual([value, err([{ path: ['role'], message: 'Pick a role' }])]);
+    }
+    expect(stringEnum(['admin', 'user'])(42)).toEqual(err([{ path: [], message: 'Value must be a string' }]));
+    expect(stringEnum(['admin', 'user'])('other')).toEqual(
+      err([{ path: [], message: 'Value must be one of: admin, user' }]),
+    );
+    expect(stringEnum(['admin', 'user'], undefined)(42)).toEqual(
+      err([{ path: [], message: 'Value must be a string' }]),
+    );
+    // curry() reads the length: the message stays a parameter with a default
+    expect(stringEnum).toHaveLength(1);
+  });
+
   test('should maintain path information', () => {
     const validator = stringEnum(['admin', 'user', 'guest']);
     const result = validator('moderator', ['user', 'role']);

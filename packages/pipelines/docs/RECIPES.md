@@ -662,19 +662,21 @@ const temperature = chain(parseNumber(), min(-273.15), max(1_000_000));
 ### Date Validators
 
 ```typescript
-import { chain, parseDate, parseISODate, todayOrFuture, pastDate, dateRange } from '@railway-ts/pipelines/schema';
+import { chain, parseDate, parseISODate, todayOrFuture, todayOrPast, dateRange } from '@railway-ts/pipelines/schema';
 
 // Booking date: today or a later day, where the check runs
 const bookingDate = chain(parseDate(), todayOrFuture());
 
-// Birth date: must be in the past
-const birthDate = chain(parseDate(), pastDate());
+// Birth date: today or an earlier day, where the check runs
+const birthDate = chain(parseDate(), todayOrPast());
 
 // Event day: a day of 2025, the last one included
 const eventDate = chain(parseISODate(), dateRange(new Date('2025-01-01'), new Date('2025-12-31')));
 ```
 
-`new Date('2025-12-31')` is the same day everywhere: it makes a `Date` at midnight UTC, which `dateRange()` and `todayOrFuture()` read as that day, and `parseISODate()` makes the same `Date` of a value `'2025-12-31'`. To them, a `Date` with a time of day counts as its local day where they run (see [Date Constraints](./API.md#date-constraints)).
+`new Date('2025-12-31')` is the same day everywhere: it makes a `Date` at midnight UTC, which `dateRange()` and the day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`, read as that day, and `parseISODate()` makes the same `Date` of a value `'2025-12-31'`. To them, a `Date` with a time of day counts as its local day where they run (see [Date Constraints](./API.md#date-constraints)).
+
+A field that holds a day is checked against today with the day checks, not with `pastDate()` and `futureDate()`. Those compare moments, for a field with a time of day, and to them a day is the moment midnight UTC: `chain(parseDate(), pastDate())` takes tomorrow's date from 6pm in Chicago in winter, and today's from 9am in Tokyo.
 
 ### Today on a Server
 
@@ -707,7 +709,7 @@ function checkBooking(body: { date: unknown; timeZone: unknown }) {
 }
 ```
 
-Only `todayOrFuture()` takes a time zone. `dateRange()` reads a moment's day where it runs, which on a server is the server's day, so send the server days, as the date input gives them: a `Date` at midnight UTC is the same day everywhere, to every check.
+The day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`, take a time zone the same way, so a server checks a birth date with `todayOrPast(undefined, { timeZone })`. `dateRange()` takes none: it reads a moment's day where it runs, which on a server is the server's day, so send the server days, as the date input gives them: a `Date` at midnight UTC is the same day everywhere, to every check.
 
 The time zone is what the client says it is, so a dishonest client can send one where it is still yesterday, as far back as today in UTC−12. Where a booking for yesterday matters, use the time zone stored with the user's account instead, or take the check as a day of slack.
 

@@ -107,6 +107,9 @@ const builds = {
   string: () => schema.string(),
   stringEnum: () => schema.stringEnum(['a', 'b']),
   todayOrFuture: () => schema.todayOrFuture(),
+  todayOrPast: () => schema.todayOrPast(),
+  beforeToday: () => schema.beforeToday(),
+  afterToday: () => schema.afterToday(),
   transform: () => schema.transform((value) => value),
   tuple: () => schema.tuple([text()]),
   tupleOf: () => schema.tupleOf(text(), 2),
@@ -316,7 +319,19 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
       }
       for (const timeZone of ['Mars/Olympus', '+05:30', '-23:59']) {
         assert.throws(() => schema.todayOrFuture(undefined, { timeZone }), RangeError, timeZone);
+        assert.throws(() => schema.beforeToday(undefined, { timeZone }), RangeError, timeZone);
       }
+      // The day checks compare days: in Tokyo, 16 March is today, neither before nor after it
+      const birthDate = schema.chain(schema.parseDate(), schema.todayOrPast());
+      assert.equal(birthDate('2024-03-16').ok, true);
+      assert.equal(birthDate('2024-03-17').ok, false);
+      assert.equal(schema.chain(schema.parseDate(), schema.beforeToday())('2024-03-16').ok, false);
+      assert.equal(schema.chain(schema.parseDate(), schema.afterToday())('2024-03-16').ok, false);
+      assert.equal(
+        schema.chain(schema.parseDate(), schema.afterToday(undefined, { timeZone: 'America/Chicago' }))('2024-03-16')
+          .ok,
+        true,
+      );
       // Where the check runs in Chicago, today is still 15 March: the booking recipe takes it, where 0.10.0 refused it
       process.env.TZ = 'America/Chicago';
       assert.equal(booking('2024-03-15').ok, true);
@@ -328,6 +343,38 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
+}
+
+// parseDate() reads text by its own rule under Node: what a Date writes of itself reads back west and east of UTC, a
+// day is midnight UTC, a datetime that names no zone is local time, and text each engine reads its own way fails
+/** Runs `check` with the process's time zone set to `zone`, and puts the one before back, unset if it was. */
+const inZone = (zone, check) => {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    // Unset, then set again if it was: setting it to undefined would set the text 'undefined'
+    delete process.env.TZ;
+    if (before !== undefined) process.env.TZ = before;
+  }
+};
+for (const timeZone of ['America/Chicago', 'Asia/Kolkata']) {
+  inZone(timeZone, () => {
+    const made = new Date(Date.UTC(2026, 11, 15, 1, 30));
+    for (const text of [made.toString(), made.toUTCString(), made.toISOString(), '2026-12-14T19:30:00-06:00']) {
+      assert.equal(schema.parseDate()(text).value?.getTime(), made.getTime(), `${timeZone} ${text}`);
+    }
+    assert.equal(schema.parseDate()('2026-12-14').value?.getTime(), Date.UTC(2026, 11, 14), timeZone);
+    assert.equal(
+      schema.parseDate()('2026-12-14T19:30').value?.getTime(),
+      new Date(2026, 11, 14, 19, 30).getTime(),
+      timeZone,
+    );
+    for (const text of ['2026-02-30', 'nope 1', '1', '01/02/2026', 'May 15 2021', '2026-12-14 19:30:00', '2026']) {
+      assert.equal(schema.parseDate()(text).ok, false, `${timeZone} ${text}`);
+    }
+  });
 }
 
 console.log('package runtime checks passed');

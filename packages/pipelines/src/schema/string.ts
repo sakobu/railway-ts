@@ -250,7 +250,8 @@ export function isoTime(message: string = 'Invalid ISO time format'): Validator<
 /**
  * Create a validator that ensures a string is a valid ISO 8601 / RFC 3339 datetime.
  * Format: `YYYY-MM-DDTHH:mm:ss[.fractional][Z|±HH:mm]`. Its day is checked as `isoDate()` checks one, with calendar
- * arithmetic, so a test double of `Date` or a mock of one of its methods changes nothing.
+ * arithmetic, so a test double of `Date` or a mock of one of its methods changes nothing. A datetime without seconds,
+ * or with an offset written `+0530`, fails: `parseDate()` reads both.
  *
  * @example
  * const validate = isoDateTime();

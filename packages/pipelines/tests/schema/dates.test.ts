@@ -511,6 +511,37 @@ describe('the Date in effect', () => {
     });
   });
 
+  test('a double that holds a time past what a Date holds, ±8.64e15, holds an invalid date: every check fails it, a range with it as a bound throws, and it has no day', () => {
+    underDate(TimeOnly, () => {
+      for (const time of [Infinity, -Infinity, 8.64e15 + 1, -8.64e15 - 1, 8.64e16]) {
+        const held = new TimeOnly(time);
+        expect([time, isDate(held), timeOf(held), dayOf(held)]).toEqual([time, true, Number.NaN, undefined]);
+        expect([
+          date()(held),
+          parseDate()(held),
+          pastDate()(held as never),
+          futureDate()(held as never),
+          todayOrFuture()(held as never),
+        ]).toEqual([
+          err([{ path: [], message: 'Invalid Date' }]),
+          err([{ path: [], message: 'Must be a valid date' }]),
+          err([{ path: [], message: 'Must be a date in the past' }]),
+          err([{ path: [], message: 'Must be a date in the future' }]),
+          err([{ path: [], message: 'Must be today or a future date' }]),
+        ]);
+        expect(() => dateRange(new TimeOnly(0) as never, held as never)).toThrow(
+          new TypeError('dateRange() takes a valid Date as max'),
+        );
+        expect(() => dateRange(held as never, new TimeOnly(0) as never, 'In range')).toThrow(
+          new TypeError('dateRange() takes a valid Date as min'),
+        );
+      }
+      // The ends of what a Date holds are still times, and days
+      expect([timeOf(new TimeOnly(8.64e15)), dayOf(new TimeOnly(8.64e15))]).toEqual([8.64e15, '+275760-09-13']);
+      expect([timeOf(new TimeOnly(-8.64e15)), dayOf(new TimeOnly(-8.64e15))]).toEqual([-8.64e15, '-271821-04-20']);
+    });
+  });
+
   test('a double whose constructor ignores what it is given gives no day to an invalid date or to what is no Date: the checks fail them, without a throw', () => {
     /** A clock fake written by hand: a wrapper whose every date is now, whatever it is given */
     class FrozenDate {
@@ -656,6 +687,9 @@ describe('the day of a Date', () => {
       '2021-00-10',
       '2021-13-01',
       '2021-04-31',
+      '2021-06-31',
+      '2021-09-31',
+      '2021-11-31',
       '2021-04-00',
       '2021-5-15',
       '20210515',
@@ -728,6 +762,16 @@ describe('the day of a Date', () => {
     expect(isoDateTime()({ toString: () => '2021-02-30T10:00:00Z' } as never)).toEqual(
       err([{ path: [], message: 'Invalid ISO datetime format' }]),
     );
+  });
+
+  test('isoDate() fails a value that is no string, though its text is a day, as before', () => {
+    for (const value of [{ toString: () => '2021-05-15' }, ['2021-05-15'], new Object('2021-05-15')]) {
+      expect([value, isoDate()(value as never), timeOfDayText(value as never)]).toEqual([
+        value,
+        err([{ path: [], message: 'Invalid ISO date format' }]),
+        undefined,
+      ]);
+    }
   });
 
   test('isoDate() and isoDateTime() check a day by the calendar, so a mock of toISOString changes nothing', () => {
@@ -954,19 +998,51 @@ describe('the day of a Date', () => {
 });
 
 describe('the validators that check or make a Date', () => {
-  test('parseISODate() and parseISODateTime() make the date from the time they work out, so a double that reads a text its own way makes the same date', () => {
+  test('parseISODate(), parseISODateTime() and parseDate() make the date from the time they work out, so a double that reads a text its own way makes the same date', () => {
     const may15 = RealDate.UTC(2021, 4, 15);
 
     underDate(OwnReadingDate, () => {
       const day = parseISODate()('2021-05-15');
       const moment = parseISODateTime()('2021-05-15T10:00:00.123456+00:00');
+      const parsed = ['2021-05-15', '2021-05-15T10:00:00.123456+00:00', 'Sat, 15 May 2021 10:00:00 GMT'].map((text) => {
+        const result = parseDate()(text);
+        return isOk(result) && timeOf(result.value);
+      });
 
       expect(isOk(day) && day.value).toBeInstanceOf(OwnReadingDate);
       expect([isOk(day) && timeOf(day.value), isOk(moment) && timeOf(moment.value)]).toEqual([
         may15,
         may15 + 36_000_123,
       ]);
+      expect(parsed).toEqual([may15, may15 + 36_000_123, may15 + 36_000_000]);
     });
+  });
+
+  test('parseDate() hands a datetime that names no zone, which is local time, to the Date in effect in full, as ECMAScript writes it', () => {
+    const given: unknown[] = [];
+    /** A double that wraps a date of its own, as timezone-mock's does, and records what it is given */
+    class Recording {
+      readonly d: Date;
+      constructor(...made: [] | [string | number]) {
+        this.d = made.length === 0 ? new RealDate() : new RealDate(made[0]);
+        given.push(made[0]);
+      }
+      getTime(): number {
+        return this.d.getTime();
+      }
+      valueOf(): number {
+        return this.d.getTime();
+      }
+    }
+    underDate(Recording, () => {
+      const local = parseDate()('2021-05-15T10:00');
+      const far = parseDate()('+012021-05-15T10:00:15.5');
+      expect([isOk(local) && timeOf(local.value), isOk(far) && timeOf(far.value)]).toEqual([
+        new RealDate(2021, 4, 15, 10).getTime(),
+        new RealDate('+012021-05-15T10:00:15.500').getTime(),
+      ]);
+    });
+    expect(given).toEqual(['2021-05-15T10:00:00.000', '+012021-05-15T10:00:15.500']);
   });
 
   test('parseISODate() and parseISODateTime() fail where the date they make reads as no valid date, as parseDate() does', () => {
