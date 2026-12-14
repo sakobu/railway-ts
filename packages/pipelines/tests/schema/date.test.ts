@@ -16,7 +16,7 @@ import {
 import { parseDate } from '@/schema/parsers';
 import { chain } from '@/schema/utils';
 
-import { inZone, ZONES } from './fixtures/zones';
+import { HOURS, inZone, ZONES } from './fixtures/zones';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
@@ -534,12 +534,7 @@ describe('date - validators', () => {
       const booking = chain(parseDate(), todayOrFuture());
       for (const zone of ZONES) {
         inZone(zone, () => {
-          for (const [hours, minutes] of [
-            [0, 0],
-            [12, 0],
-            [18, 30],
-            [23, 59],
-          ] as const) {
+          for (const [hours, minutes] of HOURS) {
             setSystemTime(new Date(2024, 2, 15, hours, minutes));
             expect([
               zone,
@@ -624,12 +619,7 @@ describe('date - validators', () => {
       const birthDate = chain(parseDate(), todayOrPast());
       for (const zone of ZONES) {
         inZone(zone, () => {
-          for (const [hours, minutes] of [
-            [0, 0],
-            [12, 0],
-            [18, 30],
-            [23, 59],
-          ] as const) {
+          for (const [hours, minutes] of HOURS) {
             setSystemTime(new Date(2024, 2, 15, hours, minutes));
             expect([
               zone,
@@ -648,12 +638,7 @@ describe('date - validators', () => {
       const after = chain(parseDate(), afterToday());
       for (const zone of ZONES) {
         inZone(zone, () => {
-          for (const [hours, minutes] of [
-            [0, 0],
-            [12, 0],
-            [18, 30],
-            [23, 59],
-          ] as const) {
+          for (const [hours, minutes] of HOURS) {
             setSystemTime(new Date(2024, 2, 15, hours, minutes));
             expect([
               zone,

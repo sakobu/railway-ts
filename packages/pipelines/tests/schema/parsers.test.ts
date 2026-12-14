@@ -698,6 +698,12 @@ describe('parsers', () => {
   });
 
   describe('parseDate() reads text', () => {
+    /** The time of the date parseDate() makes of a text, or false when it fails */
+    const timeParsed = (text: string): number | false => {
+      const result = parseDate()(text);
+      return isOk(result) && result.value.getTime();
+    };
+
     test('takes a day, an ISO datetime that names its zone, and what a Date writes of itself, as the moment each names, in every time zone', () => {
       const moment = '2026-12-15T01:30:00.000Z';
       const cases: [string, string][] = [
@@ -763,15 +769,13 @@ describe('parsers', () => {
           for (const time of times) {
             const made = new Date(time);
             for (const text of [made.toISOString(), made.toString(), made.toUTCString()]) {
-              const result = parseDate()(text);
-              expect([zone, text, isOk(result) && result.value.getTime()]).toEqual([zone, text, time]);
+              expect([zone, text, timeParsed(text)]).toEqual([zone, text, time]);
             }
           }
           for (const time of far) {
             const made = new Date(time);
             for (const text of [made.toISOString(), made.toUTCString()]) {
-              const result = parseDate()(text);
-              expect([zone, text, isOk(result) && result.value.getTime()]).toEqual([zone, text, time]);
+              expect([zone, text, timeParsed(text)]).toEqual([zone, text, time]);
             }
           }
         });
@@ -782,12 +786,8 @@ describe('parsers', () => {
       for (const zone of ZONES) {
         inZone(zone, () => {
           const local = new Date(2026, 11, 14, 19, 30).getTime();
-          const read = ['2026-12-14T19:30', '2026-12-14T19:30:00', '+002026-12-14T19:30:00.000'].map((text) => {
-            const result = parseDate()(text);
-            return isOk(result) && result.value.getTime();
-          });
-          const withFraction = parseDate()('2026-12-14T19:30:15.5');
-          expect([zone, read, isOk(withFraction) && withFraction.value.getTime()]).toEqual([
+          const read = ['2026-12-14T19:30', '2026-12-14T19:30:00', '+002026-12-14T19:30:00.000'].map(timeParsed);
+          expect([zone, read, timeParsed('2026-12-14T19:30:15.5')]).toEqual([
             zone,
             [local, local, local],
             local + 15_500,
