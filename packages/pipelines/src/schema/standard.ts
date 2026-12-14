@@ -48,35 +48,46 @@ export type { StandardSchemaV1 };
 
 // ─── Adapter ────────────────────────────────────────────────
 
-function mapErrors(errors: ValidationError[]): StandardSchemaV1.Issue[] {
-  return errors.map((e) => ({ message: e.message, path: e.path }));
-}
+/**
+ * A validator's issue as Standard Schema reads one, or `undefined` for one it can't: a non-null object with a string
+ * `message`, and a `path` that is a list or isn't there, as Standard Schema's issue may have none. Each is read once,
+ * as what it may be at run time, whatever the types say.
+ */
+const issueOf = (issue: unknown): StandardSchemaV1.Issue | undefined => {
+  if (typeof issue !== 'object' || issue === null) return undefined;
+  const message: unknown = 'message' in issue ? issue.message : undefined;
+  const path: unknown = 'path' in issue ? issue.path : undefined;
+  if (typeof message !== 'string' || (path !== undefined && !Array.isArray(path))) return undefined;
+  return { message, path };
+};
 
 /**
- * Whether a validator's errors are a list of issues as Standard Schema reads one: each a non-null object with a string
- * `message`, and a `path` that is a list or isn't there, as Standard Schema's issue may have none. Read as what they
- * may be at run time, whatever the types say.
+ * A validator's errors as Standard Schema's issues, read in one pass, by index, or `undefined` when they are no list or
+ * an issue is none ({@link issueOf}).
  */
-const isIssueList = (errors: unknown): boolean =>
-  Array.isArray(errors) &&
-  errors.every(
-    (issue: unknown) =>
-      typeof issue === 'object' &&
-      issue !== null &&
-      'message' in issue &&
-      typeof issue.message === 'string' &&
-      (!('path' in issue) || issue.path === undefined || Array.isArray(issue.path)),
-  );
+const issuesFrom = (errors: unknown): StandardSchemaV1.Issue[] | undefined => {
+  if (!Array.isArray(errors)) return undefined;
+  const issues: StandardSchemaV1.Issue[] = [];
+  const { length } = errors;
+  for (let i = 0; i < length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    const issue = issueOf(errors[i]);
+    if (issue === undefined) return undefined;
+    issues.push(issue);
+  }
+  return issues;
+};
 
 /**
  * The Standard Schema result for a validator's answer. An answer that can't be read as a `Result`, one whose `ok` is no
- * boolean, whose `error` is no list of issues ({@link isIssueList}), or whose reading throws, as for `undefined`, gives
+ * boolean, whose `error` is no list of issues ({@link issuesFrom}), or whose reading throws, as for `undefined`, gives
  * one issue, `Validator gave no Result`, never the adapter's own `TypeError`.
  */
 const issuesOf = <O>(result: Result<O, ValidationError[]>): StandardSchemaV1.Result<O> => {
   try {
     if (result.ok === true) return { value: result.value };
-    if (result.ok === false && isIssueList(result.error)) return { issues: mapErrors(result.error) };
+    const issues = result.ok === false ? issuesFrom(result.error) : undefined;
+    if (issues !== undefined) return { issues };
   } catch {
     // Reading it threw, as it does for undefined or a revoked Proxy: it is no Result either
   }
