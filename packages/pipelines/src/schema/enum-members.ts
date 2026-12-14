@@ -1,4 +1,4 @@
-import { isOwnField, sameValueZero } from './plain';
+import { isOwnField, isPrimitive, sameValueZero } from './plain';
 
 type EnumObject = Readonly<Record<string, string | number>>;
 
@@ -63,7 +63,7 @@ export const entriesOf = (enumObject: EnumObject): EnumEntries | undefined => {
     if (!Object.hasOwn(enumObject, key)) continue;
     // eslint-disable-next-line security/detect-object-injection -- an own key of the enum, checked above
     const value: unknown = enumObject[key];
-    if (typeof value === 'object' || typeof value === 'function') return undefined;
+    if (!isPrimitive(value)) return undefined;
     keys.push(key);
     values.push(value);
   }

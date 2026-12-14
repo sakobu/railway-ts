@@ -181,8 +181,15 @@ export const oneOfMessage = (values: readonly unknown[]): string =>
  */
 export const sameValueZero = (a: unknown, b: unknown): boolean => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
-/** Whether a value is a primitive, whose name in a message can't change. */
-const isPrimitive = (value: unknown): boolean =>
+/**
+ * Whether a value is a primitive, `null` included, whose name in a message can't change.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The value
+ * @returns Whether it is a primitive
+ */
+export const isPrimitive = (value: unknown): boolean =>
   value === null || (typeof value !== 'object' && typeof value !== 'function');
 
 /**

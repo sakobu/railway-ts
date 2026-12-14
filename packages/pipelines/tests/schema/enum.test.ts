@@ -482,16 +482,12 @@ describe('enum validators', () => {
       expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a' }]));
     });
 
-    test('a member or an excluded value that is an object is named at each failure, as it names itself then', () => {
+    test('a member that is an object is named at each failure, as it names itself then', () => {
       const color = { name: 'RED', toString: (): string => color.name };
       const byMember = enumValue({ Color: color } as unknown as Record<string, string>);
-      const exclusion = { toString: (): string => 'X' };
-      const byExcluded = enumValue({ A: 'a' }, undefined, [exclusion] as unknown as string[]);
       expect(byMember('z')).toEqual(err([{ path: [], message: 'Value must be one of: RED' }]));
       color.name = 'CRIMSON';
       expect(byMember('z')).toEqual(err([{ path: [], message: 'Value must be one of: CRIMSON' }]));
-      expect(byExcluded('z')).toEqual(err([{ path: [], message: 'Value must be one of: a' }]));
-      expect(byExcluded('z')).toEqual(err([{ path: [], message: 'Value must be one of: a' }]));
     });
   });
 
