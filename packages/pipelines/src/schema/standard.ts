@@ -1,7 +1,7 @@
 import { isPromiseLike } from '../internal/answers';
 import { thrownMessage } from '../internal/thrown';
-import { isOk, type Result } from '../result';
 
+import type { Result } from '../result';
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
 // ─── Vendored Standard Schema types (v1) ────────────────────
@@ -53,16 +53,34 @@ function mapErrors(errors: ValidationError[]): StandardSchemaV1.Issue[] {
 }
 
 /**
- * The Standard Schema result for a validator's answer. An answer that can't be read as a `Result`, whose reading throws,
- * as for `undefined` or an `error` that is no list of issues, gives one issue, `Validator gave no Result`, never the
- * adapter's own `TypeError`.
+ * Whether a validator's errors are a list of issues as Standard Schema reads one: each a non-null object with a string
+ * `message` and a `path` that is a list. Read as what they may be at run time, whatever the types say.
+ */
+const isIssueList = (errors: unknown): boolean =>
+  Array.isArray(errors) &&
+  errors.every(
+    (issue: unknown) =>
+      typeof issue === 'object' &&
+      issue !== null &&
+      'message' in issue &&
+      typeof issue.message === 'string' &&
+      'path' in issue &&
+      Array.isArray(issue.path),
+  );
+
+/**
+ * The Standard Schema result for a validator's answer. An answer that can't be read as a `Result`, one whose `ok` is no
+ * boolean, whose `error` is no list of issues ({@link isIssueList}), or whose reading throws, as for `undefined`, gives
+ * one issue, `Validator gave no Result`, never the adapter's own `TypeError`.
  */
 const issuesOf = <O>(result: Result<O, ValidationError[]>): StandardSchemaV1.Result<O> => {
   try {
-    return isOk(result) ? { value: result.value } : { issues: mapErrors(result.error) };
+    if (result.ok === true) return { value: result.value };
+    if (result.ok === false && isIssueList(result.error)) return { issues: mapErrors(result.error) };
   } catch {
-    return { issues: [{ message: 'Validator gave no Result' }] };
+    // Reading it threw, as it does for undefined or a revoked Proxy: it is no Result either
   }
+  return { issues: [{ message: 'Validator gave no Result' }] };
 };
 
 /** The message of the issue for a throw or a rejection whose value can't be read or made a string. */
@@ -80,7 +98,9 @@ const threw = (error: unknown): StandardSchemaV1.Result<never> => ({
  * rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of
  * any realm, when that is a string, or else the value as `String` gives it, or, when making that throws,
  * `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any realm or any
- * other thenable, is awaited. An answer that can't be read as a `Result` gives one issue, `Validator gave no Result`.
+ * other thenable, is awaited. An answer that can't be read as a `Result`, one whose `ok` is no boolean, or whose
+ * `error` is no list of issues each with a string `message` and a `path` list, gives one issue,
+ * `Validator gave no Result`.
  *
  * The returned object satisfies the `StandardSchemaV1` interface, making
  * it compatible with tRPC, TanStack Form/Router, React Hook Form, Hono,

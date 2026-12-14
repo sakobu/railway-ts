@@ -284,7 +284,20 @@ describe('Standard Schema', () => {
 
     test("an answer that can't be read as a Result gives one issue, Validator gave no Result, sync and async", async () => {
       const noResult = { issues: [{ message: 'Validator gave no Result' }] };
-      const answers: unknown[] = [undefined, null, 42, {}, { ok: false, error: 'x' }, { ok: false, error: [null] }];
+      const answers: unknown[] = [
+        undefined,
+        null,
+        42,
+        {},
+        { ok: 'yes', value: 1 },
+        { ok: 1, value: 1 },
+        { ok: false, error: 'x' },
+        { ok: false, error: [null] },
+        { ok: false, error: [{}] },
+        { ok: false, error: [{ message: 42, path: [] }] },
+        { ok: false, error: [{ message: 'm', path: 'a' }] },
+        { ok: false, error: [{ message: 'm', path: [] }, { message: 'n' }] },
+      ];
       for (const answer of answers) {
         const sync = toStandardSchema((() => answer) as unknown as Validator<unknown, string>);
         const async = toStandardSchema((async () => answer) as unknown as AsyncValidator<unknown, string>);
