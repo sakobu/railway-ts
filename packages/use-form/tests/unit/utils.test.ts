@@ -1362,17 +1362,59 @@ describe('deepEqual', () => {
     expect(deepEqual(tree('a'), tree('b'))).toBe(false);
   });
 
-  test('two Errors of one class compare by their messages and their own fields; their stack and cause don’t count', () => {
+  test('two Errors of one class compare by their messages and their own fields; their stack doesn’t count', () => {
     const coded = (message: string, code: number) => Object.assign(new Error(message), { code });
 
     expect(deepEqual(new Error('a'), new Error('a'))).toBe(true);
     expect(deepEqual(new Error(), new Error())).toBe(true);
-    expect(deepEqual(new Error('a', { cause: 1 }), new Error('a', { cause: 2 }))).toBe(true);
     expect(deepEqual(coded('Card declined', 402), coded('Card declined', 402))).toBe(true);
     expect(deepEqual(coded('Card declined', 402), coded('Card expired', 402))).toBe(false);
     expect(deepEqual(coded('Card declined', 402), coded('Card declined', 500))).toBe(false);
     expect(deepEqual(new Error('a'), new Error('b'))).toBe(false);
     expect(deepEqual(new TypeError('a'), new Error('a'))).toBe(false);
+  });
+
+  test('two Errors compare by the cause they carry, by the same rules, one with a cause differing from one without', () => {
+    expect([
+      deepEqual(new Error('a', { cause: 1 }), new Error('a', { cause: 1 })),
+      deepEqual(new Error('a', { cause: 1 }), new Error('a', { cause: 2 })),
+      deepEqual(new Error('a', { cause: new Error('b') }), new Error('a', { cause: new Error('b') })),
+      deepEqual(new Error('a', { cause: new Error('b') }), new Error('a', { cause: new Error('c') })),
+      deepEqual(new Error('a', { cause: { code: 1 } }), new Error('a', { cause: { code: 1 } })),
+      deepEqual(new Error('a', { cause: 1 }), new Error('a')),
+      deepEqual(new Error('a'), new Error('a', { cause: undefined })),
+    ]).toEqual([true, false, true, false, true, false, false]);
+  });
+
+  test('an AggregateError compares by the errors it carries, and a SuppressedError by its error and suppressed', () => {
+    expect([
+      deepEqual(new AggregateError([1], 'm'), new AggregateError([1], 'm')),
+      deepEqual(new AggregateError([1], 'm'), new AggregateError([2], 'm')),
+      deepEqual(new AggregateError([new Error('a')], 'm'), new AggregateError([new Error('a')], 'm')),
+      deepEqual(new AggregateError([new Error('a')], 'm'), new AggregateError([new Error('b')], 'm')),
+      deepEqual(new SuppressedError(1, 2, 'm'), new SuppressedError(1, 2, 'm')),
+      deepEqual(new SuppressedError(1, 2, 'm'), new SuppressedError(3, 2, 'm')),
+      deepEqual(new SuppressedError(1, 2, 'm'), new SuppressedError(1, 4, 'm')),
+    ]).toEqual([true, false, true, false, true, false, false]);
+  });
+
+  test('an Error that carries itself compares without looping, and one carried by a getter differs, unread', () => {
+    let reads = 0;
+    const looped = (): Error => {
+      const error = new Error('a');
+      Object.defineProperty(error, 'cause', { value: error, writable: true, configurable: true });
+      return error;
+    };
+    const lazyCause = (): Error =>
+      Object.defineProperty(new Error('a'), 'cause', {
+        get: () => {
+          reads += 1;
+          return 1;
+        },
+      });
+
+    expect([deepEqual(looped(), looped()), deepEqual(lazyCause(), lazyCause())]).toEqual([true, false]);
+    expect(reads).toBe(0);
   });
 
   test('two different functions compare by identity, whatever fields of their own they hold', () => {

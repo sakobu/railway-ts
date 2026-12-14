@@ -1702,6 +1702,16 @@ describe('values the form treats as one value compare by what they hold, whateve
     expect(result.current.isDirty).toBe(true);
   });
 
+  test('an AggregateError replaced by one with other inner errors is an edit', () => {
+    const initialValues = { failures: new AggregateError([new Error('a')], 'failed') as unknown };
+    const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
+
+    act(() => result.current.setFieldValue('failures', new AggregateError([new Error('a')], 'failed')));
+    expect(result.current.isDirty).toBe(false);
+    act(() => result.current.setFieldValue('failures', new AggregateError([new Error('b')], 'failed')));
+    expect(result.current.isDirty).toBe(true);
+  });
+
   test('a DOMException replaced by one with another name and message is an edit', () => {
     const initialValues = { failure: engineDomException('Aborted', 'AbortError') as unknown };
     const { result } = renderHook(() => useForm(alwaysValidValidator, { initialValues }));
@@ -1743,6 +1753,8 @@ describe('values the form treats as one value compare by what they hold, whateve
             failure: new Error('declined'),
             payment: new PaymentError('declined'),
             http: new HttpError(404),
+            aggregate: new AggregateError([new Error('first')], 'failures'),
+            caused: new Error('declined', { cause: new Error('timeout') }),
             pattern: runInNewContext('/a/g'),
           },
         }),

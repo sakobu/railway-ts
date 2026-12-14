@@ -867,11 +867,63 @@ const walkDifferences = (
 };
 
 /**
+ * The fields ECMAScript's error constructors give an error, besides its message, for what it carries: its `cause`, an
+ * `AggregateError`'s `errors`, and a `SuppressedError`'s `error` and `suppressed`. Its stack doesn't count, nor the
+ * fields an engine adds of where it was made, such as Bun's `line`, `column` and `sourceURL`.
+ */
+const CARRIED = ['cause', 'errors', 'error', 'suppressed'];
+
+/** What {@link carriedBy} gives for a field an error doesn't hold as its own. */
+const ABSENT = Symbol('no such field');
+
+/**
+ * What an error carries in `key` as its own field, read without running its own code: {@link ABSENT} where it holds
+ * none, or {@link IN_GETTER} where a getter holds it.
+ */
+const carriedBy = (error: object, key: string): unknown => {
+  const held = Object.getOwnPropertyDescriptor(error, key);
+  return held === undefined ? ABSENT : 'value' in held ? held.value : IN_GETTER;
+};
+
+/**
+ * Whether two errors carry the same ({@link CARRIED}), compared by the rules of {@link deepEqual}, so a nested error
+ * compares as they do. One that carries a field the other doesn't differs from it, and one held by a getter, which
+ * can't be read, differs from anything. A pair met again inside itself, as an error that is its own cause, is settled by
+ * the comparison already running on it.
+ *
+ * @param a - The first error
+ * @param b - The second error
+ * @param path - The path of the errors, `''` at the root
+ * @param running - The pairs of values whose walk is running, outermost first
+ * @returns Whether they carry the same
+ */
+const carriesTheSame = (
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>,
+  path: FieldPath,
+  running: Array<readonly [object, object]>,
+): boolean => {
+  if (running.some(([x, y]) => x === a && y === b)) return true;
+  running.push([a, b]);
+  try {
+    return CARRIED.every((key) => {
+      const fromA = carriedBy(a, key);
+      const fromB = carriedBy(b, key);
+      if (fromA === IN_GETTER || fromB === IN_GETTER) return false;
+      if (fromA === ABSENT || fromB === ABSENT) return fromA === fromB;
+      return walkDifferences(fromA, fromB, path, running, never);
+    });
+  } finally {
+    running.pop();
+  }
+};
+
+/**
  * Whether two objects the form doesn't look inside hold the same, so one built anew on every render is no new version:
  * - two dates, by time, read as the schema reads it: one from another realm, or made under a clock fake, too;
  * - two RegExps, by source and flags, one from another realm too ({@link sameRegExp});
- * - two `Error`s of one class, by their messages and their own fields, where each holds its message as a field:
- *   their `stack` and `cause` don't count. Two whose messages are getters, their own or their prototype's, as a
+ * - two `Error`s of one class, where each holds its message as a field, by what they carry: their messages, their
+ *   causes and inner errors ({@link CARRIED}) and their own fields. Their stacks don't count. Two whose messages are getters, their own or their prototype's, as a
  *   `DOMException`'s are, compare as the others below, and one of each kind differs from the other;
  * - two others of one class that hold their contents in fields of their own, by those fields
  *   ({@link comparesByFields}).
@@ -905,7 +957,7 @@ const holdsTheSame = (
     // can't be read
     const message = messageOf(a);
     if (!Object.is(message, messageOf(b))) return false;
-    if (message !== IN_GETTER) return walkInside(a, b, path, running, never);
+    if (message !== IN_GETTER) return carriesTheSame(a, b, path, running) && walkInside(a, b, path, running, never);
     // Two whose messages are getters compare as any value with a type tag of its own
   }
   return comparesByFields(a, tagA) && comparesByFields(b, tagB) && walkInside(a, b, path, running, never);
@@ -1074,9 +1126,11 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  *   state in a class's `#private` fields, which only the class can read.
  * - A `Date` compares by its time, and a `RegExp` by its source and flags, one of another realm too.
  *   Two invalid Dates are equal.
- * - An `Error` compares by its class, its message and its own fields; its `stack` and `cause` don't
- *   count. One whose message is a getter, its own or its prototype's, as a `DOMException`'s is,
- *   compares as the values below, and differs from one whose message is a field.
+ * - An `Error` compares by its class and what it carries: its message, its `cause`, an
+ *   `AggregateError`'s `errors`, a `SuppressedError`'s `error` and `suppressed`, and its own fields,
+ *   compared by these rules. Its stack and where it was made don't count. One whose message is a
+ *   getter, its own or its prototype's, as a `DOMException`'s is, compares as the values below, and
+ *   differs from one whose message is a field.
  * - A value with a type tag of its own that holds its contents in fields of its own, such as an
  *   instance of a class that names its own type, compares by those fields with one of its own class,
  *   and differs from a value of any other class.
