@@ -458,8 +458,9 @@ const OWN_TEXT =
  * Whether a zone's name in brackets runs to the end of the text, as V8 and JavaScriptCore read one: a comment whose
  * brackets, at any depth, closed or not, don't close it before its last character. So every name an engine writes is
  * taken, one with brackets of its own, as Hebrew's `'(שעון ישראל (חורף))'`, and one that leaves a bracket open, as
- * Wolof's `'(CDT (waxtu bëccëgu sàntaraal)'`. Text after a comment that closes, such as `'(a) GMT+0500 (b)'`, is what
- * the engines read each its own way, V8 as another day, so it fails.
+ * Wolof's `'(CDT (waxtu bëccëgu sàntaraal)'`. Text after a comment that closes fails, even where the engines agree on
+ * it, as on `'(a) '`: some of it they read each its own way, such as `'(a) GMT+0500 (b)'`, which V8 reads as another
+ * day and JavaScriptCore as no date.
  */
 const runsToEnd = (name: string): boolean => {
   let depth = 0;

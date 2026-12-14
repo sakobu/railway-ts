@@ -849,6 +849,8 @@ describe('parsers', () => {
         'Tue Dec 15 2026 01:30:00 GMT+0000 (a) GMT+0500 (b)',
         'Tue Dec 15 2026 01:30:00 GMT+0000 (a))',
         'Tue Dec 15 2026 01:30:00 GMT+0000 (a) x',
+        'Tue Dec 15 2026 01:30:00 GMT+0000(a)',
+        'Tue Dec 15 2026 01:30:00 GMT+0000  (a)',
         'Tue Dec 15 2026 01:30:00 GMT+0000 (a)(b)',
         'Tue Dec 15 2026 01:30:00 GMT+0000 (a)\n',
         'tue, 15 dec 2026 01:30:00 gmt',
