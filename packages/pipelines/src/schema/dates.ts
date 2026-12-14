@@ -445,15 +445,31 @@ const ISO_DATE_TEXT =
 
 /**
  * What a `Date`'s `toString()` writes: `Www Mmm DD YYYY HH:mm:ss GMT±HHMM`, and the zone's name in brackets, if any. The
- * name is the engine's own: V8 writes it in the locale, and in some, such as Hebrew, it holds brackets of its own, one
- * level deep: `'(שעון ישראל (חורף))'`. So a name in brackets that holds balanced brackets one level deep is taken, and
- * nothing else after the offset. The weekday's and the month's names are checked against {@link WEEKDAYS} and
- * {@link MONTHS}.
+ * name is the engine's own, in the locale's language, so it is read as V8 and JavaScriptCore read it: as a comment that
+ * runs from its bracket to the end of the text ({@link runsToEnd}). The weekday's and the month's names are checked
+ * against {@link WEEKDAYS} and {@link MONTHS}.
  */
 const OWN_TEXT =
-  // The name's parts start with a bracket or with none, so each character matches one way: time linear in the text
+  // Fixed parts but the year, a run of digits, and the name, one run to the end: time linear in the text
   // eslint-disable-next-line security/detect-unsafe-regex
-  /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT([+-]\d{4})(?: \((?:[^()]|\([^()]*\))*\))?$/;
+  /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT([+-]\d{4})(?: (\(.*))?$/s;
+
+/**
+ * Whether a zone's name in brackets runs to the end of the text, as V8 and JavaScriptCore read one: a comment whose
+ * brackets, at any depth, closed or not, don't close it before its last character. So every name an engine writes is
+ * taken, one with brackets of its own, as Hebrew's `'(שעון ישראל (חורף))'`, and one that leaves a bracket open, as
+ * Wolof's `'(CDT (waxtu bëccëgu sàntaraal)'`. Text after a comment that closes, such as `'(a) GMT+0500 (b)'`, is what
+ * the engines read each its own way, V8 as another day, so it fails.
+ */
+const runsToEnd = (name: string): boolean => {
+  let depth = 0;
+  for (let index = 0; index < name.length; index++) {
+    const character = name.charAt(index);
+    if (character === '(') depth++;
+    else if (character === ')' && --depth === 0) return index === name.length - 1;
+  }
+  return true;
+};
 
 /** What a `Date`'s `toUTCString()` writes, as an HTTP date is written: `Www, DD Mmm YYYY HH:mm:ss GMT`. */
 const UTC_TEXT = /^([A-Z][a-z]{2}), (\d{2}) ([A-Z][a-z]{2}) (-?\d{4,6}) (\d{2}:\d{2}:\d{2}) GMT$/;
@@ -541,8 +557,8 @@ export const readDateText = (text: string): number | string | undefined => {
   }
   const own = OWN_TEXT.exec(text);
   if (own !== null) {
-    const [, weekday = '', month = '', day = '', year = '', time = '', zone = ''] = own;
-    return timeOfWrittenDate(weekday, month, day, year, time, zone);
+    const [, weekday = '', month = '', day = '', year = '', time = '', zone = '', name] = own;
+    return name === undefined || runsToEnd(name) ? timeOfWrittenDate(weekday, month, day, year, time, zone) : undefined;
   }
   const utc = UTC_TEXT.exec(text);
   if (utc === null) return undefined;

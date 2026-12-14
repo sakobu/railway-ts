@@ -729,6 +729,14 @@ describe('parsers', () => {
         ['Tue Dec 15 2026 03:30:00 GMT+0200 (Izrael (czas standardowy))', moment],
         ['Mon Dec 14 2026 19:30:00 GMT-0600 (за центральним стандартним часом (CST))', moment],
         ['Tue Dec 15 2026 01:30:00 GMT+0000 (a (b))', moment],
+        // The name is read as engines read it, a comment to the end of the text: at any depth, closed or not, holding
+        // anything; Wolof's daylight name for US Central time leaves a bracket open
+        ['Wed Jul 15 2026 07:00:00 GMT-0500 (CDT (waxtu bëccëgu sàntaraal)', '2026-07-15T12:00:00.000Z'],
+        ['Tue Dec 15 2026 01:30:00 GMT+0000 (a', moment],
+        ['Tue Dec 15 2026 01:30:00 GMT+0000 ((a)', moment],
+        ['Tue Dec 15 2026 01:30:00 GMT+0000 (a ((b)))', moment],
+        ['Tue Dec 15 2026 01:30:00 GMT+0000 (a (b (c', moment],
+        ['Tue Dec 15 2026 01:30:00 GMT+0000 (a\nb)', moment],
       ];
       for (const zone of ZONES) {
         inZone(zone, () => {
@@ -837,12 +845,12 @@ describe('parsers', () => {
         'Tue Dec 15 -0000 01:30:00 GMT+0000',
         'Tue Dec 15 2026 01:30:00 GMT+2400',
         'Tue Dec 15 2026 01:30:00 GMT',
-        'Tue Dec 15 2026 01:30:00 GMT+0000 (a',
         'Tue Dec 15 2026 01:30:00 GMT+0000 a)',
         'Tue Dec 15 2026 01:30:00 GMT+0000 (a) GMT+0500 (b)',
         'Tue Dec 15 2026 01:30:00 GMT+0000 (a))',
-        'Tue Dec 15 2026 01:30:00 GMT+0000 ((a)',
-        'Tue Dec 15 2026 01:30:00 GMT+0000 (a ((b)))',
+        'Tue Dec 15 2026 01:30:00 GMT+0000 (a) x',
+        'Tue Dec 15 2026 01:30:00 GMT+0000 (a)(b)',
+        'Tue Dec 15 2026 01:30:00 GMT+0000 (a)\n',
         'tue, 15 dec 2026 01:30:00 gmt',
         'Tus, 15 Dec 2026 01:30:00 GMT',
         'Tue, 15 Dek 2026 01:30:00 GMT',

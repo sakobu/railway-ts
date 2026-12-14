@@ -345,9 +345,8 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
  * datetime that names no zone fails, since its moment would depend on where it is read, and so does a day alone: read a
  * day with `parseISODate()`. A day written as a datetime is read as that moment: dayjs's `format()` writes a day picked
  * in India as `'2024-03-15T00:00:00+05:30'`, which is 18:30 UTC on the 14th, the day before on a server in UTC, so send
- * a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then
- * makes the `Date` from that time, so its answer and its date are the same in every time zone. A fraction past the
- * millisecond is cut off.
+ * a day as `YYYY-MM-DD`. It works the moment out with calendar arithmetic, then makes the `Date` from that time, so its
+ * answer and its date are the same in every time zone. A fraction past the millisecond is cut off.
  *
  * @example
  * const validate = parseISODateTime();
