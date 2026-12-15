@@ -16,10 +16,10 @@ export type ValidateOptions = {
    * unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a
    * chain's first failing step), the same whether a validator is sync or async. Validators stop at the first failure
    * where they can, and so do the ones that `chain()`, `chainAsync()`, `union()`, `when()` and `whenAsync()` call after
-   * an `await`. The promise is the first error: a validator that throws or rejects is outside it. One that has started
-   * can still throw at you or reject: an object's, a list's or a tuple's children start in order, so one starts while an
-   * earlier one is still waiting for its answer, and a union tries every member. So does one called after an `await` by
-   * a validator of your own, which does its full work.
+   * an `await`. That holds for the error, not for which validators run: a validator that throws or rejects can still
+   * reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an
+   * earlier one is still waiting for its answer; a union tries every member; and a validator of your own that calls
+   * another after an `await` does its full work.
    */
   abortEarly?: boolean | undefined;
 };
