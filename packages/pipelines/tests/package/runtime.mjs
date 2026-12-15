@@ -292,6 +292,19 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
   }
 }
 
+/** Runs `check` with the process's time zone set to `zone`, and puts the one before back, unset if it was. */
+const inZone = (zone, check) => {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    // Unset, then set again if it was: setting it to undefined would set the text 'undefined'
+    delete process.env.TZ;
+    if (before !== undefined) process.env.TZ = before;
+  }
+};
+
 // Which day a Date stands for, under Node: a Date at midnight UTC is that day in every time zone, any other is a moment
 // counted as its local day, todayOrFuture() given a time zone reads today there through Intl, its aliases included, an
 // offset Intl takes throws, and the booking recipe takes today west of UTC
@@ -343,40 +356,25 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
-  // On a server in UTC, dateRange() and dayOf() read a moment's day in the time zone given, as the day checks do
-  process.env.TZ = 'UTC';
-  try {
-    // Midnight on 15 March in Tokyo, a date picker's toDate() there
-    const sent = new Date('2024-03-14T15:00:00.000Z');
-    const tokyo = { timeZone: 'Asia/Tokyo' };
-    assert.equal(schema.dayOf(sent), '2024-03-14');
-    assert.equal(schema.dayOf(sent, tokyo), '2024-03-15');
-    assert.equal(schema.dateRange(new Date('2024-03-15'), new Date('2024-03-20'))(sent).ok, false);
-    assert.equal(schema.dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, tokyo)(sent).ok, true);
-    for (const timeZone of ['Mars/Olympus', '+05:30']) {
-      assert.throws(() => schema.dayOf(sent, { timeZone }), RangeError, timeZone);
-      assert.throws(() => schema.dateRange(sent, sent, undefined, { timeZone }), RangeError, timeZone);
-    }
-  } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
-  }
 }
+
+// On a server in UTC, dateRange() and dayOf() read a moment's day in the time zone given, as the day checks do
+inZone('UTC', () => {
+  // Midnight on 15 March in Tokyo, a date picker's toDate() there
+  const sent = new Date('2024-03-14T15:00:00.000Z');
+  const tokyo = { timeZone: 'Asia/Tokyo' };
+  assert.equal(schema.dayOf(sent), '2024-03-14');
+  assert.equal(schema.dayOf(sent, tokyo), '2024-03-15');
+  assert.equal(schema.dateRange(new Date('2024-03-15'), new Date('2024-03-20'))(sent).ok, false);
+  assert.equal(schema.dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, tokyo)(sent).ok, true);
+  for (const timeZone of ['Mars/Olympus', '+05:30']) {
+    assert.throws(() => schema.dayOf(sent, { timeZone }), RangeError, timeZone);
+    assert.throws(() => schema.dateRange(sent, sent, undefined, { timeZone }), RangeError, timeZone);
+  }
+});
 
 // parseDate() reads text by its own rule under Node: what a Date writes of itself reads back west and east of UTC, a
 // day is midnight UTC, a datetime that names no zone is local time, and text each engine reads its own way fails
-/** Runs `check` with the process's time zone set to `zone`, and puts the one before back, unset if it was. */
-const inZone = (zone, check) => {
-  const before = process.env.TZ;
-  process.env.TZ = zone;
-  try {
-    check();
-  } finally {
-    // Unset, then set again if it was: setting it to undefined would set the text 'undefined'
-    delete process.env.TZ;
-    if (before !== undefined) process.env.TZ = before;
-  }
-};
 for (const timeZone of ['America/Chicago', 'Asia/Kolkata']) {
   inZone(timeZone, () => {
     const made = new Date(Date.UTC(2026, 11, 15, 1, 30));

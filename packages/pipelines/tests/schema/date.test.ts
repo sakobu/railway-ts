@@ -18,7 +18,7 @@ import {
 import { parseDate } from '@/schema/parsers';
 import { chain } from '@/schema/utils';
 
-import { HOURS, inZone, ZONES } from './fixtures/zones';
+import { HOURS, inZone, NOT_ZONES, ZONES } from './fixtures/zones';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
@@ -424,7 +424,7 @@ describe('date - validators', () => {
       const error = new RangeError("dateRange() takes an IANA time zone, such as 'America/Chicago'");
       const min = new Date('2024-03-15');
       const max = new Date('2024-03-20');
-      for (const timeZone of ['Mars/Olympus', '', 5 as never, '+05:30', '-0530']) {
+      for (const timeZone of NOT_ZONES) {
         expect(() => dateRange(min, max, undefined, { timeZone })).toThrow(error);
         expect(() => dateRange(min, max, 'Out of season', { timeZone })).toThrow(error);
       }
@@ -725,8 +725,7 @@ describe('date - validators', () => {
 
     test('a time zone Intl doesn’t know, or an offset, throws a RangeError as it is built', () => {
       const error = new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
-      // The offsets last: Intl takes them as time zones too
-      for (const timeZone of ['Mars/Olympus', '', 5 as never, '-23:59', '+05:30', '-0530', '+00:00']) {
+      for (const timeZone of NOT_ZONES) {
         expect(() => todayOrFuture(undefined, { timeZone })).toThrow(error);
       }
       expect(() => todayOrFuture('Not past', { timeZone: '' })).toThrow(error);

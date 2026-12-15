@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
+import { cantBeNamed } from '@tests/fixtures/thrown';
+
 import { flow } from '@/composition';
 import { err, isOk, ok } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
@@ -24,7 +26,7 @@ import {
 import { parseDate, parseISODate, parseISODateTime } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
-import { inZone, spellingsOf, ZONES } from './fixtures/zones';
+import { inZone, NOT_ZONES, spellingsOf, ZONES } from './fixtures/zones';
 
 const RealDate = Date;
 
@@ -908,15 +910,9 @@ describe('the day of a Date', () => {
     expect(dayReaderIn('asia/kolkata')).toBeDefined();
     // The Kelvin sign is no K to Intl, though toLowerCase() makes it one
     expect(dayReaderIn('Asia/\u212Aolkata')).toBeUndefined();
-    const throwing = {
-      toString(): string {
-        throw new Error('inner');
-      },
-    };
-    expect([dayReaderIn(Symbol('Asia/Tokyo') as never), dayReaderIn(throwing as never)]).toEqual([
-      undefined,
-      undefined,
-    ]);
+    expect(dayReaderIn(Symbol('Asia/Tokyo') as never)).toBeUndefined();
+    // A value whose text can't be read names no zone
+    for (const [label, make] of cantBeNamed) expect([label, dayReaderIn(make() as never)]).toEqual([label, undefined]);
   });
 
   test('reads a moment that falls exactly on midnight UTC as that day, so west of UTC it is the day after its local one', () => {
@@ -1065,7 +1061,7 @@ describe('the day of a Date', () => {
 
   test('dayOf() given a time zone Intl doesn’t know, or an offset, throws a RangeError, whatever the value', () => {
     const error = new RangeError("dayOf() takes an IANA time zone, such as 'America/Chicago'");
-    for (const timeZone of ['Mars/Olympus', '', 5 as never, '+05:30', '-0530']) {
+    for (const timeZone of NOT_ZONES) {
       expect(() => dayOf(new Date('2024-03-15T12:00:00.000Z'), { timeZone })).toThrow(error);
       expect(() => dayOf('no date', { timeZone })).toThrow(error);
     }

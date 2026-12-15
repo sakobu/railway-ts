@@ -24,7 +24,7 @@ import {
   inputsAt,
   missesItem,
 } from '../../src/utils';
-import { engineDomException, lazyErrorClass } from '../fixtures/errors';
+import { engineDomException, foreignDOMExceptions, lazyErrorClass } from '../fixtures/errors';
 
 import type { ParentKinds } from '../../src/types';
 
@@ -1491,51 +1491,17 @@ describe('deepEqual', () => {
   });
 
   test('a DOMException of another realm is an Error: two that hold one message as a field compare by it', () => {
-    // No vm context has a DOMException of its own, so a class of another realm that is one as the real one is: it
-    // holds its message in a getter on its prototype, which sets the type tag DOMException
-    const holding = runInNewContext(`
-      class DOMException extends Error {
-        get message() {
-          return '';
-        }
-      }
-      Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
-      (message) => Object.defineProperty(new DOMException(), 'message', { value: message, writable: true, configurable: true });
-    `) as (message: string) => unknown;
+    const realm = foreignDOMExceptions();
 
-    expect([deepEqual(holding('a'), holding('a')), deepEqual(holding('a'), holding('b'))]).toEqual([true, false]);
+    expect([
+      deepEqual(realm.domException('a'), realm.domException('a')),
+      deepEqual(realm.domException('a'), realm.domException('b')),
+    ]).toEqual([true, false]);
   });
 
   test('a subclass of DOMException of another realm with a tag of its own is an Error; another class with a tag of its own is none', () => {
     // Each holds its message as a field: compared as Errors, two with one message are the same
-    const realm = runInNewContext(`
-      class DOMException extends Error {
-        get message() {
-          return '';
-        }
-      }
-      Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
-      class QuotaExceededError extends DOMException {}
-      Object.defineProperty(QuotaExceededError.prototype, Symbol.toStringTag, { value: 'QuotaExceededError' });
-      // Forty classes below DOMException, each with a tag of its own
-      let Deepest = QuotaExceededError;
-      for (let layer = 2; layer <= 40; layer += 1) {
-        Deepest = class extends Deepest {};
-        Object.defineProperty(Deepest.prototype, Symbol.toStringTag, { value: 'QuotaExceededError, layer ' + layer });
-      }
-      class PaymentError extends Error {}
-      Object.defineProperty(PaymentError.prototype, Symbol.toStringTag, { value: 'PaymentError' });
-      const holding = (made, message) => Object.defineProperty(made, 'message', { value: message, writable: true, configurable: true });
-      ({
-        quota: (message) => holding(new QuotaExceededError(), message),
-        deepest: (message) => holding(new Deepest(), message),
-        payment: (message) => new PaymentError(message),
-      });
-    `) as {
-      quota: (message: string) => unknown;
-      deepest: (message: string) => unknown;
-      payment: (message: string) => unknown;
-    };
+    const realm = foreignDOMExceptions();
 
     expect([deepEqual(realm.quota('a'), realm.quota('a')), deepEqual(realm.quota('a'), realm.quota('b'))]).toEqual([
       true,

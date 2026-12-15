@@ -53,3 +53,9 @@ export const spellingsOf = (name: string, from: number, count: number): string[]
       .join('');
   });
 };
+
+/**
+ * What no check reads a day in: names `Intl` doesn't know, a number, as untyped code can pass one, and offsets, which
+ * `Intl` takes as time zones too, last. Every function that takes a time zone throws a `RangeError` for each.
+ */
+export const NOT_ZONES: readonly string[] = ['Mars/Olympus', '', 5 as never, '-23:59', '+05:30', '-0530', '+00:00'];
