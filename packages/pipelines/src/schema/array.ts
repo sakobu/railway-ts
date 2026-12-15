@@ -1,6 +1,6 @@
 import { getAbortEarly } from '../internal/abort-early';
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
-import { err, isOk, ok } from '../result';
+import { err, isOk, ok, type Result } from '../result';
 
 import { finishInOrder } from './children';
 import { mark, markValue } from './parts';
@@ -135,6 +135,40 @@ export function notEmpty<T>(message: string = 'Array must not be empty'): Valida
 }
 
 /**
+ * Finishes {@link unique} from the key at `first`, which answers later: reads every key after it, then checks them in
+ * index order against the keys already seen, once all settle. Outside unique()'s loop, so a list whose keys all answer
+ * now makes no closure.
+ */
+const uniqueLater = <T>(
+  value: T[],
+  first: number,
+  key: PromiseLike<unknown>,
+  keyExtractor: (item: T) => unknown,
+  seen: Set<unknown>,
+  path: string[],
+  message: string,
+): Promise<Result<T[], ValidationError[]>> => {
+  const rest: unknown[] = [key];
+  try {
+    for (let j = first + 1; j < value.length; j += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+      rest.push(keyExtractor(value[j]!));
+    }
+  } catch (error) {
+    // The throw is the answer; the keys read before it are left to settle unheard
+    ignoreRejections(rest);
+    throw error;
+  }
+  return Promise.all(rest).then((keys) => {
+    for (const [k, settled] of keys.entries()) {
+      if (seen.has(settled)) return err([{ path: [...path, (first + k).toString()], message }]);
+      seen.add(settled);
+    }
+    return ok(value);
+  });
+};
+
+/**
  * Validate that an array contains only unique values.
  *
  * The array is read by its indexes, as `array` reads it: no method of the array is called.
@@ -182,27 +216,7 @@ export function unique<T>(
       const item = value[i]!;
       const key = keyExtractor ? keyExtractor(item) : item;
 
-      if (keyExtractor && isPromiseLike(key)) {
-        // From the first key that answers later on, every key is read, then checked in index order once all settle
-        const rest: unknown[] = [key];
-        try {
-          for (let j = i + 1; j < value.length; j += 1) {
-            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-            rest.push(keyExtractor(value[j]!));
-          }
-        } catch (error) {
-          // The throw is the answer; the keys read before it are left to settle unheard
-          ignoreRejections(rest);
-          throw error;
-        }
-        return Promise.all(rest).then((keys) => {
-          for (const [k, settled] of keys.entries()) {
-            if (seen.has(settled)) return err([{ path: [...path, (i + k).toString()], message }]);
-            seen.add(settled);
-          }
-          return ok(value);
-        });
-      }
+      if (keyExtractor && isPromiseLike(key)) return uniqueLater(value, i, key, keyExtractor, seen, path, message);
 
       if (seen.has(key)) return err([{ path: [...path, i.toString()], message }]);
       seen.add(key);
