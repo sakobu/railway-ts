@@ -3,7 +3,7 @@ import { getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
-import { finishInOrder } from './children';
+import { finishInOrder, NO_ANSWER } from './children';
 import { mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
@@ -228,7 +228,7 @@ export function object<T extends Record<string, unknown>>(
             (j) => {
               const nextKey = fields[j]!;
               const next = schema[nextKey];
-              if (!next) return;
+              if (!next) return NO_ANSWER;
               presentAt[j] = Object.hasOwn(obj, nextKey);
               return next(presentAt[j] ? obj[nextKey] : undefined, [...parentPath, nextKey]);
             },

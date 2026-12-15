@@ -3,8 +3,17 @@ import { err, ok, type Result } from '../result';
 
 import type { ValidationError } from './core';
 
-/** What one child of a combinator answers: now, later, or nothing when it has no validator. */
-type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, ValidationError[]>> | undefined;
+/**
+ * What `run` gives for an index with no child, such as an `object()` field whose validator is missing, and what stands
+ * in a later answer's place until it settles. Apart from every value a child can give, so a child that answers
+ * `undefined`, or a promise of it, is read as a Result and throws, as it does before `first`.
+ *
+ * Not part of the package's API.
+ */
+export const NO_ANSWER: unique symbol = Symbol('no answer');
+
+/** What one child of a combinator answers: now, later, or `NO_ANSWER` when it has no validator. */
+type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, ValidationError[]>> | typeof NO_ANSWER;
 
 /**
  * Finishes a combinator's run from its first child that answers later, so that `object()`, `array()`, `tuple()` and
@@ -22,7 +31,7 @@ type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, Valid
  * @param first - The index of the first child that answered later
  * @param answer - What it answered
  * @param count - How many children there are
- * @param run - Runs the child at an index and gives its answer, or `undefined` for an index with no child
+ * @param run - Runs the child at an index and gives its answer, or `NO_ANSWER` for an index with no child
  * @param take - Keeps a passing child's value
  * @param errors - The errors found before `first`, which come first
  * @param abortEarly - Whether a child that fails now stops the loop
@@ -39,23 +48,25 @@ export const finishInOrder = <V, T>(
   abortEarly: boolean,
   output: T,
 ): Promise<Result<T, ValidationError[]>> => {
-  // Each child's answer from `first` on, in order: a Result now, or a place a later answer fills once it settles. Only
-  // the answers that come later wait, so a child that answers now costs no promise
-  const results: (Result<V, ValidationError[]> | undefined)[] = [undefined];
+  // Each child's answer from `first` on, in order: a Result now, or NO_ANSWER, for an index with no child and in a later
+  // answer's place until it settles and fills it. Only the answers that come later wait, so a child that answers now
+  // costs no promise
+  const results: (Result<V, ValidationError[]> | typeof NO_ANSWER)[] = [NO_ANSWER];
   const later: PromiseLike<Result<V, ValidationError[]>>[] = [answer];
   const laterAt: number[] = [0];
 
   try {
     for (let i = first + 1; i < count; i += 1) {
       const next = run(i);
-      if (next !== undefined && isPromiseLike(next)) {
+      if (next !== NO_ANSWER && isPromiseLike(next)) {
         laterAt.push(results.length);
         later.push(next);
-        results.push(undefined);
+        results.push(NO_ANSWER);
         continue;
       }
       results.push(next);
-      if (abortEarly && next !== undefined && !next.ok) break;
+      // Read now, as the loop before `first` reads it, so an answer that is no Result throws now
+      if (next !== NO_ANSWER && !next.ok && abortEarly) break;
     }
   } catch (error) {
     // A child threw: the throw is the answer, and the children started before it are left to settle unheard
@@ -66,7 +77,7 @@ export const finishInOrder = <V, T>(
   return Promise.all(later).then((settled) => {
     for (const [n, result] of settled.entries()) results[laterAt[n]!] = result;
     for (const [k, result] of results.entries()) {
-      if (result === undefined) continue;
+      if (result === NO_ANSWER) continue;
       if (result.ok) take(first + k, result.value);
       else errors.push(...result.error);
     }

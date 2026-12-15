@@ -81,6 +81,22 @@ describe('answers in schema order, whether a child answers now or later', () => 
     expect(await messagesOf(schema([0, 1, 2]))).toEqual(['0', '1', '2']);
   });
 
+  test('a child after an async one that gives no Result, now or later, makes the answer fail, not pass', async () => {
+    // What runs gives no Result, as a validator with a missing `return` does; the types say it gives one
+    const noResultLater: MaybeAsyncValidator<unknown, unknown> = (async () => {}) as never;
+    const noResultNow: MaybeAsyncValidator<unknown, unknown> = (() => {}) as never;
+
+    await expect(object({ a: passesLater(), b: noResultLater })({ a: 1, b: 2 })).rejects.toThrow(TypeError);
+    await expect(array(noResultLater)([1, 2])).rejects.toThrow(TypeError);
+    await expect(tupleOf(noResultLater, 2)([1, 2])).rejects.toThrow(TypeError);
+    await expect(tuple([passesLater(), noResultLater])([1, 2])).rejects.toThrow(TypeError);
+    // One that gives no Result now throws now, as it does before the first async child
+    expect(() => object({ a: passesLater(), b: noResultNow })({ a: 1, b: 2 })).toThrow(TypeError);
+    expect(() => array((value) => (value === 0 ? passesLater()(value) : noResultNow(value)))([0, 1])).toThrow(
+      TypeError,
+    );
+  });
+
   test('a child that answers with a thenable, or a promise of another realm, takes its place in order', async () => {
     const schema = object({
       a: (_value, path = []) => thenable(err([{ path, message: 'a' }])),
