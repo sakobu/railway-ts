@@ -25,4 +25,4 @@
   - an `object()` with three async fields, 94–106 ns more under Node and 6–33 ns more under Bun;
   - an `array()` or `tupleOf()` of 20 async items, 3–11% less under Node and 14–22% less under Bun.
 
-- **Size:** the schema module takes 9.29 kB, where 0.15.0 took 8.9 kB, `result` 1.16 kB and `option` 620 B. The two packages take 23.61 kB together, under their 24 kB limit.
+- **Size:** the schema module takes 9.29 kB, where 0.15.0 took 8.9 kB, `result` 1.16 kB and `option` 620 B. The two packages take 23.6 kB together, under their 24 kB limit.
