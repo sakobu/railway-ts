@@ -1,3 +1,7 @@
+// A consumer of the built package, type-checked by `bun run test:package` with exactOptionalPropertyTypes on.
+// An option whose absence means "use the default" must accept an explicit undefined, so a conditional option
+// like `{ strict: maybe }` compiles.
+import { flow } from '@railway-ts/pipelines/composition';
 import {
   dateRange,
   dayOf,
@@ -10,9 +14,6 @@ import {
   validate,
 } from '@railway-ts/pipelines/schema';
 
-// A consumer of the built package, type-checked by `bun run test:package` with exactOptionalPropertyTypes on.
-// An option whose absence means "use the default" must accept an explicit undefined, so a conditional option
-// like `{ strict: maybe }` compiles.
 import type { Result } from '@railway-ts/pipelines/result';
 import type {
   DayOptions,
@@ -64,3 +65,5 @@ export const inSeason: Validator<Date> = dateRange(new Date(0), new Date(1), und
 export const day: string | undefined = dayOf(new Date(0), { timeZone: maybeText });
 // dayOf() handed to map() is given the index too, which is no time zone, as before it took one
 export const days: Array<string | undefined> = [new Date(0)].map(dayOf);
+// And composed point-free, its one argument the value
+export const dayLabel: (value: unknown) => string = flow(dayOf, (found) => found ?? 'none');

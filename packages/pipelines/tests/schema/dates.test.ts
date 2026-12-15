@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
+import { flow } from '@/composition';
 import { err, isOk, ok } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
 import {
@@ -1072,6 +1073,16 @@ describe('the day of a Date', () => {
 
   test('dayOf() has a length of 1, as before it took a time zone', () => {
     expect(dayOf.length).toBe(1);
+  });
+
+  test('dayOf() composes with flow() and has the parameters it had, as before it took a time zone', () => {
+    const label = flow(dayOf, (day) => day ?? 'none');
+    const args: Parameters<typeof dayOf> = [new Date('2024-03-15')];
+    expect([label(new Date('2024-03-15')), label('no date'), dayOf(...args)]).toEqual([
+      '2024-03-15',
+      'none',
+      '2024-03-15',
+    ]);
   });
 
   test('dayOf() can be handed to map() and Array.from(), as before it took a time zone', () => {
