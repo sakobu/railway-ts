@@ -569,6 +569,8 @@ type MaybeAsyncValidator<I, O = I> = (
 
 A validator that may return either sync or async. Used when mixing sync and async field validators. An answer is async when its `then` is a function: a `Promise` of any realm, such as an iframe's or `node:vm`'s, or any other thenable, as `@railway-ts/use-form` reads one. What reads the answer, a combinator such as `object()` or `union()`, or [`validate`](#validate), [`is`](#is), [`validateAndFormatResult`](#validateandformatresult) and [`toStandardSchema`](#tostandardschema), awaits it and gives a native promise. A wrapper such as `required()`, `optional()`, `emptyAsOptional()`, `withParts()` or `discriminatedUnion()` hands on its validator's answer as it is.
 
+`object()`, `array()`, `tuple()` and `tupleOf()` start each child in order and give the same answer whether a child answers now or later: their errors come in schema order (an object's unexpected keys, then its fields in the schema's order; a list's or a tuple's items by index), and an object's output has its keys in the schema's order.
+
 #### `Schema<T>`
 
 ```typescript

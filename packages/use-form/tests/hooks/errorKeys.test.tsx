@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ok } from '@railway-ts/pipelines/result';
+import { err, ok } from '@railway-ts/pipelines/result';
 import * as S from '@railway-ts/pipelines/schema';
 import { act, renderHook } from '@testing-library/react';
 
@@ -64,6 +64,26 @@ describe('error keys', () => {
 
     act(() => result.current.setServerErrors([{ path: [], message: 'Service unavailable' }]));
     expect(result.current.errors[S.ROOT_ERROR_KEY]).toBe('Service unavailable');
+  });
+
+  test('two fields that report at one path show the later one in schema order, whether it answers now or later', async () => {
+    // Each ignores the path it is given and reports at ['a']: the form keeps the last error listed for a path
+    const atA =
+      (message: string): S.Validator<unknown, string> =>
+      () =>
+        err([{ path: ['a'], message }]);
+    const atALater =
+      (message: string): S.AsyncValidator<unknown, string> =>
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve(err([{ path: ['a'], message }])), 1));
+    const schema = S.object({ a: atALater('from a'), b: atA('from b') });
+    const { result } = renderHook(() => useForm(schema, { initialValues: { a: '', b: '' } }));
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(result.current.errors).toEqual({ a: 'from b' });
   });
 
   const ownKeyIn = (map: Record<string, unknown>) => {

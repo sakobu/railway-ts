@@ -2,6 +2,7 @@
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
+import { finishInOrder } from './children';
 import { mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
@@ -37,6 +38,9 @@ export type AsyncValidator<I, O = I> = (value: I, path?: string[]) => Promise<Re
  * A validator function that may return either a synchronous Result or a Promise.
  * Use this type when a validator accepts both sync and async validators
  * (e.g., in `object()` schemas that mix sync and async field validators).
+ *
+ * `object()`, `array()`, `tuple()` and `tupleOf()` give the same answer whether a child answers now or later: errors
+ * in schema order, and an object's output keys in the schema's order.
  *
  * @param value - The value to validate
  * @param path - The path to the current value (used for nested objects)
@@ -212,46 +216,46 @@ export function object<T extends Record<string, unknown>>(
 
       if (abortEarly && allErrors.length > 0) return err(allErrors);
 
-      const pendingResults: Promise<void>[] = [];
-
-      for (const key of fields) {
+      for (let i = 0; i < fields.length; i += 1) {
+        const key = fields[i]!;
         const validator = schema[key];
         if (!validator) continue;
-
-        if (abortEarly && allErrors.length > 0) break;
 
         // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
         // The output has the key when the input has it, or when the validator returns a value.
         const present = Object.hasOwn(obj, key);
-        const value = present ? obj[key] : undefined;
-        const fieldPath = [...parentPath, key];
-
-        const result = validator(value, fieldPath);
+        const result = validator(present ? obj[key] : undefined, [...parentPath, key]);
 
         if (isPromiseLike(result)) {
-          if (abortEarly && allErrors.length > 0) continue;
-          pendingResults.push(
-            Promise.resolve(result).then((r) => {
-              if (isOk(r)) {
-                if (present || r.value !== undefined) setKey(validatedObj, key, r.value);
-              } else {
-                allErrors.push(...r.error);
-              }
-            }),
+          // From here on, each field's answer is kept in its place, so keys and errors come in schema order
+          const presentAt: boolean[] = [];
+          presentAt[i] = present;
+          return finishInOrder(
+            i,
+            result,
+            fields.length,
+            (j) => {
+              const nextKey = fields[j]!;
+              const next = schema[nextKey];
+              if (!next) return;
+              presentAt[j] = Object.hasOwn(obj, nextKey);
+              return next(presentAt[j] ? obj[nextKey] : undefined, [...parentPath, nextKey]);
+            },
+            (j, value) => {
+              if (presentAt[j] || value !== undefined) setKey(validatedObj, fields[j]!, value);
+            },
+            allErrors,
+            abortEarly,
+            () => validatedObj as T,
           );
-        } else if (isOk(result)) {
+        }
+
+        if (isOk(result)) {
           if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
         }
-      }
-
-      if (pendingResults.length > 0) {
-        return Promise.all(pendingResults).then(() => {
-          if (allErrors.length > 0) return err(allErrors);
-          return ok(validatedObj as T);
-        });
       }
 
       if (allErrors.length > 0) return err(allErrors);

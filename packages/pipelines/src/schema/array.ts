@@ -1,6 +1,7 @@
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
+import { finishInOrder } from './children';
 import { _getAbortEarly } from './core';
 import { mark, markValue } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
@@ -33,43 +34,34 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
       const abortEarly = _getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedItems: O[] = Array.from({ length: value.length }) as O[];
-      const pendingResults: Promise<void>[] = [];
 
       for (let i = 0; i < value.length; i += 1) {
-        if (abortEarly && allErrors.length > 0) break;
-
         // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const item: unknown = value[i];
-        const itemPath = [...parentPath, i.toString()];
-        const result = itemValidator(item as I, itemPath);
-
+        const result = itemValidator(value[i] as I, [...parentPath, i.toString()]);
         if (isPromiseLike(result)) {
-          if (abortEarly && allErrors.length > 0) continue;
-          const index = i;
-          pendingResults.push(
-            Promise.resolve(result).then((r) => {
-              if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-                validatedItems[index] = r.value;
-              } else {
-                allErrors.push(...r.error);
-              }
-            }),
+          // From here on, each item's answer is kept in its place, so errors come in index order
+          return finishInOrder(
+            i,
+            result,
+            value.length,
+            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+            (j) => itemValidator(value[j] as I, [...parentPath, j.toString()]),
+            (j, item) => {
+              // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+              validatedItems[j] = item as O;
+            },
+            allErrors,
+            abortEarly,
+            () => validatedItems,
           );
-        } else if (isOk(result)) {
+        }
+        if (isOk(result)) {
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-          validatedItems[i] = result.value;
+          validatedItems[i] = result.value as O;
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
         }
-      }
-
-      if (pendingResults.length > 0) {
-        return Promise.all(pendingResults).then(() => {
-          if (allErrors.length > 0) return err(allErrors);
-          return ok(validatedItems);
-        });
       }
 
       if (allErrors.length > 0) return err(allErrors);

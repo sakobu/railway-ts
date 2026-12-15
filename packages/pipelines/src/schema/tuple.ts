@@ -1,6 +1,7 @@
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
+import { finishInOrder } from './children';
 import { _getAbortEarly } from './core';
 import { mark, markAsked } from './parts';
 
@@ -77,48 +78,36 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
       const abortEarly = _getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedItems: unknown[] = Array.from({ length });
-      const pendingResults: Promise<void>[] = [];
 
-      // By index, as union() reads its list: no method of the list is called
+      // By index, as union() reads its list: no method of the list is called. An entry taken out of the list since the
+      // run started is undefined here, and calling it throws, as a hole does
       for (let i = 0; i < length; i += 1) {
-        if (abortEarly && allErrors.length > 0) break;
-
-        // An entry taken out of the list since the run started is undefined here, and calling it throws, as a hole does
         // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
-        const validator = validators[i]!;
-
-        const itemPath = [...parentPath, i.toString()];
-        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const item: unknown = value[i];
-        const result = validator(item, itemPath);
-
+        const result = validators[i]!(value[i], [...parentPath, i.toString()]);
         if (isPromiseLike(result)) {
-          if (abortEarly && allErrors.length > 0) continue;
-          const index = i;
-          pendingResults.push(
-            Promise.resolve(result).then((r) => {
-              if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
-                validatedItems[index] = r.value;
-              } else {
-                allErrors.push(...r.error);
-              }
-            }),
+          // From here on, each item's answer is kept in its place, so errors come in index order
+          return finishInOrder(
+            i,
+            result,
+            length,
+            // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
+            (j) => validators[j]!(value[j], [...parentPath, j.toString()]),
+            (j, item) => {
+              // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
+              validatedItems[j] = item;
+            },
+            allErrors,
+            abortEarly,
+            () => validatedItems as TupleType<V>,
           );
-        } else if (isOk(result)) {
+        }
+        if (isOk(result)) {
           // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
           validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
         }
-      }
-
-      if (pendingResults.length > 0) {
-        return Promise.all(pendingResults).then(() => {
-          if (allErrors.length > 0) return err(allErrors);
-          return ok(validatedItems as TupleType<V>);
-        });
       }
 
       if (allErrors.length > 0) return err(allErrors);
@@ -231,43 +220,34 @@ export function tupleOf<T>(
       const abortEarly = _getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedItems: T[] = Array.from({ length }) as T[];
-      const pendingResults: Promise<void>[] = [];
 
       for (let i = 0; i < value.length; i += 1) {
-        if (abortEarly && allErrors.length > 0) break;
-
         // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const item: unknown = value[i];
-        const itemPath = [...parentPath, i.toString()];
-        const result = elementValidator(item, itemPath);
-
+        const result = elementValidator(value[i], [...parentPath, i.toString()]);
         if (isPromiseLike(result)) {
-          if (abortEarly && allErrors.length > 0) continue;
-          const index = i;
-          pendingResults.push(
-            Promise.resolve(result).then((r) => {
-              if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-                validatedItems[index] = r.value;
-              } else {
-                allErrors.push(...r.error);
-              }
-            }),
+          // From here on, each item's answer is kept in its place, so errors come in index order
+          return finishInOrder(
+            i,
+            result,
+            value.length,
+            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+            (j) => elementValidator(value[j], [...parentPath, j.toString()]),
+            (j, item) => {
+              // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+              validatedItems[j] = item as T;
+            },
+            allErrors,
+            abortEarly,
+            () => validatedItems as T[] & { length: typeof length },
           );
-        } else if (isOk(result)) {
+        }
+        if (isOk(result)) {
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-          validatedItems[i] = result.value;
+          validatedItems[i] = result.value as T;
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
         }
-      }
-
-      if (pendingResults.length > 0) {
-        return Promise.all(pendingResults).then(() => {
-          if (allErrors.length > 0) return err(allErrors);
-          return ok(validatedItems as T[] & { length: typeof length });
-        });
       }
 
       if (allErrors.length > 0) return err(allErrors);
