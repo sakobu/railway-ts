@@ -1,4 +1,4 @@
-import { isPromiseLike, mapAnswer, type IfLater, type PrimitiveAnswer } from '@/internal/answers';
+import { isPromiseLike, type IfLater, type PrimitiveAnswer } from '@/internal/answers';
 import { type Result, ok, err } from '@/result';
 
 import type { MaybeAsync } from '@/composition';
@@ -590,10 +590,7 @@ export function tapWith<T>(
 ): (option: Option<T>) => MaybeAsync<Option<T>>;
 export function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Option<T>;
 export function tapWith<T>(fn: (value: T) => unknown): (option: Option<T>) => MaybeAsync<Option<T>> {
-  return (option: Option<T>) => {
-    if (!option.some) return option;
-    return mapAnswer(fn(option.value), () => option);
-  };
+  return (option: Option<T>) => tap(option, fn);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { isPromiseLike, mapAnswer, type IfLater, type PrimitiveAnswer } from '@/internal/answers';
+import { isPromiseLike, type IfLater, type PrimitiveAnswer } from '@/internal/answers';
 import { isErrorOfAnyRealm, textOf, thrownMessage } from '@/internal/thrown';
 import { none, some, type Option } from '@/option';
 
@@ -908,10 +908,7 @@ export function flatMapWith<T, U, E2>(
 export function flatMapWith<T, U, E2>(
   fn: (value: T) => MaybeAsync<Result<U, E2>>,
 ): <E1>(result: Result<T, E1>) => MaybeAsync<Result<U, E1 | E2>> {
-  return (result) => {
-    if (!result.ok) return result;
-    return fn(result.value);
-  };
+  return (result) => flatMap(result, fn);
 }
 
 /**
@@ -1009,10 +1006,7 @@ export function tapWith<T>(
 ): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>>;
 export function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
 export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
-  return (result) => {
-    if (!result.ok) return result;
-    return mapAnswer(fn(result.value), () => result);
-  };
+  return (result) => tap(result, fn);
 }
 
 /**
@@ -1053,10 +1047,7 @@ export function tapErrWith<E>(
 ): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>>;
 export function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
 export function tapErrWith<E>(fn: (error: E) => unknown): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
-  return (result) => {
-    if (result.ok) return result;
-    return mapAnswer(fn(result.error), () => result);
-  };
+  return (result) => tapErr(result, fn);
 }
 
 /**
