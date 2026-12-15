@@ -386,6 +386,24 @@ describe('date - validators', () => {
       }
     });
 
+    test('in a time zone west of UTC, a Date at midnight UTC is that day, as a value and as a bound, wherever it runs', () => {
+      // Midnight UTC is the evening before in Chicago: a day sent as a day is still that day
+      const chicago = { timeZone: 'America/Chicago' };
+      const refused = err([{ path: [], message: 'Must be between 2024-03-15 and 2024-03-20' }]);
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          const range = dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, chicago);
+          expect([
+            zone,
+            isOk(range(new Date('2024-03-15'))),
+            isOk(range(new Date('2024-03-20'))),
+            range(new Date('2024-03-21')),
+            range(new Date('2024-03-14')),
+          ]).toEqual([zone, true, true, refused, refused]);
+        });
+      }
+    });
+
     test('given no time zone, or undefined, reads a moment’s day where it runs', () => {
       const sent = new Date('2024-03-14T15:00:00.000Z');
       inZone('UTC', () => {
