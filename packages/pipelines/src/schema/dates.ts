@@ -693,6 +693,9 @@ export const keptBy = <T>(make: (key: string) => T | undefined, most: number): (
  */
 const MOST_ZONE_READERS = 1000;
 
+/** A character outside printable ASCII, which no IANA name holds. */
+const NOT_PRINTABLE_ASCII = /[^ -~]/;
+
 /** The readers {@link dayReaderIn} keeps, each under a name with its ASCII letters in lower case. */
 const keptDayReader = keptBy(makeDayReaderIn, MOST_ZONE_READERS);
 
@@ -722,7 +725,9 @@ export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
   } catch {
     return undefined;
   }
-  return keptDayReader(name.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase()));
+  // Intl reads ASCII letters in any case and no other letter in another, and an IANA name is printable ASCII: any
+  // other name is read as given, so the Kelvin sign is no K
+  return keptDayReader(NOT_PRINTABLE_ASCII.test(name) ? name : name.toLowerCase());
 };
 
 /**
