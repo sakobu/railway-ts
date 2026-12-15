@@ -1,8 +1,8 @@
 /* eslint-disable unicorn/no-array-reduce */
+import { afterAnswer, callWithAbortEarly, getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike, mapAnswer } from '../internal/answers';
 import { isErr, ok, err, type Result, match } from '../result';
 
-import { _getAbortEarly, _withAbortEarly } from './core';
 import { markAsked } from './parts';
 
 import type { AsyncValidator, MaybeAsyncValidator, ValidationError, ValidationResult, Validator } from './core';
@@ -196,6 +196,18 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
 }
 
 /**
+ * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, with `abortEarly` as it
+ * was when that step ran. Outside {@link stepsFrom}'s loop, so a chain whose steps answer now makes no closure.
+ */
+const stepsAfter = (
+  validators: MaybeAsyncValidator<unknown, unknown>[],
+  next: number,
+  answer: PromiseLike<Result<unknown, ValidationError[]>>,
+  path: string[],
+): Promise<Result<unknown, ValidationError[]>> =>
+  afterAnswer(answer, (result) => (result.ok ? stepsFrom(validators, next, result.value, path) : result));
+
+/**
  * Runs a chain's steps from `from` on, given `current`: now while each answers now, and once a step that answers later
  * settles, on from the step after it, with `abortEarly` set again as it was when that step ran.
  */
@@ -208,12 +220,7 @@ const stepsFrom = (
   for (let i = from; i < validators.length; i += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
     const answer = validators[i]!(current, path);
-    if (isPromiseLike(answer)) {
-      const abortEarly = _getAbortEarly();
-      return Promise.resolve(answer).then((result) =>
-        result.ok ? _withAbortEarly(abortEarly, () => stepsFrom(validators, i + 1, result.value, path)) : result,
-      );
-    }
+    if (isPromiseLike(answer)) return stepsAfter(validators, i + 1, answer, path);
     if (!answer.ok) return answer;
     current = answer.value;
   }
@@ -311,10 +318,10 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
   return markAsked(
     async (value, path = []) => {
       // Each step after the first runs after an await, so abortEarly is set again for it, as it was when the chain ran
-      const abortEarly = _getAbortEarly();
+      const abortEarly = getAbortEarly();
       let current = value;
       for (const validator of validators) {
-        const result = await _withAbortEarly(abortEarly, () => validator(current, path));
+        const result = await callWithAbortEarly(abortEarly, validator, current, path);
         if (isErr(result)) return result;
         current = result.value;
       }
@@ -389,7 +396,7 @@ export function validate<T>(
 
   if (options?.abortEarly) {
     return mapAnswer(
-      _withAbortEarly(true, () => validator(value, path)),
+      withAbortEarly(true, () => validator(value, path)),
       toFirstError,
     );
   }
@@ -415,7 +422,7 @@ export function is(value: unknown, validator: Validator<unknown, unknown>): bool
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean>;
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean> {
   return mapAnswer(
-    _withAbortEarly(true, () => validator(value)),
+    withAbortEarly(true, () => validator(value)),
     (result) => result.ok,
   );
 }
@@ -486,7 +493,7 @@ export function validateAndFormatResult<T>(
     });
   if (options?.abortEarly) {
     return mapAnswer(
-      _withAbortEarly(true, () => schema(input)),
+      withAbortEarly(true, () => schema(input)),
       (result) => format(toFirstError(result)),
     );
   }
@@ -649,6 +656,18 @@ export function refineAtAsync<T>(
   };
 }
 
+/** Runs the branch `holds` picks for `when()`: `thenValidator`, else `elseValidator`, else the value passes through. */
+const runBranch = <T>(
+  holds: boolean,
+  value: T,
+  path: string[],
+  thenValidator: MaybeAsyncValidator<T, T>,
+  elseValidator: MaybeAsyncValidator<T, T> | undefined,
+): Result<T, ValidationError[]> | Promise<Result<T, ValidationError[]>> => {
+  if (holds) return thenValidator(value, path);
+  return elseValidator ? elseValidator(value, path) : ok(value);
+};
+
 /**
  * Create a conditional validator that applies different validators based on a predicate.
  * When the predicate returns true, `thenValidator` is applied.
@@ -685,17 +704,11 @@ export function when<T>(
   thenValidator: MaybeAsyncValidator<T, T>,
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): MaybeAsyncValidator<T, T> {
-  const branch = (holds: boolean, value: T, path: string[]) => {
-    if (holds) return thenValidator(value, path);
-    return elseValidator ? elseValidator(value, path) : ok(value);
-  };
   return (value, path = []) => {
     const holds = predicate(value);
-    if (!isPromiseLike(holds)) return branch(holds, value, path);
-    // A predicate that answers later picks the branch once it settles, with abortEarly set again as it was when this ran;
-    // the branch's answer is handed on as it is
-    const abortEarly = _getAbortEarly();
-    return Promise.resolve(holds).then((held) => _withAbortEarly(abortEarly, () => branch(held, value, path)));
+    if (!isPromiseLike(holds)) return runBranch(holds, value, path, thenValidator, elseValidator);
+    // A predicate that answers later picks the branch once it settles, with abortEarly as it was when this ran
+    return afterAnswer(holds, (held) => runBranch(held, value, path, thenValidator, elseValidator));
   };
 }
 
@@ -722,11 +735,9 @@ export function whenAsync<T>(
 ): AsyncValidator<T, T> {
   return async (value, path = []) => {
     // The branch runs after an await, so abortEarly is set again for it, as it was when this ran
-    const abortEarly = _getAbortEarly();
+    const abortEarly = getAbortEarly();
     const holds = await predicate(value);
-    return _withAbortEarly(abortEarly, () => {
-      if (holds) return thenValidator(value, path);
-      return elseValidator ? elseValidator(value, path) : ok(value);
-    });
+    const chosen = holds ? thenValidator : elseValidator;
+    return chosen ? callWithAbortEarly(abortEarly, chosen, value, path) : ok(value);
   };
 }

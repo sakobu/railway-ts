@@ -1,8 +1,8 @@
+import { getAbortEarly } from '../internal/abort-early';
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
 import { finishInOrder } from './children';
-import { _getAbortEarly } from './core';
 import { mark, markValue } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
@@ -31,7 +31,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
         return err([{ path: parentPath, message: 'Expected an array' }]);
       }
 
-      const abortEarly = _getAbortEarly();
+      const abortEarly = getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedItems: O[] = Array.from({ length: value.length }) as O[];
 

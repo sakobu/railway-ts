@@ -1,4 +1,5 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
+import { getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
@@ -98,31 +99,16 @@ export type Schema<T = Record<string, unknown>> = {
 export type ValidationResult<T> = { valid: true; data: T } | { valid: false; errors: Record<string, string> };
 
 // --- Abort-early context (internal) ---
-// Lets validators stop after a failure while `validate()`, `validateAndFormatResult()` or `is()` runs. It holds while
-// they run synchronously, and the built-in combinators that go on after an `await` set it again for what they call
-// next. With `abortEarly`, `validate()` and `validateAndFormatResult()` keep only the first error, which errors in schema
-// order make the same wherever validators stopped. Which validators run is not the same: one that has started can still
-// throw or reject. An object's, a list's or a tuple's children start in order, so one starts while an earlier one is
-// still waiting for its answer; a union tries every member; and what a validator of your own calls after an `await`
-// runs in full.
-let _abortEarly = false;
+// The setting lives in internal/abort-early.ts; these two read and set it, as they did before it moved there.
 
 /** @internal */
 export function _getAbortEarly(): boolean {
-  return _abortEarly;
+  return getAbortEarly();
 }
 
 /** @internal - Sets abortEarly for the duration of fn's synchronous execution */
 export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
-  const prev = _abortEarly;
-  // Deliberately sets the module-level abort-early context.
-  _abortEarly = enabled;
-  try {
-    return fn();
-  } finally {
-    // Restore the previous context.
-    _abortEarly = prev;
-  }
+  return withAbortEarly(enabled, fn);
 }
 
 /**
@@ -200,7 +186,7 @@ export function object<T extends Record<string, unknown>>(
         return err([{ path: parentPath, message: 'Expected an object' }]);
       }
 
-      const abortEarly = _getAbortEarly();
+      const abortEarly = getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedObj: Record<string, unknown> = {};
       const fields = Object.keys(schema);

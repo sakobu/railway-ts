@@ -1,8 +1,8 @@
+import { getAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
 import { finishInOrder } from './children';
-import { _getAbortEarly } from './core';
 import { mark, markAsked } from './parts';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
@@ -75,7 +75,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
         ]);
       }
 
-      const abortEarly = _getAbortEarly();
+      const abortEarly = getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedItems: unknown[] = Array.from({ length });
 
@@ -217,7 +217,7 @@ export function tupleOf<T>(
         ]);
       }
 
-      const abortEarly = _getAbortEarly();
+      const abortEarly = getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedItems: T[] = Array.from({ length }) as T[];
 
