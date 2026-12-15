@@ -32,7 +32,7 @@ Bring your own Zod, Valibot, or ArkType via [Standard Schema](https://github.com
 bun add @railway-ts/use-form @railway-ts/pipelines  # or npm, pnpm, yarn
 ```
 
-Requires React 19, TypeScript 6.0+, Node.js 22.12+ and @railway-ts/pipelines 0.15.
+Requires React 19, TypeScript 6.0+, Node.js 22.12+ and @railway-ts/pipelines 0.16.
 
 Install the pipelines minor that use-form's peer range names. npm refuses another (`ERESOLVE`), and another package manager may install it with a warning or with none, as bun does. Forced past npm's check, as with `--legacy-peer-deps`, or installed by such a manager, the form can fail as it loads, importing what an older pipelines doesn't export, or run by that version's rules. Upgrading from an earlier use-form: see [Upgrading](./docs/UPGRADING.md).
 
