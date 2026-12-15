@@ -768,8 +768,8 @@ export const dayReaderFor = (name: string, options: DayOptions | undefined): Rea
 /**
  * The day a `Date` stands for, as whole days since 1970-01-01: a `Date` at exactly midnight UTC is that day, as
  * `parseDate('2024-03-15')` and a date input's `valueAsDate` make one, and any other `Date` is a moment, whose day is
- * the one `localDay` reads, where the check runs unless it is given. `NaN` for an invalid date and anything that is no
- * `Date`.
+ * the one `localDay` reads. `NaN` for an invalid date and anything that is no `Date`. `localDay` has no default, so
+ * every function that reads a day says where, as {@link dayReaderFor} gives it.
  *
  * Not part of the package's API.
  *
@@ -777,7 +777,7 @@ export const dayReaderFor = (name: string, options: DayOptions | undefined): Rea
  * @param localDay - What reads a moment's day
  * @returns The day, or `NaN`
  */
-export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber): number => {
+export const dayNumberOf = (value: unknown, localDay: ReadsDay): number => {
   const time = timeOf(value);
   // NaN fails it
   return time % MS_PER_DAY === 0 ? time / MS_PER_DAY : localDay(time);
