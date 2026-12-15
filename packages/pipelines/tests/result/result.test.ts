@@ -961,14 +961,18 @@ describe('Result', () => {
         throw quota;
       });
       expect(isErr(kept) && kept.error === quota).toBe(true);
-      // Two classes below DOMException, each with a tag of its own: it is looked for up the whole chain
-      const deeper = foreignDOMExceptionSubclassOf('Try again later', 'NetworkError', 2);
-      expect(Object.prototype.toString.call(deeper)).toBe('[object RetryNetworkError]');
+      // Forty classes below DOMException, each with a tag of its own: it is looked for up the whole chain
+      const deeper = foreignDOMExceptionSubclassOf(
+        'The requested length exceeds 65,536 bytes',
+        'QuotaExceededError',
+        40,
+      );
+      expect(Object.prototype.toString.call(deeper)).toBe('[object QuotaExceededError, layer 40]');
       expect(
         fromTry(() => {
           throw deeper;
         }),
-      ).toEqual(err('Try again later'));
+      ).toEqual(err('The requested length exceeds 65,536 bytes'));
 
       // No DOMException on its chain: it is a value with a tag of its own, read as String gives it
       const payment = foreignTaggedErrorOf('declined', 'PaymentError');

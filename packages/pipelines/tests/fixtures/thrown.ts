@@ -72,21 +72,23 @@ export const foreignDOMExceptionOf = (message: string, name: string): unknown =>
 
 /**
  * A stand-in for a subclass of `DOMException` of another realm that sets a type tag of its own, its name, as Node's
- * `QuotaExceededError` does, which `crypto.getRandomValues()` throws for more than 65,536 bytes. With `depth` 2, a
- * subclass of that subclass, which sets a tag of its own too, `Retry` and its name.
+ * `QuotaExceededError` does, which `crypto.getRandomValues()` throws for more than 65,536 bytes. With a `depth` past 1,
+ * it is that many classes below `DOMException`, each setting a tag of its own: `name`, then `name` and its layer.
  */
-export const foreignDOMExceptionSubclassOf = (message: string, name: string, depth: 1 | 2 = 1): unknown =>
+export const foreignDOMExceptionSubclassOf = (message: string, name: string, depth = 1): unknown =>
   runInNewContext(
     `${DOM_EXCEPTION_CLASS}
-      class Subclass extends DOMException {
+      let Subclass = class extends DOMException {
         constructor(message) {
           super(message, name);
         }
-      }
+      };
       Object.defineProperty(Subclass.prototype, Symbol.toStringTag, { value: name });
-      class Deeper extends Subclass {}
-      Object.defineProperty(Deeper.prototype, Symbol.toStringTag, { value: 'Retry' + name });
-      depth === 2 ? new Deeper(message) : new Subclass(message);`,
+      for (let layer = 2; layer <= depth; layer += 1) {
+        Subclass = class extends Subclass {};
+        Object.defineProperty(Subclass.prototype, Symbol.toStringTag, { value: name + ', layer ' + layer });
+      }
+      new Subclass(message);`,
     { message, name, depth },
   );
 

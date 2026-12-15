@@ -1517,19 +1517,23 @@ describe('deepEqual', () => {
       Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
       class QuotaExceededError extends DOMException {}
       Object.defineProperty(QuotaExceededError.prototype, Symbol.toStringTag, { value: 'QuotaExceededError' });
-      class RetryQuotaError extends QuotaExceededError {}
-      Object.defineProperty(RetryQuotaError.prototype, Symbol.toStringTag, { value: 'RetryQuotaError' });
+      // Forty classes below DOMException, each with a tag of its own
+      let Deepest = QuotaExceededError;
+      for (let layer = 2; layer <= 40; layer += 1) {
+        Deepest = class extends Deepest {};
+        Object.defineProperty(Deepest.prototype, Symbol.toStringTag, { value: 'QuotaExceededError, layer ' + layer });
+      }
       class PaymentError extends Error {}
       Object.defineProperty(PaymentError.prototype, Symbol.toStringTag, { value: 'PaymentError' });
       const holding = (made, message) => Object.defineProperty(made, 'message', { value: message, writable: true, configurable: true });
       ({
         quota: (message) => holding(new QuotaExceededError(), message),
-        retry: (message) => holding(new RetryQuotaError(), message),
+        deepest: (message) => holding(new Deepest(), message),
         payment: (message) => new PaymentError(message),
       });
     `) as {
       quota: (message: string) => unknown;
-      retry: (message: string) => unknown;
+      deepest: (message: string) => unknown;
       payment: (message: string) => unknown;
     };
 
@@ -1537,11 +1541,11 @@ describe('deepEqual', () => {
       true,
       false,
     ]);
-    // Two classes below DOMException, each with a tag of its own: it is looked for up the whole chain
-    expect([deepEqual(realm.retry('a'), realm.retry('a')), deepEqual(realm.retry('a'), realm.retry('b'))]).toEqual([
-      true,
-      false,
-    ]);
+    // Forty classes below DOMException, each with a tag of its own: it is looked for up the whole chain
+    expect([
+      deepEqual(realm.deepest('a'), realm.deepest('a')),
+      deepEqual(realm.deepest('a'), realm.deepest('b')),
+    ]).toEqual([true, false]);
     // No DOMException on its chain: it compares as any value with a type tag of its own, here with no fields
     expect(deepEqual(realm.payment('a'), realm.payment('a'))).toBe(false);
   });
