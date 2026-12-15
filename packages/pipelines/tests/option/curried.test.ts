@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test';
 
 import { laterEffect, thenableOf } from '@tests/fixtures/thenables';
 
-import { pipe } from '@/composition';
+import { pipe, type MaybeAsync } from '@/composition';
 import {
   type Option,
   some,
@@ -119,23 +119,31 @@ describe('Option curried helpers', () => {
   });
 
   describe('tapWith with a thenable', () => {
-    test('awaits a side effect that gives a thenable, and is typed as a promise', async () => {
+    test('awaits a side effect that gives a thenable, and is typed as one that may give a promise', async () => {
       const order: string[] = [];
-      // The type is checked: a tap whose effect gives a thenable gives a promise
-      const tapped: Promise<Option<number>> = tapWith((_: number) => laterEffect(order))(some(5));
-      expect(tapped).toBeInstanceOf(Promise);
+      const tapped: MaybeAsync<Option<number>> = tapWith((_: number) => laterEffect(order))(some(5));
+      // @ts-expect-error the async overload: the tap may give a promise, so its type is no sync Option
+      const asOption: Option<number> = tapped;
+      expect(asOption).toBeInstanceOf(Promise);
       expect(await tapped).toEqual(some(5));
       order.push('after');
       expect(order).toEqual(['effect', 'after']);
     });
-  });
 
-  describe('tapWith with a side effect that gives back a value', () => {
-    test('awaits it, and is typed as a promise', async () => {
-      // The type is checked: what a side effect's promise gives back doesn't make the tap sync
-      const tapped: Promise<Option<number>> = tapWith((n: number) => thenableOf(Promise.resolve(n * 2)))(some(5));
-      expect(tapped).toBeInstanceOf(Promise);
+    test('a side effect that gives back a value is awaited too, and typed as one that may give a promise', async () => {
+      const tapped = tapWith((n: number) => thenableOf(Promise.resolve(n * 2)))(some(5));
+      // @ts-expect-error what a side effect's promise gives back doesn't make the tap sync
+      const asOption: Option<number> = tapped;
+      expect(asOption).toBeInstanceOf(Promise);
       expect(await tapped).toEqual(some(5));
+    });
+
+    test('on a None, which it skips, it gives the None itself, unawaited, and its type says it may be no promise', () => {
+      const skipped = tapWith(async (_: number) => {})(none());
+      // @ts-expect-error the async overload gives Option | Promise<Option>: on a None it is the None itself
+      const asPromise: Promise<Option<number>> = skipped;
+      expect(asPromise instanceof Promise).toBe(false);
+      expect(skipped).toEqual(none());
     });
   });
 

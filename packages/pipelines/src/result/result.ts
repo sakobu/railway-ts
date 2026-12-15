@@ -890,7 +890,8 @@ export function filterWith<T, E2>(
  * Curried version of `tap`. Returns a function that performs a side effect on the Ok value
  * without changing the Result. Err values pass through untouched. Supports both sync and async
  * side effects: one that gives a promise of any realm, or any other thenable, whatever it settles to,
- * is awaited, and the function returns a native promise of the Result.
+ * is awaited, and the function returns a native promise of the Result. An Err, which it doesn't tap, it returns as
+ * it is, so its type for an async side effect is `Result | Promise<Result>`: await it.
  *
  * @example
  * const log = tapWith((n: number) => console.log("value:", n));
@@ -909,7 +910,9 @@ export function filterWith<T, E2>(
  * @param fn - The side-effect function to execute on the Ok value
  * @returns A function that takes a Result, performs the side effect if Ok, and returns the original Result
  */
-export function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): <E>(result: Result<T, E>) => Promise<Result<T, E>>;
+export function tapWith<T>(
+  fn: (value: T) => PromiseLike<unknown>,
+): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>>;
 export function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
 export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
   return (result) => {
@@ -922,7 +925,8 @@ export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>)
  * Curried version of `tapErr`. Returns a function that performs a side effect on the Err value
  * without changing the Result. Ok values pass through untouched. Supports both sync and async
  * side effects: one that gives a promise of any realm, or any other thenable, whatever it settles to,
- * is awaited, and the function returns a native promise of the Result.
+ * is awaited, and the function returns a native promise of the Result. An Ok, which it doesn't tap, it returns as
+ * it is, so its type for an async side effect is `Result | Promise<Result>`: await it.
  *
  * @example
  * const logErr = tapErrWith((msg: string) => console.error("error:", msg));
@@ -946,7 +950,7 @@ export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>)
  */
 export function tapErrWith<E>(
   fn: (error: E) => PromiseLike<unknown>,
-): <T>(result: Result<T, E>) => Promise<Result<T, E>>;
+): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>>;
 export function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
 export function tapErrWith<E>(fn: (error: E) => unknown): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
   return (result) => {

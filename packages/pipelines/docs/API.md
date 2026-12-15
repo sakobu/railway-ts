@@ -308,19 +308,23 @@ function filterWith<T, E2>(
 
 ```typescript
 function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
-function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): <E>(result: Result<T, E>) => Promise<Result<T, E>>;
+function tapWith<T>(
+  fn: (value: T) => PromiseLike<unknown>,
+): <E>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>;
 ```
 
-Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Result.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Result. An Err, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Result | Promise<Result>`: await it, rather than call `.then` on it.
 
 #### `tapErrWith`
 
 ```typescript
 function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
-function tapErrWith<E>(fn: (error: E) => PromiseLike<unknown>): <T>(result: Result<T, E>) => Promise<Result<T, E>>;
+function tapErrWith<E>(
+  fn: (error: E) => PromiseLike<unknown>,
+): <T>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>;
 ```
 
-Supports both sync and async side effects, as [`tapWith`](#tapwith) does.
+Supports both sync and async side effects, as [`tapWith`](#tapwith) does, and returns an Ok, which it doesn't tap, as it is.
 
 #### `orElseWith`
 
@@ -513,10 +517,10 @@ function filterWith<T>(predicate: (value: T) => boolean): (option: Option<T>) =>
 
 ```typescript
 function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Option<T>;
-function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): (option: Option<T>) => Promise<Option<T>>;
+function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): (option: Option<T>) => Option<T> | Promise<Option<T>>;
 ```
 
-Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Option.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Option. A None, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Option | Promise<Option>`: await it, rather than call `.then` on it.
 
 #### `mapToResultWith`
 
