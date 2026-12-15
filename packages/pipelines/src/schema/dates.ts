@@ -628,18 +628,8 @@ export const localDayNumber: ReadsDay = (time) => {
   return Number.isNaN(days) ? Math.floor(time / MS_PER_DAY) : days;
 };
 
-/**
- * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
- * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know, and for an offset, such as `'+05:30'`, which `Intl`
- * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
- * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
- *
- * Not part of the package's API.
- *
- * @param timeZone - The time zone's IANA name
- * @returns What reads a time's day there, or `undefined`
- */
-export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
+/** Makes the reader {@link dayReaderIn} gives, or `undefined`, as it describes. */
+const makeDayReaderIn = (timeZone: string): ReadsDay | undefined => {
   let format: Intl.DateTimeFormat;
   try {
     // en-US writes the calendar Date uses, in Latin digits
@@ -668,6 +658,41 @@ export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
       return Number.NaN;
     }
   };
+};
+
+/** The most readers {@link dayReaderIn} keeps: more than every IANA name with its aliases. */
+const MOST_ZONE_READERS = 1000;
+
+/** The readers {@link dayReaderIn} keeps, under the names they were asked for, oldest first. */
+const zoneReaders = new Map<string, ReadsDay>();
+
+/**
+ * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
+ * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know, and for an offset, such as `'+05:30'`, which `Intl`
+ * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
+ * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
+ *
+ * A reader is kept under the name it was asked for, so a name asked for again, as by `dayOf()` at each call or a check
+ * built for each request, makes no new `Intl.DateTimeFormat`, which costs far more than reading a day with one. At most
+ * {@link MOST_ZONE_READERS} are kept, the oldest dropped first, so names spelt in ever new letter cases can't grow them
+ * without end. A name that reads no day is not kept.
+ *
+ * Not part of the package's API.
+ *
+ * @param timeZone - The time zone's IANA name
+ * @returns What reads a time's day there, or `undefined`
+ */
+export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
+  const kept = zoneReaders.get(timeZone);
+  if (kept !== undefined) return kept;
+  const made = makeDayReaderIn(timeZone);
+  if (made === undefined) return undefined;
+  if (zoneReaders.size >= MOST_ZONE_READERS) {
+    const oldest = zoneReaders.keys().next();
+    if (oldest.done !== true) zoneReaders.delete(oldest.value);
+  }
+  zoneReaders.set(timeZone, made);
+  return made;
 };
 
 /**

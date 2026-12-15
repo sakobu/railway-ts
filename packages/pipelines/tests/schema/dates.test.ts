@@ -22,7 +22,7 @@ import {
 import { parseDate, parseISODate, parseISODateTime } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
-import { inZone, ZONES } from './fixtures/zones';
+import { inZone, spellingsOf, ZONES } from './fixtures/zones';
 
 const RealDate = Date;
 
@@ -884,6 +884,29 @@ describe('the day of a Date', () => {
     expect(offsets.map((offset) => [offset, dayReaderIn(offset)])).toEqual(
       offsets.map((offset) => [offset, undefined]),
     );
+  });
+
+  test('in a time zone given is read by a reader kept under the name asked for, until 1,000 other names push it out', () => {
+    // A name no other test asks for, then names Intl reads as one zone, each spelt in other letter cases: each is a
+    // name of its own, so each takes a place
+    const kept = dayReaderIn('Antarctica/Troll');
+    for (const name of spellingsOf('Antarctica/DumontDUrville', 1, 999)) dayReaderIn(name);
+    expect(dayReaderIn('Antarctica/Troll')).toBe(kept);
+    dayReaderIn(spellingsOf('Antarctica/DumontDUrville', 1000, 1)[0] ?? '');
+    const remade = dayReaderIn('Antarctica/Troll');
+    expect(remade).not.toBe(kept);
+    // The new one reads as the old one did
+    const time = RealDate.UTC(2024, 2, 15, 23);
+    expect(remade?.(time)).toBe(kept?.(time));
+  });
+
+  test('in a time zone given keeps no reader for a name it can’t read, so such names push none out', () => {
+    const kept = dayReaderIn('Antarctica/Vostok');
+    for (const name of spellingsOf('Antarctica/DumontDUrville', 2000, 999)) dayReaderIn(name);
+    for (const name of ['Mars/Olympus', '', '+05:30', 'Mars/Tharsis', 'Mars/Elysium']) {
+      expect(dayReaderIn(name)).toBeUndefined();
+    }
+    expect(dayReaderIn('Antarctica/Vostok')).toBe(kept);
   });
 
   test('reads a moment that falls exactly on midnight UTC as that day, so west of UTC it is the day after its local one', () => {

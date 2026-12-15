@@ -35,3 +35,21 @@ export const inZone = (zone: string, check: () => void): void => {
     if (before !== undefined) process.env.TZ = before;
   }
 };
+
+/**
+ * `count` spellings of the time zone `name`, from the `from`th on, each with other letters in the other case, which
+ * `Intl` reads as the same zone: the nth flips the letters whose bits are set in n, so the 0th is `name` itself.
+ */
+export const spellingsOf = (name: string, from: number, count: number): string[] => {
+  const letters = [...name].flatMap((character, at) => (/[a-z]/i.test(character) ? [at] : []));
+  return Array.from({ length: count }, (_, offset) => {
+    const flips = from + offset;
+    return [...name]
+      .map((character, at) => {
+        const bit = letters.indexOf(at);
+        if (bit === -1 || Math.floor(flips / 2 ** bit) % 2 === 0) return character;
+        return character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase();
+      })
+      .join('');
+  });
+};
