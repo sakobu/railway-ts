@@ -152,17 +152,17 @@ describe('answers in schema order, whether a child answers now or later', () => 
       return seen;
     };
 
-    test('object() throws it, and leaves no rejection of the earlier one unhandled', async () => {
-      expect(await unhandledWhile(() => object({ a: rejectsLater, b: throwsNow })({}))).toEqual([]);
+    test('object() throws it, and leaves no rejection of the earlier ones unhandled', async () => {
+      expect(await unhandledWhile(() => object({ a: rejectsLater, b: rejectsLater, c: throwsNow })({}))).toEqual([]);
     });
 
     test('array(), tuple() and tupleOf() throw it, and leave no rejection unhandled', async () => {
       const item: MaybeAsyncValidator<unknown, never> = (value, path) =>
         value === 0 ? rejectsLater(value, path) : throwsNow(value, path);
 
-      expect(await unhandledWhile(() => array(item)([0, 1]))).toEqual([]);
-      expect(await unhandledWhile(() => tupleOf(item, 2)([0, 1]))).toEqual([]);
-      expect(await unhandledWhile(() => tuple([rejectsLater, throwsNow])([0, 1]))).toEqual([]);
+      expect(await unhandledWhile(() => array(item)([0, 0, 1]))).toEqual([]);
+      expect(await unhandledWhile(() => tupleOf(item, 3)([0, 0, 1]))).toEqual([]);
+      expect(await unhandledWhile(() => tuple([rejectsLater, rejectsLater, throwsNow])([0, 0, 1]))).toEqual([]);
     });
   });
 });

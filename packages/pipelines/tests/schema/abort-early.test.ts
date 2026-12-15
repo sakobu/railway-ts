@@ -493,4 +493,30 @@ describe('abortEarly', () => {
       expect(firstOf(yours)).rejects.toThrow('lookup down');
     });
   });
+
+  describe('without abortEarly, the combinators that go on after an await run every validator', () => {
+    const ab: MaybeAsyncValidator<unknown, unknown> = object({ a: string(), b: string() });
+    const settlesOk = async (value: unknown) => {
+      await delay(1);
+      return ok(value);
+    };
+    const later: AsyncValidator<unknown, never> = async (_value, path = []) => {
+      await delay(1);
+      return err([{ path, message: 'later' }]);
+    };
+    const pathsOf = async (schema: MaybeAsyncValidator<unknown, unknown>) => {
+      const result = await validate({}, schema);
+      return isErr(result) ? result.error.map((error) => error.path.join('.') || error.message) : [];
+    };
+
+    test('after an abortEarly run, each gives every error of the object it runs after an await', async () => {
+      await validate({}, chainAsync(settlesOk, ab), { abortEarly: true });
+
+      expect(await pathsOf(chainAsync(settlesOk, ab))).toEqual(['a', 'b']);
+      expect(await pathsOf(chain(settlesOk, ab))).toEqual(['a', 'b']);
+      expect(await pathsOf(union([later, ab]))).toEqual(['later', 'a', 'b']);
+      expect(await pathsOf(when(async () => true, ab))).toEqual(['a', 'b']);
+      expect(await pathsOf(whenAsync(async () => true, ab))).toEqual(['a', 'b']);
+    });
+  });
 });
