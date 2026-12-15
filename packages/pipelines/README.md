@@ -29,10 +29,10 @@ Each layer works independently. Combine them when it makes sense.
 
 Fully tree-shakable:
 
-- `result` -- 1.12 kB
+- `result` -- 1.14 kB
 - `option` -- 590 B
 - `composition` -- 269 B
-- `schema` -- 8.91 kB
+- `schema` -- 8.9 kB
 
 **~10.9 kB total** (minified + brotli)
 
