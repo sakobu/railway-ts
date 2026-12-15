@@ -16,14 +16,14 @@
 - **Breaking (types, #81):** `curry()` waits for as many arguments as `fn.length` says, and its types now say the same: a function of 0 to 5 parameters, all required, is curried one parameter per call (one of 0 or 1 parameter was typed as two calls), and a generic function stays generic. A function with a parameter that is optional, has a default or is a rest parameter doesn't compile, since JavaScript's `length` and the types can't agree on it: a validator, `minLength`, `oneOf`, and `(x, y = 1) => …`. **Do:** wrap it in a function whose parameters are all required. `dateRange` (2), `stringEnum` (1), `literal` (1), `date` (0) and `parseBigInt` (0) state their length in their types, so `curry(dateRange)` works as before and is typed `(min: Date) => (max: Date) => Validator<Date>`; a function of your own can state its length the same way. Since their types carry that length, a function annotated `typeof dateRange` (or `typeof date`, `literal`, `stringEnum`, `parseBigInt`), such as a wrapper or a test double, doesn't compile unless it states it too. **Do:** annotate such a function with its parameters and return type instead. Explicit type arguments in the old form, `curry<A, B, R>(…)`, no longer apply.
 - **New (types):** `AnswersNow` and `IfLater`, which type the taps and `unique()`, and `MaybeAsync`, which the async overloads give, are exported from `@railway-ts/pipelines/result` and `@railway-ts/pipelines/option`, and `AnswersNow` from `@railway-ts/pipelines/schema`. The declarations TypeScript writes for a helper of your own, such as an exported `(r) => tap(r, async () => …)` or a generic one around `tap()` or `unique()`, can then name the type it gives, where they failed with TS2883.
 - **Known, not fixed here:** a function made by `flow()`, `uncurry()` or `untupled()` has a length of 0 whatever its types say, so `curry()` calls it on the first call.
-- **Cost**, measured against 0.15.0 under Node 26 and Bun 1.4 on one Mac, in two runs, as ranges of their medians. A path that answers now costs as 0.15.0 did, within noise, but for:
-  - `unique()`, which checks each key for one that answers later, 1.3–5.2 ns a key: 20 keys take 389–403 ns under Node and 414–417 ns under Bun, where 0.15.0 took 363–369 ns and 314–316 ns;
-  - `when()`, up to 4 ns more under Node.
+- **Cost**, measured against 0.15.0 under Node 26 and Bun 1.4 on one Mac, in two runs, as ranges of their medians. A path that answers now costs as 0.15.0 did, within a few percent, or less:
+  - `chain()` of three sync steps is 15% faster under Node and 28–31% under Bun, and an object of `chain()`, `refine()`, `when()` and `refineAt()` fields 2–4% and 20–21% faster;
+  - `unique()` with 20 sync keys costs within 1% under Node and 9–10% more under Bun, for its check of each key for one that answers later.
 
   Paths that answer later:
-  - `validate()` with `abortEarly` on a schema that answers later, 73–93 ns more, for the cut to the first error: 546–552 ns under Node and 431–440 ns under Bun, where 0.15.0 took 464–473 ns and 347–353 ns;
-  - a `union()` whose first member answers later, 15–30 ns more, and `chainAsync()`, 17–38 ns more, for setting `abortEarly` again after each `await`;
-  - an `object()` with three async fields, 94–106 ns more under Node and 6–33 ns more under Bun;
-  - an `array()` or `tupleOf()` of 20 async items, 3–11% less under Node and 14–22% less under Bun.
+  - `validate()` with `abortEarly` on a schema that answers later, 12–16% more (55–58 ns under Node, 40–48 ns under Bun), for the cut to the first error;
+  - an `object()` whose first field answers later and whose other nine answer now, 7–9% more under Node and 26–29% under Bun; with three async fields of five, 2–4% and 0–8% more;
+  - a `union()` whose first member answers later, 7–10% more under Node and 4–5% under Bun, and `chainAsync()`, 1–5% more, for setting `abortEarly` again after each `await`;
+  - a `chain()` whose first step answers later, 41–66% more: it now runs the steps after it, which 0.15.0 skipped (#85).
 
 - **Size:** the schema module takes 9.37 kB, where 0.15.0 took 8.9 kB, `result` 1.13 kB and `option` 595 B. The two packages take 23.63 kB together, under their 24 kB limit.
