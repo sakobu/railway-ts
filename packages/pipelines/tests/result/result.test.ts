@@ -5,7 +5,9 @@ import {
   errorWithMessage,
   errorWithThrowingMessage,
   foreignDOMExceptionOf,
+  foreignDOMExceptionSubclassOf,
   foreignErrorOf,
+  foreignTaggedErrorOf,
 } from '@tests/fixtures/thrown';
 
 import { isSome, isNone, some } from '@/option';
@@ -941,6 +943,40 @@ describe('Result', () => {
         throw abort;
       });
       expect([isErr(kept) && kept.error === abort, isErr(kept) && kept.error.name]).toEqual([true, 'AbortError']);
+    });
+
+    test('a subclass of DOMException from another realm with a tag of its own is an Error too; another class with a tag of its own is none', async () => {
+      const quota = foreignDOMExceptionSubclassOf('The requested length exceeds 65,536 bytes', 'QuotaExceededError');
+      expect([Object.prototype.toString.call(quota), String(quota)]).toEqual([
+        '[object QuotaExceededError]',
+        'QuotaExceededError: The requested length exceeds 65,536 bytes',
+      ]);
+      expect(
+        fromTry(() => {
+          throw quota;
+        }),
+      ).toEqual(err('The requested length exceeds 65,536 bytes'));
+      expect(await fromPromise(Promise.reject(quota))).toEqual(err('The requested length exceeds 65,536 bytes'));
+      const kept = fromTryWithError(() => {
+        throw quota;
+      });
+      expect(isErr(kept) && kept.error === quota).toBe(true);
+
+      // No DOMException on its chain: it is a value with a tag of its own, read as String gives it
+      const payment = foreignTaggedErrorOf('declined', 'PaymentError');
+      expect(Object.prototype.toString.call(payment)).toBe('[object PaymentError]');
+      expect(
+        fromTry(() => {
+          throw payment;
+        }),
+      ).toEqual(err('Error: declined'));
+      const made = fromTryWithError(() => {
+        throw payment;
+      });
+      expect([isErr(made) && made.error === payment, isErr(made) && made.error.message]).toEqual([
+        false,
+        'Error: declined',
+      ]);
     });
 
     test("unwrap() throws its own Error for an error String() can't convert, and a message given needs no conversion", () => {

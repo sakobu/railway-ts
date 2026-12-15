@@ -231,7 +231,7 @@ Convert to Option. Ok becomes Some, Err becomes None.
 function fromTry<T>(f: () => T): Result<T, string>;
 ```
 
-Execute a function that might throw. Returns Ok on success, Err with the error message on throw. The error is always a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` included, when that is a string; or else the thrown value as `String` gives it; or, when making that throws, `Function threw a value that can't be made a string`. It never throws itself.
+Execute a function that might throw. Returns Ok on success, Err with the error message on throw. The error is always a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` and its subclasses included, when that is a string; or else the thrown value as `String` gives it; or, when making that throws, `Function threw a value that can't be made a string`. It never throws itself. An `Error` of another realm is told by its type tag, `[object Error]` or `[object DOMException]`, or by a prototype on its chain tagged `DOMException`, as a subclass of it that sets a tag of its own has, such as Node's `QuotaExceededError`. One whose class sets any other tag of its own can't be told from any other object, so it is read as `String` gives it.
 
 #### `fromTryWithError`
 
@@ -239,7 +239,7 @@ Execute a function that might throw. Returns Ok on success, Err with the error m
 function fromTryWithError<T>(f: () => T): Result<T, Error>;
 ```
 
-Like `fromTry`, but preserves the full Error object (stack trace, custom properties). An `Error` of any realm, a `DOMException` included, is kept as it is, so `error.name === 'AbortError'` holds for an aborted `fetch`. Any other thrown value becomes a new `Error`, whose message is the value as `String` gives it, or, when that throws, `Function threw a value that can't be made a string`. It never throws itself.
+Like `fromTry`, but preserves the full Error object (stack trace, custom properties). An `Error` of any realm, a `DOMException` and its subclasses included, is kept as it is, so `error.name === 'AbortError'` holds for an aborted `fetch`. Any other thrown value becomes a new `Error`, whose message is the value as `String` gives it, or, when that throws, `Function threw a value that can't be made a string`, an `Error` of another realm whose class sets a tag of its own that isn't `DOMException`'s included (see [`fromTry`](#fromtry)). It never throws itself.
 
 #### `fromPromise`
 
@@ -247,7 +247,7 @@ Like `fromTry`, but preserves the full Error object (stack trace, custom propert
 function fromPromise<T>(promise: Promise<T>): Promise<Result<T, string>>;
 ```
 
-Convert a Promise to a Result. Rejects become Err with the error message as a string: the `Error`'s `message`, for an `Error` of any realm, a `DOMException` included, when that is a string; or else the value as `String` gives it; or, when making that throws, `Promise rejected with a value that can't be made a string`. It never rejects itself.
+Convert a Promise to a Result. Rejects become Err with the error message as a string: the `Error`'s `message`, for an `Error` of any realm, a `DOMException` and its subclasses included, when that is a string; or else the value as `String` gives it; or, when making that throws, `Promise rejected with a value that can't be made a string`. It never rejects itself.
 
 #### `fromPromiseWithError`
 
@@ -1736,7 +1736,7 @@ function toStandardSchema<O>(validator: Validator<unknown, O>): StandardSchemaV1
 function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>): StandardSchemaV1<unknown, O>;
 ```
 
-Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` included, when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any realm or any other thenable, is awaited. An answer that can't be read as a `Result`, one whose `ok` is no boolean, or whose `error` is no list of issues each with a string `message` and a `path` that is a list or isn't there, gives one issue, `Validator gave no Result`.
+Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` and its subclasses included, when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any realm or any other thenable, is awaited. An answer that can't be read as a `Result`, one whose `ok` is no boolean, or whose `error` is no list of issues each with a string `message` and a `path` that is a list or isn't there, gives one issue, `Validator gave no Result`.
 
 ```typescript
 const standardSchema = toStandardSchema(object({ name: required(string()), email: required(email()) }));

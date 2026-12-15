@@ -107,11 +107,11 @@ const threw = (error: unknown): StandardSchemaV1.Result<never> => ({
  *
  * Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a
  * rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of
- * any realm, a `DOMException` included, when that is a string, or else the value as `String` gives it, or, when making
- * that throws, `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any
- * realm or any other thenable, is awaited. An answer that can't be read as a `Result`, one whose `ok` is no boolean, or
- * whose `error` is no list of issues each with a string `message` and a `path` that is a list or isn't there, gives one
- * issue, `Validator gave no Result`.
+ * any realm, a `DOMException` and its subclasses included, when that is a string, or else the value as `String` gives
+ * it, or, when making that throws, `Validator threw a value that can't be made a string`. An answer that settles later,
+ * a promise of any realm or any other thenable, is awaited. An answer that can't be read as a `Result`, one whose `ok`
+ * is no boolean, or whose `error` is no list of issues each with a string `message` and a `path` that is a list or
+ * isn't there, gives one issue, `Validator gave no Result`.
  *
  * The returned object satisfies the `StandardSchemaV1` interface, making
  * it compatible with tRPC, TanStack Form/Router, React Hook Form, Hono,

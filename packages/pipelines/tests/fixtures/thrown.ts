@@ -40,32 +40,61 @@ export const errorWithMessage = (message: unknown): Error => Object.assign(new E
 export const foreignErrorOf = (message: string): unknown => runInNewContext('new Error(message)', { message });
 
 /**
+ * The source of a stand-in for the `DOMException` class, for a realm that has none: no `vm` context has one of its own.
+ * It is one as the real one is: it extends that realm's `Error`, holds its message and its name in getters on its
+ * prototype, and sets the type tag `DOMException` there, so `String()` gives `'AbortError: …'`.
+ */
+const DOM_EXCEPTION_CLASS = `
+  class DOMException extends Error {
+    #message;
+    #name;
+    constructor(message, name) {
+      super();
+      this.#message = message;
+      this.#name = name;
+    }
+    get message() {
+      return this.#message;
+    }
+    get name() {
+      return this.#name;
+    }
+  }
+  Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
+`;
+
+/**
  * A stand-in for a `DOMException` of another realm, such as an iframe's aborted `fetch`, or Node's under a test runner
- * that loads modules in a `node:vm` context, as Jest does: no `vm` context has a `DOMException` of its own, so it is
- * made by a class of another realm that is one as the real one is. It extends that realm's `Error`, holds its message
- * and its name in getters on its prototype, and sets the type tag `DOMException` there, so `String()` gives
- * `'AbortError: …'`.
+ * that loads modules in a `node:vm` context, as Jest does ({@link DOM_EXCEPTION_CLASS}).
  */
 export const foreignDOMExceptionOf = (message: string, name: string): unknown =>
+  runInNewContext(`${DOM_EXCEPTION_CLASS} new DOMException(message, name);`, { message, name });
+
+/**
+ * A stand-in for a subclass of `DOMException` of another realm that sets a type tag of its own, its name, as Node's
+ * `QuotaExceededError` does, which `crypto.getRandomValues()` throws for more than 65,536 bytes.
+ */
+export const foreignDOMExceptionSubclassOf = (message: string, name: string): unknown =>
   runInNewContext(
-    `
-      class DOMException extends Error {
-        #message;
-        #name;
-        constructor(message, name) {
-          super();
-          this.#message = message;
-          this.#name = name;
-        }
-        get message() {
-          return this.#message;
-        }
-        get name() {
-          return this.#name;
+    `${DOM_EXCEPTION_CLASS}
+      class Subclass extends DOMException {
+        constructor(message) {
+          super(message, name);
         }
       }
-      Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
-      new DOMException(message, name);
-    `,
+      Object.defineProperty(Subclass.prototype, Symbol.toStringTag, { value: name });
+      new Subclass(message);`,
     { message, name },
+  );
+
+/**
+ * An `Error` of another realm whose class sets a type tag of its own, `tag`, and holds its message as `new Error()`
+ * does, as a field: no `DOMException` is on its chain.
+ */
+export const foreignTaggedErrorOf = (message: string, tag: string): unknown =>
+  runInNewContext(
+    `class Tagged extends Error {}
+      Object.defineProperty(Tagged.prototype, Symbol.toStringTag, { value: tag });
+      new Tagged(message);`,
+    { message, tag },
   );

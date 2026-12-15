@@ -654,8 +654,8 @@ const PROMISE_REJECTED = "Promise rejected with a value that can't be made a str
  * Safely executes a function that might throw and converts the result into a Result type.
  * If the function executes successfully, returns an Ok variant with the return value.
  * If the function throws, returns an Error variant whose error is always a string: the `Error`'s `message`, for an
- * `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` included, when that is a string; or else
- * the thrown value as `String` gives it; or, when making that throws,
+ * `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` and its subclasses included, when that is
+ * a string; or else the thrown value as `String` gives it; or, when making that throws,
  * `Function threw a value that can't be made a string`. It never throws itself.
  *
  * @example
@@ -679,9 +679,9 @@ export function fromTry<T>(f: () => T): Result<T, string> {
  * Safely executes a function that might throw and converts the result into a Result type.
  * Unlike fromTry, this preserves the full Error object instead of just the message.
  * Use this when you need access to error stack traces or custom error properties.
- * An `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` included, is kept as it is. Any other
- * thrown value becomes a new `Error`, whose message is the value as `String` gives it, or, when that throws,
- * `Function threw a value that can't be made a string`. It never throws itself.
+ * An `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` and its subclasses included, is kept as
+ * it is. Any other thrown value becomes a new `Error`, whose message is the value as `String` gives it, or, when that
+ * throws, `Function threw a value that can't be made a string`. It never throws itself.
  *
  * @example
  * const result = fromTryWithError(() => JSON.parse('invalid'));
@@ -703,8 +703,9 @@ export function fromTryWithError<T>(f: () => T): Result<T, Error> {
 /**
  * Converts a Promise to a Result, capturing any errors that occur during promise resolution.
  * Returns error messages as strings for simplicity: the `Error`'s `message`, for an `Error` of any realm, a
- * `DOMException` included, when that is a string; or else the rejection's value as `String` gives it; or, when making
- * that throws, `Promise rejected with a value that can't be made a string`. It never rejects itself.
+ * `DOMException` and its subclasses included, when that is a string; or else the rejection's value as `String` gives
+ * it; or, when making that throws, `Promise rejected with a value that can't be made a string`. It never rejects
+ * itself.
  *
  * @example
  * const result = await fromPromise(fetch('https://api.example.com/data'));

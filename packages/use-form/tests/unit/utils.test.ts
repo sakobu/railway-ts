@@ -1506,6 +1506,31 @@ describe('deepEqual', () => {
     expect([deepEqual(holding('a'), holding('a')), deepEqual(holding('a'), holding('b'))]).toEqual([true, false]);
   });
 
+  test('a subclass of DOMException of another realm with a tag of its own is an Error; another class with a tag of its own is none', () => {
+    // Each holds its message as a field: compared as Errors, two with one message are the same
+    const realm = runInNewContext(`
+      class DOMException extends Error {
+        get message() {
+          return '';
+        }
+      }
+      Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
+      class QuotaExceededError extends DOMException {}
+      Object.defineProperty(QuotaExceededError.prototype, Symbol.toStringTag, { value: 'QuotaExceededError' });
+      class PaymentError extends Error {}
+      Object.defineProperty(PaymentError.prototype, Symbol.toStringTag, { value: 'PaymentError' });
+      const holding = (made, message) => Object.defineProperty(made, 'message', { value: message, writable: true, configurable: true });
+      ({ quota: (message) => holding(new QuotaExceededError(), message), payment: (message) => new PaymentError(message) });
+    `) as { quota: (message: string) => unknown; payment: (message: string) => unknown };
+
+    expect([deepEqual(realm.quota('a'), realm.quota('a')), deepEqual(realm.quota('a'), realm.quota('b'))]).toEqual([
+      true,
+      false,
+    ]);
+    // No DOMException on its chain: it compares as any value with a type tag of its own, here with no fields
+    expect(deepEqual(realm.payment('a'), realm.payment('a'))).toBe(false);
+  });
+
   test('a value tagged an Error with no message anywhere on its chain compares by its own fields', () => {
     const tagged = (code: number): unknown =>
       Object.assign(Object.create(null) as object, { [Symbol.toStringTag]: 'Error', code });

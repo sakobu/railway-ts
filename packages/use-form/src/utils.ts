@@ -804,17 +804,34 @@ const sameRegExp = (a: object, b: object): boolean => {
   }
 };
 
+/** The type tag a `DOMException` sets on its prototype. */
+const DOM_EXCEPTION_TAG = '[object DOMException]';
+
 /**
  * The type tags of an `Error` of another realm: `[object Error]`, which every `Error` has unless its class sets a tag
- * of its own, and `[object DOMException]`, which a `DOMException` sets, as pipelines tells one.
+ * of its own, and {@link DOM_EXCEPTION_TAG}, which a `DOMException` has, as pipelines tells one.
  */
-const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', '[object DOMException]']);
+const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', DOM_EXCEPTION_TAG]);
+
+/**
+ * Whether a prototype on an object's chain has the type tag {@link DOM_EXCEPTION_TAG} ({@link tagOf}), as a subclass
+ * of `DOMException` that sets a tag of its own has, such as Node's `QuotaExceededError`.
+ */
+const inheritsDOMException = (value: object): boolean => {
+  for (let at = Reflect.getPrototypeOf(value); at !== null; at = Reflect.getPrototypeOf(at)) {
+    if (tagOf(at) === DOM_EXCEPTION_TAG) return true;
+  }
+  return false;
+};
 
 /**
  * Whether a value is an `Error`: one of this realm, a subclass's included, by its class, even one that sets a type tag
- * of its own, and one of another realm by its type tag ({@link tagOf}), one of {@link ERROR_TAGS}.
+ * of its own, and one of another realm by its type tag ({@link tagOf}), one of {@link ERROR_TAGS}, or by a prototype
+ * on its chain tagged `DOMException`, as a subclass of it with a tag of its own has. Any other class of another realm
+ * that sets a tag of its own is none.
  */
-const isError = (value: object, tag: string): boolean => value instanceof Error || ERROR_TAGS.has(tag);
+const isError = (value: object, tag: string): boolean =>
+  value instanceof Error || ERROR_TAGS.has(tag) || inheritsDOMException(value);
 
 /** What {@link messageOf} gives for a message held by a getter, which can't be read without the value's own code. */
 const IN_GETTER = Symbol('a message held by a getter');

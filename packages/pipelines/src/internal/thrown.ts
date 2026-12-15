@@ -1,14 +1,29 @@
+/** The type tag a `DOMException` sets on its prototype. */
+const DOM_EXCEPTION_TAG = '[object DOMException]';
+
 /**
  * The type tags of an `Error` of another realm: `[object Error]`, which every `Error` has unless its class sets a tag
- * of its own, and `[object DOMException]`, which a `DOMException` sets, as an aborted `fetch` gives one.
+ * of its own, and {@link DOM_EXCEPTION_TAG}, which a `DOMException` has, as an aborted `fetch` gives one.
  */
-const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', '[object DOMException]']);
+const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', DOM_EXCEPTION_TAG]);
+
+/**
+ * Whether a prototype on an object's chain has the type tag {@link DOM_EXCEPTION_TAG}, as a subclass of `DOMException`
+ * that sets a tag of its own has, such as Node's `QuotaExceededError`.
+ */
+const inheritsDOMException = (value: object): boolean => {
+  for (let at = Reflect.getPrototypeOf(value); at !== null; at = Reflect.getPrototypeOf(at)) {
+    if (Object.prototype.toString.call(at) === DOM_EXCEPTION_TAG) return true;
+  }
+  return false;
+};
 
 /**
  * Whether a value is an `Error` of any realm: one of this realm by its prototype, and one of another realm, such as an
- * iframe's or `node:vm`'s, by its type tag, `[object Error]` or `[object DOMException]` ({@link ERROR_TAGS}), as
- * `@railway-ts/use-form` tells one. A class of another realm that sets another tag of its own is none. It never throws:
- * a value whose type can't be read, such as a revoked `Proxy`, is none.
+ * iframe's or `node:vm`'s, by its type tag, `[object Error]` or `[object DOMException]` ({@link ERROR_TAGS}), or by a
+ * prototype on its chain tagged `DOMException`, as a subclass of it with a tag of its own has, as
+ * `@railway-ts/use-form` tells one. Any other class of another realm that sets a tag of its own is none. It never
+ * throws: a value whose type can't be read, such as a revoked `Proxy`, is none.
  *
  * Not part of the package's API.
  *
@@ -17,7 +32,9 @@ const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', '[object DOME
  */
 export const isErrorOfAnyRealm = (value: unknown): value is Error => {
   try {
-    return value instanceof Error || ERROR_TAGS.has(Object.prototype.toString.call(value));
+    if (value instanceof Error) return true;
+    if (typeof value !== 'object' || value === null) return false;
+    return ERROR_TAGS.has(Object.prototype.toString.call(value)) || inheritsDOMException(value);
   } catch {
     return false;
   }
