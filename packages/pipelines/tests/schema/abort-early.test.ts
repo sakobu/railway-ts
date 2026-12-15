@@ -7,7 +7,7 @@ import { number } from '@/schema/number';
 import { string } from '@/schema/string';
 import { tuple, tupleOf } from '@/schema/tuple';
 import { union } from '@/schema/union';
-import { chainAsync, validate, validateAndFormatResult } from '@/schema/utils';
+import { chain, chainAsync, validate, validateAndFormatResult, when, whenAsync } from '@/schema/utils';
 
 import type { AsyncValidator, MaybeAsyncValidator, ValidationError, Validator } from '@/schema/core';
 
@@ -438,6 +438,57 @@ describe('abortEarly', () => {
         valid: false,
         errors: { _root: 'Must be a number' },
       });
+    });
+  });
+
+  describe('after an await, the built-in combinators stop early as they do before one', () => {
+    // b fails now, so with abortEarly a never starts; if it started, its lookup would reject
+    let lookups = 0;
+    const lookupDown: AsyncValidator<unknown, never> = async () => {
+      lookups += 1;
+      await delay(1);
+      throw new Error('lookup down');
+    };
+    const form: MaybeAsyncValidator<unknown, unknown> = object({ b: string(), a: lookupDown });
+    const settlesOk = async (value: unknown) => {
+      await delay(1);
+      return ok(value);
+    };
+    const firstOf = async (schema: MaybeAsyncValidator<unknown, unknown>) => {
+      lookups = 0;
+      const result = await validate({ b: 1 }, schema, { abortEarly: true });
+      return { errors: isErr(result) ? result.error.map((error) => error.path.join('.')) : [], lookups };
+    };
+
+    test('chainAsync() runs a step after an await with abortEarly still set', async () => {
+      expect(await firstOf(chainAsync(settlesOk, form))).toEqual({ errors: ['b'], lookups: 0 });
+    });
+
+    test('chain() runs a step after one that answers later with abortEarly still set', async () => {
+      expect(await firstOf(chain(settlesOk, form))).toEqual({ errors: ['b'], lookups: 0 });
+    });
+
+    test('union() runs a member after one that answers later with abortEarly still set', async () => {
+      const later: AsyncValidator<unknown, never> = async (_value, path = []) => {
+        await delay(1);
+        return err([{ path, message: 'later' }]);
+      };
+
+      expect(await firstOf(union([later, form]))).toEqual({ errors: [''], lookups: 0 });
+    });
+
+    test('when() and whenAsync() run the branch an async predicate picks with abortEarly still set', async () => {
+      expect(await firstOf(when(async () => true, form))).toEqual({ errors: ['b'], lookups: 0 });
+      expect(await firstOf(whenAsync(async () => true, form))).toEqual({ errors: ['b'], lookups: 0 });
+    });
+
+    test('a validator of your own that calls another after an await does its full work', async () => {
+      const yours: AsyncValidator<unknown, unknown> = async (value, path) => {
+        await delay(1);
+        return form(value, path);
+      };
+
+      expect(firstOf(yours)).rejects.toThrow('lookup down');
     });
   });
 });

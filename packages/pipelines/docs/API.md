@@ -648,7 +648,7 @@ The result of a validation-and-format operation.
 type ValidateOptions = { abortEarly?: boolean | undefined };
 ```
 
-Options for controlling validation behavior. When `abortEarly` is `true`, a failing validation gives one error: the first a full validation lists, in schema order (an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a chain's first failing step). Validators stop early where they can; one reached after an `await`, in `chainAsync`, a union whose member answered later, or a validator of your own, does its full work, with the same answer.
+Options for controlling validation behavior. When `abortEarly` is `true`, a failing validation gives one error: the first a full validation lists, in schema order (an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a chain's first failing step). Validators stop at the first failure, the built-in combinators that go on after an `await` (`chain`, `chainAsync`, `union`, `when` and `whenAsync`) included, so the answer is the same whether a validator is sync or async. A validator of your own that calls another after an `await` does its full work: one after the first failure that throws or rejects then reaches you.
 
 #### `UnionOptions`
 

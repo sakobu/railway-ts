@@ -1,6 +1,7 @@
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, type Result } from '../result';
 
+import { _getAbortEarly, _withAbortEarly } from './core';
 import { markAsked } from './parts';
 import { isObjectRecord, isOwnField } from './plain';
 
@@ -121,11 +122,15 @@ export function union<I, O>(
         const result = validators[i]!(value, parentPath);
 
         if (isPromiseLike(result)) {
-          // Switch to async path: await this result, then continue sequentially
+          // Switch to async path: await this result, then continue sequentially, each member after it run with
+          // abortEarly set again as it was when the union ran
+          const abortEarly = _getAbortEarly();
           return (async () => {
             for (let j = i; j < validators.length; j++) {
-              // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-              const r = await (j === i ? result : validators[j]!(value, parentPath));
+              const r = await (j === i
+                ? result
+                : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+                  _withAbortEarly(abortEarly, () => validators[j]!(value, parentPath)));
               if (isOk(r)) return r;
               allErrors.push(r.error);
             }
