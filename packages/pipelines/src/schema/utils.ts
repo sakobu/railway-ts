@@ -190,31 +190,26 @@ export function chain<A, B, C, D, E, F, G, H, I, J, K>(
  * @returns A combined validator that applies all validators in sequence
  */
 export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): MaybeAsyncValidator<unknown, unknown> {
-  return markAsked((value, path = []) => stepsFrom(validators, 0, value, path, _getAbortEarly()), {
-    kind: 'chain',
-    steps: validators,
-  });
+  return markAsked((value, path = []) => stepsFrom(validators, 0, value, path), { kind: 'chain', steps: validators });
 }
 
 /**
  * Runs a chain's steps from `from` on, given `current`: now while each answers now, and once a step that answers later
- * settles, on from the step after it, with `abortEarly` set again as it was when the chain ran.
+ * settles, on from the step after it, with `abortEarly` set again as it was when that step ran.
  */
 const stepsFrom = (
   validators: MaybeAsyncValidator<unknown, unknown>[],
   from: number,
   current: unknown,
   path: string[],
-  abortEarly: boolean,
 ): Result<unknown, ValidationError[]> | Promise<Result<unknown, ValidationError[]>> => {
   for (let i = from; i < validators.length; i += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
     const answer = validators[i]!(current, path);
     if (isPromiseLike(answer)) {
+      const abortEarly = _getAbortEarly();
       return Promise.resolve(answer).then((result) =>
-        result.ok
-          ? _withAbortEarly(abortEarly, () => stepsFrom(validators, i + 1, result.value, path, abortEarly))
-          : result,
+        result.ok ? _withAbortEarly(abortEarly, () => stepsFrom(validators, i + 1, result.value, path)) : result,
       );
     }
     if (!answer.ok) return answer;
