@@ -2,6 +2,13 @@
 
 What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
 
+## To 0.22
+
+- **Requires pipelines 0.14.**
+  - **Messages of a list:** the default message of `oneOf()` and `stringEnum()` is made when a value fails, from the list as it is then, so options added to the list after the schema is built are named. It names each value once, and an empty list gives `No value is allowed`, where it gave `Value must be one of: ` and nothing. `dateRange()` names its bounds as they are when a value fails, and `literal()` names an object by the string it gives then.
+  - **`stringEnum()` refuses a list that is no list,** with a `TypeError` as the schema is built, as `oneOf()` does. **Do:** pass the allowed values as an array.
+  - **A schema's validator that answers with a promise of another realm, or any other thenable, is awaited,** as a field validator's already was. `object()` and `array()` threw a `TypeError` for one.
+
 ## To 0.21
 
 - **Requires pipelines 0.13.**
