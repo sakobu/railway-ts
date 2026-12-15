@@ -192,17 +192,21 @@ const uniqueLater = <T>(
  * @param keyExtractor - Optional function to extract a comparison key from each item, now or later
  * @returns A validator that checks for unique array values: a `MaybeAsyncValidator` when a key's type fits a thenable
  */
-export function unique<T>(message?: string): Validator<T[], T[]>;
+// The key extractor stays optional, as it was: each overload takes `undefined` for it, as a wrapper's optional one gives
+export function unique<T>(message?: string, keyExtractor?: undefined): Validator<T[], T[]>;
 export function unique<T, K>(
   message: string | undefined,
-  keyExtractor: (item: T) => K,
+  keyExtractor: ((item: T) => K) | undefined,
 ): AnswersNow<K> extends true ? Validator<T[], T[]> : MaybeAsyncValidator<T[], T[]>;
 // With the item's type given and the key's left out, TypeScript infers no key type: a primitive key is read now, and any
 // other key may answer later
-export function unique<T>(message: string | undefined, keyExtractor: (item: T) => PrimitiveAnswer): Validator<T[], T[]>;
 export function unique<T>(
   message: string | undefined,
-  keyExtractor: (item: T) => unknown,
+  keyExtractor: ((item: T) => PrimitiveAnswer) | undefined,
+): Validator<T[], T[]>;
+export function unique<T>(
+  message: string | undefined,
+  keyExtractor: ((item: T) => unknown) | undefined,
 ): MaybeAsyncValidator<T[], T[]>;
 export function unique<T>(
   message: string = 'Array must contain unique values',

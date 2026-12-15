@@ -1400,10 +1400,10 @@ Ensure an array is not empty.
 #### `unique`
 
 ```typescript
-function unique<T>(message?: string): Validator<T[], T[]>;
+function unique<T>(message?: string, keyExtractor?: undefined): Validator<T[], T[]>;
 function unique<T, K>(
   message: string | undefined,
-  keyExtractor: (item: T) => K,
+  keyExtractor: ((item: T) => K) | undefined,
 ): Validator<T[], T[]> | MaybeAsyncValidator<T[], T[]>; // MaybeAsyncValidator when a thenable fits K
 ```
 

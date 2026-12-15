@@ -120,6 +120,16 @@ const uniqueInline = chain(
   unique('dup', (s) => s.toLowerCase()),
 );
 export const uniqueInChain: Equal<typeof uniqueInline, Validator<unknown, string[]>> = true;
+// The key extractor stays optional: undefined, or a wrapper's optional one, is taken as it was
+const uniqueNoKey = unique<Item>('dup', undefined);
+export const uniqueUndefinedKey: Equal<typeof uniqueNoKey, Validator<Item[], Item[]>> = true;
+const uniqueBy = (key?: (item: Item) => number) => unique('dup', key);
+export const uniqueOptionalKey: Equal<ReturnType<typeof uniqueBy>, Validator<Item[], Item[]>> = true;
+const uniqueByLater = (key?: (item: Item) => Promise<number>) => unique('dup', key);
+export const uniqueOptionalKeyLater: Equal<
+  ReturnType<typeof uniqueByLater>,
+  MaybeAsyncValidator<Item[], Item[]>
+> = true;
 
 // @ts-expect-error a predicate that answers a string is no predicate, now or later
 export const notAPredicate = refine(async (s: string) => s);
