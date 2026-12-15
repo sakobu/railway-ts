@@ -295,8 +295,7 @@ export function tap<T, E, A>(
   result: Result<T, E>,
   fn: (value: T) => A,
 ): Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
-// With only the value and error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
-// now, one that may be a promise or any other object may come later, and `void` is now
+// With type arguments given that leave the answer's out, TypeScript infers none for it: see PrimitiveAnswer
 export function tap<T, E>(result: Result<T, E>, fn: (value: T) => PrimitiveAnswer): Result<T, E>;
 export function tap<T, E>(
   result: Result<T, E>,
@@ -331,8 +330,7 @@ export function tapErr<T, E, A>(
   result: Result<T, E>,
   fn: (error: E) => A,
 ): Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
-// With only the value and error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
-// now, one that may be a promise or any other object may come later, and `void` is now
+// With type arguments given that leave the answer's out, TypeScript infers none for it: see PrimitiveAnswer
 export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => PrimitiveAnswer): Result<T, E>;
 export function tapErr<T, E>(
   result: Result<T, E>,
@@ -998,8 +996,7 @@ export function filterWith<T, E2>(
 export function tapWith<T, A>(
   fn: (value: T) => A,
 ): <E>(result: Result<T, E>) => Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
-// With only the value type given, TypeScript infers no type for what the side effect answers: a primitive answer is
-// now, one that may be a promise or any other object may come later, and `void` is now
+// With type arguments given that leave the answer's out, TypeScript infers none for it: see PrimitiveAnswer
 export function tapWith<T>(fn: (value: T) => PrimitiveAnswer): <E>(result: Result<T, E>) => Result<T, E>;
 export function tapWith<T>(
   fn: (value: T) => PromiseLike<unknown> | PrimitiveAnswer | object,
@@ -1039,8 +1036,7 @@ export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>)
 export function tapErrWith<E, A>(
   fn: (error: E) => A,
 ): <T>(result: Result<T, E>) => Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
-// With only the error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
-// now, one that may be a promise or any other object may come later, and `void` is now
+// With type arguments given that leave the answer's out, TypeScript infers none for it: see PrimitiveAnswer
 export function tapErrWith<E>(fn: (error: E) => PrimitiveAnswer): <T>(result: Result<T, E>) => Result<T, E>;
 export function tapErrWith<E>(
   fn: (error: E) => PromiseLike<unknown> | PrimitiveAnswer | object,

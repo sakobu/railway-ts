@@ -70,7 +70,6 @@ export function parseBigInt(
     return err([{ path, message: message ?? 'Must be a valid BigInt' }]);
   });
 }
-// The length JavaScript gives parseBigInt, stated in its type, so curry() curries it as it runs
 export declare namespace parseBigInt {
   export const length: 0;
 }

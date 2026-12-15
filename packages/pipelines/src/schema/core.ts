@@ -435,7 +435,6 @@ export function literal<T>(
   const check = literalCheck(expectedValue, message);
   return isPrimitive(expectedValue) ? markValue(check) : check;
 }
-// The length JavaScript gives literal, stated in its type, so curry() curries it as it runs
 export declare namespace literal {
   export const length: 1;
 }

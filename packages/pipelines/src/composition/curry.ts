@@ -59,15 +59,13 @@ type CurriedToLength<F extends StatedLength> = F extends (...args: infer P) => i
  * reason: a property the function doesn't have, named for the reason, so the call doesn't compile and its error says
  * why. For every other function, nothing.
  */
-type RefusedWhenUnchecked<P extends unknown[], R> = 0 extends 1 & R
+type RefusedWhenUnchecked<P extends unknown[], R> = (
+  0 extends 1 & R ? true : [R] extends [never] ? true : false
+) extends true
   ? [P] extends [CurryableParameters]
     ? unknown
     : { readonly refused: CurryRefusal<P> }
-  : [R] extends [never]
-    ? [P] extends [CurryableParameters]
-      ? unknown
-      : { readonly refused: CurryRefusal<P> }
-    : unknown;
+  : unknown;
 
 /**
  * Curries a multi-parameter function into a sequence of unary functions.
@@ -109,14 +107,12 @@ type RefusedWhenUnchecked<P extends unknown[], R> = 0 extends 1 & R
  * pipe(ok(25), (r) => flatMap(r, validateAge)); // ok(25)
  *
  * @example
- * // Refused: JavaScript's `length`, which curry reads, leaves out a parameter with a default and every one after it,
- * // and a rest parameter, and counts a `?` one. The types can't tell a default from a `?`, so curry takes neither.
+ * // Refused: y is optional
  * curry((x: number, y?: number) => x); // error: curry() takes a function whose parameters are all required
  *
  * @param fn - The multi-argument function to transform into a unary curried chain
  * @returns A curried function that takes one argument at each application step
  */
-// A function whose type states its length is curried as that length says, so curry(dateRange) takes the two bounds
 export function curry<F extends StatedLength>(fn: F): CurriedToLength<F>;
 export function curry<R, P extends unknown[]>(
   fn: ((...args: P) => CurryReturn<P, R>) & RefusedWhenUnchecked<P, R>,

@@ -39,7 +39,6 @@ export function date(
     return ok(value);
   });
 }
-// The length JavaScript gives date, stated in its type, so curry() curries it as it runs
 export declare namespace date {
   export const length: 0;
 }
@@ -118,7 +117,6 @@ export function dateRange(
     return ok(value);
   };
 }
-// The length JavaScript gives dateRange, stated in its type, so curry() curries it as it runs
 export declare namespace dateRange {
   export const length: 2;
 }

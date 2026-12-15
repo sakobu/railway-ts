@@ -67,7 +67,8 @@ export type AnswersNow<A> = 0 extends 1 & A
 
 /**
  * An answer that is never a thenable, whatever its value: what a helper reads now when the caller gave the type of what
- * the callback is given, so TypeScript infers no type for what it answers.
+ * the callback is given, so TypeScript infers no type for what it answers. Those overloads, on `unique()` and the taps,
+ * read a primitive answer now, `void` now (it can't be told from `unknown` there), and any other may answer later.
  *
  * Not part of the package's API.
  */

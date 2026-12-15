@@ -236,8 +236,7 @@ export function filter<T>(
  * @returns The original Option unchanged
  */
 export function tap<T, A>(option: Option<T>, fn: (value: T) => A): Option<T> | IfLater<A, Promise<Option<T>>>;
-// With only the value type given, TypeScript infers no type for what the side effect answers: a primitive answer is
-// now, one that may be a promise or any other object may come later, and `void` is now
+// With type arguments given that leave the answer's out, TypeScript infers none for it: see PrimitiveAnswer
 export function tap<T>(option: Option<T>, fn: (value: T) => PrimitiveAnswer): Option<T>;
 export function tap<T>(
   option: Option<T>,
@@ -582,8 +581,7 @@ export function filterWith<T>(
  * @returns A function that takes an Option, performs the side effect if Some, and returns the original Option
  */
 export function tapWith<T, A>(fn: (value: T) => A): (option: Option<T>) => Option<T> | IfLater<A, Promise<Option<T>>>;
-// With only the value type given, TypeScript infers no type for what the side effect answers: a primitive answer is
-// now, one that may be a promise or any other object may come later, and `void` is now
+// With type arguments given that leave the answer's out, TypeScript infers none for it: see PrimitiveAnswer
 export function tapWith<T>(fn: (value: T) => PrimitiveAnswer): (option: Option<T>) => Option<T>;
 export function tapWith<T>(
   fn: (value: T) => PromiseLike<unknown> | PrimitiveAnswer | object,
