@@ -628,18 +628,8 @@ export const localDayNumber: ReadsDay = (time) => {
   return Number.isNaN(days) ? Math.floor(time / MS_PER_DAY) : days;
 };
 
-/**
- * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
- * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know, and for an offset, such as `'+05:30'`, which `Intl`
- * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
- * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
- *
- * Not part of the package's API.
- *
- * @param timeZone - The time zone's IANA name
- * @returns What reads a time's day there, or `undefined`
- */
-export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
+/** Makes the reader {@link dayReaderIn} gives, or `undefined`, as it describes. */
+const makeDayReaderIn = (timeZone: string): ReadsDay | undefined => {
   let format: Intl.DateTimeFormat;
   try {
     // en-US writes the calendar Date uses, in Latin digits
@@ -671,10 +661,112 @@ export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
 };
 
 /**
+ * What gives the value `make` makes for a key, made once and kept: at most `most` are kept, the first kept dropped
+ * first when one more would pass that, and none for a key `make` gives `undefined` for, which is made again each time
+ * it is asked for.
+ *
+ * Not part of the package's API.
+ *
+ * @param make - What makes the value for a key, or `undefined` for a key it makes none for
+ * @param most - The most values kept
+ * @returns What gives the value for a key
+ */
+export const keptBy = <T>(make: (key: string) => T | undefined, most: number): ((key: string) => T | undefined) => {
+  const kept = new Map<string, T>();
+  return (key: string): T | undefined => {
+    const found = kept.get(key);
+    if (found !== undefined) return found;
+    const made = make(key);
+    if (made === undefined) return undefined;
+    if (kept.size >= most) {
+      const oldest = kept.keys().next();
+      if (oldest.done !== true) kept.delete(oldest.value);
+    }
+    kept.set(key, made);
+    return made;
+  };
+};
+
+/**
+ * The most readers {@link dayReaderIn} keeps: a backstop, since the names `Intl` takes, their letters in any case, are a
+ * fixed set, which no engine run here holds more than a few hundred of.
+ */
+const MOST_ZONE_READERS = 1000;
+
+/** A character outside printable ASCII, which no IANA name holds. */
+const NOT_PRINTABLE_ASCII = /[^ -~]/;
+
+/** The readers {@link dayReaderIn} keeps, each under a name with its ASCII letters in lower case. */
+const keptDayReader = /* @__PURE__ */ keptBy(makeDayReaderIn, MOST_ZONE_READERS);
+
+/**
+ * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
+ * 1970-01-01, or `undefined` for a time zone `Intl` doesn't know, and for an offset, such as `'+05:30'`, which `Intl`
+ * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
+ * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
+ *
+ * One reader is kept for each name, its ASCII letters in any case ({@link keptDayReader}), so a name asked for again,
+ * as by `dayOf()` at each call or a check built for each request, makes no new `Intl.DateTimeFormat`, which costs far
+ * more than reading a day with one, and a server sent a new spelling with each request keeps one reader.
+ *
+ * Not part of the package's API.
+ *
+ * @param timeZone - The time zone's IANA name
+ * @returns What reads a time's day there, or `undefined`
+ */
+export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
+  let name: string;
+  try {
+    // As Intl reads it, so a String object or a list of one name is that name; text that throws names no zone
+    name = String(timeZone);
+  } catch {
+    return undefined;
+  }
+  // Intl reads ASCII letters in any case and no other letter in another, and an IANA name is printable ASCII: any
+  // other name is read as given, so the Kelvin sign is no K
+  return keptDayReader(NOT_PRINTABLE_ASCII.test(name) ? name : name.toLowerCase());
+};
+
+/**
+ * Options for what reads the day a `Date` stands for: {@link dayOf}, `dateRange()` and the checks against today,
+ * `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`.
+ */
+export type DayOptions = {
+  /**
+   * The IANA time zone a moment's day is read in, such as `'America/Chicago'`, and today, by the checks against
+   * today; where the check runs when not given. A `Date` at midnight UTC is that day in every time zone, so it needs
+   * none. On a server, give every check that reads a day, and `dayOf()`, the same time zone: one left without it reads
+   * the server's day, with no error. A name that isn't an IANA time zone `Intl` knows throws a `RangeError`, and so
+   * does an offset, such as `'+05:30'`, which `Intl` takes too. Node also takes some older ICU names, such as `'IST'`,
+   * which Bun refuses, so pass an IANA name, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives.
+   */
+  timeZone?: string | undefined;
+};
+
+/**
+ * What reads a moment's day by `options`: in its time zone ({@link dayReaderIn}), or where the check runs
+ * ({@link localDayNumber}) when it gives none.
+ *
+ * Not part of the package's API.
+ *
+ * @param name - The name of the function that reads the day, for the error
+ * @param options - The options it was given
+ * @returns What reads a moment's day
+ * @throws {RangeError} When the time zone isn't an IANA time zone `Intl` knows, or is an offset
+ */
+export const dayReaderFor = (name: string, options: DayOptions | undefined): ReadsDay => {
+  const timeZone = options?.timeZone;
+  if (timeZone === undefined) return localDayNumber;
+  const reader = dayReaderIn(timeZone);
+  if (reader === undefined) throw new RangeError(`${name}() takes an IANA time zone, such as 'America/Chicago'`);
+  return reader;
+};
+
+/**
  * The day a `Date` stands for, as whole days since 1970-01-01: a `Date` at exactly midnight UTC is that day, as
  * `parseDate('2024-03-15')` and a date input's `valueAsDate` make one, and any other `Date` is a moment, whose day is
- * the one `localDay` reads, where the check runs unless it is given. `NaN` for an invalid date and anything that is no
- * `Date`.
+ * the one `localDay` reads. `NaN` for an invalid date and anything that is no `Date`. `localDay` has no default, so
+ * every function that reads a day says where, as {@link dayReaderFor} gives it.
  *
  * Not part of the package's API.
  *
@@ -682,7 +774,7 @@ export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
  * @param localDay - What reads a moment's day
  * @returns The day, or `NaN`
  */
-export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber): number => {
+export const dayNumberOf = (value: unknown, localDay: ReadsDay): number => {
   const time = timeOf(value);
   // NaN fails it
   return time % MS_PER_DAY === 0 ? time / MS_PER_DAY : localDay(time);
@@ -696,6 +788,11 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * that falls exactly on midnight UTC is read as that day: west of UTC, that is a local time on the day before, such as
  * 7pm in New York in winter (8pm in summer), so it is read as the next day.
  *
+ * Given a time zone, `options.timeZone`, a moment's day is read there instead, through `Intl`: a server reads the day
+ * the user picked of a moment a browser sent, such as a date picker's `toDate()`, with the user's time zone, the one
+ * it gives the checks that read a day ({@link DayOptions}). A name that isn't an IANA time zone `Intl` knows, or an
+ * offset, throws a `RangeError`, whatever the value.
+ *
  * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
  * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it,
  * and under a double that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC
@@ -706,13 +803,32 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * dayOf(new Date('2024-03-15'));           // '2024-03-15', in every time zone
  * dayOf(new Date(2024, 2, 15));            // '2024-03-15', in every time zone
  * dayOf(new Date('2024-03-15T20:00:00Z')); // '2024-03-15' in Chicago, '2024-03-16' in Tokyo
+ * dayOf(new Date('2024-03-14T15:00:00Z'), { timeZone: 'Asia/Tokyo' }); // '2024-03-15', wherever it runs
  * dayOf(new Date('nope'));                 // undefined
  * dayOf('2024-03-15');                     // undefined: a string is no Date
  *
  * @param value - The value to read
+ * @param options - The time zone a moment's day is read in; where it runs when not given
+ * @returns The day, or `undefined`
+ * @throws {RangeError} When `options.timeZone` isn't an IANA time zone `Intl` knows, or is an offset
+ */
+export function dayOf(value: unknown, options?: DayOptions): string | undefined;
+/**
+ * The day a `Date` stands for, as {@link dayOf} reads it, with the value alone.
+ *
+ * @param value - The value to read
  * @returns The day, or `undefined`
  */
-export const dayOf = (value: unknown): string | undefined => {
-  const days = dayNumberOf(value);
+// Last, since TypeScript infers from an overloaded function's last signature, as flow(), a wrapper or Parameters do: a
+// dayOf handed on then has the type it had before it took a time zone, and a composed one handed to map() takes the
+// value alone. At run time whatever is passed second is read as options, and an index has no timeZone
+export function dayOf(value: unknown): string | undefined;
+export function dayOf(
+  value: unknown,
+  // A default, not an optional parameter, so that dayOf.length is 1, as before it took options
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  options: DayOptions | undefined = undefined,
+): string | undefined {
+  const days = dayNumberOf(value, dayReaderFor('dayOf', options));
   return Number.isNaN(days) ? undefined : dayText(days);
-};
+}

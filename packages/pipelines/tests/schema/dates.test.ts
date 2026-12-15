@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 
+import { cantBeNamed } from '@tests/fixtures/thrown';
+
+import { flow } from '@/composition';
 import { err, isOk, ok } from '@/result';
 import { date, dateRange, futureDate, pastDate, todayOrFuture } from '@/schema/date';
 import {
@@ -10,6 +13,7 @@ import {
   dayText,
   dayReaderIn,
   isDate,
+  keptBy,
   localDayNumber,
   makeDate,
   nowTime,
@@ -22,7 +26,7 @@ import {
 import { parseDate, parseISODate, parseISODateTime } from '@/schema/parsers';
 import { isoDate, isoDateTime } from '@/schema/string';
 
-import { inZone, ZONES } from './fixtures/zones';
+import { inZone, NOT_ZONES, spellingsOf, ZONES } from './fixtures/zones';
 
 const RealDate = Date;
 
@@ -886,6 +890,31 @@ describe('the day of a Date', () => {
     );
   });
 
+  test('in a time zone given is read by one reader for every spelling of its name, its letters in any case, as Intl reads it', () => {
+    const tokyo = dayReaderIn('Asia/Tokyo');
+    for (const name of ['asia/tokyo', 'ASIA/TOKYO', ...spellingsOf('Asia/Tokyo', 1, 255)]) {
+      expect([name, dayReaderIn(name)]).toEqual([name, tokyo]);
+    }
+    // Intl reads a String object, or a list of one name, as that name
+    // eslint-disable-next-line unicorn/new-for-builtins -- a String object, not a string, is what this line checks
+    expect([dayReaderIn(new String('Asia/Tokyo') as never), dayReaderIn(['asia/tokyo'] as never)]).toEqual([
+      tokyo,
+      tokyo,
+    ]);
+    // So a server sent a new spelling with each request keeps one reader, however many it is sent
+    const kept = dayReaderIn('Antarctica/DumontDUrville');
+    for (const name of spellingsOf('Antarctica/DumontDUrville', 1, 2000)) expect(dayReaderIn(name)).toBe(kept);
+  });
+
+  test('in a time zone given reads no day for a name Intl reads none for: a letter it reads in no other case, a Symbol, text that throws', () => {
+    expect(dayReaderIn('asia/kolkata')).toBeDefined();
+    // The Kelvin sign is no K to Intl, though toLowerCase() makes it one
+    expect(dayReaderIn('Asia/\u212Aolkata')).toBeUndefined();
+    expect(dayReaderIn(Symbol('Asia/Tokyo') as never)).toBeUndefined();
+    // A value whose text can't be read names no zone
+    for (const [label, make] of cantBeNamed) expect([label, dayReaderIn(make() as never)]).toEqual([label, undefined]);
+  });
+
   test('reads a moment that falls exactly on midnight UTC as that day, so west of UTC it is the day after its local one', () => {
     inZone('America/Chicago', () => {
       expect(dayOf(new Date('2024-03-15T00:00:00.000Z'))).toBe('2024-03-15');
@@ -994,6 +1023,116 @@ describe('the day of a Date', () => {
     ]) {
       expect(dayOf(value)).toBeUndefined();
     }
+  });
+
+  test('dayOf() reads a moment’s day in the time zone given, wherever it runs, and a day as that day', () => {
+    // Midnight on 15 March in Tokyo, a date picker's toDate() there, and still 14 March in UTC
+    const sent = new Date('2024-03-14T15:00:00.000Z');
+    for (const zone of ZONES) {
+      inZone(zone, () => {
+        expect([
+          zone,
+          dayOf(sent, { timeZone: 'Asia/Tokyo' }),
+          dayOf(sent, { timeZone: 'America/Chicago' }),
+          dayOf(new Date('2024-03-15'), { timeZone: 'Etc/GMT+12' }),
+          dayOf(new Date('nope'), { timeZone: 'Asia/Tokyo' }),
+          dayOf('2024-03-15', { timeZone: 'Asia/Tokyo' }),
+        ]).toEqual([zone, '2024-03-15', '2024-03-14', '2024-03-15', undefined, undefined]);
+      });
+    }
+  });
+
+  test('dayOf() given no time zone, or undefined, reads a moment’s day where it runs', () => {
+    const sent = new Date('2024-03-14T15:00:00.000Z');
+    for (const [zone, day] of [
+      ['Asia/Tokyo', '2024-03-15'],
+      ['UTC', '2024-03-14'],
+    ] as const) {
+      inZone(zone, () => {
+        expect([zone, dayOf(sent, {}), dayOf(sent, { timeZone: undefined }), dayOf(sent, undefined)]).toEqual([
+          zone,
+          day,
+          day,
+          day,
+        ]);
+      });
+    }
+  });
+
+  test('dayOf() given a time zone Intl doesn’t know, or an offset, throws a RangeError, whatever the value', () => {
+    const error = new RangeError("dayOf() takes an IANA time zone, such as 'America/Chicago'");
+    for (const timeZone of NOT_ZONES) {
+      expect(() => dayOf(new Date('2024-03-15T12:00:00.000Z'), { timeZone })).toThrow(error);
+      expect(() => dayOf('no date', { timeZone })).toThrow(error);
+    }
+  });
+
+  test('dayOf() has a length of 1, as before it took a time zone', () => {
+    expect(dayOf.length).toBe(1);
+  });
+
+  test('dayOf() composes with flow() and has the parameters it had, as before it took a time zone', () => {
+    const label = flow(dayOf, (day) => day ?? 'none');
+    const args: Parameters<typeof dayOf> = [new Date('2024-03-15')];
+    expect([label(new Date('2024-03-15')), label('no date'), dayOf(...args)]).toEqual([
+      '2024-03-15',
+      'none',
+      '2024-03-15',
+    ]);
+  });
+
+  test('dayOf() composed, or wrapped, can be handed to map() and filter(), as before it took a time zone', () => {
+    const dates = [new Date('2024-03-15'), new Date('nope')];
+    const label = flow(dayOf, (day) => day ?? 'none');
+    const traced = <A extends unknown[], R>(fn: (...args: A) => R): ((...args: A) => R) => fn;
+    const labels: string[] = dates.map(label);
+    const days: Array<string | undefined> = dates.map(traced(dayOf));
+    const kept: Date[] = dates.filter(flow(dayOf, (day) => day !== undefined));
+    expect([labels, days]).toEqual([
+      ['2024-03-15', 'none'],
+      ['2024-03-15', undefined],
+    ]);
+    expect(kept).toEqual(dates.slice(0, 1));
+  });
+
+  test('dayOf() can be handed to map() and Array.from(), as before it took a time zone', () => {
+    const dates = [new Date('2024-03-15'), new Date('2024-03-16')];
+    // Each call is given the index as its second argument, which is no time zone: the day is read where it runs
+    const mapped: Array<string | undefined> = dates.map(dayOf);
+    const made: Array<string | undefined> = Array.from(dates, dayOf);
+    expect([mapped, made]).toEqual([
+      ['2024-03-15', '2024-03-16'],
+      ['2024-03-15', '2024-03-16'],
+    ]);
+  });
+});
+
+describe('what keptBy() keeps', () => {
+  test('keeps what it makes for a key, at most the number given, the first kept dropped first, and nothing for a key it makes nothing of', () => {
+    const made: string[] = [];
+    const keep = keptBy((key) => {
+      made.push(key);
+      return key.startsWith('no') ? undefined : { key };
+    }, 3);
+    const a = keep('a');
+    keep('b');
+    keep('c');
+    // Asked again, each is the one kept
+    expect([keep('a'), made]).toEqual([a, ['a', 'b', 'c']]);
+    expect(keep('a')).toBe(a);
+    // A key it makes nothing of is made again each time, and pushes nothing out
+    expect([keep('no 1'), keep('no 1'), keep('no 2')]).toEqual([undefined, undefined, undefined]);
+    expect(keep('a')).toBe(a);
+    expect(made).toEqual(['a', 'b', 'c', 'no 1', 'no 1', 'no 2']);
+    // A fourth drops the first kept, 'a', which is made again when asked for, and that drops 'b'
+    keep('d');
+    const again = keep('a');
+    expect([again === a, again]).toEqual([false, { key: 'a' }]);
+    keep('c');
+    keep('d');
+    expect(made).toEqual(['a', 'b', 'c', 'no 1', 'no 1', 'no 2', 'd', 'a']);
+    keep('b');
+    expect(made.at(-1)).toBe('b');
   });
 });
 

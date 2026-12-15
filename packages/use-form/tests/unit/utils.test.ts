@@ -24,7 +24,7 @@ import {
   inputsAt,
   missesItem,
 } from '../../src/utils';
-import { engineDomException, lazyErrorClass } from '../fixtures/errors';
+import { engineDomException, foreignDOMExceptions, lazyErrorClass } from '../fixtures/errors';
 
 import type { ParentKinds } from '../../src/types';
 
@@ -1488,6 +1488,44 @@ describe('deepEqual', () => {
       Object.defineProperty(new Lazy(), 'message', { value: message, writable: true, configurable: true });
 
     expect([deepEqual(holding('a'), holding('a')), deepEqual(holding('a'), holding('b'))]).toEqual([true, false]);
+  });
+
+  test('a DOMException of another realm is an Error: two that hold one message as a field compare by it', () => {
+    const realm = foreignDOMExceptions();
+
+    expect([
+      deepEqual(realm.domException('a'), realm.domException('a')),
+      deepEqual(realm.domException('a'), realm.domException('b')),
+    ]).toEqual([true, false]);
+  });
+
+  test('a subclass of DOMException of another realm with a tag of its own is an Error; another class with a tag of its own is none', () => {
+    // Each holds its message as a field: compared as Errors, two with one message are the same
+    const realm = foreignDOMExceptions();
+
+    expect([deepEqual(realm.quota('a'), realm.quota('a')), deepEqual(realm.quota('a'), realm.quota('b'))]).toEqual([
+      true,
+      false,
+    ]);
+    // Forty classes below DOMException, each with a tag of its own: it is looked for up the whole chain
+    expect(Object.prototype.toString.call(realm.deepest('a'))).toBe('[object QuotaExceededError, layer 40]');
+    expect([
+      deepEqual(realm.deepest('a'), realm.deepest('a')),
+      deepEqual(realm.deepest('a'), realm.deepest('b')),
+    ]).toEqual([true, false]);
+    // No DOMException on its chain: it compares as any value with a type tag of its own, here with no fields
+    expect(deepEqual(realm.payment('a'), realm.payment('a'))).toBe(false);
+  });
+
+  test('a value whose own type tag is DOMException, with no DOMException on its chain, is an Error by its tag', () => {
+    // It holds its message as an Error holds one, so it compares by that message only as an Error
+    const tagged = (message: string): unknown =>
+      Object.defineProperties(Object.create(null) as object, {
+        [Symbol.toStringTag]: { value: 'DOMException' },
+        message: { value: message },
+      });
+
+    expect([deepEqual(tagged('a'), tagged('a')), deepEqual(tagged('a'), tagged('b'))]).toEqual([true, false]);
   });
 
   test('a value tagged an Error with no message anywhere on its chain compares by its own fields', () => {

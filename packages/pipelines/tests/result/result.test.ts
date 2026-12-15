@@ -1,6 +1,15 @@
 import { describe, test, expect } from 'bun:test';
 
-import { cantBeNamed, errorWithMessage, errorWithThrowingMessage, foreignErrorOf } from '@tests/fixtures/thrown';
+import {
+  cantBeNamed,
+  errorWithMessage,
+  errorWithThrowingMessage,
+  foreignDOMExceptionOf,
+  foreignDOMExceptionSubclassOf,
+  foreignDOMExceptionWithTagGetterOf,
+  foreignErrorOf,
+  foreignTaggedErrorOf,
+} from '@tests/fixtures/thrown';
 
 import { isSome, isNone, some } from '@/option';
 import {
@@ -915,6 +924,116 @@ describe('Result', () => {
       }
       expect(await fromPromise(Promise.reject(foreignErrorOf('boom')))).toEqual(err('boom'));
       expect(await fromPromise(Promise.reject(errorWithMessage(42)))).toEqual(err('Error: 42'));
+    });
+
+    test('a DOMException from another realm is an Error: fromTry() and fromPromise() give its message, and fromTryWithError() keeps it', async () => {
+      const abort = foreignDOMExceptionOf('The operation was aborted.', 'AbortError');
+      // What it gives as String does, which is what a value that is no Error gives
+      expect([abort instanceof Error, Object.prototype.toString.call(abort), String(abort)]).toEqual([
+        false,
+        '[object DOMException]',
+        'AbortError: The operation was aborted.',
+      ]);
+      expect(
+        fromTry(() => {
+          throw abort;
+        }),
+      ).toEqual(err('The operation was aborted.'));
+      expect(await fromPromise(Promise.reject(abort))).toEqual(err('The operation was aborted.'));
+      const kept = fromTryWithError(() => {
+        throw abort;
+      });
+      expect([isErr(kept) && kept.error === abort, isErr(kept) && kept.error.name]).toEqual([true, 'AbortError']);
+    });
+
+    test('a subclass of DOMException from another realm with a tag of its own is an Error too; another class with a tag of its own is none', async () => {
+      const quota = foreignDOMExceptionSubclassOf('The requested length exceeds 65,536 bytes', 'QuotaExceededError');
+      expect([Object.prototype.toString.call(quota), String(quota)]).toEqual([
+        '[object QuotaExceededError]',
+        'QuotaExceededError: The requested length exceeds 65,536 bytes',
+      ]);
+      expect(
+        fromTry(() => {
+          throw quota;
+        }),
+      ).toEqual(err('The requested length exceeds 65,536 bytes'));
+      expect(await fromPromise(Promise.reject(quota))).toEqual(err('The requested length exceeds 65,536 bytes'));
+      const kept = fromTryWithError(() => {
+        throw quota;
+      });
+      expect(isErr(kept) && kept.error === quota).toBe(true);
+      // Forty classes below DOMException, each with a tag of its own: it is looked for up the whole chain
+      const deeper = foreignDOMExceptionSubclassOf(
+        'The requested length exceeds 65,536 bytes',
+        'QuotaExceededError',
+        40,
+      );
+      expect(Object.prototype.toString.call(deeper)).toBe('[object QuotaExceededError, layer 40]');
+      expect(
+        fromTry(() => {
+          throw deeper;
+        }),
+      ).toEqual(err('The requested length exceeds 65,536 bytes'));
+
+      // No DOMException on its chain: it is a value with a tag of its own, read as String gives it
+      const payment = foreignTaggedErrorOf('declined', 'PaymentError');
+      expect(Object.prototype.toString.call(payment)).toBe('[object PaymentError]');
+      expect(
+        fromTry(() => {
+          throw payment;
+        }),
+      ).toEqual(err('Error: declined'));
+      const made = fromTryWithError(() => {
+        throw payment;
+      });
+      expect([isErr(made) && made.error === payment, isErr(made) && made.error.message]).toEqual([
+        false,
+        'Error: declined',
+      ]);
+    });
+
+    test('a subclass of DOMException from another realm whose tag getter throws on its prototype is an Error, as use-form tells one', () => {
+      const quota = foreignDOMExceptionWithTagGetterOf(
+        'The requested length exceeds 65,536 bytes',
+        'QuotaExceededError',
+      );
+      // Its own tag reads, but its class's prototype has none to read: the walk goes on past it
+      expect(Object.prototype.toString.call(quota)).toBe('[object QuotaExceededError]');
+      expect(() => Object.prototype.toString.call(Reflect.getPrototypeOf(quota as object))).toThrow();
+      expect(
+        fromTry(() => {
+          throw quota;
+        }),
+      ).toEqual(err('The requested length exceeds 65,536 bytes'));
+      const kept = fromTryWithError(() => {
+        throw quota;
+      });
+      expect(isErr(kept) && kept.error === quota).toBe(true);
+    });
+
+    test('a value whose own type tag is DOMException is an Error by its tag, with no DOMException on its chain', () => {
+      const tagged = Object.assign(Object.create(null) as object, {
+        [Symbol.toStringTag]: 'DOMException',
+        message: 'by its tag',
+      });
+      expect(
+        fromTry(() => {
+          throw tagged;
+        }),
+      ).toEqual(err('by its tag'));
+    });
+
+    test('a function whose type tag is Error is an Error by its tag, as in 0.14.0', () => {
+      const tagged = Object.assign(function thrown() {}, { [Symbol.toStringTag]: 'Error', message: 'from a function' });
+      expect(
+        fromTry(() => {
+          throw tagged;
+        }),
+      ).toEqual(err('from a function'));
+      const kept = fromTryWithError(() => {
+        throw tagged;
+      });
+      expect(isErr(kept) && kept.error === tagged).toBe(true);
     });
 
     test("unwrap() throws its own Error for an error String() can't convert, and a message given needs no conversion", () => {

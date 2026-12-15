@@ -18,7 +18,7 @@ import {
 import { parseDate } from '@/schema/parsers';
 import { chain } from '@/schema/utils';
 
-import { HOURS, inZone, ZONES } from './fixtures/zones';
+import { HOURS, inZone, NOT_ZONES, ZONES } from './fixtures/zones';
 
 import type { ValidationError, Validator } from '@/schema/core';
 
@@ -356,6 +356,97 @@ describe('date - validators', () => {
       });
     });
 
+    test('reads a moment’s day, and each bound’s, in the time zone given, wherever it runs', () => {
+      // Midnight on 15 March in Tokyo, a date picker's toDate() there, and still 14 March in UTC
+      const sent = new Date('2024-03-14T15:00:00.000Z');
+      const tokyo = { timeZone: 'Asia/Tokyo' };
+      const refused = err([{ path: [], message: 'Must be between 2024-03-15 and 2024-03-20' }]);
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          const range = dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, tokyo);
+          // Bounds that are moments: midnight on 15 March and on 20 March in Tokyo, the 14th and the 19th in UTC
+          const fromMoments = dateRange(
+            new Date('2024-03-14T15:00:00.000Z'),
+            new Date('2024-03-19T15:00:00.000Z'),
+            undefined,
+            tokyo,
+          );
+          expect([
+            zone,
+            isOk(range(sent)),
+            // 00:00 on 21 March in Tokyo, and 23:59 on 14 March there
+            range(new Date('2024-03-20T15:00:00.000Z')),
+            range(new Date('2024-03-14T14:59:00.000Z')),
+            isOk(fromMoments(new Date('2024-03-15'))),
+            isOk(fromMoments(new Date('2024-03-20'))),
+            fromMoments(new Date('2024-03-21')),
+            fromMoments(new Date('2024-03-14')),
+          ]).toEqual([zone, true, refused, refused, true, true, refused, refused]);
+        });
+      }
+    });
+
+    test('in a time zone west of UTC, a Date at midnight UTC is that day, as a value and as a bound, wherever it runs', () => {
+      // Midnight UTC is the evening before in Chicago: a day sent as a day is still that day
+      const chicago = { timeZone: 'America/Chicago' };
+      const refused = err([{ path: [], message: 'Must be between 2024-03-15 and 2024-03-20' }]);
+      for (const zone of ZONES) {
+        inZone(zone, () => {
+          const range = dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, chicago);
+          expect([
+            zone,
+            isOk(range(new Date('2024-03-15'))),
+            isOk(range(new Date('2024-03-20'))),
+            range(new Date('2024-03-21')),
+            range(new Date('2024-03-14')),
+          ]).toEqual([zone, true, true, refused, refused]);
+        });
+      }
+    });
+
+    test('given no time zone, or undefined, reads a moment’s day where it runs', () => {
+      const sent = new Date('2024-03-14T15:00:00.000Z');
+      inZone('UTC', () => {
+        expect([
+          dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, { timeZone: undefined })(sent),
+          dateRange(new Date('2024-03-15'), new Date('2024-03-20'), 'Out of season', {})(sent),
+        ]).toEqual([
+          err([{ path: [], message: 'Must be between 2024-03-15 and 2024-03-20' }]),
+          err([{ path: [], message: 'Out of season' }]),
+        ]);
+      });
+      inZone('Asia/Tokyo', () => {
+        expect(isOk(dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, undefined)(sent))).toBe(true);
+      });
+    });
+
+    test('a time zone Intl doesn’t know, or an offset, throws a RangeError as it is built, after the bounds are checked', () => {
+      const error = new RangeError("dateRange() takes an IANA time zone, such as 'America/Chicago'");
+      const min = new Date('2024-03-15');
+      const max = new Date('2024-03-20');
+      for (const timeZone of NOT_ZONES) {
+        expect(() => dateRange(min, max, undefined, { timeZone })).toThrow(error);
+        expect(() => dateRange(min, max, 'Out of season', { timeZone })).toThrow(error);
+      }
+      expect(() => dateRange(new Date('nope'), max, undefined, { timeZone: 'Mars/Olympus' })).toThrow(
+        new TypeError('dateRange() takes a valid Date as min'),
+      );
+    });
+
+    test('on a server in UTC, a moment a browser sent from Tokyo is one day to todayOrFuture() and dateRange() given its time zone (#127)', () => {
+      inZone('UTC', () => {
+        // 10am on 15 March in Tokyo, and the picker's 15 March, midnight there
+        setSystemTime(new Date('2024-03-15T01:00:00.000Z'));
+        const sent = new Date('2024-03-14T15:00:00.000Z');
+        const zone = { timeZone: 'Asia/Tokyo' };
+        const booking = chain(
+          todayOrFuture(undefined, zone),
+          dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, zone),
+        );
+        expect(booking(sent)).toEqual(ok(sent));
+      });
+    });
+
     test('takes two arguments by its length, as 0.9.0 did, so curry(dateRange) takes the two bounds and gives a validator', () => {
       expect(dateRange.length).toBe(2);
       const validator = curry(dateRange)(new Date('2023-01-01'))(new Date('2023-12-31'));
@@ -634,8 +725,7 @@ describe('date - validators', () => {
 
     test('a time zone Intl doesn’t know, or an offset, throws a RangeError as it is built', () => {
       const error = new RangeError("todayOrFuture() takes an IANA time zone, such as 'America/Chicago'");
-      // The offsets last: Intl takes them as time zones too
-      for (const timeZone of ['Mars/Olympus', '', 5 as never, '-23:59', '+05:30', '-0530', '+00:00']) {
+      for (const timeZone of NOT_ZONES) {
         expect(() => todayOrFuture(undefined, { timeZone })).toThrow(error);
       }
       expect(() => todayOrFuture('Not past', { timeZone: '' })).toThrow(error);

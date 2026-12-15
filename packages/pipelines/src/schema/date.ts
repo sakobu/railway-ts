@@ -1,10 +1,11 @@
 import { err, ok } from '../result';
 
-import { dayNumberOf, dayReaderIn, dayText, isDate, localDayNumber, nowTime, timeOf } from './dates';
+import { dayNumberOf, dayReaderFor, dayText, isDate, nowTime, timeOf } from './dates';
 import { markValue } from './parts';
 import { rememberedMessage } from './plain';
 
 import type { Validator } from './core';
+import type { DayOptions } from './dates';
 
 /**
  * Create a validator that ensures a value is a valid Date object.
@@ -58,13 +59,15 @@ const rangeMessage = (days: readonly unknown[]): string =>
  * It compares days, read as {@link dayOf} reads them: a `Date` at midnight UTC, such as `new Date('2023-12-31')`, is
  * that day, and any other `Date` is a moment, whose day is the local one where the check runs. So the whole of the last
  * day passes, but for the rule's blind spot: west of UTC, a moment at the local time that is midnight UTC, such as 7pm
- * in New York in winter (8pm in summer), is read as the next day. It takes no time zone, so on a server a moment's day
- * is the server's: send a server days, which every check reads the same everywhere. A bound with a time of day stands
- * for its day. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each
- * bound must be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`,
- * with a message given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and
- * one made invalid fails every date. The default message is made when a value fails, and names the bounds' days as that
- * run read them, or `Invalid Date` for a bound made invalid; it is given again while a run reads the same days.
+ * in New York in winter (8pm in summer), is read as the next day. Given a time zone, `options.timeZone`, it reads a
+ * moment's day, and each bound's, there instead: a server that checks a moment a browser sent gives it the user's time
+ * zone, the one it gives the day checks ({@link DayOptions}), so the value is one day to every check. A bound with a
+ * time of day stands for its day. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or
+ * a date string. Each bound must be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws
+ * a `TypeError`, with a message given or not. Then a name that isn't an IANA time zone `Intl` knows, or an offset,
+ * throws a `RangeError`. The bounds are read at each run, so a bound changed afterwards is the range then, and one made
+ * invalid fails every date. The default message is made when a value fails, and names the bounds' days as that run read
+ * them, or `Invalid Date` for a bound made invalid; it is given again while a run reads the same days.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
@@ -73,11 +76,17 @@ const rangeMessage = (days: readonly unknown[]): string =>
  * validate(new Date('2024-01-01'));         // err('Must be between 2023-01-01 and 2023-12-31')
  * validate(new Date('nope'));               // err(...)
  *
+ * // On a server, with the user's time zone: a date picker's 1 January, midnight in Tokyo, still 2022 in UTC
+ * const inTokyo = dateRange(new Date('2023-01-01'), new Date('2023-12-31'), undefined, { timeZone: 'Asia/Tokyo' });
+ * inTokyo(new Date('2022-12-31T15:00:00Z')); // ok(Date), wherever it runs
+ *
  * @param min - The minimum valid date (inclusive)
  * @param max - The maximum valid date (inclusive)
  * @param message - Custom error message
+ * @param options - The time zone a moment's day is read in; where the check runs when not given
  * @returns A validator that checks if a date is between min and max
  * @throws {TypeError} When `min` or `max` is no valid `Date`
+ * @throws {RangeError} When `options.timeZone` isn't an IANA time zone `Intl` knows, or is an offset
  */
 export function dateRange(
   min: Date,
@@ -85,20 +94,22 @@ export function dateRange(
   // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
+  options?: DayOptions,
 ): Validator<Date> {
   checkBound(min, 'min');
   checkBound(max, 'max');
+  const localDay = dayReaderFor('dateRange', options);
 
   // The default message, kept while a run reads the same days for the bounds
   const messageFor = rememberedMessage(rangeMessage);
 
   return (value, path = []) => {
-    const day = dayNumberOf(value);
+    const day = dayNumberOf(value, localDay);
     // Each bound's day is read at most once a run, for the check and the message alike, and max's only when the check
     // or the message needs it. Written so that NaN on any side fails
-    const minDay = dayNumberOf(min);
-    if (!(day >= minDay)) return err([{ path, message: message ?? messageFor([minDay, dayNumberOf(max)]) }]);
-    const maxDay = dayNumberOf(max);
+    const minDay = dayNumberOf(min, localDay);
+    if (!(day >= minDay)) return err([{ path, message: message ?? messageFor([minDay, dayNumberOf(max, localDay)]) }]);
+    const maxDay = dayNumberOf(max, localDay);
     if (!(day <= maxDay)) return err([{ path, message: message ?? messageFor([minDay, maxDay]) }]);
     return ok(value);
   };
@@ -154,20 +165,16 @@ export function futureDate(message: string = 'Must be a date in the future'): Va
 
 /**
  * Options for the checks that compare a day with today: {@link todayOrFuture}, {@link todayOrPast},
- * {@link beforeToday} and {@link afterToday}.
+ * {@link beforeToday} and {@link afterToday}. The same type as {@link DayOptions}, by the name it had when only these
+ * checks took a time zone.
  */
-export type TodayOptions = {
-  /**
-   * The IANA time zone today, and a moment's day, are read in, such as `'America/Chicago'`; where the check runs when
-   * not given. A name that isn't an IANA time zone `Intl` knows throws, and so does an offset, such as `'+05:30'`,
-   * which `Intl` takes too. Node also takes some older ICU names, such as `'IST'`, which Bun refuses, so pass an IANA
-   * name, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives.
-   */
-  timeZone?: string | undefined;
-};
+export type TodayOptions = DayOptions;
 
-/** Options for {@link todayOrFuture}: the {@link TodayOptions} every check against today takes. */
-export type TodayOrFutureOptions = TodayOptions;
+/**
+ * Options for {@link todayOrFuture}: the same type as {@link DayOptions}, by the name it had when it was the only check
+ * that took one.
+ */
+export type TodayOrFutureOptions = DayOptions;
 
 /**
  * A validator, for the check `name`, that passes a Date whose day, read as {@link dayOf} reads it, `holds` against
@@ -180,13 +187,9 @@ const dayAgainstToday = (
   name: string,
   holds: (day: number, today: number) => boolean,
   message: string,
-  options: TodayOptions | undefined,
+  options: DayOptions | undefined,
 ): Validator<Date> => {
-  const timeZone = options?.timeZone;
-  const localDay = timeZone === undefined ? localDayNumber : dayReaderIn(timeZone);
-  if (localDay === undefined) {
-    throw new RangeError(`${name}() takes an IANA time zone, such as 'America/Chicago'`);
-  }
+  const localDay = dayReaderFor(name, options);
   return (value, path = []) =>
     holds(dayNumberOf(value, localDay), localDay(nowTime())) ? ok(value) : err([{ path, message }]);
 };
@@ -216,11 +219,11 @@ const dayAgainstToday = (
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the future
  * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
- * {@link TodayOptions})
+ * {@link DayOptions})
  */
 export function todayOrFuture(
   message: string = 'Must be today or a future date',
-  options?: TodayOptions,
+  options?: DayOptions,
 ): Validator<Date> {
   return dayAgainstToday('todayOrFuture', (day, today) => day >= today, message, options);
 }
@@ -245,9 +248,9 @@ export function todayOrFuture(
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is today or in the past
  * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
- * {@link TodayOptions})
+ * {@link DayOptions})
  */
-export function todayOrPast(message: string = 'Must be today or a past date', options?: TodayOptions): Validator<Date> {
+export function todayOrPast(message: string = 'Must be today or a past date', options?: DayOptions): Validator<Date> {
   return dayAgainstToday('todayOrPast', (day, today) => day <= today, message, options);
 }
 
@@ -269,9 +272,9 @@ export function todayOrPast(message: string = 'Must be today or a past date', op
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is before today
  * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
- * {@link TodayOptions})
+ * {@link DayOptions})
  */
-export function beforeToday(message: string = 'Must be a date before today', options?: TodayOptions): Validator<Date> {
+export function beforeToday(message: string = 'Must be a date before today', options?: DayOptions): Validator<Date> {
   return dayAgainstToday('beforeToday', (day, today) => day < today, message, options);
 }
 
@@ -293,8 +296,8 @@ export function beforeToday(message: string = 'Must be a date before today', opt
  * @param options - The time zone today and a moment's day are read in
  * @returns A validator that checks if a date is after today
  * @throws {RangeError} When `timeZone` isn't an IANA time zone `Intl` knows, or is an offset (see
- * {@link TodayOptions})
+ * {@link DayOptions})
  */
-export function afterToday(message: string = 'Must be a date after today', options?: TodayOptions): Validator<Date> {
+export function afterToday(message: string = 'Must be a date after today', options?: DayOptions): Validator<Date> {
   return dayAgainstToday('afterToday', (day, today) => day > today, message, options);
 }

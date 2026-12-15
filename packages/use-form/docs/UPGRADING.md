@@ -2,6 +2,12 @@
 
 What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
 
+## To 0.23
+
+- **Requires pipelines 0.15.**
+  - **A time zone for `dateRange()` and `dayOf()`:** they take `{ timeZone }`, as the day checks do. A form's own checks read days in the browser, so nothing changes there. **Do:** on a server that checks the same schema, give every check that reads a day the user's time zone, `dateRange()` included: one left without it reads a picker's moment as the server's day. See pipelines' recipe [Today on a Server](https://github.com/sakobu/railway-ts/blob/main/packages/pipelines/docs/RECIPES.md#today-on-a-server).
+- **A `DOMException` from another realm in a form's values, or a subclass of it with a type tag of its own, compares as an `Error`.** A real one holds its message in a getter, so it compares as before.
+
 ## To 0.22
 
 - **Requires pipelines 0.14.**

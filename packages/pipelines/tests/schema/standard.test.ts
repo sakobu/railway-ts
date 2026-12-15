@@ -2,7 +2,13 @@ import { describe, test, expect } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
 import { foreignPromiseOf, thenableOf, throwingThen } from '@tests/fixtures/thenables';
-import { cantBeNamed, errorWithMessage, foreignErrorOf } from '@tests/fixtures/thrown';
+import {
+  cantBeNamed,
+  errorWithMessage,
+  foreignDOMExceptionOf,
+  foreignDOMExceptionSubclassOf,
+  foreignErrorOf,
+} from '@tests/fixtures/thrown';
 
 import { err, ok } from '@/result';
 import { object, required } from '@/schema/core';
@@ -239,6 +245,26 @@ describe('Standard Schema', () => {
         throw runInNewContext('Object.assign(new Error("x"), { message: 42 })');
       });
       expect(numbered['~standard'].validate(1)).toEqual({ issues: [{ message: 'Error: 42' }] });
+    });
+
+    test('a DOMException from another realm gives its message, sync and async, as one from this realm does', async () => {
+      const sync = toStandardSchema(() => {
+        throw foreignDOMExceptionOf('The operation timed out.', 'TimeoutError');
+      });
+      const async = toStandardSchema(async () => {
+        throw foreignDOMExceptionOf('The operation timed out.', 'TimeoutError');
+      });
+      expect(sync['~standard'].validate(1)).toEqual({ issues: [{ message: 'The operation timed out.' }] });
+      expect(await async['~standard'].validate(1)).toEqual({ issues: [{ message: 'The operation timed out.' }] });
+    });
+
+    test('a subclass of DOMException from another realm with a tag of its own gives its message too', () => {
+      const quota = toStandardSchema(() => {
+        throw foreignDOMExceptionSubclassOf('The requested length exceeds 65,536 bytes', 'QuotaExceededError');
+      });
+      expect(quota['~standard'].validate(1)).toEqual({
+        issues: [{ message: 'The requested length exceeds 65,536 bytes' }],
+      });
     });
 
     test('awaits an answer that is a promise of another realm or a thenable, and one that rejects gives its message', async () => {
