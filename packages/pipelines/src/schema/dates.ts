@@ -697,7 +697,7 @@ const MOST_ZONE_READERS = 1000;
 const NOT_PRINTABLE_ASCII = /[^ -~]/;
 
 /** The readers {@link dayReaderIn} keeps, each under a name with its ASCII letters in lower case. */
-const keptDayReader = keptBy(makeDayReaderIn, MOST_ZONE_READERS);
+const keptDayReader = /* @__PURE__ */ keptBy(makeDayReaderIn, MOST_ZONE_READERS);
 
 /**
  * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
