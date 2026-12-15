@@ -575,6 +575,10 @@ export function refineAsync<T>(
   };
 }
 
+/** The failure `refineAt()` and `refineAtAsync()` give: `message` at `targetPath` below `parentPath`. */
+const failAt = (parentPath: string[], targetPath: string | string[], message: string) =>
+  err([{ path: [...parentPath, ...(Array.isArray(targetPath) ? targetPath : [targetPath])], message }]);
+
 /**
  * Create a validator that targets a specific field path with cross-field validation.
  * Unlike `refine`, receives the entire parent object and attaches errors to a specific field.
@@ -609,14 +613,12 @@ export function refineAt<T>(
   predicate: (value: T) => boolean | PromiseLike<boolean>,
   message: string,
 ): MaybeAsyncValidator<T, T> {
-  const failAt = (parentPath: string[]) =>
-    err([{ path: [...parentPath, ...(Array.isArray(targetPath) ? targetPath : [targetPath])], message }]);
   return (value: T, parentPath: string[] = []) => {
     const holds = predicate(value);
     if (isPromiseLike(holds)) {
-      return Promise.resolve(holds).then((held) => (held ? ok(value) : failAt(parentPath)));
+      return Promise.resolve(holds).then((held) => (held ? ok(value) : failAt(parentPath, targetPath, message)));
     }
-    return holds ? ok(value) : failAt(parentPath);
+    return holds ? ok(value) : failAt(parentPath, targetPath, message);
   };
 }
 
@@ -649,8 +651,7 @@ export function refineAtAsync<T>(
 ): AsyncValidator<T, T> {
   return async (value: T, parentPath: string[] = []) => {
     if (!(await predicate(value))) {
-      const fieldPath = Array.isArray(targetPath) ? targetPath : [targetPath];
-      return err([{ path: [...parentPath, ...fieldPath], message }]);
+      return failAt(parentPath, targetPath, message);
     }
     return ok(value);
   };
