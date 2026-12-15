@@ -1,4 +1,4 @@
-import { isPromiseLike } from '../internal/answers';
+import { ignoreRejections, isPromiseLike } from '../internal/answers';
 import { err, ok, type Result } from '../result';
 
 import type { ValidationError } from './core';
@@ -14,7 +14,8 @@ type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, Valid
  * children's order and the errors come in that order too, after the ones found before `first`.
  *
  * With `abortEarly`, a child that fails now stops the loop: no later child starts. A child started before it, async
- * ones included, is still awaited, and its errors take their place in order.
+ * ones included, is still awaited, and its errors take their place in order. A child that throws ends the run with its
+ * throw, and the answers started before it are marked handled, so their rejections aren't reported as unhandled.
  *
  * Not part of the package's API.
  *
@@ -40,10 +41,16 @@ export const finishInOrder = <V, T>(
 ): Promise<Result<T, ValidationError[]>> => {
   const answers: ChildAnswer<V>[] = [answer];
 
-  for (let i = first + 1; i < count; i += 1) {
-    const next = run(i);
-    answers.push(next);
-    if (abortEarly && next !== undefined && !isPromiseLike(next) && !next.ok) break;
+  try {
+    for (let i = first + 1; i < count; i += 1) {
+      const next = run(i);
+      answers.push(next);
+      if (abortEarly && next !== undefined && !isPromiseLike(next) && !next.ok) break;
+    }
+  } catch (error) {
+    // A child threw: the throw is the answer, and the children started before it are left to settle unheard
+    ignoreRejections(answers);
+    throw error;
   }
 
   return Promise.all(answers).then((settled) => {

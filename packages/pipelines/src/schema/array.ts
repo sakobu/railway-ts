@@ -1,4 +1,4 @@
-import { isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
+import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
 import { finishInOrder } from './children';
@@ -185,9 +185,15 @@ export function unique<T>(
       if (keyExtractor && isPromiseLike(key)) {
         // From the first key that answers later on, every key is read, then checked in index order once all settle
         const rest: unknown[] = [key];
-        for (let j = i + 1; j < value.length; j += 1) {
-          // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-          rest.push(keyExtractor(value[j]!));
+        try {
+          for (let j = i + 1; j < value.length; j += 1) {
+            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+            rest.push(keyExtractor(value[j]!));
+          }
+        } catch (error) {
+          // The throw is the answer; the keys read before it are left to settle unheard
+          ignoreRejections(rest);
+          throw error;
         }
         return Promise.all(rest).then((keys) => {
           for (const [k, settled] of keys.entries()) {

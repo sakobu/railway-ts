@@ -33,6 +33,24 @@ export const mapAnswer = <T, U>(
   onFail?: (error: unknown) => U,
 ): U | Promise<U> => (isPromiseLike(answer) ? Promise.resolve(answer).then(onAnswer, onFail) : onAnswer(answer));
 
+/** Does nothing with a rejection's reason. */
+const ignore = (): void => {};
+
+/**
+ * Marks each answer that settles later as handled, so that its rejection isn't reported as unhandled: for answers a
+ * helper started and then abandoned, because a later one threw before it could wait for them. The throw is what the
+ * caller gets.
+ *
+ * Not part of the package's API.
+ *
+ * @param answers - Answers a helper started, some of which may settle later
+ */
+export const ignoreRejections = (answers: readonly unknown[]): void => {
+  for (const answer of answers) {
+    if (isPromiseLike(answer)) Promise.resolve(answer).catch(ignore);
+  }
+};
+
 /**
  * Whether an answer of type `A` comes now, so a helper that reads it gives its own answer now: false when a thenable
  * fits `A`, such as a promise, `unknown` or `object`, or `A` holds one, such as `void | Promise<void>`; true for every

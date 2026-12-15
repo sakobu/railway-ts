@@ -127,4 +127,40 @@ describe('answers in schema order, whether a child answers now or later', () => 
     expect(schema({})).rejects.toThrow('lookup down');
     expect(_withAbortEarly(true, () => schema({}))).rejects.toThrow('lookup down');
   });
+
+  describe('a child that throws now, after an earlier one started an async answer', () => {
+    const rejectsLater: MaybeAsyncValidator<unknown, never> = () =>
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error('lookup down')), 1));
+    const throwsNow: MaybeAsyncValidator<unknown, never> = () => {
+      throw new Error('sync throw');
+    };
+    // What the runtime reports as unhandled while `run` throws and its started answers settle
+    const unhandledWhile = async (run: () => unknown) => {
+      const seen: unknown[] = [];
+      const onUnhandled = (reason: unknown) => {
+        seen.push(reason);
+      };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        expect(run).toThrow('sync throw');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+      return seen;
+    };
+
+    test('object() throws it, and leaves no rejection of the earlier one unhandled', async () => {
+      expect(await unhandledWhile(() => object({ a: rejectsLater, b: throwsNow })({}))).toEqual([]);
+    });
+
+    test('array(), tuple() and tupleOf() throw it, and leave no rejection unhandled', async () => {
+      const item: MaybeAsyncValidator<unknown, never> = (value, path) =>
+        value === 0 ? rejectsLater(value, path) : throwsNow(value, path);
+
+      expect(await unhandledWhile(() => array(item)([0, 1]))).toEqual([]);
+      expect(await unhandledWhile(() => tupleOf(item, 2)([0, 1]))).toEqual([]);
+      expect(await unhandledWhile(() => tuple([rejectsLater, throwsNow])([0, 1]))).toEqual([]);
+    });
+  });
 });

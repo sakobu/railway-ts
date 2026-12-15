@@ -161,6 +161,26 @@ describe('unique() given a key that answers later', () => {
     expect(await unique('dup', async (_x: number) => NaN)([1, 2])).toEqual(err([{ path: ['1'], message: 'dup' }]));
   });
 
+  test('a key extractor that throws after a key that answers later throws, and leaves no rejection unhandled', async () => {
+    const seen: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      seen.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const keyOf = (x: number) => {
+        if (x === 0) return new Promise((_resolve, reject) => setTimeout(() => reject(new Error('lookup down')), 1));
+        throw new Error('sync throw');
+      };
+      expect(() => unique('dup', keyOf)([0, 1])).toThrow('sync throw');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+
+    expect(seen).toEqual([]);
+  });
+
   test('answers now, and stops at the first duplicate, while every key answers now', () => {
     const read: number[] = [];
     const answer = unique('dup', (x: number) => {
