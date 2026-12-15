@@ -1517,13 +1517,28 @@ describe('deepEqual', () => {
       Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
       class QuotaExceededError extends DOMException {}
       Object.defineProperty(QuotaExceededError.prototype, Symbol.toStringTag, { value: 'QuotaExceededError' });
+      class RetryQuotaError extends QuotaExceededError {}
+      Object.defineProperty(RetryQuotaError.prototype, Symbol.toStringTag, { value: 'RetryQuotaError' });
       class PaymentError extends Error {}
       Object.defineProperty(PaymentError.prototype, Symbol.toStringTag, { value: 'PaymentError' });
       const holding = (made, message) => Object.defineProperty(made, 'message', { value: message, writable: true, configurable: true });
-      ({ quota: (message) => holding(new QuotaExceededError(), message), payment: (message) => new PaymentError(message) });
-    `) as { quota: (message: string) => unknown; payment: (message: string) => unknown };
+      ({
+        quota: (message) => holding(new QuotaExceededError(), message),
+        retry: (message) => holding(new RetryQuotaError(), message),
+        payment: (message) => new PaymentError(message),
+      });
+    `) as {
+      quota: (message: string) => unknown;
+      retry: (message: string) => unknown;
+      payment: (message: string) => unknown;
+    };
 
     expect([deepEqual(realm.quota('a'), realm.quota('a')), deepEqual(realm.quota('a'), realm.quota('b'))]).toEqual([
+      true,
+      false,
+    ]);
+    // Two classes below DOMException, each with a tag of its own: it is looked for up the whole chain
+    expect([deepEqual(realm.retry('a'), realm.retry('a')), deepEqual(realm.retry('a'), realm.retry('b'))]).toEqual([
       true,
       false,
     ]);
@@ -1532,7 +1547,7 @@ describe('deepEqual', () => {
   });
 
   test('a value whose own type tag is DOMException, with no DOMException on its chain, is an Error by its tag', () => {
-    // Its message a field it doesn't enumerate, as an Error's is, so it compares by that message only as an Error
+    // It holds its message as an Error holds one, so it compares by that message only as an Error
     const tagged = (message: string): unknown =>
       Object.defineProperties(Object.create(null) as object, {
         [Symbol.toStringTag]: { value: 'DOMException' },
