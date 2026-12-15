@@ -1,13 +1,11 @@
 import { describe, test, expect } from 'bun:test';
 
-import { foreignPromiseOf, thenableOf } from '@tests/fixtures/thenables';
+import { foreignPromiseOf, isAPromise, later, thenableOf } from '@tests/fixtures/thenables';
 
 import { bimap, filter, filterWith, flatMap, flatMapWith, none, some, tap, unwrapOrElse, type Option } from '@/option';
 
 // An Option helper that reads a callback's answer, or hands it on, reads one that answers later as object() does.
 
-const isAPromise = (answer: unknown) => answer instanceof Promise;
-const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 1));
 const two: Option<number> = some(2);
 const nothing: Option<number> = none();
 

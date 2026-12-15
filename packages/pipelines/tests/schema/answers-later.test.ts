@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 
-import { foreignPromiseOf, thenableOf } from '@tests/fixtures/thenables';
+import { foreignPromiseOf, isAPromise, later, thenableOf } from '@tests/fixtures/thenables';
 
 import { err, ok } from '@/result';
 import { unique } from '@/schema/array';
@@ -14,7 +14,6 @@ import type { MaybeAsyncValidator } from '@/schema/core';
 const free = refineAsync<string>(async () => true, 'Taken');
 const taken = refineAsync<string>(async () => false, 'Taken');
 const tooShort = minLength(5, 'too short');
-const isAPromise = (answer: unknown) => answer instanceof Promise;
 
 describe('chain() given a step that answers later', () => {
   test('waits for it and runs the steps after it (#85)', async () => {
@@ -116,8 +115,6 @@ describe('when() and whenAsync() given a predicate that answers later', () => {
 });
 
 describe('unique() given a key that answers later', () => {
-  const after = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
-
   test('waits for the keys, so equal keys are a duplicate', async () => {
     const answer = unique('dup', async (x: number) => x)([1, 1]);
 
@@ -127,7 +124,7 @@ describe('unique() given a key that answers later', () => {
   });
 
   test('reports the duplicate sync keys would give, whatever order the keys settle in', async () => {
-    const slowFirst = unique('dup', (x: { id: number; ms: number }) => after(x.ms, x.id));
+    const slowFirst = unique('dup', (x: { id: number; ms: number }) => later(x.id, x.ms));
 
     expect(
       await slowFirst(
@@ -142,7 +139,7 @@ describe('unique() given a key that answers later', () => {
   });
 
   test('finds a duplicate among keys read later, with a key read now between them', async () => {
-    const idNowOrLater = unique('dup', (x: { id: number }) => (x.id === 1 ? x.id : after(0, x.id)));
+    const idNowOrLater = unique('dup', (x: { id: number }) => (x.id === 1 ? x.id : later(x.id, 0)));
 
     expect(await idNowOrLater([{ id: 2 }, { id: 1 }, { id: 2 }])).toEqual(err([{ path: ['2'], message: 'dup' }]));
     expect(await idNowOrLater([{ id: 1 }, { id: 2 }, { id: 1 }])).toEqual(err([{ path: ['2'], message: 'dup' }]));

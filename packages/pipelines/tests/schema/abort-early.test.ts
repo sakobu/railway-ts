@@ -30,6 +30,16 @@ const asyncString = (): AsyncValidator<unknown, string> => {
   };
 };
 
+// A step that passes a millisecond later, and a validator that fails a millisecond later
+const settlesOk = async (value: unknown) => {
+  await delay(1);
+  return ok(value);
+};
+const failsLaterAtPath: AsyncValidator<unknown, never> = async (_value, path = []) => {
+  await delay(1);
+  return err([{ path, message: 'later' }]);
+};
+
 describe('abortEarly', () => {
   describe('object + abortEarly', () => {
     test('stops on first field error', () => {
@@ -452,10 +462,6 @@ describe('abortEarly', () => {
       throw new Error('lookup down');
     };
     const form: MaybeAsyncValidator<unknown, unknown> = object({ b: string(), a: lookupDown });
-    const settlesOk = async (value: unknown) => {
-      await delay(1);
-      return ok(value);
-    };
     const firstOf = async (schema: MaybeAsyncValidator<unknown, unknown>) => {
       lookups = 0;
       const result = await validate({ b: 1 }, schema, { abortEarly: true });
@@ -471,12 +477,7 @@ describe('abortEarly', () => {
     });
 
     test('union() runs a member after one that answers later with abortEarly still set', async () => {
-      const later: AsyncValidator<unknown, never> = async (_value, path = []) => {
-        await delay(1);
-        return err([{ path, message: 'later' }]);
-      };
-
-      expect(await firstOf(union([later, form]))).toEqual({ errors: [''], lookups: 0 });
+      expect(await firstOf(union([failsLaterAtPath, form]))).toEqual({ errors: [''], lookups: 0 });
     });
 
     test('when() and whenAsync() run the branch an async predicate picks with abortEarly still set', async () => {
@@ -496,14 +497,6 @@ describe('abortEarly', () => {
 
   describe('without abortEarly, the combinators that go on after an await run every validator', () => {
     const ab: MaybeAsyncValidator<unknown, unknown> = object({ a: string(), b: string() });
-    const settlesOk = async (value: unknown) => {
-      await delay(1);
-      return ok(value);
-    };
-    const later: AsyncValidator<unknown, never> = async (_value, path = []) => {
-      await delay(1);
-      return err([{ path, message: 'later' }]);
-    };
     const pathsOf = async (schema: MaybeAsyncValidator<unknown, unknown>) => {
       const result = await validate({}, schema);
       return isErr(result) ? result.error.map((error) => error.path.join('.') || error.message) : [];
@@ -514,7 +507,7 @@ describe('abortEarly', () => {
 
       expect(await pathsOf(chainAsync(settlesOk, ab))).toEqual(['a', 'b']);
       expect(await pathsOf(chain(settlesOk, ab))).toEqual(['a', 'b']);
-      expect(await pathsOf(union([later, ab]))).toEqual(['later', 'a', 'b']);
+      expect(await pathsOf(union([failsLaterAtPath, ab]))).toEqual(['later', 'a', 'b']);
       expect(await pathsOf(when(async () => true, ab))).toEqual(['a', 'b']);
       expect(await pathsOf(whenAsync(async () => true, ab))).toEqual(['a', 'b']);
     });

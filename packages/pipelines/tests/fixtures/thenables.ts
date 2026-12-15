@@ -30,3 +30,12 @@ export const laterEffect = (order: string[]): PromiseLike<void> =>
       }, 1);
     }),
   );
+
+/** A native promise of `value`, settled `ms` milliseconds later. */
+export const later = <T>(value: T, ms = 1): Promise<T> =>
+  new Promise((resolve) => {
+    setTimeout(() => resolve(value), ms);
+  });
+
+/** Whether an answer is a native promise of this realm, as a helper gives for one that answers later. */
+export const isAPromise = (answer: unknown): boolean => answer instanceof Promise;

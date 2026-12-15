@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 
-import { foreignPromiseOf, thenableOf } from '@tests/fixtures/thenables';
+import { foreignPromiseOf, isAPromise, later, thenableOf } from '@tests/fixtures/thenables';
 
 import {
   err,
@@ -19,8 +19,6 @@ import {
 
 // A helper that reads a callback's answer, or hands it on, reads one that answers later as object() does.
 
-const isAPromise = (answer: unknown) => answer instanceof Promise;
-const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 1));
 const two: Result<number, string> = ok(2);
 const failed: Result<number, string> = err('failed');
 
