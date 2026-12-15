@@ -86,6 +86,23 @@ describe('error keys', () => {
     expect(result.current.errors).toEqual({ a: 'from b' });
   });
 
+  test('a schema whose refine() predicate answers later shows its error after a submit (#85)', async () => {
+    const taken = (name: string) => Promise.resolve(name === 'admin');
+    const schema = S.object({
+      name: S.chain(
+        S.string(),
+        S.refine(async (name: string) => !(await taken(name)), 'Taken'),
+      ),
+    });
+    const { result } = renderHook(() => useForm(schema, { initialValues: { name: 'admin' } }));
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(result.current.errors).toEqual({ name: 'Taken' });
+  });
+
   const ownKeyIn = (map: Record<string, unknown>) => {
     expect(Object.hasOwn(map, '__proto__')).toBe(true);
     expect(Object.getPrototypeOf(map)).toBe(Object.prototype);

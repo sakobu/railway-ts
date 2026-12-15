@@ -87,7 +87,7 @@ const processOrder = async (input: unknown) => {
 
 ### Parallel Execution in Object Schemas
 
-When an `object()` schema contains async validators, all fields are validated concurrently using `Promise.all`. This means three async field validators that each take 50ms finish in ~50ms total, not 150ms:
+When an `object()` schema contains async validators, all fields are validated concurrently using `Promise.all`. This means three async field validators that each take 50ms finish in ~50ms total, not 150ms. The errors still come in the schema's order, and so do the keys of the value it gives:
 
 ```typescript
 import { object, required, chainAsync, string, refineAsync, validate } from '@railway-ts/pipelines/schema';

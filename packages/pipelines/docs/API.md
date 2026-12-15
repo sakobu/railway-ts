@@ -1453,9 +1453,11 @@ Its variants are the keys `Object.keys` gives of the map, as an object's fields 
 function chain<A, B>(v1: Validator<A, B>): Validator<A, B>;
 function chain<A, B, C>(v1: Validator<A, B>, v2: Validator<B, C>): Validator<A, C>;
 // ... up to 10 validators
+// The same with MaybeAsyncValidator steps, giving a MaybeAsyncValidator
+function chain<A, B, C>(v1: MaybeAsyncValidator<A, B>, v2: MaybeAsyncValidator<B, C>): MaybeAsyncValidator<A, C>;
 ```
 
-Compose validators in sequence. Each output feeds into the next. Short-circuits on first error.
+Compose validators in sequence. Each output feeds into the next. Short-circuits on first error. A step may answer later, as [`MaybeAsyncValidator`](#maybeasyncvalidatori-o) says: the chain waits for it and goes on with the next step, and then gives a native promise of the `Result`. While every step answers now, it answers now.
 
 ```typescript
 const validate = chain(string(), nonEmpty(), minLength(8));
@@ -1470,7 +1472,7 @@ function chainAsync<A, B, C>(v1: MaybeAsyncValidator<A, B>, v2: MaybeAsyncValida
 // ... up to 10 validators
 ```
 
-Like `chain`, but accepts async validators. Always returns an `AsyncValidator`.
+Like `chain`, but always returns an `AsyncValidator`: a promise, even when every step answers now.
 
 ```typescript
 const validate = chainAsync(
@@ -1500,9 +1502,13 @@ const normalize = chain(
 
 ```typescript
 function refine<T>(predicate: (value: T) => boolean, message?: string): Validator<T, T>;
+function refine<T>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  message?: string,
+): MaybeAsyncValidator<T, T>;
 ```
 
-Create a validator with a custom predicate.
+Create a validator with a custom predicate. A predicate may answer later, such as a lookup: the validator then gives a native promise of the `Result`.
 
 ```typescript
 const isEven = refine<number>((n) => n % 2 === 0, 'Must be even');
@@ -1514,7 +1520,7 @@ const isEven = refine<number>((n) => n % 2 === 0, 'Must be even');
 function refineAsync<T>(predicate: (value: T) => Promise<boolean>, message?: string): AsyncValidator<T, T>;
 ```
 
-Async version of `refine`. Use for database lookups, API checks, etc.
+Like `refine` given an async predicate, but always returns an `AsyncValidator`. Use for database lookups, API checks, etc.
 
 ### Cross-Field Validation
 
@@ -1522,9 +1528,14 @@ Async version of `refine`. Use for database lookups, API checks, etc.
 
 ```typescript
 function refineAt<T>(targetPath: string | string[], predicate: (value: T) => boolean, message: string): Validator<T, T>;
+function refineAt<T>(
+  targetPath: string | string[],
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  message: string,
+): MaybeAsyncValidator<T, T>;
 ```
 
-Validate across fields, attaching the error to a specific field path. Receives the entire parent object.
+Validate across fields, attaching the error to a specific field path. Receives the entire parent object. A predicate may answer later, as for [`refine`](#refine).
 
 ```typescript
 const validate = chain(
@@ -1562,9 +1573,14 @@ function when<T>(
   thenValidator: Validator<T, T>,
   elseValidator?: Validator<T, T>,
 ): Validator<T, T>;
+function when<T>(
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
+  thenValidator: MaybeAsyncValidator<T, T>,
+  elseValidator?: MaybeAsyncValidator<T, T>,
+): MaybeAsyncValidator<T, T>;
 ```
 
-Apply different validators based on a runtime predicate. When the predicate returns `true`, `thenValidator` runs. When `false`, `elseValidator` runs (if provided), otherwise the value passes through unchanged.
+Apply different validators based on a runtime predicate. When the predicate returns `true`, `thenValidator` runs. When `false`, `elseValidator` runs (if provided), otherwise the value passes through unchanged. The predicate may answer later, and a branch may be a validator that answers later: `when` picks the branch once the predicate settles and hands on the branch's answer as it is.
 
 ```typescript
 const validate = chain(
@@ -1585,13 +1601,13 @@ const validate = chain(
 
 ```typescript
 function whenAsync<T>(
-  predicate: (data: T) => boolean,
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
   thenValidator: MaybeAsyncValidator<T, T>,
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): AsyncValidator<T, T>;
 ```
 
-Async version of `when`. Use when the branch validators involve async operations (database checks, API calls, etc.).
+Like `when`, but always returns an `AsyncValidator`. Use when the predicate or the branch validators involve async operations (database checks, API calls, etc.).
 
 ```typescript
 const validate = chainAsync(
