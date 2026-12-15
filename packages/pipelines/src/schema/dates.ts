@@ -776,16 +776,27 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * dayOf('2024-03-15');                     // undefined: a string is no Date
  *
  * @param value - The value to read
+ * @returns The day, or `undefined`
+ */
+export function dayOf(value: unknown): string | undefined;
+/**
+ * The day a `Date` stands for, as {@link dayOf} reads it, with a moment's day read in `options.timeZone` when it is
+ * given. Two signatures, not one with an optional parameter, so that `dates.map(dayOf)` passes no index as options to
+ * the types, as it did before `dayOf()` took a time zone; at run time an index has no `timeZone` and reads where it
+ * runs.
+ *
+ * @param value - The value to read
  * @param options - The time zone a moment's day is read in; where it runs when not given
  * @returns The day, or `undefined`
  * @throws {RangeError} When `options.timeZone` isn't an IANA time zone `Intl` knows, or is an offset
  */
-export const dayOf = (
+export function dayOf(value: unknown, options: DayOptions | undefined): string | undefined;
+export function dayOf(
   value: unknown,
   // A default, not an optional parameter, so that dayOf.length is 1, as before it took options
   // eslint-disable-next-line unicorn/no-useless-undefined
   options: DayOptions | undefined = undefined,
-): string | undefined => {
+): string | undefined {
   const days = dayNumberOf(value, dayReaderFor('dayOf', options));
   return Number.isNaN(days) ? undefined : dayText(days);
-};
+}

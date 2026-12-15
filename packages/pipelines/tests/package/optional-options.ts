@@ -62,3 +62,5 @@ export const today: Validator<Date> = todayOrFuture(undefined, { timeZone: maybe
 export const born: Validator<Date> = todayOrPast(undefined, { timeZone: maybeText });
 export const inSeason: Validator<Date> = dateRange(new Date(0), new Date(1), undefined, { timeZone: maybeText });
 export const day: string | undefined = dayOf(new Date(0), { timeZone: maybeText });
+// dayOf() handed to map() is given the index too, which is no time zone, as before it took one
+export const days: Array<string | undefined> = [new Date(0)].map(dayOf);

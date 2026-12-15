@@ -1064,6 +1064,17 @@ describe('the day of a Date', () => {
   test('dayOf() has a length of 1, as before it took a time zone', () => {
     expect(dayOf.length).toBe(1);
   });
+
+  test('dayOf() can be handed to map() and Array.from(), as before it took a time zone', () => {
+    const dates = [new Date('2024-03-15'), new Date('2024-03-16')];
+    // Each call is given the index as its second argument, which is no time zone: the day is read where it runs
+    const mapped: Array<string | undefined> = dates.map(dayOf);
+    const made: Array<string | undefined> = Array.from(dates, dayOf);
+    expect([mapped, made]).toEqual([
+      ['2024-03-15', '2024-03-16'],
+      ['2024-03-15', '2024-03-16'],
+    ]);
+  });
 });
 
 describe('the validators that check or make a Date', () => {
