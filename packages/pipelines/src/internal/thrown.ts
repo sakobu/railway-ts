@@ -1,7 +1,14 @@
 /**
+ * The type tags of an `Error` of another realm: `[object Error]`, which every `Error` has unless its class sets a tag
+ * of its own, and `[object DOMException]`, which a `DOMException` sets, as an aborted `fetch` gives one.
+ */
+const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', '[object DOMException]']);
+
+/**
  * Whether a value is an `Error` of any realm: one of this realm by its prototype, and one of another realm, such as an
- * iframe's or `node:vm`'s, by its type tag, `[object Error]`, as `@railway-ts/use-form` tells one. It never throws: a
- * value whose type can't be read, such as a revoked `Proxy`, is none.
+ * iframe's or `node:vm`'s, by its type tag, `[object Error]` or `[object DOMException]` ({@link ERROR_TAGS}), as
+ * `@railway-ts/use-form` tells one. A class of another realm that sets another tag of its own is none. It never throws:
+ * a value whose type can't be read, such as a revoked `Proxy`, is none.
  *
  * Not part of the package's API.
  *
@@ -10,7 +17,7 @@
  */
 export const isErrorOfAnyRealm = (value: unknown): value is Error => {
   try {
-    return value instanceof Error || Object.prototype.toString.call(value) === '[object Error]';
+    return value instanceof Error || ERROR_TAGS.has(Object.prototype.toString.call(value));
   } catch {
     return false;
   }

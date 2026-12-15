@@ -1,6 +1,12 @@
 import { describe, test, expect } from 'bun:test';
 
-import { cantBeNamed, errorWithMessage, errorWithThrowingMessage, foreignErrorOf } from '@tests/fixtures/thrown';
+import {
+  cantBeNamed,
+  errorWithMessage,
+  errorWithThrowingMessage,
+  foreignDOMExceptionOf,
+  foreignErrorOf,
+} from '@tests/fixtures/thrown';
 
 import { isSome, isNone, some } from '@/option';
 import {
@@ -915,6 +921,26 @@ describe('Result', () => {
       }
       expect(await fromPromise(Promise.reject(foreignErrorOf('boom')))).toEqual(err('boom'));
       expect(await fromPromise(Promise.reject(errorWithMessage(42)))).toEqual(err('Error: 42'));
+    });
+
+    test('a DOMException from another realm is an Error: fromTry() and fromPromise() give its message, and fromTryWithError() keeps it', async () => {
+      const abort = foreignDOMExceptionOf('The operation was aborted.', 'AbortError');
+      // What it gives as String does, which is what a value that is no Error gives
+      expect([abort instanceof Error, Object.prototype.toString.call(abort), String(abort)]).toEqual([
+        false,
+        '[object DOMException]',
+        'AbortError: The operation was aborted.',
+      ]);
+      expect(
+        fromTry(() => {
+          throw abort;
+        }),
+      ).toEqual(err('The operation was aborted.'));
+      expect(await fromPromise(Promise.reject(abort))).toEqual(err('The operation was aborted.'));
+      const kept = fromTryWithError(() => {
+        throw abort;
+      });
+      expect([isErr(kept) && kept.error === abort, isErr(kept) && kept.error.name]).toEqual([true, 'AbortError']);
     });
 
     test("unwrap() throws its own Error for an error String() can't convert, and a message given needs no conversion", () => {

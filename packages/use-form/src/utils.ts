@@ -805,10 +805,16 @@ const sameRegExp = (a: object, b: object): boolean => {
 };
 
 /**
- * Whether a value is an `Error`: one of this realm, a subclass's included, by its class, even one that sets a type tag
- * of its own, and one of another realm by its type tag ({@link tagOf}), `[object Error]`.
+ * The type tags of an `Error` of another realm: `[object Error]`, which every `Error` has unless its class sets a tag
+ * of its own, and `[object DOMException]`, which a `DOMException` sets, as pipelines tells one.
  */
-const isError = (value: object, tag: string): boolean => value instanceof Error || tag === '[object Error]';
+const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', '[object DOMException]']);
+
+/**
+ * Whether a value is an `Error`: one of this realm, a subclass's included, by its class, even one that sets a type tag
+ * of its own, and one of another realm by its type tag ({@link tagOf}), one of {@link ERROR_TAGS}.
+ */
+const isError = (value: object, tag: string): boolean => value instanceof Error || ERROR_TAGS.has(tag);
 
 /** What {@link messageOf} gives for a message held by a getter, which can't be read without the value's own code. */
 const IN_GETTER = Symbol('a message held by a getter');

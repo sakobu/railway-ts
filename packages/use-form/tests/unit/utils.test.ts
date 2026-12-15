@@ -1490,6 +1490,22 @@ describe('deepEqual', () => {
     expect([deepEqual(holding('a'), holding('a')), deepEqual(holding('a'), holding('b'))]).toEqual([true, false]);
   });
 
+  test('a DOMException of another realm is an Error: two that hold one message as a field compare by it', () => {
+    // No vm context has a DOMException of its own, so a class of another realm that is one as the real one is: it
+    // holds its message in a getter on its prototype, which sets the type tag DOMException
+    const holding = runInNewContext(`
+      class DOMException extends Error {
+        get message() {
+          return '';
+        }
+      }
+      Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException' });
+      (message) => Object.defineProperty(new DOMException(), 'message', { value: message, writable: true, configurable: true });
+    `) as (message: string) => unknown;
+
+    expect([deepEqual(holding('a'), holding('a')), deepEqual(holding('a'), holding('b'))]).toEqual([true, false]);
+  });
+
   test('a value tagged an Error with no message anywhere on its chain compares by its own fields', () => {
     const tagged = (code: number): unknown =>
       Object.assign(Object.create(null) as object, { [Symbol.toStringTag]: 'Error', code });
