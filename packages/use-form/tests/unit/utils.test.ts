@@ -1542,6 +1542,7 @@ describe('deepEqual', () => {
       false,
     ]);
     // Forty classes below DOMException, each with a tag of its own: it is looked for up the whole chain
+    expect(Object.prototype.toString.call(realm.deepest('a'))).toBe('[object QuotaExceededError, layer 40]');
     expect([
       deepEqual(realm.deepest('a'), realm.deepest('a')),
       deepEqual(realm.deepest('a'), realm.deepest('b')),
