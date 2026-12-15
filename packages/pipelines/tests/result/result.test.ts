@@ -991,6 +991,19 @@ describe('Result', () => {
       ).toEqual(err('by its tag'));
     });
 
+    test('a function whose type tag is Error is an Error by its tag, as in 0.14.0', () => {
+      const tagged = Object.assign(function thrown() {}, { [Symbol.toStringTag]: 'Error', message: 'from a function' });
+      expect(
+        fromTry(() => {
+          throw tagged;
+        }),
+      ).toEqual(err('from a function'));
+      const kept = fromTryWithError(() => {
+        throw tagged;
+      });
+      expect(isErr(kept) && kept.error === tagged).toBe(true);
+    });
+
     test("unwrap() throws its own Error for an error String() can't convert, and a message given needs no conversion", () => {
       for (const [label, make] of cantBeNamed) {
         const error = make();

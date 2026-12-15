@@ -33,7 +33,8 @@ const inheritsDOMException = (value: object): boolean => {
 export const isErrorOfAnyRealm = (value: unknown): value is Error => {
   try {
     if (value instanceof Error) return true;
-    if (typeof value !== 'object' || value === null) return false;
+    // A function can be tagged Error too, as in 0.14.0; a primitive has no chain to look up
+    if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
     return ERROR_TAGS.has(Object.prototype.toString.call(value)) || inheritsDOMException(value);
   } catch {
     return false;
