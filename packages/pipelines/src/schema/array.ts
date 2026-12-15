@@ -289,5 +289,5 @@ export function stringEnum<T extends string>(
 }
 // The length JavaScript gives stringEnum, stated in its type, so curry() curries it as it runs
 export declare namespace stringEnum {
-  const length: 1;
+  export const length: 1;
 }

@@ -72,7 +72,7 @@ export function parseBigInt(
 }
 // The length JavaScript gives parseBigInt, stated in its type, so curry() curries it as it runs
 export declare namespace parseBigInt {
-  const length: 0;
+  export const length: 0;
 }
 
 /**

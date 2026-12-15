@@ -408,18 +408,20 @@ describe('abortEarly', () => {
     });
 
     test('is the first error a full validation lists, for each schema here', async () => {
-      const schemas: MaybeAsyncValidator<unknown, unknown>[] = [
-        union([failsLater, ab]),
-        chainAsync(async (value: unknown) => ok(value), ab),
-        union([number(), ab]),
-        object({ a: failsLater, b: string(), c: ab }),
-        array(union([failsLater, number()])),
+      // Each input fails in several places, so the full validation lists more than one error
+      const cases: [MaybeAsyncValidator<unknown, unknown>, unknown][] = [
+        [union([failsLater, ab]), {}],
+        [chainAsync(async (value: unknown) => ok(value), ab), {}],
+        [union([number(), ab]), {}],
+        [object({ a: failsLater, b: string(), c: ab }), {}],
+        [array(union([failsLater, number()])), [{}, {}]],
       ];
 
-      for (const schema of schemas) {
-        const full = await validate([{}, {}], schema);
-        const first = await validate([{}, {}], schema, { abortEarly: true });
-        expect(isErr(full) && isErr(first) && first.error).toEqual(isErr(full) && [full.error[0]!]);
+      for (const [schema, input] of cases) {
+        const full = await validate(input, schema);
+        const first = await validate(input, schema, { abortEarly: true });
+        expect(isErr(full) ? full.error.length : 0).toBeGreaterThan(1);
+        expect(isErr(first) && first.error).toEqual(isErr(full) && [full.error[0]!]);
       }
     });
 

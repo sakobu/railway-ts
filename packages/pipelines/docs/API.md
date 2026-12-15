@@ -2028,7 +2028,7 @@ export function between(min: number, max: number, message = 'Out of range') {
   /* … */
 }
 export declare namespace between {
-  const length: 2;
+  export const length: 2;
 }
 curry(between); // (min: number) => (max: number) => …
 ```

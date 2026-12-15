@@ -33,8 +33,10 @@ describe('Result helpers given a callback that answers later', () => {
     };
 
     expect(await flatMap(two, step)).toEqual(ok(3));
-    expect(flatMap(failed, step)).toBe(failed);
     expect(called).toBe(true);
+    called = false;
+    expect(flatMap(failed, step)).toBe(failed);
+    expect(called).toBe(false);
   });
 
   test('flatMap() nests a helper that may answer later', async () => {

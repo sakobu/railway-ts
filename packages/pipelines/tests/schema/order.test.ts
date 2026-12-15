@@ -29,9 +29,11 @@ type Failure = Result<never, ValidationError[]>;
 const thenable = (answer: Failure): Promise<Failure> => thenableOf(Promise.resolve(answer)) as Promise<Failure>;
 const foreign = (answer: Failure): Promise<Failure> => foreignPromiseOf(answer) as Promise<Failure>;
 
-const messagesOf = async (answer: unknown) => {
-  const result = (await answer) as { ok: false; error: { message: string }[] };
-  return result.error.map((error) => error.message);
+const messagesOf = async (
+  answer: Result<unknown, ValidationError[]> | PromiseLike<Result<unknown, ValidationError[]>>,
+) => {
+  const result = await answer;
+  return result.ok ? [] : result.error.map((error) => error.message);
 };
 
 describe('answers in schema order, whether a child answers now or later', () => {
@@ -107,9 +109,9 @@ describe('answers in schema order, whether a child answers now or later', () => 
   });
 
   test('while abortEarly is set, an item that fails now starts no later item, in array(), tuple() and tupleOf()', async () => {
-    const ran: number[] = [];
+    const ran: unknown[] = [];
     const item: MaybeAsyncValidator<unknown, never> = (value, path = []) => {
-      ran.push(value as number);
+      ran.push(value);
       return value === 0 ? failsLater('0')(value, path) : failsNow(String(value))(value, path);
     };
 

@@ -41,7 +41,7 @@ export function date(
 }
 // The length JavaScript gives date, stated in its type, so curry() curries it as it runs
 export declare namespace date {
-  const length: 0;
+  export const length: 0;
 }
 
 /** Throws a `TypeError` when `dateRange`'s bound `name` is no valid date; reads no day and makes no date. */
@@ -120,7 +120,7 @@ export function dateRange(
 }
 // The length JavaScript gives dateRange, stated in its type, so curry() curries it as it runs
 export declare namespace dateRange {
-  const length: 2;
+  export const length: 2;
 }
 
 /**

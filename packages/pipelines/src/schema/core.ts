@@ -451,7 +451,7 @@ export function literal<T>(
 }
 // The length JavaScript gives literal, stated in its type, so curry() curries it as it runs
 export declare namespace literal {
-  const length: 1;
+  export const length: 1;
 }
 
 /**
