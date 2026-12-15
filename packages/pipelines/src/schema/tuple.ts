@@ -234,7 +234,7 @@ export function tupleOf<T>(
             (j) => elementValidator(value[j], [...parentPath, j.toString()]),
             (j, item) => {
               // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-              validatedItems[j] = item as T;
+              validatedItems[j] = item;
             },
             allErrors,
             abortEarly,
@@ -243,7 +243,7 @@ export function tupleOf<T>(
         }
         if (isOk(result)) {
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-          validatedItems[i] = result.value as T;
+          validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;

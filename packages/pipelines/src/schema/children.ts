@@ -4,7 +4,7 @@ import { err, ok, type Result } from '../result';
 import type { ValidationError } from './core';
 
 /** What one child of a combinator answers: now, later, or nothing when it has no validator. */
-type ChildAnswer = Result<unknown, ValidationError[]> | PromiseLike<Result<unknown, ValidationError[]>> | undefined;
+type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, ValidationError[]>> | undefined;
 
 /**
  * Finishes a combinator's run from its first child that answers later, so that `object()`, `array()`, `tuple()` and
@@ -28,17 +28,17 @@ type ChildAnswer = Result<unknown, ValidationError[]> | PromiseLike<Result<unkno
  * @param output - The combinator's value, once every child passed
  * @returns A native promise of the combinator's answer
  */
-export const finishInOrder = <T>(
+export const finishInOrder = <V, T>(
   first: number,
-  answer: PromiseLike<Result<unknown, ValidationError[]>>,
+  answer: PromiseLike<Result<V, ValidationError[]>>,
   count: number,
-  run: (index: number) => ChildAnswer,
-  take: (index: number, value: unknown) => void,
+  run: (index: number) => ChildAnswer<V>,
+  take: (index: number, value: V) => void,
   errors: ValidationError[],
   abortEarly: boolean,
   output: () => T,
 ): Promise<Result<T, ValidationError[]>> => {
-  const answers: ChildAnswer[] = [answer];
+  const answers: ChildAnswer<V>[] = [answer];
 
   for (let i = first + 1; i < count; i += 1) {
     const next = run(i);

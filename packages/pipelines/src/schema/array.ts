@@ -48,7 +48,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
             (j) => itemValidator(value[j] as I, [...parentPath, j.toString()]),
             (j, item) => {
               // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-              validatedItems[j] = item as O;
+              validatedItems[j] = item;
             },
             allErrors,
             abortEarly,
@@ -57,7 +57,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
         }
         if (isOk(result)) {
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-          validatedItems[i] = result.value as O;
+          validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
