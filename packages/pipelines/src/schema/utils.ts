@@ -10,7 +10,19 @@ import type { AsyncValidator, MaybeAsyncValidator, ValidationError, ValidationRe
 /**
  * Options for controlling validation behavior.
  */
-export type ValidateOptions = { abortEarly?: boolean | undefined };
+export type ValidateOptions = {
+  /**
+   * When true, a failing validation gives one error: the first a full validation lists, in schema order (an object's
+   * unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a
+   * chain's first failing step). Validators stop early where they can; one reached after an `await` does its full
+   * work, with the same answer.
+   */
+  abortEarly?: boolean | undefined;
+};
+
+/** A failing result cut to its first error, as `abortEarly` gives it. */
+const toFirstError = <T>(result: Result<T, ValidationError[]>): Result<T, ValidationError[]> =>
+  result.ok || result.error.length <= 1 ? result : err([result.error[0]!]);
 
 /**
  * The key used in formatted error objects for root-level validation errors (i.e. errors with an empty path).
@@ -227,7 +239,7 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
  * // ok(10)
  *
  * @example
- * // With abortEarly option — stops on first error
+ * // With abortEarly option — the first error only
  * const result = validate(input, userSchema, { abortEarly: true });
  *
  * @param value - The value to validate
@@ -282,14 +294,20 @@ export function validate<T>(
   const path = Array.isArray(pathOrOptions) ? pathOrOptions : [];
   const options = Array.isArray(pathOrOptions) ? maybeOptions : pathOrOptions;
 
-  const answer = options?.abortEarly ? _withAbortEarly(true, () => validator(value, path)) : validator(value, path);
+  if (options?.abortEarly) {
+    return mapAnswer(
+      _withAbortEarly(true, () => validator(value, path)),
+      toFirstError,
+    );
+  }
+  const answer = validator(value, path);
   // A thenable, or a promise of another realm, is handed back as a native promise
   return isPromiseLike(answer) ? Promise.resolve(answer) : answer;
 }
 
 /**
  * Check whether a value satisfies a validator, returning a boolean.
- * Always short-circuits on first error for maximum performance.
+ * Runs with `abortEarly`, so validators stop at the first failure where they can.
  *
  * @example
  * is('hello', string());       // true
@@ -373,12 +391,13 @@ export function validateAndFormatResult<T>(
       ok: (data) => ({ valid: true as const, data }),
       err: (errors) => ({ valid: false as const, errors: formatErrors(errors) }),
     });
-  const run = () => mapAnswer(schema(input), format);
-
   if (options?.abortEarly) {
-    return _withAbortEarly(true, run);
+    return mapAnswer(
+      _withAbortEarly(true, () => schema(input)),
+      (result) => format(toFirstError(result)),
+    );
   }
-  return run();
+  return mapAnswer(schema(input), format);
 }
 
 /**

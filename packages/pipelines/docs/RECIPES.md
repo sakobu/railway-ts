@@ -249,7 +249,7 @@ match(result, {
 
 ### Abort Early
 
-By default, validation collects every error. Pass `{ abortEarly: true }` to stop on the first failure — useful for large forms or performance-sensitive paths:
+By default, validation collects every error. Pass `{ abortEarly: true }` to get only the first — useful for large forms or performance-sensitive paths:
 
 ```typescript
 import {
@@ -274,7 +274,7 @@ const input = { name: '', email: 'bad' };
 const all = validate(input, userSchema);
 // Err([{ path: ['name'], ... }, { path: ['email'], ... }])
 
-// Abort early: stops at first error
+// Abort early: the first error only
 const first = validate(input, userSchema, { abortEarly: true });
 // Err([{ path: ['name'], message: 'Must be at least 3 characters' }])
 
@@ -283,7 +283,7 @@ const result = validateAndFormatResult(input, userSchema, { abortEarly: true });
 // { valid: false, errors: { name: 'Must be at least 3 characters' } }
 ```
 
-`abortEarly` propagates through nested `object()`, `array()`, `tuple()`, and `tupleOf()` validators — the entire tree stops as soon as the first error is found.
+The error given is the first a full validation lists, in schema order: an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order. It is the same whether a validator is sync or async, and whatever validators of your own sit between. Nested `object()`, `array()`, `tuple()` and `tupleOf()` validators stop at the first failure, so the rest of the tree isn't checked; a validator reached after an `await` (in `chainAsync`, a union whose member answered later, or one of your own) does its full work, with the same answer.
 
 ### Quick Validity Check
 
@@ -310,7 +310,7 @@ is({ name: 'Alice', email: 'alice@example.com' }, userSchema); // true
 is({ name: 'Alice', email: 'nope' }, userSchema); // false
 ```
 
-`is()` uses `abortEarly` internally — it short-circuits on the first error since you only need pass/fail.
+`is()` uses `abortEarly` internally — validators stop at the first failure where they can, since you only need pass/fail.
 
 ### Conditional Validation
 

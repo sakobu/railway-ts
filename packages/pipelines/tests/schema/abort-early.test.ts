@@ -6,9 +6,10 @@ import { object, required } from '@/schema/core';
 import { number } from '@/schema/number';
 import { string } from '@/schema/string';
 import { tuple, tupleOf } from '@/schema/tuple';
-import { validate, validateAndFormatResult } from '@/schema/utils';
+import { union } from '@/schema/union';
+import { chainAsync, validate, validateAndFormatResult } from '@/schema/utils';
 
-import type { AsyncValidator, Validator } from '@/schema/core';
+import type { AsyncValidator, MaybeAsyncValidator, ValidationError, Validator } from '@/schema/core';
 
 // Helper: async delay
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -221,8 +222,8 @@ describe('abortEarly', () => {
       const result = await validate({ a: 123, b: 456 }, schema, { abortEarly: true });
       expect(isErr(result)).toBe(true);
       if (isErr(result)) {
-        // Both were launched since no sync error triggered early bail
-        expect(result.error.length).toBeGreaterThanOrEqual(1);
+        // Both were launched, since no field failed now; the first in schema order is the one given
+        expect(result.error.map((error) => error.path)).toEqual([['a']]);
       }
     });
 
@@ -236,7 +237,7 @@ describe('abortEarly', () => {
       const result = await validate({ nested: { x: 123, y: 456 } }, outer, { abortEarly: true });
       expect(isErr(result)).toBe(true);
       if (isErr(result)) {
-        expect(result.error.length).toBeGreaterThanOrEqual(1);
+        expect(result.error.map((error) => error.path)).toEqual([['nested', 'x']]);
       }
     });
   });
@@ -326,8 +327,117 @@ describe('abortEarly', () => {
       const result = await validateAndFormatResult({ a: 123, b: 456 }, schema, { abortEarly: true });
       expect(result.valid).toBe(false);
       if (!result.valid) {
-        expect(Object.keys(result.errors).length).toBeGreaterThanOrEqual(1);
+        expect(Object.keys(result.errors)).toEqual(['a']);
       }
+    });
+  });
+
+  describe('the first error of a full validation, whatever is sync or async', () => {
+    const ab = object({ a: string(), b: string() });
+    const failsLater: AsyncValidator<unknown, never> = async (_value, path = []) => {
+      await delay(1);
+      return err([{ path, message: 'later' }]);
+    };
+    const messages = (errors: ValidationError[]) => errors.map((error) => `${error.path.join('.')}: ${error.message}`);
+    const firstErrorOf = async (value: unknown, schema: MaybeAsyncValidator<unknown, unknown>) => {
+      const result = await validate(value, schema, { abortEarly: true });
+      return isErr(result) ? messages(result.error) : [];
+    };
+
+    test('a union whose first member answers later gives that member’s error alone (#52)', async () => {
+      expect(await firstErrorOf({}, union([failsLater, ab]))).toEqual([': later']);
+      expect(await firstErrorOf({}, union([failWith('now'), ab]))).toEqual([': now']);
+    });
+
+    test('a chainAsync whose object runs after an await gives one error (#52)', async () => {
+      expect(
+        await firstErrorOf(
+          {},
+          chainAsync(async (value: unknown) => ok(value), ab),
+        ),
+      ).toEqual(['a: Must be a string']);
+    });
+
+    test('a union gives its first member’s first error (#53)', async () => {
+      expect(await firstErrorOf({}, union([number(), ab]))).toEqual([': Must be a number']);
+      expect(await firstErrorOf({}, union([ab, number()]))).toEqual(['a: Must be a string']);
+    });
+
+    test('an object, a list or a tuple whose children answer later gives the first in schema order', async () => {
+      expect(await firstErrorOf({}, object({ a: failsLater, b: failsLater }))).toEqual(['a: later']);
+      expect(await firstErrorOf({}, object({ a: failsLater, b: string() }))).toEqual(['a: later']);
+      expect(await firstErrorOf([1, 2, 3], array(failsLater))).toEqual(['0: later']);
+      expect(await firstErrorOf([1, 2], tuple([failsLater, string()]))).toEqual(['0: later']);
+      expect(await firstErrorOf([1, 2], tupleOf(failsLater, 2))).toEqual(['0: later']);
+    });
+
+    test('a validator that gives two errors at once gives the first', () => {
+      const twoErrors: Validator<unknown, never> = (_value, path = []) =>
+        err([
+          { path, message: 'one' },
+          { path, message: 'two' },
+        ]);
+
+      const result = validate('x', twoErrors, { abortEarly: true });
+
+      expect(isErr(result) && messages(result.error)).toEqual([': one']);
+    });
+
+    test('the first error keeps its cause', () => {
+      const cause = [{ path: ['inner'], message: 'why' }];
+      const withCause: Validator<unknown, never> = (_value, path = []) =>
+        err([
+          { path, message: 'one', cause },
+          { path, message: 'two' },
+        ]);
+
+      const result = validate('x', withCause, { abortEarly: true });
+
+      expect(isErr(result) && result.error).toEqual([{ path: [], message: 'one', cause }]);
+    });
+
+    test('an app’s own validator around another, sync or after an await, gives one error', async () => {
+      const around: Validator<unknown, unknown> = (value, path) => ab(value, path);
+      const afterAwait: AsyncValidator<unknown, unknown> = async (value, path) => {
+        await delay(1);
+        return ab(value, path);
+      };
+
+      expect(await firstErrorOf({ x: {} }, object({ x: around }))).toEqual(['x.a: Must be a string']);
+      expect(await firstErrorOf({ x: {} }, object({ x: afterAwait }))).toEqual(['x.a: Must be a string']);
+    });
+
+    test('is the first error a full validation lists, for each schema here', async () => {
+      const schemas: MaybeAsyncValidator<unknown, unknown>[] = [
+        union([failsLater, ab]),
+        chainAsync(async (value: unknown) => ok(value), ab),
+        union([number(), ab]),
+        object({ a: failsLater, b: string(), c: ab }),
+        array(union([failsLater, number()])),
+      ];
+
+      for (const schema of schemas) {
+        const full = await validate([{}, {}], schema);
+        const first = await validate([{}, {}], schema, { abortEarly: true });
+        expect(isErr(full) && isErr(first) && first.error).toEqual(isErr(full) && [full.error[0]!]);
+      }
+    });
+
+    test('keeps the base path given, with the options fourth', async () => {
+      const result = await validate({}, union([failsLater, ab]), ['form'], { abortEarly: true });
+
+      expect(isErr(result) && messages(result.error)).toEqual(['form: later']);
+    });
+
+    test('validateAndFormatResult gives the first error too, sync or async', async () => {
+      expect(await validateAndFormatResult({}, union([failsLater, ab]), { abortEarly: true })).toEqual({
+        valid: false,
+        errors: { _root: 'later' },
+      });
+      expect(validateAndFormatResult({}, union([number(), ab]), { abortEarly: true })).toEqual({
+        valid: false,
+        errors: { _root: 'Must be a number' },
+      });
     });
   });
 });

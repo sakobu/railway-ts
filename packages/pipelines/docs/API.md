@@ -609,7 +609,7 @@ The result of a validation-and-format operation.
 type ValidateOptions = { abortEarly?: boolean | undefined };
 ```
 
-Options for controlling validation behavior. When `abortEarly` is `true`, validation stops after the first error instead of collecting all errors.
+Options for controlling validation behavior. When `abortEarly` is `true`, a failing validation gives one error: the first a full validation lists, in schema order (an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a chain's first failing step). Validators stop early where they can; one reached after an `await`, in `chainAsync`, a union whose member answered later, or a validator of your own, does its full work, with the same answer.
 
 #### `UnionOptions`
 
@@ -1630,7 +1630,7 @@ function validate<T>(
 
 Run a validator against a value. Returns sync when the validator is sync.
 
-Pass `{ abortEarly: true }` to stop on the first validation error instead of collecting all errors. The third argument can be either a base `path` (string array) for error reporting, or an options object. When both are needed, pass `path` third and `options` fourth.
+Pass `{ abortEarly: true }` to get only the first error, the one a full validation lists first ([`ValidateOptions`](#validateoptions)). The third argument can be either a base `path` (string array) for error reporting, or an options object. When both are needed, pass `path` third and `options` fourth.
 
 #### `is`
 
@@ -1641,7 +1641,7 @@ function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): b
 
 Check if a value passes validation. Returns `true` if valid, `false` if not. Shorthand for `isOk(validate(value, validator))`.
 
-Uses `abortEarly` internally for efficiency — stops on the first error. Returns a `Promise<boolean>` when given an async validator.
+Uses `abortEarly` internally for efficiency: validators stop at the first failure where they can. Returns a `Promise<boolean>` when given an async validator.
 
 ```typescript
 is('hello', string()); // true
@@ -1666,7 +1666,7 @@ function validateAndFormatResult<T>(
 
 Validate and format in one call. Returns `{ valid: true, data }` or `{ valid: false, errors }`.
 
-Pass `{ abortEarly: true }` as the third argument to stop on the first error.
+Pass `{ abortEarly: true }` as the third argument to get only the first error, as [`validate`](#validate) gives it.
 
 #### `formatErrors`
 

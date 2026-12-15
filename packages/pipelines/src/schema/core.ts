@@ -98,6 +98,9 @@ export type Schema<T = Record<string, unknown>> = {
 export type ValidationResult<T> = { valid: true; data: T } | { valid: false; errors: Record<string, string> };
 
 // --- Abort-early context (internal) ---
+// A hint that lets validators stop after a failure while `validate()`, `validateAndFormatResult()` or `is()` runs
+// synchronously. It isn't set after an `await`. The answer never depends on it: with `abortEarly`, `validate()` and
+// `validateAndFormatResult()` keep only the first error, which errors in schema order make the same either way.
 let _abortEarly = false;
 
 /** @internal */
