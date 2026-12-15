@@ -268,7 +268,7 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
  */
 export function stringEnum<T extends string>(
   allowedValues: T[],
-  // A default, not an optional parameter, so that stringEnum.length is 1, as curry() reads it
+  // A default, not an optional parameter, so that stringEnum.length is 1, as curry() reads it and the namespace below states
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
@@ -280,4 +280,8 @@ export function stringEnum<T extends string>(
       ? isAllowed(value as T, path)
       : err([{ path, message: message ?? 'Value must be a string' }]),
   );
+}
+// The length JavaScript gives stringEnum, stated in its type, so curry() curries it as it runs
+export declare namespace stringEnum {
+  const length: 1;
 }

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { curry } from '@/composition';
 import { err, ok } from '@/result';
 import * as S from '@/schema';
 
@@ -1295,7 +1294,7 @@ describe('withParts', () => {
     ]);
   });
 
-  test('the validator it returns has a length of 1, as every validator has, so curry() runs it on one argument', () => {
+  test('the validator it returns has a length of 1, as every validator has', () => {
     const around = (value: unknown, path?: string[]) => part(value, path);
 
     const said = S.withParts(around, { kind: 'wrapper', inner: part });
@@ -1303,9 +1302,6 @@ describe('withParts', () => {
     // whatever the length of the function it was given
     expect(around).toHaveLength(2);
     expect(said).toHaveLength(1);
-    // curry() reads the length: at 1 it runs the validator on its first argument, whatever its types say
-    const curried: unknown = curry(said)('a');
-    expect(curried).toEqual(ok('a'));
   });
 
   test('the function it was given is called with the value and the path, and with nothing else', () => {

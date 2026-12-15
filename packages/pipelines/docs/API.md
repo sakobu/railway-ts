@@ -119,7 +119,7 @@ Keep the Ok value if the predicate passes, otherwise return the provided error. 
 function tap<T, E, A>(result: Result<T, E>, fn: (value: T) => A): Result<T, E> | Promise<Result<T, E>>; // see below
 ```
 
-Execute a side effect on the Ok value without changing the Result. Useful for logging. Supports both sync and async side effects, as [`tapWith`](#tapwith) does: one that gives a promise of any realm, or any other thenable, is awaited, and `tap` returns a native promise of the Result, which rejects if the side effect rejects. An Err, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: a `Result` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Result | Promise<Result>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value’s and error’s type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
+Execute a side effect on the Ok value without changing the Result. Useful for logging. Supports both sync and async side effects, as [`tapWith`](#tapwith) does: one that gives a promise of any realm, or any other thenable, is awaited, and `tap` returns a native promise of the Result, which rejects if the side effect rejects. An Err, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: a `Result` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Result | Promise<Result>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's and error's types given as type arguments, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
 
 #### `tapErr`
 
@@ -454,7 +454,7 @@ Keep the Some value if the predicate passes, otherwise return None. The predicat
 function tap<T, A>(option: Option<T>, fn: (value: T) => A): Option<T> | Promise<Option<T>>; // see below
 ```
 
-Execute a side effect on the Some value without changing the Option. Supports both sync and async side effects, as [`tapWith`](#tapwith-1) does: one that answers later is awaited, and `tap` returns a native promise of the Option, which rejects if the side effect rejects. A None, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: an `Option` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Option | Promise<Option>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value’s type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
+Execute a side effect on the Some value without changing the Option. Supports both sync and async side effects, as [`tapWith`](#tapwith-1) does: one that answers later is awaited, and `tap` returns a native promise of the Option, which rejects if the side effect rejects. A None, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: an `Option` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Option | Promise<Option>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
 
 ### Pattern Matching
 
@@ -2015,12 +2015,25 @@ process(5); // 11
 #### `curry`
 
 ```typescript
-function curry<A, B, R>(fn: (a: A, b: B) => R): (a: A) => (b: B) => R;
-function curry<A, B, C, R>(fn: (a: A, b: B, c: C) => R): (a: A) => (b: B) => (c: C) => R;
-// ... up to 5 parameters
+// A function of 0 to 5 parameters, all required: one call per parameter
+function curry<R, P extends unknown[]>(fn: (...args: P) => R): (a: P[0]) => (b: P[1]) => … => R;
+// A function whose type states its length: one call per parameter that length counts
+function curry<F extends ((...args: never[]) => unknown) & { readonly length: 0 | 1 | 2 | 3 | 4 | 5 }>(fn: F): …;
 ```
 
-Convert a multi-argument function into a chain of single-argument functions.
+Convert a multi-argument function into a chain of single-argument functions. `curry` waits for as many arguments as `fn.length` says, and its types say the same: `curry((a: number, b: number) => a + b)` is `(a: number) => (b: number) => number`, `curry((x: number) => x)` is `(x: number) => number`, and a generic function stays generic. A function with a parameter that is optional, has a default or is a rest parameter doesn't compile, since JavaScript's `length` leaves out a parameter with a default and every one after it, and a rest parameter, but counts a `?` one, and the types can't tell those apart: a validator (whose `path` is optional) is refused, and so is `minLength`. Wrap such a function in one whose parameters are all required: `curry((min: number, value: string) => minLength(min)(value))`. `dateRange` (2), `stringEnum` (1), `literal` (1), `date` (0) and `parseBigInt` (0) state their length in their types, so `curry(dateRange)` is `(min: Date) => (max: Date) => Validator<Date>`; a generic one such as `literal` is curried with its type parameter's constraint. Your own function can state its length the same way:
+
+```typescript
+export function between(min: number, max: number, message = 'Out of range') {
+  /* … */
+}
+export declare namespace between {
+  const length: 2;
+}
+curry(between); // (min: number) => (max: number) => …
+```
+
+A function made by `flow`, `uncurry` or `untupled` has a length of 0 whatever its types say, so `curry` calls it on the first call.
 
 #### `uncurry`
 

@@ -439,13 +439,17 @@ export function emptyAsOptional<I, O>(
  */
 export function literal<T>(
   expectedValue: T,
-  // A default, not an optional parameter, so that literal.length is 1, as curry() reads it
+  // A default, not an optional parameter, so that literal.length is 1, as curry() reads it and the namespace below states
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
   const check = literalCheck(expectedValue, message);
   return isPrimitive(expectedValue) ? markValue(check) : check;
+}
+// The length JavaScript gives literal, stated in its type, so curry() curries it as it runs
+export declare namespace literal {
+  const length: 1;
 }
 
 /**

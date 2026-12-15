@@ -844,6 +844,8 @@ const originalAdd = uncurry(curriedAdd);
 originalAdd(5, 3); // 8
 ```
 
+`curry` takes a function whose parameters are all required, since it reads `fn.length`, which a parameter with a default or a `?` makes disagree with the types. Wrap one that has such a parameter: `curry((min: number, value: string) => minLength(min)(value))`. See [`curry`](API.md#curry) for the functions that state their length.
+
 ### `tupled` / `untupled` -- Tuple Conversion
 
 Convert between multi-argument and tuple-accepting functions. Pairs naturally with `combine`:

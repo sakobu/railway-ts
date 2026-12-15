@@ -20,6 +20,10 @@ import {
   flatMap as flatMapResult,
   unwrap as unwrapResult,
 } from '@/result';
+import { stringEnum } from '@/schema/array';
+import { literal } from '@/schema/core';
+import { date, dateRange } from '@/schema/date';
+import { parseBigInt } from '@/schema/parsers';
 
 describe('curry', () => {
   test('should curry a 2-arity function', () => {
@@ -462,5 +466,12 @@ describe('curry', () => {
       expect(user.name).toBe('John');
       expect(user.age).toBe(30);
     });
+  });
+
+  test('the five schema functions that state their length in their types have that length at run time', () => {
+    // tests/package/curry-types.ts pins the stated lengths: 2, 1, 1, 0 and 0
+    expect([dateRange.length, stringEnum.length, literal.length, date.length, parseBigInt.length]).toEqual([
+      2, 1, 1, 0, 0,
+    ]);
   });
 });
