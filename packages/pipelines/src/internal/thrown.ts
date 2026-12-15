@@ -8,12 +8,25 @@ const DOM_EXCEPTION_TAG = '[object DOMException]';
 const ERROR_TAGS: ReadonlySet<string> = new Set(['[object Error]', DOM_EXCEPTION_TAG]);
 
 /**
- * Whether a prototype on an object's chain has the type tag {@link DOM_EXCEPTION_TAG}, as a subclass of `DOMException`
- * that sets a tag of its own has, such as Node's `QuotaExceededError`.
+ * The type tag of an object, as `Object.prototype.toString` gives it, or `''` where reading it throws, as a tag getter
+ * that reads an instance's own state does on its prototype: as `@railway-ts/use-form` reads one, so the two tell the
+ * same values apart.
+ */
+const tagOf = (value: object): string => {
+  try {
+    return Object.prototype.toString.call(value);
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * Whether a prototype on an object's chain has the type tag {@link DOM_EXCEPTION_TAG} ({@link tagOf}), as a subclass
+ * of `DOMException` that sets a tag of its own has, such as Node's `QuotaExceededError`.
  */
 const inheritsDOMException = (value: object): boolean => {
   for (let at = Reflect.getPrototypeOf(value); at !== null; at = Reflect.getPrototypeOf(at)) {
-    if (Object.prototype.toString.call(at) === DOM_EXCEPTION_TAG) return true;
+    if (tagOf(at) === DOM_EXCEPTION_TAG) return true;
   }
   return false;
 };
@@ -34,7 +47,7 @@ export const isErrorOfAnyRealm = (value: unknown): value is Error => {
     if (value instanceof Error) return true;
     // A function can be tagged Error too, as in 0.14.0; a primitive has no chain to look up
     if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
-    return ERROR_TAGS.has(Object.prototype.toString.call(value)) || inheritsDOMException(value);
+    return ERROR_TAGS.has(tagOf(value)) || inheritsDOMException(value);
   } catch {
     return false;
   }

@@ -6,6 +6,7 @@ import {
   errorWithThrowingMessage,
   foreignDOMExceptionOf,
   foreignDOMExceptionSubclassOf,
+  foreignDOMExceptionWithTagGetterOf,
   foreignErrorOf,
   foreignTaggedErrorOf,
 } from '@tests/fixtures/thrown';
@@ -989,6 +990,25 @@ describe('Result', () => {
         false,
         'Error: declined',
       ]);
+    });
+
+    test('a subclass of DOMException from another realm whose tag getter throws on its prototype is an Error, as use-form tells one', () => {
+      const quota = foreignDOMExceptionWithTagGetterOf(
+        'The requested length exceeds 65,536 bytes',
+        'QuotaExceededError',
+      );
+      // Its own tag reads, but its class's prototype has none to read: the walk goes on past it
+      expect(Object.prototype.toString.call(quota)).toBe('[object QuotaExceededError]');
+      expect(() => Object.prototype.toString.call(Reflect.getPrototypeOf(quota as object))).toThrow();
+      expect(
+        fromTry(() => {
+          throw quota;
+        }),
+      ).toEqual(err('The requested length exceeds 65,536 bytes'));
+      const kept = fromTryWithError(() => {
+        throw quota;
+      });
+      expect(isErr(kept) && kept.error === quota).toBe(true);
     });
 
     test('a value whose own type tag is DOMException is an Error by its tag, with no DOMException on its chain', () => {

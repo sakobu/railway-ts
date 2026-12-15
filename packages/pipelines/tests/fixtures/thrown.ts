@@ -93,6 +93,26 @@ export const foreignDOMExceptionSubclassOf = (message: string, name: string, dep
   );
 
 /**
+ * A stand-in for a subclass of `DOMException` of another realm whose tag, its name, is a getter that reads the
+ * instance's own state, so reading the tag of its prototype throws ({@link DOM_EXCEPTION_CLASS}).
+ */
+export const foreignDOMExceptionWithTagGetterOf = (message: string, name: string): unknown =>
+  runInNewContext(
+    `${DOM_EXCEPTION_CLASS}
+      class Subclass extends DOMException {
+        #tag = name;
+        constructor(message) {
+          super(message, name);
+        }
+        get [Symbol.toStringTag]() {
+          return this.#tag;
+        }
+      }
+      new Subclass(message);`,
+    { message, name },
+  );
+
+/**
  * An `Error` of another realm whose class sets a type tag of its own, `tag`, and holds its message as `new Error()`
  * does, as a field: no `DOMException` is on its chain.
  */
