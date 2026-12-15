@@ -55,6 +55,21 @@ type CurriedToLength<F extends StatedLength> = F extends (...args: infer P) => i
   : never;
 
 /**
+ * For a function whose return type is `any` or `never`, which CurryReturn's check can't refuse, since either fits the
+ * reason: the reason as an argument the call must give, so a call without it doesn't compile. For every other function,
+ * nothing.
+ */
+type RefusedWhenUnchecked<P extends unknown[], R> = 0 extends 1 & R
+  ? [P] extends [CurryableParameters]
+    ? []
+    : [refused: CurryRefusal<P>]
+  : [R] extends [never]
+    ? [P] extends [CurryableParameters]
+      ? []
+      : [refused: CurryRefusal<P>]
+    : [];
+
+/**
  * Curries a multi-parameter function into a sequence of unary functions.
  * Enables partial application at any depth and composes cleanly with `pipe`.
  *
@@ -105,6 +120,7 @@ type CurriedToLength<F extends StatedLength> = F extends (...args: infer P) => i
 export function curry<F extends StatedLength>(fn: F): CurriedToLength<F>;
 export function curry<R, P extends unknown[]>(
   fn: (...args: P) => CurryReturn<P, R>,
+  ...refused: RefusedWhenUnchecked<P, R>
 ): (...args: FirstParameter<P>) => Curried<OtherParameters<P>, R>;
 
 // Implementation

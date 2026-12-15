@@ -81,3 +81,15 @@ export const refusedOneOf = curry(oneOf);
 const six = (a: number, b: number, c: number, d: number, e: number, f: number) => a + b + c + d + e + f;
 // @ts-expect-error six parameters
 export const refusedSix = curry(six);
+
+// A function whose return type is any or never, which the return check can't refuse, is checked by its parameters
+// @ts-expect-error JSON.parse(text, reviver?) returns any
+export const refusedParse = curry(JSON.parse);
+// @ts-expect-error an optional parameter, returning any
+export const refusedAnyOptional = curry((a: number, b?: number): any => a + (b ?? 0));
+const anyTwo = curry((a: number, b: number): any => a + b);
+export const curryAnyTwo: (a: number) => (b: number) => any = anyTwo;
+const throwsOnOne = curry((a: number): never => {
+  throw new Error(String(a));
+});
+export const curryNever: (a: number) => never = throwsOnOne;
