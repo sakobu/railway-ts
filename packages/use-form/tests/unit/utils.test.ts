@@ -1531,6 +1531,17 @@ describe('deepEqual', () => {
     expect(deepEqual(realm.payment('a'), realm.payment('a'))).toBe(false);
   });
 
+  test('a value whose own type tag is DOMException, with no DOMException on its chain, is an Error by its tag', () => {
+    // Its message a field it doesn't enumerate, as an Error's is, so it compares by that message only as an Error
+    const tagged = (message: string): unknown =>
+      Object.defineProperties(Object.create(null) as object, {
+        [Symbol.toStringTag]: { value: 'DOMException' },
+        message: { value: message },
+      });
+
+    expect([deepEqual(tagged('a'), tagged('a')), deepEqual(tagged('a'), tagged('b'))]).toEqual([true, false]);
+  });
+
   test('a value tagged an Error with no message anywhere on its chain compares by its own fields', () => {
     const tagged = (code: number): unknown =>
       Object.assign(Object.create(null) as object, { [Symbol.toStringTag]: 'Error', code });

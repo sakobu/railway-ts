@@ -979,6 +979,18 @@ describe('Result', () => {
       ]);
     });
 
+    test('a value whose own type tag is DOMException is an Error by its tag, with no DOMException on its chain', () => {
+      const tagged = Object.assign(Object.create(null) as object, {
+        [Symbol.toStringTag]: 'DOMException',
+        message: 'by its tag',
+      });
+      expect(
+        fromTry(() => {
+          throw tagged;
+        }),
+      ).toEqual(err('by its tag'));
+    });
+
     test("unwrap() throws its own Error for an error String() can't convert, and a message given needs no conversion", () => {
       for (const [label, make] of cantBeNamed) {
         const error = make();
