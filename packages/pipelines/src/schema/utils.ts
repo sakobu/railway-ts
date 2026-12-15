@@ -226,7 +226,8 @@ const stepsFrom = (
 /**
  * Combine multiple validators (sync or async) into a single async validator.
  * Each validator's output feeds into the next. Short-circuits on first error.
- * This is the async counterpart of {@link chain}.
+ * {@link chain} waits for a step or predicate that answers later too, and answers now while each answers now; this one
+ * always gives a promise.
  *
  * @example
  * const validate = chainAsync(
@@ -545,7 +546,8 @@ export function refine<T>(
 
 /**
  * Create an async validator that refines a value with an asynchronous predicate.
- * This is the async counterpart of {@link refine}.
+ * {@link refine} waits for a step or predicate that answers later too, and answers now while each answers now; this one
+ * always gives a promise.
  *
  * @example
  * const unique = refineAsync<string>(
@@ -616,7 +618,8 @@ export function refineAt<T>(
 
 /**
  * Create an async validator that targets a specific field path with cross-field validation.
- * This is the async counterpart of {@link refineAt}.
+ * {@link refineAt} waits for a step or predicate that answers later too, and answers now while each answers now; this one
+ * always gives a promise.
  *
  * @example
  * const validate = chainAsync(
@@ -633,7 +636,7 @@ export function refineAt<T>(
  * @param message - Error message when validation fails
  * @returns An async validator for cross-field validation
  *
- * @see refineAt - For synchronous cross-field validation
+ * @see refineAt - Which waits for an async predicate too, and answers now while its predicate does
  */
 export function refineAtAsync<T>(
   targetPath: string | string[],
@@ -701,7 +704,8 @@ export function when<T>(
 
 /**
  * Create a conditional async validator that applies different validators based on a predicate.
- * This is the async counterpart of {@link when}.
+ * {@link when} waits for a step or predicate that answers later too, and answers now while each answers now; this one
+ * always gives a promise.
  *
  * @example
  * const validate = whenAsync<FormData>(

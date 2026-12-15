@@ -119,7 +119,7 @@ Keep the Ok value if the predicate passes, otherwise return the provided error. 
 function tap<T, E, A>(result: Result<T, E>, fn: (value: T) => A): Result<T, E> | Promise<Result<T, E>>; // see below
 ```
 
-Execute a side effect on the Ok value without changing the Result. Useful for logging. Supports both sync and async side effects, as [`tapWith`](#tapwith) does: one that gives a promise of any realm, or any other thenable, is awaited, and `tap` returns a native promise of the Result, which rejects if the side effect rejects. An Err, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: a `Result` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Result | Promise<Result>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's and error's types given as type arguments, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
+Execute a side effect on the Ok value without changing the Result. Useful for logging. Supports both sync and async side effects, as [`tapWith`](#tapwith) does: one that gives a promise of any realm, or any other thenable, is awaited, and `tap` returns a native promise of the Result, which rejects if the side effect rejects. An Err, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: a `Result` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Result | Promise<Result>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's and error's types given as type arguments, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there. A side effect typed to return `void` that is async at run time, such as an `async` handler stored in a `void`-typed prop, is typed sync too, since TypeScript lets an async function pass as one that returns `void`, but it is awaited, so what comes back is a promise the types don't show: type a side effect that may be async as returning a promise.
 
 #### `tapErr`
 
@@ -454,7 +454,7 @@ Keep the Some value if the predicate passes, otherwise return None. The predicat
 function tap<T, A>(option: Option<T>, fn: (value: T) => A): Option<T> | Promise<Option<T>>; // see below
 ```
 
-Execute a side effect on the Some value without changing the Option. Supports both sync and async side effects, as [`tapWith`](#tapwith-1) does: one that answers later is awaited, and `tap` returns a native promise of the Option, which rejects if the side effect rejects. A None, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: an `Option` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Option | Promise<Option>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
+Execute a side effect on the Some value without changing the Option. Supports both sync and async side effects, as [`tapWith`](#tapwith-1) does: one that answers later is awaited, and `tap` returns a native promise of the Option, which rejects if the side effect rejects. A None, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: an `Option` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Option | Promise<Option>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there. A side effect typed to return `void` that is async at run time, such as an `async` handler stored in a `void`-typed prop, is typed sync too, since TypeScript lets an async function pass as one that returns `void`, but it is awaited, so what comes back is a promise the types don't show: type a side effect that may be async as returning a promise.
 
 ### Pattern Matching
 
@@ -1598,7 +1598,7 @@ function refineAtAsync<T>(
 ): AsyncValidator<T, T>;
 ```
 
-Async version of `refineAt`.
+Like `refineAt` given an async predicate, but always returns an `AsyncValidator`.
 
 ```typescript
 const validate = chainAsync(
