@@ -818,10 +818,10 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
 export function dayOf(value: unknown, options?: DayOptions): string | undefined;
 /**
  * The day a `Date` stands for, as {@link dayOf} reads it, with the value alone. This signature comes last because
- * TypeScript reads an overloaded function by its last signature wherever it is handed on, as to `map()`, `filter()`
- * or `flow()`: there `dayOf` has the type it had before it took a time zone, so the index `map()` passes is no
- * options to the types, and a composed `dayOf` takes the value alone. At run time an index has no `timeZone`, and the
- * day is read where it runs.
+ * TypeScript infers from an overloaded function's last signature, as `flow()`, a wrapper or `Parameters` do: there
+ * `dayOf` has the type it had before it took a time zone, so a composed or wrapped `dayOf` handed to `map()` takes the
+ * value alone. At run time whatever is passed second is read as options: an index has no `timeZone`, and the day is
+ * read where it runs.
  *
  * @param value - The value to read
  * @returns The day, or `undefined`
