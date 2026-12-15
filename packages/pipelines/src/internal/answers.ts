@@ -36,7 +36,8 @@ export const mapAnswer = <T, U>(
 /**
  * Whether an answer of type `A` comes now, so a helper that reads it gives its own answer now: false when a thenable
  * fits `A`, such as a promise, `unknown` or `object`, or `A` holds one, such as `void | Promise<void>`; true for every
- * other type, `void` included, and for `any`, as every helper reads `any`. Used in the return type of `unique()`.
+ * other type, `void` included, and for `any`, as every helper reads `any`. Used in the return types of `unique()` and
+ * the taps.
  *
  * Not part of the package's API.
  */

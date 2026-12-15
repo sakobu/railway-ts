@@ -1,4 +1,4 @@
-import { mapAnswer } from '@/internal/answers';
+import { isPromiseLike, mapAnswer, type AnswersNow, type PrimitiveAnswer } from '@/internal/answers';
 import { isErrorOfAnyRealm, textOf, thrownMessage } from '@/internal/thrown';
 import { none, some, type Option } from '@/option';
 
@@ -162,15 +162,26 @@ export function map<T, E, U>(result: Result<T, E>, fn: (value: T) => U): Result<
 /**
  * Maps the value inside a Result using a transformation function that returns a Result.
  *
+ * `fn` may answer later, with a promise of the Result: it is handed back as it is, so the type of what this returns
+ * is then `Result | Promise<Result>`, since an Err, on which `fn` doesn't run, comes back as it is. Await it.
+ *
  * @example
  * const result: Result<number, string> = ok(123);
  * const transformed: Result<string, string> = flatMap(result, (value) => ok(value.toString()));
  *
  * @param result - The Result to transform
- * @param fn - The function to apply to the contained value, returning a Result
+ * @param fn - The function to apply to the contained value, returning a Result, now or later
  * @returns The Result returned by the transformation function, or the original error if the input was an error
  */
-export function flatMap<T, U, E1, E2>(result: Result<T, E1>, fn: (value: T) => Result<U, E2>): Result<U, E1 | E2> {
+export function flatMap<T, U, E1, E2>(result: Result<T, E1>, fn: (value: T) => Result<U, E2>): Result<U, E1 | E2>;
+export function flatMap<T, U, E1, E2>(
+  result: Result<T, E1>,
+  fn: (value: T) => MaybeAsync<Result<U, E2>>,
+): MaybeAsync<Result<U, E1 | E2>>;
+export function flatMap<T, U, E1, E2>(
+  result: Result<T, E1>,
+  fn: (value: T) => MaybeAsync<Result<U, E2>>,
+): MaybeAsync<Result<U, E1 | E2>> {
   return result.ok ? fn(result.value) : result;
 }
 
@@ -220,13 +231,17 @@ export function bimap<T, E, U, F>(result: Result<T, E>, okFn: (value: T) => U, e
 /**
  * Filters a Result based on a predicate function.
  *
+ * The predicate may answer later, with a promise of any realm or any other thenable: it is awaited, and this returns a
+ * native promise of the Result. An Err, which it doesn't test, comes back as it is, so the type of what it returns then
+ * is `Result | Promise<Result>`. Await it.
+ *
  * @example
  * const result: Result<number, string> = ok(123);
  * const filtered: Result<number, string> = filter(result, value => value > 100, "Value too small"); // still Ok(123)
  * const filtered2: Result<number, string> = filter(result, value => value > 200, "Value too small"); // Err("Value too small")
  *
  * @param result - The Result to filter
- * @param predicate - A function that determines if the value should be kept
+ * @param predicate - A function that determines if the value should be kept, now or later
  * @param error - The error to return if the predicate fails
  * @returns The original Result if it contains a value that satisfies the predicate, otherwise an Error
  */
@@ -234,9 +249,21 @@ export function filter<T, E1, E2>(
   result: Result<T, E1>,
   predicate: (value: T) => boolean,
   error: E2,
-): Result<T, E1 | E2> {
+): Result<T, E1 | E2>;
+export function filter<T, E1, E2>(
+  result: Result<T, E1>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): MaybeAsync<Result<T, E1 | E2>>;
+export function filter<T, E1, E2>(
+  result: Result<T, E1>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): MaybeAsync<Result<T, E1 | E2>> {
   if (!result.ok) return result;
-  return predicate(result.value) ? result : err(error);
+  const holds = predicate(result.value);
+  if (isPromiseLike(holds)) return Promise.resolve(holds).then((held) => (held ? result : err(error)));
+  return holds ? result : err(error);
 }
 
 // ─── Side Effects ───────────────────────────────────────────
@@ -244,6 +271,13 @@ export function filter<T, E1, E2>(
 /**
  * Executes a callback with the value if the Result is Ok, without changing the Result.
  * Useful for side effects like logging while maintaining a processing chain.
+ *
+ * Supports both sync and async side effects, as {@link tapWith} does: a side effect that gives a promise of any realm,
+ * or any other thenable, is awaited, and this returns a native promise of the Result, which rejects if it rejects. An
+ * Err, which it doesn't tap, comes back as it is, so the type of what it returns then is `Result | Promise<Result>`.
+ * That type comes from what the side effect answers: a `Result` when no promise fits it, else
+ * `Result | Promise<Result>`, so a side effect that answers with a promise only sometimes is typed as one that may
+ * answer later.
  *
  * @example
  * const finalResult = pipe(
@@ -257,17 +291,30 @@ export function filter<T, E1, E2>(
  * @param fn - The function to execute with the value if Ok
  * @returns The original Result unchanged
  */
-export function tap<T, E>(result: Result<T, E>, fn: (value: T) => void): Result<T, E> {
-  if (isOk(result)) {
-    const callback = fn;
-    callback(result.value);
-  }
-  return result;
+export function tap<T, E, A>(
+  result: Result<T, E>,
+  fn: (value: T) => A,
+): AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+// With only the value and error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
+// now, one that may be a promise or any other object may come later, and `void` is now
+export function tap<T, E>(result: Result<T, E>, fn: (value: T) => PrimitiveAnswer): Result<T, E>;
+export function tap<T, E>(
+  result: Result<T, E>,
+  fn: (value: T) => PromiseLike<unknown> | PrimitiveAnswer | object,
+): MaybeAsync<Result<T, E>>;
+export function tap<T, E>(result: Result<T, E>, fn: (value: T) => void): Result<T, E>;
+export function tap<T, E>(result: Result<T, E>, fn: (value: T) => unknown): MaybeAsync<Result<T, E>> {
+  if (!result.ok) return result;
+  const effect = fn(result.value);
+  return isPromiseLike(effect) ? Promise.resolve(effect).then(() => result) : result;
 }
 
 /**
  * Executes a callback with the error if the Result is an Error, without changing the Result.
  * Useful for side effects like logging while maintaining a processing chain.
+ *
+ * Supports both sync and async side effects, as {@link tapErrWith} does, and returns an Ok, which it doesn't tap, as it
+ * is.
  *
  * @example
  * const finalResult = pipe(
@@ -280,12 +327,22 @@ export function tap<T, E>(result: Result<T, E>, fn: (value: T) => void): Result<
  * @param fn - The function to execute with the error if Error
  * @returns The original Result unchanged
  */
-export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => void): Result<T, E> {
-  if (isErr(result)) {
-    const callback = fn;
-    callback(result.error);
-  }
-  return result;
+export function tapErr<T, E, A>(
+  result: Result<T, E>,
+  fn: (error: E) => A,
+): AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+// With only the value and error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
+// now, one that may be a promise or any other object may come later, and `void` is now
+export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => PrimitiveAnswer): Result<T, E>;
+export function tapErr<T, E>(
+  result: Result<T, E>,
+  fn: (error: E) => PromiseLike<unknown> | PrimitiveAnswer | object,
+): MaybeAsync<Result<T, E>>;
+export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => void): Result<T, E>;
+export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => unknown): MaybeAsync<Result<T, E>> {
+  if (result.ok) return result;
+  const effect = fn(result.error);
+  return isPromiseLike(effect) ? Promise.resolve(effect).then(() => result) : result;
 }
 
 // ─── Error Recovery ─────────────────────────────────────────
@@ -293,6 +350,9 @@ export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => void): Resu
 /**
  * Recovers from an Err by applying `fn` to the error value. Returns the original Ok unchanged.
  * This is the error-channel equivalent of `flatMap`.
+ *
+ * `fn` may answer later, with a promise of the Result: it is handed back as it is, so the type of what this returns
+ * is then `Result | Promise<Result>`, since an Ok, on which `fn` doesn't run, comes back as it is. Await it.
  *
  * @example
  * const result: Result<number, string> = err("not found");
@@ -302,10 +362,18 @@ export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => void): Resu
  * const kept = orElse(okResult, (e) => ok(e.length)); // ok(42)
  *
  * @param result - The Result to recover from
- * @param fn - A function that receives the Err value and returns a fallback Result
+ * @param fn - A function that receives the Err value and returns a fallback Result, now or later
  * @returns The original Ok, or the Result of applying fn to the error
  */
-export function orElse<T1, E1, T2, E2>(result: Result<T1, E1>, fn: (error: E1) => Result<T2, E2>): Result<T1 | T2, E2> {
+export function orElse<T1, E1, T2, E2>(result: Result<T1, E1>, fn: (error: E1) => Result<T2, E2>): Result<T1 | T2, E2>;
+export function orElse<T1, E1, T2, E2>(
+  result: Result<T1, E1>,
+  fn: (error: E1) => MaybeAsync<Result<T2, E2>>,
+): MaybeAsync<Result<T1 | T2, E2>>;
+export function orElse<T1, E1, T2, E2>(
+  result: Result<T1, E1>,
+  fn: (error: E1) => MaybeAsync<Result<T2, E2>>,
+): MaybeAsync<Result<T1 | T2, E2>> {
   return result.ok ? result : fn(result.error);
 }
 
@@ -396,15 +464,20 @@ export function unwrapOr<T, E>(result: Result<T, E>, defaultValue: T): T {
  * Unwraps the value inside a Result, calling a function to generate a default value if the Result is an error.
  * Unlike unwrapOr, this only computes the default when needed.
  *
+ * `defaultFn` may answer later: its promise is handed back as it is, so the type of what this returns is then
+ * `T | Promise<T>`, since an Ok's value comes back as it is. Await it.
+ *
  * @example
  * const result: Result<number, string> = err("error");
  * const value = unwrapOrElse(result, () => expensiveComputation());
  *
  * @param result - The Result to unwrap
- * @param defaultFn - A function that returns a default value if the Result is an error
+ * @param defaultFn - A function that returns a default value if the Result is an error, now or later
  * @returns The contained value, or the result of calling defaultFn if the Result is an error
  */
-export function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => T): T {
+export function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => T): T;
+export function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => MaybeAsync<T>): MaybeAsync<T>;
+export function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => MaybeAsync<T>): MaybeAsync<T> {
   return result.ok ? result.value : defaultFn();
 }
 
@@ -805,6 +878,9 @@ export function mapWith<T, U>(fn: (value: T) => U): <E>(result: Result<T, E>) =>
  * Curried version of `flatMap`. Returns a function that chains on an Ok value using `fn`,
  * passing through any Err unchanged. Supports both sync and async step functions.
  *
+ * An Err, on which `fn` doesn't run, comes back as it is, so for a `fn` that answers later the type of what the function
+ * returns is `Result | Promise<Result>`. Await it, rather than call `.then` on it.
+ *
  * @example
  * const toStr = flatMapWith((n: number) => ok(n.toString()));
  *
@@ -824,11 +900,11 @@ export function mapWith<T, U>(fn: (value: T) => U): <E>(result: Result<T, E>) =>
  * @returns A function that takes a Result and returns a (possibly async) Result
  */
 export function flatMapWith<T, U, E2>(
-  fn: (value: T) => Promise<Result<U, E2>>,
-): <E1>(result: Result<T, E1>) => Promise<Result<U, E1 | E2>>;
-export function flatMapWith<T, U, E2>(
   fn: (value: T) => Result<U, E2>,
 ): <E1>(result: Result<T, E1>) => Result<U, E1 | E2>;
+export function flatMapWith<T, U, E2>(
+  fn: (value: T) => MaybeAsync<Result<U, E2>>,
+): <E1>(result: Result<T, E1>) => MaybeAsync<Result<U, E1 | E2>>;
 export function flatMapWith<T, U, E2>(
   fn: (value: T) => MaybeAsync<Result<U, E2>>,
 ): <E1>(result: Result<T, E1>) => MaybeAsync<Result<U, E1 | E2>> {
@@ -865,6 +941,8 @@ export function mapErrWith<E, F>(fn: (error: E) => F): <T>(result: Result<T, E>)
  * Curried version of `filter`. Returns a function that keeps an Ok value matching the predicate,
  * or returns the provided error if the predicate fails.
  *
+ * The predicate may answer later, as for {@link filter}.
+ *
  * @example
  * const isPositive = filterWith((n: number) => n > 0, "must be positive");
  *
@@ -877,14 +955,22 @@ export function mapErrWith<E, F>(fn: (error: E) => F): <T>(result: Result<T, E>)
  * // Point-free in a pipe
  * const result2 = pipe(ok(10), filterWith((n: number) => n < 100, "too large")); // ok(10)
  *
- * @param predicate - A function that determines if the Ok value should be kept
+ * @param predicate - A function that determines if the Ok value should be kept, now or later
  * @param error - The error to return if the predicate fails
  * @returns A function that takes a Result and returns the original Result or an Err
  */
 export function filterWith<T, E2>(
   predicate: (value: T) => boolean,
   error: E2,
-): <E1>(result: Result<T, E1>) => Result<T, E1 | E2> {
+): <E1>(result: Result<T, E1>) => Result<T, E1 | E2>;
+export function filterWith<T, E2>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): <E1>(result: Result<T, E1>) => MaybeAsync<Result<T, E1 | E2>>;
+export function filterWith<T, E2>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): <E1>(result: Result<T, E1>) => MaybeAsync<Result<T, E1 | E2>> {
   return (result) => filter(result, predicate, error);
 }
 
@@ -912,8 +998,14 @@ export function filterWith<T, E2>(
  * @param fn - The side-effect function to execute on the Ok value
  * @returns A function that takes a Result, performs the side effect if Ok, and returns the original Result
  */
+export function tapWith<T, A>(
+  fn: (value: T) => A,
+): <E>(result: Result<T, E>) => AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+// With only the value type given, TypeScript infers no type for what the side effect answers: a primitive answer is
+// now, one that may be a promise or any other object may come later, and `void` is now
+export function tapWith<T>(fn: (value: T) => PrimitiveAnswer): <E>(result: Result<T, E>) => Result<T, E>;
 export function tapWith<T>(
-  fn: (value: T) => PromiseLike<unknown>,
+  fn: (value: T) => PromiseLike<unknown> | PrimitiveAnswer | object,
 ): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>>;
 export function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
 export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
@@ -950,8 +1042,14 @@ export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>)
  * @param fn - The side-effect function to execute on the Err value
  * @returns A function that takes a Result, performs the side effect if Err, and returns the original Result
  */
+export function tapErrWith<E, A>(
+  fn: (error: E) => A,
+): <T>(result: Result<T, E>) => AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+// With only the error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
+// now, one that may be a promise or any other object may come later, and `void` is now
+export function tapErrWith<E>(fn: (error: E) => PrimitiveAnswer): <T>(result: Result<T, E>) => Result<T, E>;
 export function tapErrWith<E>(
-  fn: (error: E) => PromiseLike<unknown>,
+  fn: (error: E) => PromiseLike<unknown> | PrimitiveAnswer | object,
 ): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>>;
 export function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
 export function tapErrWith<E>(fn: (error: E) => unknown): <T>(result: Result<T, E>) => MaybeAsync<Result<T, E>> {
@@ -964,6 +1062,8 @@ export function tapErrWith<E>(fn: (error: E) => unknown): <T>(result: Result<T, 
 /**
  * Curried version of `orElse`. Recovers from an Err by applying `fn` to the error value;
  * passes through Ok unchanged.
+ *
+ * `fn` may answer later, as for {@link orElse}.
  *
  * @example
  * const recover = orElseWith((msg: string) => ok(msg.length));
@@ -980,11 +1080,17 @@ export function tapErrWith<E>(fn: (error: E) => unknown): <T>(result: Result<T, 
  *   orElseWith((e: string) => ok(`recovered from: ${e}`))
  * ); // ok("recovered from: not found")
  *
- * @param fn - A function that receives the Err value and returns a fallback Result
+ * @param fn - A function that receives the Err value and returns a fallback Result, now or later
  * @returns A function that takes a Result and returns either the original Ok or the result of calling fn
  */
 export function orElseWith<E1, T2, E2>(
   fn: (error: E1) => Result<T2, E2>,
-): <T1>(result: Result<T1, E1>) => Result<T1 | T2, E2> {
+): <T1>(result: Result<T1, E1>) => Result<T1 | T2, E2>;
+export function orElseWith<E1, T2, E2>(
+  fn: (error: E1) => MaybeAsync<Result<T2, E2>>,
+): <T1>(result: Result<T1, E1>) => MaybeAsync<Result<T1 | T2, E2>>;
+export function orElseWith<E1, T2, E2>(
+  fn: (error: E1) => MaybeAsync<Result<T2, E2>>,
+): <T1>(result: Result<T1, E1>) => MaybeAsync<Result<T1 | T2, E2>> {
   return (result) => orElse(result, fn);
 }

@@ -1,4 +1,4 @@
-import { mapAnswer } from '@/internal/answers';
+import { isPromiseLike, mapAnswer, type AnswersNow, type PrimitiveAnswer } from '@/internal/answers';
 import { type Result, ok, err } from '@/result';
 
 import type { MaybeAsync } from '@/composition';
@@ -132,21 +132,29 @@ export function map<T, U>(option: Option<T>, fn: (value: T) => U): Option<U> {
 /**
  * Maps the value inside an Option using a transformation function that returns an Option.
  *
+ * `fn` may answer later, with a promise of the Option: it is handed back as it is, so the type of what this returns
+ * is then `Option | Promise<Option>`, since a None, on which `fn` doesn't run, comes back now. Await it.
+ *
  * @example
  * const option: Option<number> = some(123);
  * const transformed: Option<string> = flatMap(option, (value) => some(value.toString()));
  *
  * @param option - The Option to transform
- * @param fn - The function to apply to the contained value, returning an Option
+ * @param fn - The function to apply to the contained value, returning an Option, now or later
  * @returns The Option returned by the transformation function, or none if the input was none
  */
-export function flatMap<T, U>(option: Option<T>, fn: (value: T) => Option<U>): Option<U> {
+export function flatMap<T, U>(option: Option<T>, fn: (value: T) => Option<U>): Option<U>;
+export function flatMap<T, U>(option: Option<T>, fn: (value: T) => MaybeAsync<Option<U>>): MaybeAsync<Option<U>>;
+export function flatMap<T, U>(option: Option<T>, fn: (value: T) => MaybeAsync<Option<U>>): MaybeAsync<Option<U>> {
   return option.some ? fn(option.value) : none();
 }
 
 /**
  * Maps both the Some and None branches of an Option using separate transformation functions.
  * This is similar to combining a match with flatMap: it lets you decide the resulting Option in both cases.
+ *
+ * `someFn` and `noneFn` may answer later, with a promise of the Option: it is handed back as it is, so the type of
+ * what this returns is then `Option | Promise<Option>`. Await it.
  *
  * @example
  * const o1 = some(123);
@@ -156,16 +164,30 @@ export function flatMap<T, U>(option: Option<T>, fn: (value: T) => Option<U>): O
  * const r2 = bimap(o2, (n) => some(n.toString()), () => some('fallback')); // some("fallback")
  *
  * @param option - The Option to transform
- * @param someFn - The function to apply if the Option is Some, returning a new Option
- * @param noneFn - The function to apply if the Option is None, returning a new Option
+ * @param someFn - The function to apply if the Option is Some, returning a new Option, now or later
+ * @param noneFn - The function to apply if the Option is None, returning a new Option, now or later
  * @returns The Option returned by the appropriate transformation function
  */
-export function bimap<T, U>(option: Option<T>, someFn: (value: T) => Option<U>, noneFn: () => Option<U>): Option<U> {
+export function bimap<T, U>(option: Option<T>, someFn: (value: T) => Option<U>, noneFn: () => Option<U>): Option<U>;
+export function bimap<T, U>(
+  option: Option<T>,
+  someFn: (value: T) => MaybeAsync<Option<U>>,
+  noneFn: () => MaybeAsync<Option<U>>,
+): MaybeAsync<Option<U>>;
+export function bimap<T, U>(
+  option: Option<T>,
+  someFn: (value: T) => MaybeAsync<Option<U>>,
+  noneFn: () => MaybeAsync<Option<U>>,
+): MaybeAsync<Option<U>> {
   return option.some ? someFn(option.value) : noneFn();
 }
 
 /**
  * Filters an Option based on a predicate function.
+ *
+ * The predicate may answer later, with a promise of any realm or any other thenable: it is awaited, and this returns a
+ * native promise of the Option. A None, which it doesn't test, comes back now, so the type of what it returns then is
+ * `Option | Promise<Option>`. Await it.
  *
  * @example
  * const option: Option<number> = some(123);
@@ -173,11 +195,22 @@ export function bimap<T, U>(option: Option<T>, someFn: (value: T) => Option<U>, 
  * const filtered2: Option<number> = filter(option, value => value < 100); // None
  *
  * @param option - The Option to filter
- * @param predicate - A function that determines if the value should be kept
+ * @param predicate - A function that determines if the value should be kept, now or later
  * @returns The original Option if it contains a value that satisfies the predicate, otherwise None
  */
-export function filter<T>(option: Option<T>, predicate: (value: T) => boolean): Option<T> {
-  return option.some && predicate(option.value) ? option : none();
+export function filter<T>(option: Option<T>, predicate: (value: T) => boolean): Option<T>;
+export function filter<T>(
+  option: Option<T>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): MaybeAsync<Option<T>>;
+export function filter<T>(
+  option: Option<T>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): MaybeAsync<Option<T>> {
+  if (!option.some) return none();
+  const holds = predicate(option.value);
+  if (isPromiseLike(holds)) return Promise.resolve(holds).then((held) => (held ? option : none<T>()));
+  return holds ? option : none();
 }
 
 // ─── Side Effects ───────────────────────────────────────────
@@ -185,6 +218,10 @@ export function filter<T>(option: Option<T>, predicate: (value: T) => boolean): 
 /**
  * Executes a callback with the value if the Option is Some, without changing the Option.
  * Useful for side effects like logging while maintaining a processing chain.
+ *
+ * Supports both sync and async side effects, as {@link tapWith} does: a side effect that gives a promise of any realm,
+ * or any other thenable, is awaited, and this returns a native promise of the Option, which rejects if it rejects. A
+ * None, which it doesn't tap, comes back as it is, so the type of what it returns then is `Option | Promise<Option>`.
  *
  * @example
  * const result = pipe(
@@ -198,12 +235,22 @@ export function filter<T>(option: Option<T>, predicate: (value: T) => boolean): 
  * @param fn - The function to execute with the value if Some
  * @returns The original Option unchanged
  */
-export function tap<T>(option: Option<T>, fn: (value: T) => void): Option<T> {
-  if (isSome(option)) {
-    const callback = fn;
-    callback(option.value);
-  }
-  return option;
+export function tap<T, A>(
+  option: Option<T>,
+  fn: (value: T) => A,
+): AnswersNow<A> extends true ? Option<T> : MaybeAsync<Option<T>>;
+// With only the value type given, TypeScript infers no type for what the side effect answers: a primitive answer is
+// now, one that may be a promise or any other object may come later, and `void` is now
+export function tap<T>(option: Option<T>, fn: (value: T) => PrimitiveAnswer): Option<T>;
+export function tap<T>(
+  option: Option<T>,
+  fn: (value: T) => PromiseLike<unknown> | PrimitiveAnswer | object,
+): MaybeAsync<Option<T>>;
+export function tap<T>(option: Option<T>, fn: (value: T) => void): Option<T>;
+export function tap<T>(option: Option<T>, fn: (value: T) => unknown): MaybeAsync<Option<T>> {
+  if (!option.some) return option;
+  const effect = fn(option.value);
+  return isPromiseLike(effect) ? Promise.resolve(effect).then(() => option) : option;
 }
 
 // ─── Pattern Matching ───────────────────────────────────────
@@ -286,15 +333,20 @@ export function unwrapOr<T>(option: Option<T>, defaultValue: T): T {
  * Unwraps the value inside an Option, calling a function to generate a default value if the Option is none.
  * Unlike unwrapOr, this only computes the default when needed.
  *
+ * `defaultFn` may answer later: its promise is handed back as it is, so the type of what this returns is then
+ * `T | Promise<T>`, since a Some's value comes back as it is. Await it.
+ *
  * @example
  * const option: Option<number> = none();
  * const value = unwrapOrElse(option, () => expensiveComputation());
  *
  * @param option - The Option to unwrap
- * @param defaultFn - A function that returns a default value if the Option is none
+ * @param defaultFn - A function that returns a default value if the Option is none, now or later
  * @returns The contained value, or the result of calling defaultFn if the Option is none
  */
-export function unwrapOrElse<T>(option: Option<T>, defaultFn: () => T): T {
+export function unwrapOrElse<T>(option: Option<T>, defaultFn: () => T): T;
+export function unwrapOrElse<T>(option: Option<T>, defaultFn: () => MaybeAsync<T>): MaybeAsync<T>;
+export function unwrapOrElse<T>(option: Option<T>, defaultFn: () => MaybeAsync<T>): MaybeAsync<T> {
   return option.some ? option.value : defaultFn();
 }
 
@@ -440,6 +492,9 @@ export function mapWith<T, U>(fn: (value: T) => U): (option: Option<T>) => Optio
  * Curried version of `flatMap`. Returns a function that chains on a Some value using `fn`,
  * passing through None unchanged. Supports both sync and async step functions.
  *
+ * A None, on which `fn` doesn't run, comes back as it is, so for a `fn` that answers later the type of what the function
+ * returns is `Option | Promise<Option>`. Await it, rather than call `.then` on it.
+ *
  * @example
  * const safeParse = flatMapWith((s: string) => {
  *   const n = parseInt(s, 10);
@@ -461,8 +516,10 @@ export function mapWith<T, U>(fn: (value: T) => U): (option: Option<T>) => Optio
  * @param fn - The function to apply to the Some value, returning an Option or Promise<Option>
  * @returns A function that takes an Option and returns a (possibly async) Option
  */
-export function flatMapWith<T, U>(fn: (value: T) => Promise<Option<U>>): (option: Option<T>) => Promise<Option<U>>;
 export function flatMapWith<T, U>(fn: (value: T) => Option<U>): (option: Option<T>) => Option<U>;
+export function flatMapWith<T, U>(
+  fn: (value: T) => MaybeAsync<Option<U>>,
+): (option: Option<T>) => MaybeAsync<Option<U>>;
 export function flatMapWith<T, U>(
   fn: (value: T) => MaybeAsync<Option<U>>,
 ): (option: Option<T>) => MaybeAsync<Option<U>> {
@@ -476,6 +533,8 @@ export function flatMapWith<T, U>(
  * Curried version of `filter`. Returns a function that keeps a Some value matching the predicate,
  * or returns None if the predicate fails.
  *
+ * The predicate may answer later, as for {@link filter}.
+ *
  * @example
  * const isPositive = filterWith((n: number) => n > 0);
  *
@@ -488,10 +547,16 @@ export function flatMapWith<T, U>(
  * // Point-free in a pipe
  * const result = pipe(some(10), filterWith((n: number) => n < 100)); // some(10)
  *
- * @param predicate - A function that determines if the Some value should be kept
+ * @param predicate - A function that determines if the Some value should be kept, now or later
  * @returns A function that takes an Option and returns the original Option or None
  */
-export function filterWith<T>(predicate: (value: T) => boolean): (option: Option<T>) => Option<T> {
+export function filterWith<T>(predicate: (value: T) => boolean): (option: Option<T>) => Option<T>;
+export function filterWith<T>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): (option: Option<T>) => MaybeAsync<Option<T>>;
+export function filterWith<T>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): (option: Option<T>) => MaybeAsync<Option<T>> {
   return (option) => filter(option, predicate);
 }
 
@@ -519,7 +584,15 @@ export function filterWith<T>(predicate: (value: T) => boolean): (option: Option
  * @param fn - The side-effect function to execute on the Some value
  * @returns A function that takes an Option, performs the side effect if Some, and returns the original Option
  */
-export function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): (option: Option<T>) => MaybeAsync<Option<T>>;
+export function tapWith<T, A>(
+  fn: (value: T) => A,
+): (option: Option<T>) => AnswersNow<A> extends true ? Option<T> : MaybeAsync<Option<T>>;
+// With only the value type given, TypeScript infers no type for what the side effect answers: a primitive answer is
+// now, one that may be a promise or any other object may come later, and `void` is now
+export function tapWith<T>(fn: (value: T) => PrimitiveAnswer): (option: Option<T>) => Option<T>;
+export function tapWith<T>(
+  fn: (value: T) => PromiseLike<unknown> | PrimitiveAnswer | object,
+): (option: Option<T>) => MaybeAsync<Option<T>>;
 export function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Option<T>;
 export function tapWith<T>(fn: (value: T) => unknown): (option: Option<T>) => MaybeAsync<Option<T>> {
   return (option: Option<T>) => {

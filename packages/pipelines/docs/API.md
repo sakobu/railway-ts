@@ -74,9 +74,13 @@ Transform the Ok value. Err passes through unchanged.
 
 ```typescript
 function flatMap<T, U, E1, E2>(result: Result<T, E1>, fn: (value: T) => Result<U, E2>): Result<U, E1 | E2>;
+function flatMap<T, U, E1, E2>(
+  result: Result<T, E1>,
+  fn: (value: T) => Result<U, E2> | Promise<Result<U, E2>>,
+): Result<U, E1 | E2> | Promise<Result<U, E1 | E2>>;
 ```
 
-Transform the Ok value with a function that returns a Result. Useful for chaining operations that can fail.
+Transform the Ok value with a function that returns a Result. Useful for chaining operations that can fail. `fn` may answer later, with a promise of a Result: it is handed back as it is. An Err, on which `fn` doesn't run, comes back as it is, so the type of what it returns then is `Result | Promise<Result>`: await it, rather than call `.then` on it.
 
 #### `mapErr`
 
@@ -98,27 +102,32 @@ Transform both Ok and Err branches in one call.
 
 ```typescript
 function filter<T, E1, E2>(result: Result<T, E1>, predicate: (value: T) => boolean, error: E2): Result<T, E1 | E2>;
+function filter<T, E1, E2>(
+  result: Result<T, E1>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): Result<T, E1 | E2> | Promise<Result<T, E1 | E2>>;
 ```
 
-Keep the Ok value if the predicate passes, otherwise return the provided error. Err passes through unchanged.
+Keep the Ok value if the predicate passes, otherwise return the provided error. Err passes through unchanged. The predicate may answer later, with a promise of any realm or any other thenable: it is awaited, and `filter` returns a native promise of the Result. An Err, which it doesn't test, comes back as it is, so the type of what it returns then is `Result | Promise<Result>`.
 
 ### Side Effects
 
 #### `tap`
 
 ```typescript
-function tap<T, E>(result: Result<T, E>, fn: (value: T) => void): Result<T, E>;
+function tap<T, E, A>(result: Result<T, E>, fn: (value: T) => A): Result<T, E> | Promise<Result<T, E>>; // see below
 ```
 
-Execute a side effect on the Ok value without changing the Result. Useful for logging.
+Execute a side effect on the Ok value without changing the Result. Useful for logging. Supports both sync and async side effects, as [`tapWith`](#tapwith) does: one that gives a promise of any realm, or any other thenable, is awaited, and `tap` returns a native promise of the Result, which rejects if the side effect rejects. An Err, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: a `Result` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Result | Promise<Result>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value’s and error’s type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
 
 #### `tapErr`
 
 ```typescript
-function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => void): Result<T, E>;
+function tapErr<T, E, A>(result: Result<T, E>, fn: (error: E) => A): Result<T, E> | Promise<Result<T, E>>; // as for tap
 ```
 
-Execute a side effect on the Err value without changing the Result.
+Execute a side effect on the Err value without changing the Result. Supports both sync and async side effects, as [`tap`](#tap) does, and returns an Ok, which it doesn't tap, as it is. Its type comes from what the side effect answers, as `tap`'s does.
 
 ### Recovery
 
@@ -126,9 +135,13 @@ Execute a side effect on the Err value without changing the Result.
 
 ```typescript
 function orElse<T1, E1, T2, E2>(result: Result<T1, E1>, fn: (error: E1) => Result<T2, E2>): Result<T1 | T2, E2>;
+function orElse<T1, E1, T2, E2>(
+  result: Result<T1, E1>,
+  fn: (error: E1) => Result<T2, E2> | Promise<Result<T2, E2>>,
+): Result<T1 | T2, E2> | Promise<Result<T1 | T2, E2>>;
 ```
 
-Recover from an Err by applying `fn` to the error. Ok passes through unchanged.
+Recover from an Err by applying `fn` to the error. Ok passes through unchanged. `fn` may answer later, with a promise of a Result: it is handed back as it is, and an Ok comes back as it is, so the type of what `orElse` returns then is `Result | Promise<Result>`.
 
 ### Pattern Matching
 
@@ -169,9 +182,10 @@ Extract the Ok value, or return a default if Err.
 
 ```typescript
 function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => T): T;
+function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => T | Promise<T>): T | Promise<T>;
 ```
 
-Extract the Ok value, or compute a default lazily if Err.
+Extract the Ok value, or compute a default lazily if Err. `defaultFn` may answer later: its promise is handed back as it is, and an Ok's value comes back as it is, so the type is then `T | Promise<T>`.
 
 ### Combining
 
@@ -283,11 +297,11 @@ function mapWith<T, U>(fn: (value: T) => U): <E>(result: Result<T, E>) => Result
 ```typescript
 function flatMapWith<T, U, E2>(fn: (value: T) => Result<U, E2>): <E1>(result: Result<T, E1>) => Result<U, E1 | E2>;
 function flatMapWith<T, U, E2>(
-  fn: (value: T) => Promise<Result<U, E2>>,
-): <E1>(result: Result<T, E1>) => Promise<Result<U, E1 | E2>>;
+  fn: (value: T) => Result<U, E2> | Promise<Result<U, E2>>,
+): <E1>(result: Result<T, E1>) => Result<U, E1 | E2> | Promise<Result<U, E1 | E2>>;
 ```
 
-Supports both sync and async step functions.
+Supports both sync and async step functions. An Err, on which `fn` doesn't run, comes back as it is, so for a step that answers later the type of what the function returns is `Result | Promise<Result>`: await it, rather than call `.then` on it.
 
 #### `mapErrWith`
 
@@ -302,26 +316,26 @@ function filterWith<T, E2>(
   predicate: (value: T) => boolean,
   error: E2,
 ): <E1>(result: Result<T, E1>) => Result<T, E1 | E2>;
+function filterWith<T, E2>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): <E1>(result: Result<T, E1>) => Result<T, E1 | E2> | Promise<Result<T, E1 | E2>>;
 ```
+
+The predicate may answer later, as for [`filter`](#filter).
 
 #### `tapWith`
 
 ```typescript
-function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
-function tapWith<T>(
-  fn: (value: T) => PromiseLike<unknown>,
-): <E>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>;
+function tapWith<T, A>(fn: (value: T) => A): <E>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>; // as for tap
 ```
 
-Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Result. An Err, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Result | Promise<Result>`: await it, rather than call `.then` on it.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Result. An Err, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Result | Promise<Result>`: await it, rather than call `.then` on it. Its type comes from what the side effect answers, as [`tap`](#tap)'s does.
 
 #### `tapErrWith`
 
 ```typescript
-function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
-function tapErrWith<E>(
-  fn: (error: E) => PromiseLike<unknown>,
-): <T>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>;
+function tapErrWith<E, A>(fn: (error: E) => A): <T>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>; // as for tap
 ```
 
 Supports both sync and async side effects, as [`tapWith`](#tapwith) does, and returns an Ok, which it doesn't tap, as it is.
@@ -330,7 +344,12 @@ Supports both sync and async side effects, as [`tapWith`](#tapwith) does, and re
 
 ```typescript
 function orElseWith<E1, T2, E2>(fn: (error: E1) => Result<T2, E2>): <T1>(result: Result<T1, E1>) => Result<T1 | T2, E2>;
+function orElseWith<E1, T2, E2>(
+  fn: (error: E1) => Result<T2, E2> | Promise<Result<T2, E2>>,
+): <T1>(result: Result<T1, E1>) => Result<T1 | T2, E2> | Promise<Result<T1 | T2, E2>>;
 ```
+
+`fn` may answer later, as for [`orElse`](#orelse).
 
 ---
 
@@ -394,35 +413,48 @@ Transform the Some value. None passes through.
 
 ```typescript
 function flatMap<T, U>(option: Option<T>, fn: (value: T) => Option<U>): Option<U>;
+function flatMap<T, U>(
+  option: Option<T>,
+  fn: (value: T) => Option<U> | Promise<Option<U>>,
+): Option<U> | Promise<Option<U>>;
 ```
 
-Transform the Some value with a function that returns an Option.
+Transform the Some value with a function that returns an Option. `fn` may answer later, with a promise of an Option: it is handed back as it is, and a None comes back now, so the type of what it returns then is `Option | Promise<Option>`.
 
 #### `bimap`
 
 ```typescript
 function bimap<T, U>(option: Option<T>, someFn: (value: T) => Option<U>, noneFn: () => Option<U>): Option<U>;
+function bimap<T, U>(
+  option: Option<T>,
+  someFn: (value: T) => Option<U> | Promise<Option<U>>,
+  noneFn: () => Option<U> | Promise<Option<U>>,
+): Option<U> | Promise<Option<U>>;
 ```
 
-Handle both Some and None branches, each returning a new Option.
+Handle both Some and None branches, each returning a new Option. Either function may answer later, with a promise of an Option: it is handed back as it is.
 
 #### `filter`
 
 ```typescript
 function filter<T>(option: Option<T>, predicate: (value: T) => boolean): Option<T>;
+function filter<T>(
+  option: Option<T>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): Option<T> | Promise<Option<T>>;
 ```
 
-Keep the Some value if the predicate passes, otherwise return None.
+Keep the Some value if the predicate passes, otherwise return None. The predicate may answer later, with a promise of any realm or any other thenable: it is awaited, and `filter` returns a native promise of the Option. A None, which it doesn't test, comes back now.
 
 ### Side Effects
 
 #### `tap`
 
 ```typescript
-function tap<T>(option: Option<T>, fn: (value: T) => void): Option<T>;
+function tap<T, A>(option: Option<T>, fn: (value: T) => A): Option<T> | Promise<Option<T>>; // see below
 ```
 
-Execute a side effect on the Some value without changing the Option.
+Execute a side effect on the Some value without changing the Option. Supports both sync and async side effects, as [`tapWith`](#tapwith-1) does: one that answers later is awaited, and `tap` returns a native promise of the Option, which rejects if the side effect rejects. A None, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: an `Option` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Option | Promise<Option>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value’s type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there.
 
 ### Pattern Matching
 
@@ -456,9 +488,10 @@ Extract the Some value, or return a default if None.
 
 ```typescript
 function unwrapOrElse<T>(option: Option<T>, defaultFn: () => T): T;
+function unwrapOrElse<T>(option: Option<T>, defaultFn: () => T | Promise<T>): T | Promise<T>;
 ```
 
-Extract the Some value, or compute a default lazily if None.
+Extract the Some value, or compute a default lazily if None. `defaultFn` may answer later: its promise is handed back as it is, so the type is then `T | Promise<T>`.
 
 ### Combining
 
@@ -502,25 +535,31 @@ function mapWith<T, U>(fn: (value: T) => U): (option: Option<T>) => Option<U>;
 
 ```typescript
 function flatMapWith<T, U>(fn: (value: T) => Option<U>): (option: Option<T>) => Option<U>;
-function flatMapWith<T, U>(fn: (value: T) => Promise<Option<U>>): (option: Option<T>) => Promise<Option<U>>;
+function flatMapWith<T, U>(
+  fn: (value: T) => Option<U> | Promise<Option<U>>,
+): (option: Option<T>) => Option<U> | Promise<Option<U>>;
 ```
 
-Supports both sync and async step functions.
+Supports both sync and async step functions. A None, on which `fn` doesn't run, comes back as it is, so for a step that answers later the type of what the function returns is `Option | Promise<Option>`: await it, rather than call `.then` on it.
 
 #### `filterWith`
 
 ```typescript
 function filterWith<T>(predicate: (value: T) => boolean): (option: Option<T>) => Option<T>;
+function filterWith<T>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): (option: Option<T>) => Option<T> | Promise<Option<T>>;
 ```
+
+The predicate may answer later, as for [`filter`](#filter-1).
 
 #### `tapWith`
 
 ```typescript
-function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Option<T>;
-function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): (option: Option<T>) => Option<T> | Promise<Option<T>>;
+function tapWith<T, A>(fn: (value: T) => A): (option: Option<T>) => Option<T> | Promise<Option<T>>; // as for tap
 ```
 
-Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Option. A None, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Option | Promise<Option>`: await it, rather than call `.then` on it.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Option. A None, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Option | Promise<Option>`: await it, rather than call `.then` on it. Its type comes from what the side effect answers, as [`tap`](#tap-1)'s does.
 
 #### `mapToResultWith`
 
