@@ -1018,6 +1018,52 @@ describe('the day of a Date', () => {
       expect(dayOf(value)).toBeUndefined();
     }
   });
+
+  test('dayOf() reads a moment’s day in the time zone given, wherever it runs, and a day as that day', () => {
+    // Midnight on 15 March in Tokyo, a date picker's toDate() there, and still 14 March in UTC
+    const sent = new Date('2024-03-14T15:00:00.000Z');
+    for (const zone of ZONES) {
+      inZone(zone, () => {
+        expect([
+          zone,
+          dayOf(sent, { timeZone: 'Asia/Tokyo' }),
+          dayOf(sent, { timeZone: 'America/Chicago' }),
+          dayOf(new Date('2024-03-15'), { timeZone: 'Etc/GMT+12' }),
+          dayOf(new Date('nope'), { timeZone: 'Asia/Tokyo' }),
+          dayOf('2024-03-15', { timeZone: 'Asia/Tokyo' }),
+        ]).toEqual([zone, '2024-03-15', '2024-03-14', '2024-03-15', undefined, undefined]);
+      });
+    }
+  });
+
+  test('dayOf() given no time zone, or undefined, reads a moment’s day where it runs', () => {
+    const sent = new Date('2024-03-14T15:00:00.000Z');
+    for (const [zone, day] of [
+      ['Asia/Tokyo', '2024-03-15'],
+      ['UTC', '2024-03-14'],
+    ] as const) {
+      inZone(zone, () => {
+        expect([zone, dayOf(sent, {}), dayOf(sent, { timeZone: undefined }), dayOf(sent, undefined)]).toEqual([
+          zone,
+          day,
+          day,
+          day,
+        ]);
+      });
+    }
+  });
+
+  test('dayOf() given a time zone Intl doesn’t know, or an offset, throws a RangeError, whatever the value', () => {
+    const error = new RangeError("dayOf() takes an IANA time zone, such as 'America/Chicago'");
+    for (const timeZone of ['Mars/Olympus', '', 5 as never, '+05:30', '-0530']) {
+      expect(() => dayOf(new Date('2024-03-15T12:00:00.000Z'), { timeZone })).toThrow(error);
+      expect(() => dayOf('no date', { timeZone })).toThrow(error);
+    }
+  });
+
+  test('dayOf() has a length of 1, as before it took a time zone', () => {
+    expect(dayOf.length).toBe(1);
+  });
 });
 
 describe('the validators that check or make a Date', () => {

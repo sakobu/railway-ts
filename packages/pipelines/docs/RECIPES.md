@@ -680,19 +680,23 @@ A field that holds a day is checked against today with the day checks, not with 
 
 ### Today on a Server
 
-A day is the same everywhere, but today isn't. On a server in UTC, today is already tomorrow from 6pm in Chicago in winter, so there `bookingDate` refuses a booking for today that the form took. Give the server's check the user's time zone: the browser reads it with `Intl.DateTimeFormat().resolvedOptions().timeZone` and sends it with the booking, and the server builds the check with it. A time zone `Intl` doesn't know throws as the check is built, and so does an offset, such as `'+05:30'`, so build it in a `try` and answer a bad one as a bad request. Answer a missing one the same way: without it, the check reads today where the server runs:
+A day is the same everywhere, but today isn't, and nor is a moment's day. On a server in UTC, today is already tomorrow from 6pm in Chicago in winter, so there `bookingDate` refuses a booking for today that the form took; and a date picker's 15 March, which its `toDate()` gives as midnight in Tokyo, is still 14 March there. Give the server's checks the user's time zone: the browser reads it with `Intl.DateTimeFormat().resolvedOptions().timeZone` and sends it with the booking, and the server builds every check that reads a day with it, in one place. A time zone `Intl` doesn't know throws as the check is built, and so does an offset, such as `'+05:30'`, so build it in a `try` and answer a bad one as a bad request. Answer a missing one the same way: without it, the check reads today where the server runs:
 
 ```typescript
 import { match } from '@railway-ts/pipelines/result';
-import { chain, parseDate, todayOrFuture, validate } from '@railway-ts/pipelines/schema';
+import { chain, dateRange, parseDate, todayOrFuture, validate } from '@railway-ts/pipelines/schema';
 
 // In the browser
 const booking = { date: '2024-03-15', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
 
-// On the server
+// On the server: every check that reads a day is built here, from the one time zone
+const SEASON_START = new Date('2024-03-01');
+const SEASON_END = new Date('2024-10-31');
+
 function bookingDateIn(timeZone: string) {
+  const zone = { timeZone };
   try {
-    return chain(parseDate(), todayOrFuture(undefined, { timeZone }));
+    return chain(parseDate(), todayOrFuture(undefined, zone), dateRange(SEASON_START, SEASON_END, undefined, zone));
   } catch {
     // A time zone Intl doesn't know, or an offset
     return undefined;
@@ -709,7 +713,7 @@ function checkBooking(body: { date: unknown; timeZone: unknown }) {
 }
 ```
 
-The day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`, take a time zone the same way, so a server checks a birth date with `todayOrPast(undefined, { timeZone })`. `dateRange()` takes none: it reads a moment's day where it runs, which on a server is the server's day, so send the server days, as the date input gives them: a `Date` at midnight UTC is the same day everywhere, to every check.
+Every check that reads a day takes the time zone the same way: the day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`, and `dateRange()`, so a server checks a birth date with `todayOrPast(undefined, { timeZone })`. Build them all in one place from the one time zone, as `bookingDateIn` does: a check built without it reads a moment's day where the server runs, with no error, so a date picker's moment can be one day to one check and another day to the next. A day sent as a day, as a date input gives it, is that day to every check, with a time zone or without. To store the day the user picked of a moment, read it with `dayOf(date, { timeZone })`.
 
 The time zone is what the client says it is, so a dishonest client can send one where it is still yesterday, as far back as today in UTC−12. Where a booking for yesterday matters, use the time zone stored with the user's account instead, or take the check as a day of slack.
 

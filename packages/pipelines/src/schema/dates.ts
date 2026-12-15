@@ -696,6 +696,41 @@ export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
 };
 
 /**
+ * Options for what reads the day a `Date` stands for: {@link dayOf}, `dateRange()` and the checks against today,
+ * `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`.
+ */
+export type DayOptions = {
+  /**
+   * The IANA time zone a moment's day is read in, such as `'America/Chicago'`, and today, by the checks against
+   * today; where the check runs when not given. A `Date` at midnight UTC is that day in every time zone, so it needs
+   * none. On a server, give every check that reads a day, and `dayOf()`, the same time zone: one left without it reads
+   * the server's day, with no error. A name that isn't an IANA time zone `Intl` knows throws a `RangeError`, and so
+   * does an offset, such as `'+05:30'`, which `Intl` takes too. Node also takes some older ICU names, such as `'IST'`,
+   * which Bun refuses, so pass an IANA name, as `Intl.DateTimeFormat().resolvedOptions().timeZone` gives.
+   */
+  timeZone?: string | undefined;
+};
+
+/**
+ * What reads a moment's day by `options`: in its time zone ({@link dayReaderIn}), or where the check runs
+ * ({@link localDayNumber}) when it gives none.
+ *
+ * Not part of the package's API.
+ *
+ * @param name - The name of the function that reads the day, for the error
+ * @param options - The options it was given
+ * @returns What reads a moment's day
+ * @throws {RangeError} When the time zone isn't an IANA time zone `Intl` knows, or is an offset
+ */
+export const dayReaderFor = (name: string, options: DayOptions | undefined): ReadsDay => {
+  const timeZone = options?.timeZone;
+  if (timeZone === undefined) return localDayNumber;
+  const reader = dayReaderIn(timeZone);
+  if (reader === undefined) throw new RangeError(`${name}() takes an IANA time zone, such as 'America/Chicago'`);
+  return reader;
+};
+
+/**
  * The day a `Date` stands for, as whole days since 1970-01-01: a `Date` at exactly midnight UTC is that day, as
  * `parseDate('2024-03-15')` and a date input's `valueAsDate` make one, and any other `Date` is a moment, whose day is
  * the one `localDay` reads, where the check runs unless it is given. `NaN` for an invalid date and anything that is no
@@ -721,6 +756,11 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * that falls exactly on midnight UTC is read as that day: west of UTC, that is a local time on the day before, such as
  * 7pm in New York in winter (8pm in summer), so it is read as the next day.
  *
+ * Given a time zone, `options.timeZone`, a moment's day is read there instead, through `Intl`: a server reads the day
+ * the user picked of a moment a browser sent, such as a date picker's `toDate()`, with the user's time zone, the one
+ * it gives the checks that read a day ({@link DayOptions}). A name that isn't an IANA time zone `Intl` knows, or an
+ * offset, throws a `RangeError`, whatever the value.
+ *
  * The time is read as {@link timeOf} reads it, so none of the value's own code runs. A moment's local day is read from a
  * date made of its time by the `Date` in effect, so a double that sets the time zone, such as timezone-mock, sets it,
  * and under a double that makes no date of the time, or whose dates can't say their day, a moment's day is its UTC
@@ -731,13 +771,21 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * dayOf(new Date('2024-03-15'));           // '2024-03-15', in every time zone
  * dayOf(new Date(2024, 2, 15));            // '2024-03-15', in every time zone
  * dayOf(new Date('2024-03-15T20:00:00Z')); // '2024-03-15' in Chicago, '2024-03-16' in Tokyo
+ * dayOf(new Date('2024-03-14T15:00:00Z'), { timeZone: 'Asia/Tokyo' }); // '2024-03-15', wherever it runs
  * dayOf(new Date('nope'));                 // undefined
  * dayOf('2024-03-15');                     // undefined: a string is no Date
  *
  * @param value - The value to read
+ * @param options - The time zone a moment's day is read in; where it runs when not given
  * @returns The day, or `undefined`
+ * @throws {RangeError} When `options.timeZone` isn't an IANA time zone `Intl` knows, or is an offset
  */
-export const dayOf = (value: unknown): string | undefined => {
-  const days = dayNumberOf(value);
+export const dayOf = (
+  value: unknown,
+  // A default, not an optional parameter, so that dayOf.length is 1, as before it took options
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  options: DayOptions | undefined = undefined,
+): string | undefined => {
+  const days = dayNumberOf(value, dayReaderFor('dayOf', options));
   return Number.isNaN(days) ? undefined : dayText(days);
 };

@@ -343,6 +343,24 @@ const heldBy = (said) => said.fields ?? said.variants ?? said.members ?? said.it
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
+  // On a server in UTC, dateRange() and dayOf() read a moment's day in the time zone given, as the day checks do
+  process.env.TZ = 'UTC';
+  try {
+    // Midnight on 15 March in Tokyo, a date picker's toDate() there
+    const sent = new Date('2024-03-14T15:00:00.000Z');
+    const tokyo = { timeZone: 'Asia/Tokyo' };
+    assert.equal(schema.dayOf(sent), '2024-03-14');
+    assert.equal(schema.dayOf(sent, tokyo), '2024-03-15');
+    assert.equal(schema.dateRange(new Date('2024-03-15'), new Date('2024-03-20'))(sent).ok, false);
+    assert.equal(schema.dateRange(new Date('2024-03-15'), new Date('2024-03-20'), undefined, tokyo)(sent).ok, true);
+    for (const timeZone of ['Mars/Olympus', '+05:30']) {
+      assert.throws(() => schema.dayOf(sent, { timeZone }), RangeError, timeZone);
+      assert.throws(() => schema.dateRange(sent, sent, undefined, { timeZone }), RangeError, timeZone);
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 }
 
 // parseDate() reads text by its own rule under Node: what a Date writes of itself reads back west and east of UTC, a
