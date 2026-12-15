@@ -29,7 +29,7 @@ Each layer works independently. Combine them when it makes sense.
 
 Fully tree-shakable:
 
-- `result` -- 1.11 kB
+- `result` -- 1.12 kB
 - `option` -- 590 B
 - `composition` -- 269 B
 - `schema` -- 8.91 kB
