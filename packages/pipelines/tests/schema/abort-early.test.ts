@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test';
 
 import { isErr, isOk, ok, err } from '@/result';
 import { array } from '@/schema/array';
-import { object, required } from '@/schema/core';
+import { _getAbortEarly, _withAbortEarly, object, required } from '@/schema/core';
 import { number } from '@/schema/number';
 import { string } from '@/schema/string';
 import { tuple, tupleOf } from '@/schema/tuple';
@@ -511,5 +511,12 @@ describe('abortEarly', () => {
       expect(await pathsOf(when(async () => true, ab))).toEqual(['a', 'b']);
       expect(await pathsOf(whenAsync(async () => true, ab))).toEqual(['a', 'b']);
     });
+  });
+
+  test('the schema entry’s _getAbortEarly() reads what _withAbortEarly() sets, and the setting is put back after', () => {
+    expect(_getAbortEarly()).toBe(false);
+    expect(_withAbortEarly(true, () => _getAbortEarly())).toBe(true);
+    expect(_withAbortEarly(true, () => _withAbortEarly(false, () => _getAbortEarly()))).toBe(false);
+    expect(_getAbortEarly()).toBe(false);
   });
 });
