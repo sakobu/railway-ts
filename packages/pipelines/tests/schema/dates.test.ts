@@ -10,6 +10,7 @@ import {
   dayText,
   dayReaderIn,
   isDate,
+  keptBy,
   localDayNumber,
   makeDate,
   nowTime,
@@ -886,27 +887,35 @@ describe('the day of a Date', () => {
     );
   });
 
-  test('in a time zone given is read by a reader kept under the name asked for, until 1,000 other names push it out', () => {
-    // A name no other test asks for, then names Intl reads as one zone, each spelt in other letter cases: each is a
-    // name of its own, so each takes a place
-    const kept = dayReaderIn('Antarctica/Troll');
-    for (const name of spellingsOf('Antarctica/DumontDUrville', 1, 999)) dayReaderIn(name);
-    expect(dayReaderIn('Antarctica/Troll')).toBe(kept);
-    dayReaderIn(spellingsOf('Antarctica/DumontDUrville', 1000, 1)[0] ?? '');
-    const remade = dayReaderIn('Antarctica/Troll');
-    expect(remade).not.toBe(kept);
-    // The new one reads as the old one did
-    const time = RealDate.UTC(2024, 2, 15, 23);
-    expect(remade?.(time)).toBe(kept?.(time));
+  test('in a time zone given is read by one reader for every spelling of its name, its letters in any case, as Intl reads it', () => {
+    const tokyo = dayReaderIn('Asia/Tokyo');
+    for (const name of ['asia/tokyo', 'ASIA/TOKYO', ...spellingsOf('Asia/Tokyo', 1, 255)]) {
+      expect([name, dayReaderIn(name)]).toEqual([name, tokyo]);
+    }
+    // Intl reads a String object, or a list of one name, as that name
+    // eslint-disable-next-line unicorn/new-for-builtins -- a String object, not a string, is what this line checks
+    expect([dayReaderIn(new String('Asia/Tokyo') as never), dayReaderIn(['asia/tokyo'] as never)]).toEqual([
+      tokyo,
+      tokyo,
+    ]);
+    // So a server sent a new spelling with each request keeps one reader, however many it is sent
+    const kept = dayReaderIn('Antarctica/DumontDUrville');
+    for (const name of spellingsOf('Antarctica/DumontDUrville', 1, 2000)) expect(dayReaderIn(name)).toBe(kept);
   });
 
-  test('in a time zone given keeps no reader for a name it can’t read, so such names push none out', () => {
-    const kept = dayReaderIn('Antarctica/Vostok');
-    for (const name of spellingsOf('Antarctica/DumontDUrville', 2000, 999)) dayReaderIn(name);
-    for (const name of ['Mars/Olympus', '', '+05:30', 'Mars/Tharsis', 'Mars/Elysium']) {
-      expect(dayReaderIn(name)).toBeUndefined();
-    }
-    expect(dayReaderIn('Antarctica/Vostok')).toBe(kept);
+  test('in a time zone given reads no day for a name Intl reads none for: a letter it reads in no other case, a Symbol, text that throws', () => {
+    expect(dayReaderIn('asia/kolkata')).toBeDefined();
+    // The Kelvin sign is no K to Intl, though toLowerCase() makes it one
+    expect(dayReaderIn('Asia/\u212Aolkata')).toBeUndefined();
+    const throwing = {
+      toString(): string {
+        throw new Error('inner');
+      },
+    };
+    expect([dayReaderIn(Symbol('Asia/Tokyo') as never), dayReaderIn(throwing as never)]).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 
   test('reads a moment that falls exactly on midnight UTC as that day, so west of UTC it is the day after its local one', () => {
@@ -1074,6 +1083,35 @@ describe('the day of a Date', () => {
       ['2024-03-15', '2024-03-16'],
       ['2024-03-15', '2024-03-16'],
     ]);
+  });
+});
+
+describe('what keptBy() keeps', () => {
+  test('keeps what it makes for a key, at most the number given, the first kept dropped first, and nothing for a key it makes nothing of', () => {
+    const made: string[] = [];
+    const keep = keptBy((key) => {
+      made.push(key);
+      return key.startsWith('no') ? undefined : { key };
+    }, 3);
+    const a = keep('a');
+    keep('b');
+    keep('c');
+    // Asked again, each is the one kept
+    expect([keep('a'), made]).toEqual([a, ['a', 'b', 'c']]);
+    expect(keep('a')).toBe(a);
+    // A key it makes nothing of is made again each time, and pushes nothing out
+    expect([keep('no 1'), keep('no 1'), keep('no 2')]).toEqual([undefined, undefined, undefined]);
+    expect(keep('a')).toBe(a);
+    expect(made).toEqual(['a', 'b', 'c', 'no 1', 'no 1', 'no 2']);
+    // A fourth drops the first kept, 'a', which is made again when asked for, and that drops 'b'
+    keep('d');
+    const again = keep('a');
+    expect([again === a, again]).toEqual([false, { key: 'a' }]);
+    keep('c');
+    keep('d');
+    expect(made).toEqual(['a', 'b', 'c', 'no 1', 'no 1', 'no 2', 'd', 'a']);
+    keep('b');
+    expect(made.at(-1)).toBe('b');
   });
 });
 

@@ -660,11 +660,41 @@ const makeDayReaderIn = (timeZone: string): ReadsDay | undefined => {
   };
 };
 
-/** The most readers {@link dayReaderIn} keeps: more than every IANA name with its aliases. */
+/**
+ * What gives the value `make` makes for a key, made once and kept: at most `most` are kept, the first kept dropped
+ * first when one more would pass that, and none for a key `make` gives `undefined` for, which is made again each time
+ * it is asked for.
+ *
+ * Not part of the package's API.
+ *
+ * @param make - What makes the value for a key, or `undefined` for a key it makes none for
+ * @param most - The most values kept
+ * @returns What gives the value for a key
+ */
+export const keptBy = <T>(make: (key: string) => T | undefined, most: number): ((key: string) => T | undefined) => {
+  const kept = new Map<string, T>();
+  return (key: string): T | undefined => {
+    const found = kept.get(key);
+    if (found !== undefined) return found;
+    const made = make(key);
+    if (made === undefined) return undefined;
+    if (kept.size >= most) {
+      const oldest = kept.keys().next();
+      if (oldest.done !== true) kept.delete(oldest.value);
+    }
+    kept.set(key, made);
+    return made;
+  };
+};
+
+/**
+ * The most readers {@link dayReaderIn} keeps: a backstop, since the names `Intl` takes, their letters in any case, are a
+ * fixed set, which no engine run here holds more than a few hundred of.
+ */
 const MOST_ZONE_READERS = 1000;
 
-/** The readers {@link dayReaderIn} keeps, under the names they were asked for, oldest first. */
-const zoneReaders = new Map<string, ReadsDay>();
+/** The readers {@link dayReaderIn} keeps, each under a name with its ASCII letters in lower case. */
+const keptDayReader = keptBy(makeDayReaderIn, MOST_ZONE_READERS);
 
 /**
  * What reads the day of a time in the IANA time zone `timeZone`, such as `'America/Chicago'`, as whole days since
@@ -672,10 +702,12 @@ const zoneReaders = new Map<string, ReadsDay>();
  * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
  * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
  *
- * A reader is kept under the name it was asked for, so a name asked for again, as by `dayOf()` at each call or a check
- * built for each request, makes no new `Intl.DateTimeFormat`, which costs far more than reading a day with one. At most
- * {@link MOST_ZONE_READERS} are kept, the oldest dropped first, so names spelt in ever new letter cases can't grow them
- * without end. A name that reads no day is not kept.
+ * A reader is kept for each name, so a name asked for again, as by `dayOf()` at each call or a check built for each
+ * request, makes no new `Intl.DateTimeFormat`, which costs far more than reading a day with one. The name is read as
+ * `Intl` reads it, as text, and `Intl` reads its ASCII letters in any case and no other letter in another, so one
+ * reader is kept for every spelling: a server sent a new spelling with each request keeps one reader, where keeping
+ * one for each spelling, and dropping old ones, made Node's memory grow. A name that reads no day is not kept. At most
+ * {@link MOST_ZONE_READERS} are kept, the oldest dropped first.
  *
  * Not part of the package's API.
  *
@@ -683,16 +715,14 @@ const zoneReaders = new Map<string, ReadsDay>();
  * @returns What reads a time's day there, or `undefined`
  */
 export const dayReaderIn = (timeZone: string): ReadsDay | undefined => {
-  const kept = zoneReaders.get(timeZone);
-  if (kept !== undefined) return kept;
-  const made = makeDayReaderIn(timeZone);
-  if (made === undefined) return undefined;
-  if (zoneReaders.size >= MOST_ZONE_READERS) {
-    const oldest = zoneReaders.keys().next();
-    if (oldest.done !== true) zoneReaders.delete(oldest.value);
+  let name: string;
+  try {
+    // As Intl reads it, so a String object or a list of one name is that name; text that throws names no zone
+    name = String(timeZone);
+  } catch {
+    return undefined;
   }
-  zoneReaders.set(timeZone, made);
-  return made;
+  return keptDayReader(name.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase()));
 };
 
 /**
