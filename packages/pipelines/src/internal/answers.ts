@@ -32,3 +32,26 @@ export const mapAnswer = <T, U>(
   onAnswer: (settled: T) => U,
   onFail?: (error: unknown) => U,
 ): U | Promise<U> => (isPromiseLike(answer) ? Promise.resolve(answer).then(onAnswer, onFail) : onAnswer(answer));
+
+/**
+ * Whether an answer of type `A` comes now, so a helper that reads it gives its own answer now: false when a thenable
+ * fits `A`, such as a promise, `unknown` or `object`, or `A` holds one, such as `void | Promise<void>`; true for every
+ * other type, `void` included, and for `any`, as every helper reads `any`. Used in the return type of `unique()`.
+ *
+ * Not part of the package's API.
+ */
+export type AnswersNow<A> = 0 extends 1 & A
+  ? true
+  : [PromiseLike<unknown>] extends [A]
+    ? false
+    : [Extract<A, PromiseLike<unknown>>] extends [never]
+      ? true
+      : false;
+
+/**
+ * An answer that is never a thenable, whatever its value: what a helper reads now when the caller gave the type of what
+ * the callback is given, so TypeScript infers no type for what it answers.
+ *
+ * Not part of the package's API.
+ */
+export type PrimitiveAnswer = string | number | bigint | boolean | symbol | null | undefined;

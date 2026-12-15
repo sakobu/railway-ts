@@ -1,6 +1,7 @@
 // A consumer of the built package, type-checked by `bun run test:package`. A helper given only steps and predicates
 // that answer now is typed as it was; one given something async is typed as one that may answer later.
 import {
+  array,
   chain,
   minLength,
   object,
@@ -9,6 +10,7 @@ import {
   refineAt,
   required,
   string,
+  unique,
   when,
   whenAsync,
   type AsyncValidator,
@@ -65,6 +67,30 @@ const whenAsyncLater = whenAsync(
   refine((d: Contact) => d.email !== ''),
 );
 export const whenAsyncPromise: Equal<typeof whenAsyncLater, AsyncValidator<Contact, Contact>> = true;
+
+type Item = { id: number };
+const uniqueNow = unique('dup', (item: Item) => item.id);
+export const uniqueKeyNow: Equal<typeof uniqueNow, Validator<Item[], Item[]>> = true;
+const uniqueLater = unique('dup', async (item: Item) => item.id);
+export const uniqueKeyLater: Equal<typeof uniqueLater, MaybeAsyncValidator<Item[], Item[]>> = true;
+// A key whose type fits a thenable may answer later
+const uniqueUnknown = unique('dup', (item: Item): unknown => item.id);
+export const uniqueKeyUnknown: Equal<typeof uniqueUnknown, MaybeAsyncValidator<Item[], Item[]>> = true;
+// A key typed any is read now, as any is by every helper
+const uniqueAny = unique('dup', (item: Item): any => item.id);
+export const uniqueKeyAny: Equal<typeof uniqueAny, Validator<Item[], Item[]>> = true;
+const uniqueObject = unique('dup', (item: Item) => item);
+export const uniqueKeyObject: Equal<typeof uniqueObject, Validator<Item[], Item[]>> = true;
+// The item's type given: a primitive key is read now, any other key may answer later
+const uniqueGiven = unique<Item>('dup', (item) => item.id);
+export const uniqueGivenNow: Equal<typeof uniqueGiven, Validator<Item[], Item[]>> = true;
+const uniqueGivenObject = unique<Item>('dup', (item) => item);
+export const uniqueGivenLater: Equal<typeof uniqueGivenObject, MaybeAsyncValidator<Item[], Item[]>> = true;
+const uniqueInline = chain(
+  array(string()),
+  unique('dup', (s) => s.toLowerCase()),
+);
+export const uniqueInChain: Equal<typeof uniqueInline, Validator<unknown, string[]>> = true;
 
 // @ts-expect-error a predicate that answers a string is no predicate, now or later
 export const notAPredicate = refine(async (s: string) => s);

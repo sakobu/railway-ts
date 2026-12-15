@@ -1361,13 +1361,18 @@ Ensure an array is not empty.
 #### `unique`
 
 ```typescript
-function unique<T>(message?: string, keyExtractor?: (item: T) => unknown): Validator<T[], T[]>;
+function unique<T>(message?: string): Validator<T[], T[]>;
+function unique<T, K>(
+  message: string | undefined,
+  keyExtractor: (item: T) => K,
+): Validator<T[], T[]> | MaybeAsyncValidator<T[], T[]>; // MaybeAsyncValidator when a thenable fits K
 ```
 
-Ensure all array elements are unique. Optional `keyExtractor` for comparing objects.
+Ensure all array elements are unique. Optional `keyExtractor` for comparing objects. A key may answer later, such as a hash from `crypto.subtle.digest`: every key from it on is read, and the list is checked in index order once they settle, so the duplicate reported is the one sync keys would give, and the validator gives a native promise of the `Result`. The types say so: the validator is a `MaybeAsyncValidator` when the key's type fits a thenable (a promise, `unknown`, `object`), and a `Validator` otherwise, a key typed `any` included, as `any` is read by every helper. With the item's type given and the key's left out (`unique<Item>(…)`), TypeScript infers no key type, so a primitive key is read now and any other may answer later. Without `keyExtractor`, each item is its own key, compared as it is.
 
 ```typescript
 unique<{ id: number }>('Duplicate ID', (item) => item.id);
+unique('Duplicate file', async (file: File) => hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())));
 ```
 
 ### Enums

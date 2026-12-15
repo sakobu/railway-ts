@@ -1,4 +1,4 @@
-import { isPromiseLike } from '../internal/answers';
+import { isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
 import { finishInOrder } from './children';
@@ -139,6 +139,12 @@ export function notEmpty<T>(message: string = 'Array must not be empty'): Valida
  *
  * The array is read by its indexes, as `array` reads it: no method of the array is called.
  *
+ * A key that `keyExtractor` gives may answer later, as `object()` reads an answer, such as a hash from
+ * `crypto.subtle.digest`: every key from it on is read, and the list is checked in index order once they settle, so the
+ * duplicate reported is the one sync keys would give, and the validator gives a native promise of the `Result`. While
+ * every key answers now, it answers now and stops at the first duplicate. Without `keyExtractor`, each item is its own
+ * key, compared as it is.
+ *
  * @example
  * const validate = unique();
  * validate([1, 2, 3]);    // ok([1, 2, 3])
@@ -149,29 +155,50 @@ export function notEmpty<T>(message: string = 'Array must not be empty'): Valida
  * const validate = unique<{ id: number }>('Duplicate ID', (item) => item.id);
  *
  * @param message - Custom error message
- * @param keyExtractor - Optional function to extract a comparison key from each item
- * @returns A validator that checks for unique array values
+ * @param keyExtractor - Optional function to extract a comparison key from each item, now or later
+ * @returns A validator that checks for unique array values: a `MaybeAsyncValidator` when a key's type fits a thenable
  */
+export function unique<T>(message?: string): Validator<T[], T[]>;
+export function unique<T, K>(
+  message: string | undefined,
+  keyExtractor: (item: T) => K,
+): AnswersNow<K> extends true ? Validator<T[], T[]> : MaybeAsyncValidator<T[], T[]>;
+// With the item's type given and the key's left out, TypeScript infers no key type: a primitive key is read now, and any
+// other key may answer later
+export function unique<T>(message: string | undefined, keyExtractor: (item: T) => PrimitiveAnswer): Validator<T[], T[]>;
+export function unique<T>(
+  message: string | undefined,
+  keyExtractor: (item: T) => unknown,
+): MaybeAsyncValidator<T[], T[]>;
 export function unique<T>(
   message: string = 'Array must contain unique values',
   keyExtractor?: (item: T) => unknown,
-): Validator<T[], T[]> {
+): MaybeAsyncValidator<T[], T[]> {
   return (value, path = []) => {
-    const seen = new Set();
+    const seen = new Set<unknown>();
 
     for (let i = 0; i < value.length; i += 1) {
       // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
       const item = value[i]!;
       const key = keyExtractor ? keyExtractor(item) : item;
 
-      if (seen.has(key)) {
-        return err([
-          {
-            path: [...path, i.toString()],
-            message,
-          },
-        ]);
+      if (keyExtractor && isPromiseLike(key)) {
+        // From the first key that answers later on, every key is read, then checked in index order once all settle
+        const rest: unknown[] = [key];
+        for (let j = i + 1; j < value.length; j += 1) {
+          // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+          rest.push(keyExtractor(value[j]!));
+        }
+        return Promise.all(rest).then((keys) => {
+          for (const [k, settled] of keys.entries()) {
+            if (seen.has(settled)) return err([{ path: [...path, (i + k).toString()], message }]);
+            seen.add(settled);
+          }
+          return ok(value);
+        });
       }
+
+      if (seen.has(key)) return err([{ path: [...path, i.toString()], message }]);
       seen.add(key);
     }
 

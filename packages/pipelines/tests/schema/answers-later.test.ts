@@ -3,6 +3,7 @@ import { describe, test, expect } from 'bun:test';
 import { foreignPromiseOf, thenableOf } from '@tests/fixtures/thenables';
 
 import { err, ok } from '@/result';
+import { unique } from '@/schema/array';
 import { string, minLength } from '@/schema/string';
 import { chain, refine, refineAsync, refineAt, when, whenAsync } from '@/schema/utils';
 
@@ -111,5 +112,74 @@ describe('when() and whenAsync() given a predicate that answers later', () => {
     expect(await whenAsync(async () => false, tooShort)('ab')).toEqual(ok('ab'));
     expect(await whenAsync(async () => true, tooShort)('ab')).toEqual(err([{ path: [], message: 'too short' }]));
     expect(await whenAsync(() => true, tooShort)('ab')).toEqual(err([{ path: [], message: 'too short' }]));
+  });
+});
+
+describe('unique() given a key that answers later', () => {
+  const after = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+
+  test('waits for the keys, so equal keys are a duplicate', async () => {
+    const answer = unique('dup', async (x: number) => x)([1, 1]);
+
+    expect(isAPromise(answer)).toBe(true);
+    expect(await answer).toEqual(err([{ path: ['1'], message: 'dup' }]));
+    expect(await unique('dup', async (x: number) => x)([1, 2])).toEqual(ok([1, 2]));
+  });
+
+  test('reports the duplicate sync keys would give, whatever order the keys settle in', async () => {
+    const slowFirst = unique('dup', (x: { id: number; ms: number }) => after(x.ms, x.id));
+
+    expect(
+      await slowFirst(
+        [
+          { id: 1, ms: 5 },
+          { id: 2, ms: 0 },
+          { id: 1, ms: 0 },
+        ],
+        ['list'],
+      ),
+    ).toEqual(err([{ path: ['list', '2'], message: 'dup' }]));
+  });
+
+  test('finds a duplicate among keys read later, with a key read now between them', async () => {
+    const idNowOrLater = unique('dup', (x: { id: number }) => (x.id === 1 ? x.id : after(0, x.id)));
+
+    expect(await idNowOrLater([{ id: 2 }, { id: 1 }, { id: 2 }])).toEqual(err([{ path: ['2'], message: 'dup' }]));
+    expect(await idNowOrLater([{ id: 1 }, { id: 2 }, { id: 1 }])).toEqual(err([{ path: ['2'], message: 'dup' }]));
+  });
+
+  test('gives a native promise for a key that is a thenable, or a promise of another realm', async () => {
+    for (const keyOf of [(x: number) => thenableOf(Promise.resolve(x)), (x: number) => foreignPromiseOf(x)]) {
+      const answer = unique('dup', keyOf)([3, 3]);
+      expect(isAPromise(answer)).toBe(true);
+      expect(await answer).toEqual(err([{ path: ['1'], message: 'dup' }]));
+    }
+  });
+
+  test('takes keys that settle to NaN as equal, as sync NaN keys are', async () => {
+    expect(unique('dup', (_x: number) => NaN)([1, 2])).toEqual(err([{ path: ['1'], message: 'dup' }]));
+    expect(await unique('dup', async (_x: number) => NaN)([1, 2])).toEqual(err([{ path: ['1'], message: 'dup' }]));
+  });
+
+  test('answers now, and stops at the first duplicate, while every key answers now', () => {
+    const read: number[] = [];
+    const answer = unique('dup', (x: number) => {
+      read.push(x);
+      return x;
+    })([1, 1, 2]);
+
+    expect(answer).toEqual(err([{ path: ['1'], message: 'dup' }]));
+    expect(read).toEqual([1, 1]);
+  });
+
+  test('without a key extractor, compares each item as it is, a promise included', () => {
+    const same = Promise.resolve(1);
+
+    expect(unique<Promise<number>>()([same, same])).toEqual(
+      err([{ path: ['1'], message: 'Array must contain unique values' }]),
+    );
+    expect(unique<Promise<number>>()([Promise.resolve(1), Promise.resolve(1)])).toEqual(
+      ok([expect.any(Promise), expect.any(Promise)]),
+    );
   });
 });
