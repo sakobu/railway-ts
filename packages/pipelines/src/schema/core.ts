@@ -101,8 +101,8 @@ export type ValidationResult<T> = { valid: true; data: T } | { valid: false; err
 // Lets validators stop after a failure while `validate()`, `validateAndFormatResult()` or `is()` runs. It holds while
 // they run synchronously, and the built-in combinators that go on after an `await` set it again for what they call
 // next. With `abortEarly`, `validate()` and `validateAndFormatResult()` keep only the first error, which errors in schema
-// order make the same wherever validators stopped; a validator that would throw or reject after the first failure is
-// never run where the setting reaches it.
+// order make the same wherever validators stopped. A validator that throws or rejects is outside that: whether it runs
+// depends on whether it started before the first failure was known.
 let _abortEarly = false;
 
 /** @internal */

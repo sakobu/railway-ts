@@ -283,7 +283,7 @@ const result = validateAndFormatResult(input, userSchema, { abortEarly: true });
 // { valid: false, errors: { name: 'Must be at least 3 characters' } }
 ```
 
-The error given is the first a full validation lists, in schema order: an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order. It is the same whether a validator is sync or async. Nested `object()`, `array()`, `tuple()` and `tupleOf()` validators stop at the first failure, so the rest of the tree isn't checked, and so do the combinators that go on after an `await` (`chain()`, `chainAsync()`, `union()`, `when()` and `whenAsync()`). A validator of your own that calls another after an `await` does its full work: one after the first failure that throws or rejects then reaches you.
+The error given is the first a full validation lists, in schema order: an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order. It is the same whether a validator is sync or async. Nested `object()`, `array()`, `tuple()` and `tupleOf()` validators stop at the first failure, so the rest of the tree isn't checked, and so do the validators that `chain()`, `chainAsync()`, `union()`, `when()` and `whenAsync()` call after an `await`. The promise is the first error, not what every validator does: a validator that throws or rejects can still reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an earlier one is still waiting for its answer; a union tries every member; and a validator of your own that calls another after an `await` does its full work.
 
 ### Quick Validity Check
 
