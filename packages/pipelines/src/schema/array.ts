@@ -52,7 +52,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
             },
             allErrors,
             abortEarly,
-            () => validatedItems,
+            validatedItems,
           );
         }
         if (isOk(result)) {

@@ -207,8 +207,6 @@ export function object<T extends Record<string, unknown>>(
         }
       }
 
-      if (abortEarly && allErrors.length > 0) return err(allErrors);
-
       for (let i = 0; i < fields.length; i += 1) {
         const key = fields[i]!;
         const validator = schema[key];
@@ -239,7 +237,7 @@ export function object<T extends Record<string, unknown>>(
             },
             allErrors,
             abortEarly,
-            () => validatedObj as T,
+            validatedObj as T,
           );
         }
 

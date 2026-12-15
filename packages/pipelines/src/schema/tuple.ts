@@ -98,7 +98,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
             },
             allErrors,
             abortEarly,
-            () => validatedItems as TupleType<V>,
+            validatedItems as TupleType<V>,
           );
         }
         if (isOk(result)) {
@@ -238,7 +238,7 @@ export function tupleOf<T>(
             },
             allErrors,
             abortEarly,
-            () => validatedItems as T[] & { length: typeof length },
+            validatedItems as T[] & { length: typeof length },
           );
         }
         if (isOk(result)) {
