@@ -705,12 +705,9 @@ const keptDayReader = keptBy(makeDayReaderIn, MOST_ZONE_READERS);
  * takes too. It reads the year, month and day `Intl.DateTimeFormat` gives the time there, in the calendar `Date` uses,
  * so no `Date` is made; a time it can't format, such as `NaN`, gives `NaN`.
  *
- * A reader is kept for each name, so a name asked for again, as by `dayOf()` at each call or a check built for each
- * request, makes no new `Intl.DateTimeFormat`, which costs far more than reading a day with one. The name is read as
- * `Intl` reads it, as text, and `Intl` reads its ASCII letters in any case and no other letter in another, so one
- * reader is kept for every spelling: a server sent a new spelling with each request keeps one reader, where keeping
- * one for each spelling, and dropping old ones, made Node's memory grow. A name that reads no day is not kept. At most
- * {@link MOST_ZONE_READERS} are kept, the oldest dropped first.
+ * One reader is kept for each name, its ASCII letters in any case ({@link keptDayReader}), so a name asked for again,
+ * as by `dayOf()` at each call or a check built for each request, makes no new `Intl.DateTimeFormat`, which costs far
+ * more than reading a day with one, and a server sent a new spelling with each request keeps one reader.
  *
  * Not part of the package's API.
  *
@@ -817,15 +814,14 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay): number => {
  */
 export function dayOf(value: unknown, options?: DayOptions): string | undefined;
 /**
- * The day a `Date` stands for, as {@link dayOf} reads it, with the value alone. This signature comes last because
- * TypeScript infers from an overloaded function's last signature, as `flow()`, a wrapper or `Parameters` do: there
- * `dayOf` has the type it had before it took a time zone, so a composed or wrapped `dayOf` handed to `map()` takes the
- * value alone. At run time whatever is passed second is read as options: an index has no `timeZone`, and the day is
- * read where it runs.
+ * The day a `Date` stands for, as {@link dayOf} reads it, with the value alone.
  *
  * @param value - The value to read
  * @returns The day, or `undefined`
  */
+// Last, since TypeScript infers from an overloaded function's last signature, as flow(), a wrapper or Parameters do: a
+// dayOf handed on then has the type it had before it took a time zone, and a composed one handed to map() takes the
+// value alone. At run time whatever is passed second is read as options, and an index has no timeZone
 export function dayOf(value: unknown): string | undefined;
 export function dayOf(
   value: unknown,

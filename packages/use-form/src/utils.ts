@@ -826,9 +826,8 @@ const inheritsDOMException = (value: object): boolean => {
 
 /**
  * Whether a value is an `Error`: one of this realm, a subclass's included, by its class, even one that sets a type tag
- * of its own, and one of another realm by its type tag ({@link tagOf}), one of {@link ERROR_TAGS}, or by a prototype
- * on its chain tagged `DOMException`, as a subclass of it with a tag of its own has. Any other class of another realm
- * that sets a tag of its own is none.
+ * of its own, and one of another realm by its type tag ({@link tagOf}, {@link ERROR_TAGS}) or by a `DOMException` on
+ * its chain ({@link inheritsDOMException}). Any other class of another realm that sets a tag of its own is none.
  */
 const isError = (value: object, tag: string): boolean =>
   value instanceof Error || ERROR_TAGS.has(tag) || inheritsDOMException(value);

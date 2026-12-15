@@ -20,10 +20,9 @@ const inheritsDOMException = (value: object): boolean => {
 
 /**
  * Whether a value is an `Error` of any realm: one of this realm by its prototype, and one of another realm, such as an
- * iframe's or `node:vm`'s, by its type tag, `[object Error]` or `[object DOMException]` ({@link ERROR_TAGS}), or by a
- * prototype on its chain tagged `DOMException`, as a subclass of it with a tag of its own has, as
- * `@railway-ts/use-form` tells one. Any other class of another realm that sets a tag of its own is none. It never
- * throws: a value whose type can't be read, such as a revoked `Proxy`, is none.
+ * iframe's or `node:vm`'s, by its type tag ({@link ERROR_TAGS}) or by a `DOMException` on its chain
+ * ({@link inheritsDOMException}), as `@railway-ts/use-form` tells one. Any other class of another realm that sets a tag
+ * of its own is none. It never throws: a value whose type can't be read, such as a revoked `Proxy`, is none.
  *
  * Not part of the package's API.
  *
