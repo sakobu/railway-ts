@@ -811,21 +811,22 @@ export const dayNumberOf = (value: unknown, localDay: ReadsDay = localDayNumber)
  * dayOf('2024-03-15');                     // undefined: a string is no Date
  *
  * @param value - The value to read
- * @returns The day, or `undefined`
- */
-export function dayOf(value: unknown): string | undefined;
-/**
- * The day a `Date` stands for, as {@link dayOf} reads it, with a moment's day read in `options.timeZone` when it is
- * given. Two signatures, the first with the value alone, so that `dates.map(dayOf)` passes no index as options to the
- * types, and the second with its options optional, so that `flow(dayOf, …)` takes the value alone, as both did before
- * `dayOf()` took a time zone; at run time an index has no `timeZone` and reads where it runs.
- *
- * @param value - The value to read
  * @param options - The time zone a moment's day is read in; where it runs when not given
  * @returns The day, or `undefined`
  * @throws {RangeError} When `options.timeZone` isn't an IANA time zone `Intl` knows, or is an offset
  */
 export function dayOf(value: unknown, options?: DayOptions): string | undefined;
+/**
+ * The day a `Date` stands for, as {@link dayOf} reads it, with the value alone. This signature comes last because
+ * TypeScript reads an overloaded function by its last signature wherever it is handed on, as to `map()`, `filter()`
+ * or `flow()`: there `dayOf` has the type it had before it took a time zone, so the index `map()` passes is no
+ * options to the types, and a composed `dayOf` takes the value alone. At run time an index has no `timeZone`, and the
+ * day is read where it runs.
+ *
+ * @param value - The value to read
+ * @returns The day, or `undefined`
+ */
+export function dayOf(value: unknown): string | undefined;
 export function dayOf(
   value: unknown,
   // A default, not an optional parameter, so that dayOf.length is 1, as before it took options

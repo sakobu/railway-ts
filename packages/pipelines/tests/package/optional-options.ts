@@ -67,3 +67,5 @@ export const day: string | undefined = dayOf(new Date(0), { timeZone: maybeText 
 export const days: Array<string | undefined> = [new Date(0)].map(dayOf);
 // And composed point-free, its one argument the value
 export const dayLabel: (value: unknown) => string = flow(dayOf, (found) => found ?? 'none');
+// And composed, then handed to map(), which passes the index too
+export const labels: string[] = [new Date(0)].map(flow(dayOf, (found) => found ?? 'none'));

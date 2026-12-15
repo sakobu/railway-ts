@@ -1085,6 +1085,20 @@ describe('the day of a Date', () => {
     ]);
   });
 
+  test('dayOf() composed, or wrapped, can be handed to map() and filter(), as before it took a time zone', () => {
+    const dates = [new Date('2024-03-15'), new Date('nope')];
+    const label = flow(dayOf, (day) => day ?? 'none');
+    const traced = <A extends unknown[], R>(fn: (...args: A) => R): ((...args: A) => R) => fn;
+    const labels: string[] = dates.map(label);
+    const days: Array<string | undefined> = dates.map(traced(dayOf));
+    const kept: Date[] = dates.filter(flow(dayOf, (day) => day !== undefined));
+    expect([labels, days]).toEqual([
+      ['2024-03-15', 'none'],
+      ['2024-03-15', undefined],
+    ]);
+    expect(kept).toEqual(dates.slice(0, 1));
+  });
+
   test('dayOf() can be handed to map() and Array.from(), as before it took a time zone', () => {
     const dates = [new Date('2024-03-15'), new Date('2024-03-16')];
     // Each call is given the index as its second argument, which is no time zone: the day is read where it runs
