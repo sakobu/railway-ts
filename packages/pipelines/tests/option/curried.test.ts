@@ -1,6 +1,8 @@
 import { describe, test, expect } from 'bun:test';
 
-import { pipe } from '@/composition';
+import { laterEffect, thenableOf } from '@tests/fixtures/thenables';
+
+import { pipe, type MaybeAsync } from '@/composition';
 import {
   type Option,
   some,
@@ -113,6 +115,35 @@ describe('Option curried helpers', () => {
       const result = doTap(input);
       // None short-circuits synchronously even with async overload
       expect(result as unknown).toEqual(none());
+    });
+  });
+
+  describe('tapWith with a thenable', () => {
+    test('awaits a side effect that gives a thenable, and is typed as one that may give a promise', async () => {
+      const order: string[] = [];
+      const tapped: MaybeAsync<Option<number>> = tapWith((_: number) => laterEffect(order))(some(5));
+      // @ts-expect-error the async overload: the tap may give a promise, so its type is no sync Option
+      const asOption: Option<number> = tapped;
+      expect(asOption).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(some(5));
+      order.push('after');
+      expect(order).toEqual(['effect', 'after']);
+    });
+
+    test('a side effect that gives back a value is awaited too, and typed as one that may give a promise', async () => {
+      const tapped = tapWith((n: number) => thenableOf(Promise.resolve(n * 2)))(some(5));
+      // @ts-expect-error what a side effect's promise gives back doesn't make the tap sync
+      const asOption: Option<number> = tapped;
+      expect(asOption).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(some(5));
+    });
+
+    test('on a None, which it skips, it gives the None itself, unawaited, and its type says it may be no promise', () => {
+      const skipped = tapWith(async (_: number) => {})(none());
+      // @ts-expect-error the async overload gives Option | Promise<Option>: on a None it is the None itself
+      const asPromise: Promise<Option<number>> = skipped;
+      expect(asPromise instanceof Promise).toBe(false);
+      expect(skipped).toEqual(none());
     });
   });
 

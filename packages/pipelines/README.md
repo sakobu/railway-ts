@@ -29,12 +29,12 @@ Each layer works independently. Combine them when it makes sense.
 
 Fully tree-shakable:
 
-- `result` -- 855 B
-- `option` -- 540 B
+- `result` -- 1.03 kB
+- `option` -- 590 B
 - `composition` -- 269 B
-- `schema` -- 8.23 kB
+- `schema` -- 8.71 kB
 
-**~9.9 kB total** (minified + brotli)
+**~10.6 kB total** (minified + brotli)
 
 See how it compares at [schemabenchmarks.dev](https://schemabenchmarks.dev) — smallest bundle size of all benchmarked libraries.
 

@@ -1,3 +1,4 @@
+import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
@@ -91,11 +92,11 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
         const item: unknown = value[i];
         const result = validator(item, itemPath);
 
-        if (result instanceof Promise) {
+        if (isPromiseLike(result)) {
           if (abortEarly && allErrors.length > 0) continue;
           const index = i;
           pendingResults.push(
-            result.then((r) => {
+            Promise.resolve(result).then((r) => {
               if (isOk(r)) {
                 // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
                 validatedItems[index] = r.value;
@@ -240,11 +241,11 @@ export function tupleOf<T>(
         const itemPath = [...parentPath, i.toString()];
         const result = elementValidator(item, itemPath);
 
-        if (result instanceof Promise) {
+        if (isPromiseLike(result)) {
           if (abortEarly && allErrors.length > 0) continue;
           const index = i;
           pendingResults.push(
-            result.then((r) => {
+            Promise.resolve(result).then((r) => {
               if (isOk(r)) {
                 // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
                 validatedItems[index] = r.value;

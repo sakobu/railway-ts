@@ -91,7 +91,7 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
 };
 
 /**
- * The name a record gives itself, as `String` reads it, once, as a schema is built. There is none for any other
+ * The name a record gives itself, as `String` reads it when a default message names it. There is none for any other
  * object, for an empty name or a type tag such as `[object Object]`, or where telling a record or reading its name
  * throws: a revoked Proxy fails the record check, and an object without a prototype or with a `toString` that throws
  * fails `String`.
@@ -131,24 +131,136 @@ export const nameInMessage = (value: unknown, quote = ''): string => {
 };
 
 /**
- * How a default message names the values of a list: each as {@link nameInMessage} names it, joined by `, `. It reads
- * the list by its indexes, up to the length it has when naming starts, as `join` does: a value whose own code adds to
- * the list while it is named doesn't make naming go on. A hole is named `undefined`, the value `includes` matches
- * there. The names are joined into one string, which the validator keeps as small as `join` makes it.
+ * How a default message names the values of a list: each value once, as `includes` matches them, so `NaN` once and
+ * `0` and `-0` as one value, named as the first of them; each as {@link nameInMessage} names it, joined by `, `. Two
+ * objects are two values, though both may be named `the expected object`. It reads the list by its indexes, up to the
+ * length it has when naming starts, as `join` does: a value whose own code adds to the list while it is named doesn't
+ * make naming go on. A hole is named `undefined`, the value `includes` matches there.
  *
  * Not part of the package's API.
  *
  * @param values - The list the schema was given
  * @returns The names in a message
  */
-export const namesInMessage = (values: readonly unknown[]): string => {
+const namesInMessage = (values: readonly unknown[]): string => {
   const names: string[] = [];
+  const named = new Set<unknown>();
   const { length } = values;
   for (let i = 0; i < length; i += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
-    names.push(nameInMessage(values[i]));
+    const value = values[i];
+    // A Set matches values as includes does
+    if (named.has(value)) continue;
+    named.add(value);
+    names.push(nameInMessage(value));
   }
   return names.join(', ');
+};
+
+/**
+ * The default message of a check that a value is one of a list's values, made when a value fails, from the list as it
+ * is then: `Value must be one of: ` and its values, each once ({@link namesInMessage}), or `No value is allowed` for an
+ * empty list. It never throws.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list the check read
+ * @returns The message
+ */
+export const oneOfMessage = (values: readonly unknown[]): string =>
+  values.length === 0 ? 'No value is allowed' : `Value must be one of: ${namesInMessage(values)}`;
+
+/**
+ * Whether two values are the same as `includes` and a `Set` match them: `NaN` is `NaN`, and `0` is `-0`.
+ *
+ * Not part of the package's API.
+ *
+ * @param a - A value
+ * @param b - Another
+ * @returns Whether they are the same
+ */
+export const sameValueZero = (a: unknown, b: unknown): boolean => a === b || (Number.isNaN(a) && Number.isNaN(b));
+
+/**
+ * Whether a value is a primitive, `null` included, whose name in a message can't change.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The value
+ * @returns Whether it is a primitive
+ */
+export const isPrimitive = (value: unknown): boolean =>
+  value === null || (typeof value !== 'object' && typeof value !== 'function');
+
+/**
+ * Whether a list holds `named`, value by value, as {@link sameValueZero} matches them, and no more. It reads the list
+ * by its indexes and makes nothing.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list as it is now
+ * @param named - The values a message was made from
+ * @returns Whether the list holds the same values
+ */
+export const holdsSame = (values: readonly unknown[], named: readonly unknown[]): boolean => {
+  const { length } = values;
+  if (length !== named.length) return false;
+  for (let i = 0; i < length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
+    const value = values[i];
+    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
+    const kept = named[i];
+    // sameValueZero, written out: this runs over the whole list at each failure
+    if (value !== kept && !(Number.isNaN(value) && Number.isNaN(kept))) return false;
+  }
+  return true;
+};
+
+/**
+ * A copy of a list's values, read by its indexes, when every one is a primitive, or `undefined` when one is an object
+ * or a function, whose name its own code gives and may give differently next time.
+ *
+ * Not part of the package's API.
+ *
+ * @param values - The list
+ * @returns The copy, or `undefined`
+ */
+const primitivesOf = (values: readonly unknown[]): unknown[] | undefined => {
+  const copy: unknown[] = [];
+  const { length } = values;
+  for (let i = 0; i < length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    const value = values[i];
+    if (!isPrimitive(value)) return undefined;
+    copy.push(value);
+  }
+  return copy;
+};
+
+/**
+ * One validator's default message for a list, made by `make` from the list as it is when a value fails, and given
+ * again while a later failure finds the list holding the same values ({@link holdsSame}). It is kept only for a list
+ * of primitives ({@link primitivesOf}): a list that holds an object is named at each failure. So a failing value costs
+ * a pass through the list, not a new message, and failing values share one message, whatever the list's length.
+ *
+ * Not part of the package's API.
+ *
+ * @param make - Makes the message from the list
+ * @returns The validator's message for a list
+ */
+export const rememberedMessage = (
+  make: (values: readonly unknown[]) => string,
+): ((values: readonly unknown[]) => string) => {
+  let named: readonly unknown[] | undefined;
+  let message = '';
+  return (values) => {
+    if (named !== undefined && holdsSame(values, named)) return message;
+    // The values kept are the ones the message names: read first, so a value whose own code changes the list as it is
+    // named leaves no other values kept
+    named = primitivesOf(values);
+    message = make(named ?? values);
+    return message;
+  };
 };
 
 /**

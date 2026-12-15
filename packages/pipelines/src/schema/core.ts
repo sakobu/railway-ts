@@ -1,8 +1,9 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
+import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
 import { mark, markAsked, markValue } from './parts';
-import { isObjectRecord, isPlainObject, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
+import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
  * Represents a validation error with path information and a message.
@@ -227,10 +228,10 @@ export function object<T extends Record<string, unknown>>(
 
         const result = validator(value, fieldPath);
 
-        if (result instanceof Promise) {
+        if (isPromiseLike(result)) {
           if (abortEarly && allErrors.length > 0) continue;
           pendingResults.push(
-            result.then((r) => {
+            Promise.resolve(result).then((r) => {
               if (isOk(r)) {
                 if (present || r.value !== undefined) setKey(validatedObj, key, r.value);
               } else {
@@ -413,12 +414,12 @@ export function emptyAsOptional<I, O>(
  * Values compare as `includes` compares them in `oneOf()`: `NaN` matches `NaN`, and `0` and `-0` match each other.
  * An object, a list or a function matches by reference, so only that very value passes.
  *
- * The default message names a primitive: `Value must be 'active'`. A record ({@link isObjectRecord}: a plain object,
- * or an instance of a class that sets no type tag of its own) is named by the string `String` gives it, read once as
- * the schema is built: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record that `String`
- * can't convert, or whose string is empty or a type tag such as `[object Object]`, any other object (a list, a `Date`,
- * a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`. Naming
- * a value never throws, so `literal()` builds for any value.
+ * The default message is made when a value fails, and names a primitive: `Value must be 'active'`. A record
+ * ({@link isObjectRecord}: a plain object, or an instance of a class that sets no type tag of its own) is named by the
+ * string `String` gives it then: `Value must be 'RED'` for a `Color` whose `toString` returns its name. A record that
+ * `String` can't convert, or whose string is empty or a type tag such as `[object Object]`, any other object (a list, a
+ * `Date`, a `URL`, an `Error`, a `RegExp`) and a function are named `the expected object` or `the expected function`.
+ * Naming a value never throws, so a failing value always gets its message.
  *
  * @example
  * const validate = literal('active');
@@ -431,25 +432,33 @@ export function emptyAsOptional<I, O>(
  */
 export function literal<T>(
   expectedValue: T,
-  message: string = `Value must be ${nameInMessage(expectedValue, "'")}`,
+  // A default, not an optional parameter, so that literal.length is 1, as curry() reads it
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  message: string | undefined = undefined,
 ): Validator<unknown, T> {
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
-  const isReference =
-    (typeof expectedValue === 'object' && expectedValue !== null) || typeof expectedValue === 'function';
   const check = literalCheck(expectedValue, message);
-  return isReference ? check : markValue(check);
+  return isPrimitive(expectedValue) ? markValue(check) : check;
 }
 
 /**
  * The validator `literal()` builds, made apart so that `literal()` marks it for a primitive only. The function is
  * returned where it is written, so it takes no name.
  */
-const literalCheck = <T>(expectedValue: T, message: string): Validator<unknown, T> => {
+const literalCheck = <T>(expectedValue: T, message: string | undefined): Validator<unknown, T> => {
   // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
   const isNaNLiteral = Number.isNaN(expectedValue);
+  // A primitive's name can't change, so its message, made at its first failure, is kept; a record names itself at each
+  let kept: string | undefined;
+  const defaultMessage = (): string => {
+    if (kept !== undefined) return kept;
+    const made = `Value must be ${nameInMessage(expectedValue, "'")}`;
+    if (isPrimitive(expectedValue)) kept = made;
+    return made;
+  };
   return (value, path = []) => {
     if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
-      return err([{ path, message }]);
+      return err([{ path, message: message ?? defaultMessage() }]);
     }
     return ok(expectedValue);
   };

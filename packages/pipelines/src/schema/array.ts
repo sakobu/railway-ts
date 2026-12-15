@@ -1,8 +1,9 @@
+import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
 import { _getAbortEarly } from './core';
 import { mark, markValue } from './parts';
-import { namesInMessage } from './plain';
+import { oneOfMessage, rememberedMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 
@@ -42,11 +43,11 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
         const itemPath = [...parentPath, i.toString()];
         const result = itemValidator(item as I, itemPath);
 
-        if (result instanceof Promise) {
+        if (isPromiseLike(result)) {
           if (abortEarly && allErrors.length > 0) continue;
           const index = i;
           pendingResults.push(
-            result.then((r) => {
+            Promise.resolve(result).then((r) => {
               if (isOk(r)) {
                 // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
                 validatedItems[index] = r.value;
@@ -187,12 +188,23 @@ export function unique<T>(
 }
 
 /**
+ * Throws a `TypeError` that names the function, `name`, when `values` is no list. The types rule out anything but a
+ * list, but a JavaScript caller can pass a string, whose `includes()` would match any substring of it.
+ */
+const checkList = (values: unknown, name: string): void => {
+  if (!Array.isArray(values)) throw new TypeError(`${name}() takes a list of the allowed values`);
+};
+
+/**
  * Create a validator that ensures a value is one of the allowed values.
  *
  * Values compare as `includes` compares them: `NaN` matches `NaN`, and `0` and `-0` match each other. An object, a list
- * or a function matches by reference. The default message names each allowed value as `literal()` does, without
- * quotes, and a hole in the list as `undefined`: `Value must be one of: pending, approved`. Naming the values never
- * throws, so `oneOf()` builds for any list of values.
+ * or a function matches by reference. The list is read each time the validator runs, so a value added to it afterwards
+ * passes, and one taken out fails. The default message is made when a value fails, from the list as it is then, and
+ * given again while a later failure finds the list holding the same primitives, so failing values share one message: it
+ * names each allowed value once, as `includes` matches them, as `literal()` names it, without quotes, and a hole in the
+ * list as `undefined`: `Value must be one of: pending, approved`. For an empty list it is `No value is allowed`.
+ * Naming the values never throws, so a failing value always gets its message.
  *
  * @example
  * const validate = oneOf(['pending', 'approved', 'rejected']);
@@ -205,13 +217,11 @@ export function unique<T>(
  * @throws {TypeError} When `allowedValues` is not a list
  */
 export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
-  // The types rule out anything but a list, but a JavaScript caller can pass a string, whose includes() would match
-  // any substring of it
-  if (!Array.isArray(allowedValues)) throw new TypeError('oneOf() takes a list of the allowed values');
-  const failure = message === undefined ? `Value must be one of: ${namesInMessage(allowedValues)}` : message;
+  checkList(allowedValues, 'oneOf');
+  const messageOf = rememberedMessage(oneOfMessage);
   return (value, path = []) => {
     if (!allowedValues.includes(value)) {
-      return err([{ path, message: failure }]);
+      return err([{ path, message: message ?? messageOf(allowedValues) }]);
     }
     return ok(value);
   };
@@ -219,6 +229,9 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
 
 /**
  * Create a validator that ensures a value is a string and one of the allowed enum values.
+ *
+ * The list is read each time the validator runs, and the default message is made when a value fails, from the list as
+ * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list.
  *
  * @example
  * const validate = stringEnum(['admin', 'user']);
@@ -232,6 +245,7 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
  * value that is no string fails with `'Value must be a string'`, and any other with `'Value must be one of: '` and the
  * allowed values.
  * @returns A validator that checks if a value is a string and in the allowed list
+ * @throws {TypeError} When `allowedValues` is not a list
  */
 export function stringEnum<T extends string>(
   allowedValues: T[],
@@ -239,14 +253,12 @@ export function stringEnum<T extends string>(
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
-  const notOne = message ?? `Value must be one of: ${allowedValues.join(', ')}`;
-  return markValue((value, path = []) => {
-    if (typeof value !== 'string') {
-      return err([{ path, message: message ?? 'Value must be a string' }]);
-    }
-    if (!allowedValues.includes(value as T)) {
-      return err([{ path, message: notOne }]);
-    }
-    return ok(value as T);
-  });
+  checkList(allowedValues, 'stringEnum');
+  // A string is checked as oneOf() checks a value, with the same message
+  const isAllowed = oneOf(allowedValues, message);
+  return markValue((value, path = []) =>
+    typeof value === 'string'
+      ? isAllowed(value as T, path)
+      : err([{ path, message: message ?? 'Value must be a string' }]),
+  );
 }

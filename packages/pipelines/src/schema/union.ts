@@ -1,3 +1,4 @@
+import { isPromiseLike } from '../internal/answers';
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
@@ -119,7 +120,7 @@ export function union<I, O>(
         // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
         const result = validators[i]!(value, parentPath);
 
-        if (result instanceof Promise) {
+        if (isPromiseLike(result)) {
           // Switch to async path: await this result, then continue sequentially
           return (async () => {
             for (let j = i; j < validators.length; j++) {
@@ -227,11 +228,10 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
 
       // SAFETY: ValidatorMapOutput<M> is derived from the validators in M, so the
       // cast is sound — the runtime result is always one of the branch output types.
-      const result = validator(value, parentPath);
-      if (result instanceof Promise) {
-        return result.then((r) => r as Result<ValidatorMapOutput<M>, ValidationError[]>);
-      }
-      return result as Result<ValidatorMapOutput<M>, ValidationError[]>;
+      // The variant's answer is handed on as it is, settled or not: what reads it turns a thenable into a promise.
+      return validator(value, parentPath) as
+        | Result<ValidatorMapOutput<M>, ValidationError[]>
+        | Promise<Result<ValidatorMapOutput<M>, ValidationError[]>>;
     },
     { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap },
   );

@@ -1,15 +1,18 @@
 import { describe, test, expect } from 'bun:test';
 
-import { isOk, isErr, ok, err } from '@/result';
+import { foreignPromiseOf, thenableOf } from '@tests/fixtures/thenables';
+
+import { isOk, isErr, ok, err, type Result } from '@/result';
 import { array } from '@/schema/array';
 import { object, required, optional, emptyAsOptional } from '@/schema/core';
 import { number } from '@/schema/number';
+import { withParts } from '@/schema/parts';
 import { string } from '@/schema/string';
 import { tuple, tupleOf } from '@/schema/tuple';
-import { discriminatedUnion } from '@/schema/union';
-import { chainAsync, validate, validateAndFormatResult, refine, refineAsync, refineAtAsync } from '@/schema/utils';
+import { discriminatedUnion, union } from '@/schema/union';
+import { chainAsync, is, validate, validateAndFormatResult, refine, refineAsync, refineAtAsync } from '@/schema/utils';
 
-import type { Validator, AsyncValidator, MaybeAsyncValidator } from '@/schema/core';
+import type { Validator, AsyncValidator, MaybeAsyncValidator, ValidationError } from '@/schema/core';
 
 // Helper: async delay
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -496,6 +499,71 @@ describe('Async Schema Validation', () => {
         expect(resolved.errors).toBeDefined();
         expect('name' in resolved.errors).toBe(true);
       }
+    });
+  });
+
+  describe('an answer from another realm, or any thenable, is async', () => {
+    type Answer<T> = Result<T, ValidationError[]>;
+    // Typed as a promise, as such a validator's types say, though neither is a Promise of this realm
+    const foreignPromise = <T>(answer: Answer<T>): Promise<Answer<T>> => foreignPromiseOf(answer) as Promise<Answer<T>>;
+    const thenable = <T>(answer: Answer<T>): Promise<Answer<T>> =>
+      thenableOf(Promise.resolve(answer)) as Promise<Answer<T>>;
+    const makers = [
+      ['a promise of another realm', foreignPromise],
+      ['a thenable', thenable],
+    ] as const;
+    const passing =
+      (make: (answer: Answer<string>) => Promise<Answer<string>>): AsyncValidator<unknown, string> =>
+      () =>
+        make(ok('x'));
+    const failing =
+      (make: (answer: Answer<string>) => Promise<Answer<string>>): AsyncValidator<unknown, string> =>
+      (_value, path = []) =>
+        make(err([{ path, message: 'nope' }]));
+
+    test('object(), array(), tuple(), tupleOf() and union() await it and give a native promise', async () => {
+      for (const [label, make] of makers) {
+        const runs: readonly (readonly [string, unknown, unknown])[] = [
+          ['object', object({ a: passing(make) })({ a: 1 }), ok({ a: 'x' })],
+          ['object', object({ a: failing(make) })({ a: 1 }), err([{ path: ['a'], message: 'nope' }])],
+          ['array', array(passing(make))([1]), ok(['x'])],
+          ['array', array(failing(make))([1]), err([{ path: ['0'], message: 'nope' }])],
+          ['tuple', tuple([passing(make)])([1]), ok(['x'])],
+          ['tupleOf', tupleOf(passing(make), 1)([1]), ok(['x'])],
+          ['tupleOf', tupleOf(failing(make), 1)([1]), err([{ path: ['0'], message: 'nope' }])],
+          ['union', union([passing(make)])(1), ok('x')],
+        ];
+        for (const [kind, run, expected] of runs) {
+          expect([label, kind, run instanceof Promise, await run]).toEqual([label, kind, true, expected]);
+        }
+      }
+    });
+
+    test('is(), validate() and validateAndFormatResult() give a native promise for it', async () => {
+      for (const [label, make] of makers) {
+        const runs: readonly (readonly [string, unknown, unknown])[] = [
+          ['is', is(1, passing(make)), true],
+          ['is', is(1, failing(make)), false],
+          ['validate', validate(1, passing(make)), ok('x')],
+          ['validate, abortEarly', validate(1, passing(make), { abortEarly: true }), ok('x')],
+          ['validateAndFormatResult', validateAndFormatResult(1, passing(make)), { valid: true, data: 'x' }],
+        ];
+        for (const [kind, run, expected] of runs) {
+          expect([label, kind, run instanceof Promise, await run]).toEqual([label, kind, true, expected]);
+        }
+      }
+    });
+
+    test('required(), optional(), emptyAsOptional(), withParts() and discriminatedUnion() hand it on as it is', async () => {
+      const answer = thenable(ok('x'));
+      const validator: AsyncValidator<unknown, string> = () => answer;
+      expect(required(validator)(1)).toBe(answer);
+      expect(optional(validator)(1)).toBe(answer);
+      expect(emptyAsOptional(validator)('a')).toBe(answer);
+      expect(withParts(validator, { kind: 'value' })(1)).toBe(answer);
+      const variant = discriminatedUnion('type', { a: validator })({ type: 'a' });
+      expect(variant).toBe(answer);
+      expect(await variant).toEqual(ok('x'));
     });
   });
 

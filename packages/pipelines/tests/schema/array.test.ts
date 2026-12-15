@@ -1,6 +1,8 @@
 import { describe, test, expect } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
+import { costRatio } from '@tests/fixtures/cost';
+
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
 import { number, optional, string } from '@/schema';
@@ -270,6 +272,151 @@ describe('array - oneOf given no list', () => {
     expect(isOk(oneOf(new Proxy(['a'], {}))('a'))).toBe(true);
     const foreign: unknown = runInNewContext("['a']");
     expect(Array.isArray(foreign) && isOk(oneOf(foreign)('a'))).toBe(true);
+  });
+});
+
+describe('array - oneOf and stringEnum name their list as it is when a value fails', () => {
+  test('a value added to the list after the build passes and is named, and one taken out is neither', () => {
+    const statuses = ['pending', 'approved'];
+    const status = oneOf(statuses);
+    statuses.push('rejected');
+    expect(status('rejected')).toEqual(ok('rejected'));
+    expect(status('other')).toEqual(err([{ path: [], message: 'Value must be one of: pending, approved, rejected' }]));
+    statuses.shift();
+    expect(isErr(status('pending'))).toBe(true);
+    expect(status('other')).toEqual(err([{ path: [], message: 'Value must be one of: approved, rejected' }]));
+
+    const roles = ['admin', 'user'];
+    const role = stringEnum(roles);
+    roles.push('guest');
+    expect(role('guest')).toEqual(ok('guest'));
+    expect(role('other')).toEqual(err([{ path: [], message: 'Value must be one of: admin, user, guest' }]));
+  });
+
+  test('names each value once, as includes matches them, and says no value is allowed for an empty list', () => {
+    const none = err([{ path: [], message: 'No value is allowed' }]);
+    expect(oneOf<string>([])('x')).toEqual(none);
+    expect(stringEnum([])('x')).toEqual(none);
+    expect(oneOf(['a', 'a', 'b'])('x')).toEqual(err([{ path: [], message: 'Value must be one of: a, b' }]));
+    expect(stringEnum(['a', 'a', 'b'])('x')).toEqual(err([{ path: [], message: 'Value must be one of: a, b' }]));
+    // NaN once, and 0 and -0 as one value, named as the first of them
+    expect(oneOf([NaN, Number.NaN, 0, -0, 1])(2)).toEqual(
+      err([{ path: [], message: 'Value must be one of: NaN, 0, 1' }]),
+    );
+    // Two objects are two values, though both are named the expected object
+    expect(oneOf<unknown>([[], []])(1)).toEqual(
+      err([{ path: [], message: 'Value must be one of: the expected object, the expected object' }]),
+    );
+    // A list emptied after the build allows nothing, and says so
+    const emptied = ['a'];
+    const validator = oneOf(emptied);
+    emptied.length = 0;
+    expect(validator('a')).toEqual(none);
+  });
+
+  test("runs a value's own toString only when a value fails, never as it is built or when a value passes", () => {
+    let reads = 0;
+    const red = {
+      toString: () => {
+        reads += 1;
+        return 'RED';
+      },
+    };
+    const validator = oneOf([red]);
+    expect(reads).toBe(0);
+    expect(isOk(validator(red))).toBe(true);
+    expect(reads).toBe(0);
+    expect(validator('RED')).toEqual(err([{ path: [], message: 'Value must be one of: RED' }]));
+    expect(reads).toBe(1);
+    oneOf([red], 'Pick red')('RED');
+    expect(reads).toBe(1);
+  });
+});
+
+describe('array - oneOf and stringEnum make a message once while their list holds the same values', () => {
+  test('a failing value costs about a pass through the list, not a new message, while the list holds the same values', () => {
+    const list = Array.from({ length: 2000 }, (_, i) => `value-${i}`);
+    const validators: readonly (readonly [string, (value: unknown) => unknown])[] = [
+      ['oneOf', oneOf<unknown>(list)],
+      ['stringEnum', stringEnum(list)],
+    ];
+    for (const [name, validator] of validators) {
+      const ratio = costRatio(
+        () => validator('zzz'),
+        () => validator('value-1999'),
+        40,
+      );
+      // Naming 2,000 values at each failure cost at least 18 passes through the list; a kept message 1.4 to 3.8, under
+      // Bun and Node, with coverage or not
+      expect([name, ratio < 6]).toEqual([name, true]);
+    }
+  });
+
+  test('a list changed at an index, in its length, or holding an object, is named as it is then', () => {
+    const list: unknown[] = ['a', 'b'];
+    const validator = oneOf(list);
+    const said = () => {
+      const result = validator('z');
+      return isErr(result) ? result.error[0]?.message : undefined;
+    };
+    expect(said()).toBe('Value must be one of: a, b');
+    list[1] = 'c';
+    expect(said()).toBe('Value must be one of: a, c');
+    list.push('d');
+    expect(said()).toBe('Value must be one of: a, c, d');
+    list.length = 1;
+    expect(said()).toBe('Value must be one of: a');
+    // An object's name is read at each failure, so one whose name changes is named as it is then
+    const color = { name: 'RED', toString: (): string => color.name };
+    list.push(color);
+    expect(said()).toBe('Value must be one of: a, RED');
+    color.name = 'CRIMSON';
+    expect(said()).toBe('Value must be one of: a, CRIMSON');
+    // NaN, and 0 and -0, are the same values as includes matches them
+    const numbers = [Number.NaN, 0];
+    const byNumber = oneOf(numbers);
+    expect(byNumber(1)).toEqual(err([{ path: [], message: 'Value must be one of: NaN, 0' }]));
+    numbers[1] = -0;
+    expect(byNumber(1)).toEqual(err([{ path: [], message: 'Value must be one of: NaN, 0' }]));
+  });
+});
+
+describe('array - the message kept is the one made from the values it names', () => {
+  test('a value whose own code changes the list while it is named is named as it was read, and the list read again', () => {
+    const list: unknown[] = ['a', 'placeholder'];
+    list[1] = {
+      toString: () => {
+        list[1] = 'b';
+        return 'X';
+      },
+    };
+    const validator = oneOf(list);
+    expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, X' }]));
+    expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, b' }]));
+  });
+});
+
+describe('array - stringEnum given no list', () => {
+  test('throws a TypeError when it is built with anything but a list, with either message, as oneOf() does', () => {
+    const notLists: unknown[] = ['admin', new Set(['a']), { length: 1, 0: 'a' }, null, undefined, 5];
+    for (const notList of notLists) {
+      const builds = [
+        // @ts-expect-error stringEnum() takes a list; a JavaScript caller can pass anything
+        () => stringEnum(notList),
+        // @ts-expect-error the same, with a message of its own
+        () => stringEnum(notList, 'Pick a role'),
+      ];
+      for (const build of builds) {
+        expect(build).toThrow(TypeError);
+        expect(build).toThrow('stringEnum() takes a list of the allowed values');
+      }
+    }
+  });
+
+  test('builds for a list behind a Proxy or from another realm', () => {
+    expect(isOk(stringEnum(new Proxy(['a'], {}))('a'))).toBe(true);
+    const foreign: unknown = runInNewContext("['a']");
+    expect(Array.isArray(foreign) && isOk(stringEnum(foreign)('a'))).toBe(true);
   });
 });
 

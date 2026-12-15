@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
+import { costRatio } from '@tests/fixtures/cost';
+
 import { curry } from '@/composition';
 import { isErr, isOk, ok, err } from '@/result';
 import {
@@ -260,11 +262,49 @@ describe('date - validators', () => {
       expect(validator(new Date('2023-08-15'))).toEqual(err([{ path: [], message: 'In range' }]));
     });
 
+    test('its default message is made when a value fails, from the bounds as that run read them, and names a bound made invalid Invalid Date', () => {
+      const min = new Date('2023-01-01');
+      const max = new Date('2023-12-31');
+      const validator = dateRange(min, max);
+
+      max.setUTCFullYear(2030);
+      expect(isOk(validator(new Date('2025-06-15')))).toBe(true);
+      expect(validator(new Date('2031-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between 2023-01-01 and 2030-12-31' }]),
+      );
+      min.setUTCFullYear(2024);
+      expect(validator(new Date('2023-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between 2024-01-01 and 2030-12-31' }]),
+      );
+      max.setTime(Number.NaN);
+      expect(validator(new Date('2025-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between 2024-01-01 and Invalid Date' }]),
+      );
+      min.setTime(Number.NaN);
+      expect(validator(new Date('2025-06-15'))).toEqual(
+        err([{ path: [], message: 'Must be between Invalid Date and Invalid Date' }]),
+      );
+    });
+
+    test('a failing value costs about a passing one while the bounds read the same days, not a new message', () => {
+      const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
+      const inside = new Date('2023-06-15');
+      const outside = new Date('2024-06-15');
+      const ratio = costRatio(
+        () => range(outside),
+        () => range(inside),
+        4000,
+      );
+      // A new message at each failure cost 4.2 to 4.7 passes, and at least 3.6 on a busy machine; a kept one, 1.1 to
+      // 1.2
+      expect(ratio).toBeLessThan(2.2);
+    });
+
     test('compares days, so the last minute of the last day passes in every time zone, and the message names the days given', () => {
       const refused = err([{ path: [], message: 'Must be between 2023-01-01 and 2023-12-31' }]);
       for (const zone of ZONES) {
         inZone(zone, () => {
-          // Built in each zone, so the message is the one made there
+          // The message is made where the check runs, from the bounds' days there
           const range = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
           expect([
             zone,

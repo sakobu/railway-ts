@@ -100,7 +100,8 @@ const memberOfText = <V extends string | number>(
  * case. So of a numeric enum an empty or blank string fails, and so does any other way to write a member's number, such
  * as `' 1 '`, `'1.0'`, `'+1'` or `'0x1'`. Every member counts, whatever its name: a member named `'01'` or `200` is
  * found by its value, or by its name as a string such as `'200'`. It gives the member's own value: `-0` gives the
- * member `0`.
+ * member `0`. The enum is read by the keys `Object.keys` gives, each time the validator runs, so a member added to it
+ * afterwards is found.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }

@@ -2,6 +2,7 @@ import { err, ok } from '../result';
 
 import { dayNumberOf, dayReaderIn, dayText, isDate, localDayNumber, nowTime, timeOf } from './dates';
 import { markValue } from './parts';
+import { rememberedMessage } from './plain';
 
 import type { Validator } from './core';
 
@@ -43,12 +44,13 @@ const checkBound = (bound: Date, name: 'min' | 'max'): void => {
   if (Number.isNaN(timeOf(bound))) throw new TypeError(`dateRange() takes a valid Date as ${name}`);
 };
 
-/** `dateRange`'s default message, which names its bounds' days once both are checked. */
-const rangeMessage = (min: Date, max: Date): string => {
-  checkBound(min, 'min');
-  checkBound(max, 'max');
-  return `Must be between ${dayText(dayNumberOf(min))} and ${dayText(dayNumberOf(max))}`;
-};
+/** A bound's day in `dateRange`'s default message: `YYYY-MM-DD`, or `Invalid Date` for a bound made invalid. */
+const boundText = (day: unknown): string =>
+  typeof day === 'number' && !Number.isNaN(day) ? dayText(day) : 'Invalid Date';
+
+/** `dateRange`'s default message, made when a value fails, from the bounds' days as that run read them, min first. */
+const rangeMessage = (days: readonly unknown[]): string =>
+  `Must be between ${days.map((day) => boundText(day)).join(' and ')}`;
 
 /**
  * Create a validator that ensures a Date is on a day within a specified range, both days included.
@@ -58,10 +60,11 @@ const rangeMessage = (min: Date, max: Date): string => {
  * day passes, but for the rule's blind spot: west of UTC, a moment at the local time that is midnight UTC, such as 7pm
  * in New York in winter (8pm in summer), is read as the next day. It takes no time zone, so on a server a moment's day
  * is the server's: send a server days, which every check reads the same everywhere. A bound with a time of day stands
- * for its day. The default message names the bounds' days. An invalid date fails, and so does a value that is no
- * `Date`, such as a timestamp or a date string. Each bound must be a valid `Date`: building it with one that isn't,
- * such as `new Date('nope')`, throws a `TypeError`, with a message given or not. The bounds are read at each run, so a
- * bound changed afterwards is the range then, and one made invalid fails every date.
+ * for its day. An invalid date fails, and so does a value that is no `Date`, such as a timestamp or a date string. Each
+ * bound must be a valid `Date`: building it with one that isn't, such as `new Date('nope')`, throws a `TypeError`,
+ * with a message given or not. The bounds are read at each run, so a bound changed afterwards is the range then, and
+ * one made invalid fails every date. The default message is made when a value fails, and names the bounds' days as that
+ * run read them, or `Invalid Date` for a bound made invalid; it is given again while a run reads the same days.
  *
  * @example
  * const validate = dateRange(new Date('2023-01-01'), new Date('2023-12-31'));
@@ -80,18 +83,23 @@ export function dateRange(
   min: Date,
   max: Date,
   // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
-  message: string = rangeMessage(min, max),
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  message: string | undefined = undefined,
 ): Validator<Date> {
-  // A message given skips the default, so the bounds are checked here as well
   checkBound(min, 'min');
   checkBound(max, 'max');
 
+  // The default message, kept while a run reads the same days for the bounds
+  const messageFor = rememberedMessage(rangeMessage);
+
   return (value, path = []) => {
     const day = dayNumberOf(value);
-    // Written so that NaN on any side fails
-    if (!(day >= dayNumberOf(min) && day <= dayNumberOf(max))) {
-      return err([{ path, message }]);
-    }
+    // Each bound's day is read at most once a run, for the check and the message alike, and max's only when the check
+    // or the message needs it. Written so that NaN on any side fails
+    const minDay = dayNumberOf(min);
+    if (!(day >= minDay)) return err([{ path, message: message ?? messageFor([minDay, dayNumberOf(max)]) }]);
+    const maxDay = dayNumberOf(max);
+    if (!(day <= maxDay)) return err([{ path, message: message ?? messageFor([minDay, maxDay]) }]);
     return ok(value);
   };
 }

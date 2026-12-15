@@ -1,6 +1,8 @@
 import { describe, test, expect } from 'bun:test';
 
-import { pipe } from '@/composition';
+import { foreignPromiseOf, laterEffect, thenableOf } from '@tests/fixtures/thenables';
+
+import { pipe, type MaybeAsync } from '@/composition';
 import {
   ok,
   err,
@@ -126,6 +128,79 @@ describe('Result curried helpers', () => {
       const result = doTap(err('fail'));
       // Err short-circuits synchronously even with async overload
       expect(result as unknown).toEqual(err('fail'));
+    });
+  });
+
+  describe('tapWith and tapErrWith with a thenable', () => {
+    test('tapWith() awaits a side effect that gives a thenable or a promise of another realm, and is typed as one that may give a promise', async () => {
+      const order: string[] = [];
+      const tapped: MaybeAsync<Result<number, string>> = tapWith((_: number) => laterEffect(order))(ok(5));
+      // @ts-expect-error the async overload: the tap may give a promise, so its type is no sync Result
+      const asResult: Result<number, string> = tapped;
+      expect(asResult).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(ok(5));
+      order.push('after');
+      expect(order).toEqual(['effect', 'after']);
+
+      const foreign: MaybeAsync<Result<number, string>> = tapWith((_: number) => foreignPromiseOf(undefined))(ok(5));
+      // @ts-expect-error the async overload, for another realm's promise too
+      const foreignAsResult: Result<number, string> = foreign;
+      expect(foreignAsResult).toBeInstanceOf(Promise);
+      expect(await foreign).toEqual(ok(5));
+    });
+
+    test('a side effect whose promise or thenable gives back a value is awaited too, and typed as one that may give a promise', async () => {
+      const saved: number[] = [];
+      const save = (n: number): Promise<number> => {
+        saved.push(n);
+        return Promise.resolve(n);
+      };
+      const byPromise = tapWith(save)(ok(5));
+      const byThenable = tapWith((n: number) => thenableOf(Promise.resolve([n])))(ok(6));
+      const onError = tapErrWith((e: string) => Promise.resolve(e.length))(err('boom'));
+      // @ts-expect-error what a side effect's promise gives back doesn't make the tap sync
+      const promiseAsResult: Result<number, string> = byPromise;
+      // @ts-expect-error nor what a thenable gives back
+      const thenableAsResult: Result<number, string> = byThenable;
+      // @ts-expect-error nor for tapErrWith()
+      const errorAsResult: Result<number, string> = onError;
+      expect([await promiseAsResult, await thenableAsResult, await errorAsResult]).toEqual([ok(5), ok(6), err('boom')]);
+      expect(saved).toEqual([5]);
+    });
+
+    test('a side effect that gives nothing stays sync, and is typed so', () => {
+      const order: string[] = [];
+      // The type is checked: a tap whose effect gives nothing gives the Result itself
+      const same: Result<number, string> = tapWith((n: number) => {
+        order.push(String(n));
+      })(ok(5));
+      expect(same).toEqual(ok(5));
+      expect(order).toEqual(['5']);
+    });
+
+    test('tapErrWith() awaits a side effect that gives a thenable, and is typed as one that may give a promise', async () => {
+      const order: string[] = [];
+      const tapped: MaybeAsync<Result<number, string>> = tapErrWith((_: string) => laterEffect(order))(err('boom'));
+      // @ts-expect-error the async overload: the tap may give a promise, so its type is no sync Result
+      const asResult: Result<number, string> = tapped;
+      expect(asResult).toBeInstanceOf(Promise);
+      expect(await tapped).toEqual(err('boom'));
+      order.push('after');
+      expect(order).toEqual(['effect', 'after']);
+    });
+
+    test('the track a tap skips gives the Result itself, unawaited, and its type says it may be no promise', () => {
+      const skipped = tapWith(async (_: number) => {})(err('fail'));
+      // @ts-expect-error the async overload gives Result | Promise<Result>: on an Err it is the Err itself
+      const asPromise: Promise<Result<number, string>> = skipped;
+      expect(asPromise instanceof Promise).toBe(false);
+      expect(skipped).toEqual(err('fail'));
+
+      const skippedOk = tapErrWith(async (_: string) => {})(ok(1));
+      // @ts-expect-error the same for tapErrWith() on an Ok
+      const okAsPromise: Promise<Result<number, string>> = skippedOk;
+      expect(okAsPromise instanceof Promise).toBe(false);
+      expect(skippedOk).toEqual(ok(1));
     });
   });
 

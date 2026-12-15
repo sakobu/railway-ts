@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
+import { costRatio } from '@tests/fixtures/cost';
+
 import { err, isErr, isOk, ok } from '@/result';
 import { enumValue } from '@/schema/enum';
+import { parseEnum } from '@/schema/parsers';
 
 describe('enum validators', () => {
   // Define test enums
@@ -404,6 +407,94 @@ describe('enum validators', () => {
       }
     });
   });
+  describe('enumValue() and parseEnum() read the enum each time they run', () => {
+    test('a member added after the build passes and is named, and one deleted fails', () => {
+      const roles: Record<string, string> = { Admin: 'admin', User: 'user' };
+      const byValue = enumValue(roles);
+      const parsed = parseEnum(roles);
+      roles['Guest'] = 'guest';
+      expect(byValue('guest')).toEqual(ok('guest'));
+      expect(parsed('Guest')).toEqual(ok('guest'));
+      expect(byValue('other')).toEqual(err([{ path: [], message: 'Value must be one of: admin, user, guest' }]));
+      delete roles['Admin'];
+      expect(isErr(byValue('admin'))).toBe(true);
+      expect(isErr(parsed('admin'))).toBe(true);
+    });
+  });
+
+  describe('enumValue() makes its message once while the enum and the excluded values stay the same', () => {
+    test('a failing value costs about a pass through the enum, not a new list of its members and a new message', () => {
+      const members = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`K${i}`, `value-${i}`]));
+      const validator = enumValue(members);
+      const ratio = costRatio(
+        () => validator('zzz'),
+        () => validator('value-1999'),
+        40,
+      );
+      // Listing and naming 2,000 members at each failure cost at least 6.6 passes, under Bun and Node, with coverage or
+      // not; a kept message 2.1 to 2.3, and 3.4 once in about 175 runs on a machine kept busy past its cores
+      expect(ratio).toBeLessThan(4.5);
+    });
+
+    test('an enum changed in a value, a key or its size, or excluded values changed, give the message as they are then', () => {
+      const roles: Record<string, string> = { Admin: 'admin', User: 'user' };
+      const excluded: string[] = [];
+      const validator = enumValue(roles, undefined, excluded);
+      const said = () => {
+        const result = validator('z');
+        return isErr(result) ? result.error[0]?.message : undefined;
+      };
+      expect(said()).toBe('Value must be one of: admin, user');
+      roles['User'] = 'member';
+      expect(said()).toBe('Value must be one of: admin, member');
+      roles['Guest'] = 'guest';
+      expect(said()).toBe('Value must be one of: admin, member, guest');
+      delete roles['Admin'];
+      expect(said()).toBe('Value must be one of: member, guest');
+      excluded.push('guest');
+      expect(said()).toBe('Value must be one of: member');
+      // A key renamed with the same value is another member, read again
+      delete roles['Guest'];
+      roles['Visitor'] = 'guest';
+      excluded.length = 0;
+      expect(said()).toBe('Value must be one of: member, guest');
+      // The last entry deleted
+      delete roles['Visitor'];
+      expect(said()).toBe('Value must be one of: member');
+    });
+
+    test('a key renamed with its value kept changes which entries are members, and the message as it is then', () => {
+      // A numeric member's reverse entry, 0: 'Low', is a member once no key Low holds 0
+      const levels: Record<string, string | number> = { Low: 0, 0: 'Low' };
+      const validator = enumValue(levels);
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: 0' }]));
+      delete levels['Low'];
+      levels['Lowest'] = 0;
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: Low, 0' }]));
+    });
+
+    test('a member whose own code changes the enum while it is named is named as it was read, and the enum read again', () => {
+      const roles: Record<string, unknown> = { A: 'a' };
+      roles['B'] = {
+        toString: () => {
+          delete roles['B'];
+          return 'X';
+        },
+      };
+      const validator = enumValue(roles as Record<string, string>);
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a, X' }]));
+      expect(validator('z')).toEqual(err([{ path: [], message: 'Value must be one of: a' }]));
+    });
+
+    test('a member that is an object is named at each failure, as it names itself then', () => {
+      const color = { name: 'RED', toString: (): string => color.name };
+      const byMember = enumValue({ Color: color } as unknown as Record<string, string>);
+      expect(byMember('z')).toEqual(err([{ path: [], message: 'Value must be one of: RED' }]));
+      color.name = 'CRIMSON';
+      expect(byMember('z')).toEqual(err([{ path: [], message: 'Value must be one of: CRIMSON' }]));
+    });
+  });
+
   describe('enumValue() and the keys an enum compiles to', () => {
     enum Opacity {
       Clear = 0,
@@ -483,6 +574,14 @@ describe('enum validators', () => {
       expect(enumValue(Odd, undefined, [Odd.Zero])(-0)).toEqual(
         err([{ path: [], message: 'Selected value is excluded from valid enum values' }]),
       );
+    });
+
+    test("reads the enum by the keys Object.keys gives: a name held only by a key it doesn't give makes no reverse entry", () => {
+      const levels: Record<string, string | number> = { 0: 'Low' };
+      Object.defineProperty(levels, 'Low', { value: 0, enumerable: false, configurable: true, writable: true });
+      expect(enumValue(levels)('Low')).toEqual(ok('Low'));
+      expect(enumValue(levels)('z')).toEqual(err([{ path: [], message: 'Value must be one of: Low' }]));
+      expect(parseEnum(levels)('Low')).toEqual(ok('Low'));
     });
 
     test('a key the enum only inherits is no member, as parseEnum() reads it', () => {

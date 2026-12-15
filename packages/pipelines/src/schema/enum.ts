@@ -1,17 +1,21 @@
 import { err, ok } from '../result';
 
-import { enumMembers, memberOfValue } from './enum-members';
+import { entriesOf, enumMembers, holdsEntries, memberOfValue } from './enum-members';
 import { markValue } from './parts';
+import { holdsSame, oneOfMessage } from './plain';
 
 import type { Validator } from './core';
+import type { EnumEntries } from './enum-members';
 
 /**
  * Create a validator for TypeScript enum values.
  * Works with both string and numeric enums. Of a numeric enum it takes the values only: a name, such as `'Low'` of
  * `enum Level { Low }`, fails, as `parseEnum` reads the enum. Every member counts, whatever its name, such as `'01'`
- * or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. The default message lists
- * the values that pass, each once: an excluded value is left out. With every value excluded, it is
- * `No value is allowed`.
+ * or `200`. It gives the member's own value, as `parseEnum` does: `-0` gives the member `0`. The enum is read by the
+ * keys `Object.keys` gives, each time the validator runs, so a member added to it afterwards passes. The default
+ * message is made when a value fails, and lists the values that pass then, each once: an excluded value is left out.
+ * With every value excluded, it is `No value is allowed`. It is given again while a later failure finds the same enum
+ * and excluded values.
  *
  * @example
  * enum Status { Pending = "PENDING", Approved = "APPROVED" }
@@ -34,17 +38,34 @@ export function enumValue<T extends Record<string, string | number>>(
   message?: string,
   excludedValues?: T[keyof T][],
 ): Validator<unknown, T[keyof T]> {
+  // The default message for a value that is no member, kept while the enum and the excluded values stay the same
+  let named:
+    | { readonly entries: EnumEntries; readonly excluded: readonly unknown[]; readonly message: string }
+    | undefined;
+  const memberMessage = (): string => {
+    const excluded: readonly (string | number)[] = excludedValues ?? [];
+    if (named !== undefined && holdsEntries(enumObject, named.entries) && holdsSame(excluded, named.excluded)) {
+      return named.message;
+    }
+    // What is kept is read before the message is made, so a member whose own code changes the enum as it is named
+    // leaves nothing kept
+    const entries = entriesOf(enumObject);
+    const kept = [...excluded];
+    // The values that pass, each once (oneOfMessage names each once): two members can share a value, and an excluded
+    // value fails
+    const passing = enumMembers(enumObject)
+      .map(([, held]) => held)
+      .filter((held) => !excluded.includes(held));
+    const message = oneOfMessage(passing);
+    named = entries === undefined ? undefined : { entries, excluded: kept, message };
+    return message;
+  };
+
   return markValue((value, path = []) => {
     const member = memberOfValue(enumObject, value);
 
     if (member === undefined) {
-      // The values that pass, each once: two members can share a value, and an excluded value fails
-      const excluded: readonly (string | number)[] = excludedValues ?? [];
-      const passing = [...new Set(enumMembers(enumObject).map(([, held]) => held))].filter(
-        (held) => !excluded.includes(held),
-      );
-      const defaultMessage = passing.length > 0 ? `Value must be one of: ${passing.join(', ')}` : 'No value is allowed';
-      return err([{ path, message: message || defaultMessage }]);
+      return err([{ path, message: message || memberMessage() }]);
     }
 
     if (excludedValues && excludedValues.includes(member[1])) {
