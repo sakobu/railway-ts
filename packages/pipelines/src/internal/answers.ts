@@ -55,9 +55,7 @@ export const ignoreRejections = (answers: readonly unknown[]): void => {
  * Whether an answer of type `A` comes now, so a helper that reads it gives its own answer now: false when a thenable
  * fits `A`, such as a promise, `unknown` or `object`, or `A` holds one, such as `void | Promise<void>`; true for every
  * other type, `void` included, and for `any`, as every helper reads `any`. Used in the return types of `unique()` and
- * the taps.
- *
- * Not part of the package's API.
+ * the taps, and exported with them from the result, option and schema entries.
  */
 export type AnswersNow<A> = 0 extends 1 & A
   ? true
@@ -79,8 +77,6 @@ export type PrimitiveAnswer = string | number | bigint | boolean | symbol | null
  * `Then` when an answer of type `A` may come later, as {@link AnswersNow} reads it, else nothing. The taps give
  * `Result<T, E> | IfLater<A, Promise<Result<T, E>>>`, which is a plain Result for a side effect that answers now and
  * `Result | Promise<Result>` for one that may answer later, and reads as such in generic code, where `A` is still a type
- * parameter.
- *
- * Not part of the package's API.
+ * parameter. Exported with the taps from the result and option entries.
  */
 export type IfLater<A, Then> = AnswersNow<A> extends true ? never : Then;

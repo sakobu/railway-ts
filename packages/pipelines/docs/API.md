@@ -1972,7 +1972,16 @@ Build pipelines. No nested function calls.
 type MaybeAsync<T> = T | Promise<T>;
 ```
 
-A value that may or may not be wrapped in a Promise.
+A value that may or may not be wrapped in a Promise. Also exported from `@railway-ts/pipelines/result` and `@railway-ts/pipelines/option`, whose async overloads give it.
+
+#### `AnswersNow<A>` and `IfLater<A, Then>`
+
+```typescript
+type AnswersNow<A> = /* true when no thenable fits A, or A is any; else false */;
+type IfLater<A, Then> = AnswersNow<A> extends true ? never : Then;
+```
+
+What the taps and `unique()` are typed by: a side effect or a key whose type no thenable fits answers now, and one a thenable fits (a promise, `unknown`, `object`, or a type that holds a promise) may answer later. A tap gives `Result<T, E> | IfLater<A, Promise<Result<T, E>>>`, a Result or a promise of one, and `unique()` a `Validator` or a `MaybeAsyncValidator` by `AnswersNow<K>`. Exported from `@railway-ts/pipelines/result` and `@railway-ts/pipelines/option` (both), and `@railway-ts/pipelines/schema` (`AnswersNow`), so that the declarations TypeScript writes for a helper of your own can name the type these functions give.
 
 ### Sync
 

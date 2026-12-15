@@ -4,6 +4,8 @@
  * @module schema
  */
 
+// The type unique() gives is chosen by, so that a consumer's declarations can name it
+export type { AnswersNow } from '../internal/answers';
 export * from './core';
 export * from './utils';
 export * from './array';

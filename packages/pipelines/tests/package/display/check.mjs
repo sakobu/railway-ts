@@ -25,8 +25,31 @@ try {
   // Either quote style and any spacing, so the check doesn't depend on how a TypeScript version prints literals
   assert.match(printed, /\btype:\s*["']circle["']/, `the circle member is missing:\n${printed}`);
   assert.match(printed, /\btype:\s*["']square["']/, `the square member is missing:\n${printed}`);
+  // Every type a consumer's helper gets is named from a package entry: a type named through one of the build's chunks
+  // can't be imported by a consumer, whose declaration emit then fails (TS2883)
+  assert.ok(!printed.includes('/dist/'), `a type is named through a chunk of the build:\n${printed}`);
+  // A tap in generic code shows as a Result or a promise of one, not as the conditional type it is built from
+  const tapLine = printed.split('\n').find((line) => line.includes('tapPassedOn')) ?? '';
+  assert.match(
+    tapLine,
+    /IfLater<[^>]*Promise<Result</,
+    `tapPassedOn doesn't show IfLater<…, Promise<Result<…>>>:\n${tapLine}`,
+  );
+  assert.ok(!tapLine.includes('extends true'), `tapPassedOn shows a conditional type:\n${tapLine}`);
 } finally {
   rmSync(out, { recursive: true, force: true });
 }
+
+// A function curry() refuses, here one whose return type is any, is refused with the reason in the error
+const refused = spawnSync(process.execPath, [tscBin, '-p', path.join(import.meta.dirname, 'tsconfig.refusals.json')], {
+  encoding: 'utf8',
+});
+assert.ifError(refused.error);
+assert.notEqual(refused.status, 0, 'tsc compiled curry(JSON.parse)');
+assert.match(
+  refused.stdout,
+  /refused: "curry\(\) takes a function whose parameters are all required/,
+  `curry(JSON.parse)'s error doesn't give the reason:\n${refused.stdout}`,
+);
 
 console.log('printed types check passed');
