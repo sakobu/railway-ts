@@ -1,4 +1,4 @@
-import { isPromiseLike, mapAnswer, type AnswersNow, type PrimitiveAnswer } from '@/internal/answers';
+import { isPromiseLike, mapAnswer, type IfLater, type PrimitiveAnswer } from '@/internal/answers';
 import { isErrorOfAnyRealm, textOf, thrownMessage } from '@/internal/thrown';
 import { none, some, type Option } from '@/option';
 
@@ -294,7 +294,7 @@ export function filter<T, E1, E2>(
 export function tap<T, E, A>(
   result: Result<T, E>,
   fn: (value: T) => A,
-): AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+): Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
 // With only the value and error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
 // now, one that may be a promise or any other object may come later, and `void` is now
 export function tap<T, E>(result: Result<T, E>, fn: (value: T) => PrimitiveAnswer): Result<T, E>;
@@ -330,7 +330,7 @@ export function tap<T, E>(result: Result<T, E>, fn: (value: T) => unknown): Mayb
 export function tapErr<T, E, A>(
   result: Result<T, E>,
   fn: (error: E) => A,
-): AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+): Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
 // With only the value and error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
 // now, one that may be a promise or any other object may come later, and `void` is now
 export function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => PrimitiveAnswer): Result<T, E>;
@@ -1000,7 +1000,7 @@ export function filterWith<T, E2>(
  */
 export function tapWith<T, A>(
   fn: (value: T) => A,
-): <E>(result: Result<T, E>) => AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+): <E>(result: Result<T, E>) => Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
 // With only the value type given, TypeScript infers no type for what the side effect answers: a primitive answer is
 // now, one that may be a promise or any other object may come later, and `void` is now
 export function tapWith<T>(fn: (value: T) => PrimitiveAnswer): <E>(result: Result<T, E>) => Result<T, E>;
@@ -1044,7 +1044,7 @@ export function tapWith<T>(fn: (value: T) => unknown): <E>(result: Result<T, E>)
  */
 export function tapErrWith<E, A>(
   fn: (error: E) => A,
-): <T>(result: Result<T, E>) => AnswersNow<A> extends true ? Result<T, E> : MaybeAsync<Result<T, E>>;
+): <T>(result: Result<T, E>) => Result<T, E> | IfLater<A, Promise<Result<T, E>>>;
 // With only the error type given, TypeScript infers no type for what the side effect answers: a primitive answer is
 // now, one that may be a promise or any other object may come later, and `void` is now
 export function tapErrWith<E>(fn: (error: E) => PrimitiveAnswer): <T>(result: Result<T, E>) => Result<T, E>;

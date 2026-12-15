@@ -213,3 +213,13 @@ const givenObject = tapWith<number>((n) => new Map([[n, n]]))(r);
 export const tapGivenObject: Equal<typeof givenObject, MaybeAsync<Result<number, string>>> = true;
 const givenNumber = tapWith<number>((n) => n * 2)(r);
 export const tapGivenNumber: Equal<typeof givenNumber, Result<number, string>> = true;
+
+// In generic code, where the side effect's answer is still a type parameter, a tap's answer may come later: it is a
+// Result or a promise of one, so .ok doesn't compile there, and the annotation does
+export function tapInGenericCode<T>(given: Result<T, string>, passOn: (value: T) => T) {
+  const tapped = tap(given, passOn);
+  // @ts-expect-error the side effect may answer later, so what tap gives may be a promise
+  void tapped.ok;
+  const annotated: Result<T, string> | Promise<Result<T, string>> = tapped;
+  return annotated;
+}

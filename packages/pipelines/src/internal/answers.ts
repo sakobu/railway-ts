@@ -74,3 +74,13 @@ export type AnswersNow<A> = 0 extends 1 & A
  * Not part of the package's API.
  */
 export type PrimitiveAnswer = string | number | bigint | boolean | symbol | null | undefined;
+
+/**
+ * `Then` when an answer of type `A` may come later, as {@link AnswersNow} reads it, else nothing. The taps give
+ * `Result<T, E> | IfLater<A, Promise<Result<T, E>>>`, which is a plain Result for a side effect that answers now and
+ * `Result | Promise<Result>` for one that may answer later, and reads as such in generic code, where `A` is still a type
+ * parameter.
+ *
+ * Not part of the package's API.
+ */
+export type IfLater<A, Then> = AnswersNow<A> extends true ? never : Then;
