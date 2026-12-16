@@ -1758,3 +1758,26 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     }
   });
 });
+
+describe('a walk lists a record many members share once (#102)', () => {
+  test('a union of 500 objects sharing one record, with 1,000 keys Object.keys steps over, lists it once a walk', () => {
+    const lists = { count: 0 };
+    const own: Record<string, Check> = { name: S.string() };
+    for (let i = 0; i < 1_000; i += 1) Object.defineProperty(own, `hidden${i}`, { value: S.string() });
+    const record = new Proxy(own, {
+      ownKeys(target) {
+        lists.count += 1;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const schema = S.union([S.refine(() => true), ...Array.from({ length: 500 }, () => S.object(record))]);
+
+    const fields = schemaFieldsOf(schema);
+    // The check of setValues' keys walks once, and reads the record once for all 500 members
+    expect(fields.knowsKeys(pathSegments('name'))).toBe('field');
+    expect(lists.count).toBe(1);
+    // A write's walk takes a budget of its own, and lists the record again, once
+    expect(fields.forWrite(pathSegments('zz')).known).toBe('unknown');
+    expect(lists.count).toBe(2);
+  });
+});

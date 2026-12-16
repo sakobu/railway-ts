@@ -115,6 +115,13 @@ type Keep = Memo | true;
  * call, by `partsOf` with the same budget or by reading a validator's key, is spent from it too. `partsOf` writes what
  * is left to `left`, so a budget it can't write, such as a frozen one, lets the `TypeError` out as the call starts.
  *
+ * A budget is for one walk. It lists a record's keys once: a later read of that record on the same budget takes the
+ * keys from the first, still spends one for each, and still reads every entry, so a getter in it runs on each read. So
+ * a walk costs its budget and one `Object.keys` for each record it reads, however many keys of its own a record holds
+ * that `Object.keys` steps over, such as ones set not enumerable and symbols. A key added to a record after a budget
+ * listed it isn't seen on that budget, so a budget kept after its walk doesn't see one; a new walk takes a new budget.
+ * A budget whose `left` is `Infinity` bounds nothing, and lists the keys on every read.
+ *
  * @example
  * // At most 100,000 validators and entries, however the schema reads
  * const budget: PartsBudget = { left: 100_000 };
@@ -223,6 +230,33 @@ const bareRecord = <T>(): Record<string, T> => {
 const recordsSaid = new WeakMap<object, RecordSaid>();
 
 /**
+ * For each budget, the keys {@link keysOf} gave of each record read on it, so a walk lists a record's keys once
+ * ({@link PartsBudget}). Keyed weakly, so a budget dropped, as a walk's is when it ends, takes them with it.
+ */
+const keysRead = new WeakMap<PartsBudget, WeakMap<object, readonly string[]>>();
+
+/**
+ * The keys `Object.keys` gives of a record, listed once for each budget: a later read of the record on the same budget
+ * reuses them, so a record shared by many members costs one listing in a walk, however many keys of its own it holds
+ * that `Object.keys` steps over. With no budget, or one whose `left` is `Infinity`, which bounds nothing, they are
+ * listed on every read.
+ */
+const keysOf = (record: object, budget: PartsBudget | undefined): readonly string[] => {
+  if (budget === undefined || budget.left === Infinity) return Object.keys(record);
+  let read = keysRead.get(budget);
+  if (read === undefined) {
+    read = new WeakMap();
+    keysRead.set(budget, read);
+  }
+  let keys = read.get(record);
+  if (keys === undefined) {
+    keys = Object.keys(record);
+    read.set(record, keys);
+  }
+  return keys;
+};
+
+/**
  * A record of validators read as `object()` and `discriminatedUnion()` read it when they run: the keys `Object.keys`
  * gives, each entry read once with the record as its receiver, so a getter runs. An entry they skip, which is one that
  * is `undefined`, `null` or otherwise falsy, is left out. A frozen copy with no prototype ({@link bareRecord}), or
@@ -246,7 +280,7 @@ const recordOf = <T>(
   // Undefined while every key kept, and its entry, is the last ask's at its place
   let entries: (readonly [string, T])[] | undefined;
   let kept = 0;
-  const keys = Object.keys(record);
+  const keys = keysOf(record, budget);
   if (!spend(budget, keys.length)) return false;
   for (const key of keys) {
     // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives
