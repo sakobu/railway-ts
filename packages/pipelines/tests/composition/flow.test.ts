@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 
-import { flow } from '@/composition';
+import { curry, flow } from '@/composition';
 import {
   some,
   none,
@@ -276,5 +276,24 @@ describe('flow', () => {
   test('should handle single function', () => {
     const double = flow((n: number) => n * 2);
     expect(double(5)).toBe(10);
+  });
+});
+
+describe('the length curry() reads (#147)', () => {
+  const add = (a: number, b: number) => a + b;
+  const double = (n: number) => n * 2;
+
+  test('the function flow() returns has the length of the first function', () => {
+    expect(flow(add, double).length).toBe(2);
+    expect(flow(double, double, double).length).toBe(1);
+    expect(flow(() => 1, double).length).toBe(0);
+  });
+
+  test('a function of one function is that function, length and all', () => {
+    expect(flow(add)).toBe(add);
+  });
+
+  test('curry() curries what flow() returns one argument per call, as its types say', () => {
+    expect(curry(flow(add, double))(1)(2)).toBe(6);
   });
 });

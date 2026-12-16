@@ -532,3 +532,9 @@ describe('untupled', () => {
     });
   });
 });
+
+describe('the length curry() reads (#147)', () => {
+  test('the function untupled() returns has a length of 0, as its types state', () => {
+    expect(untupled(([a, b]: [number, number]) => a + b).length).toBe(0);
+  });
+});

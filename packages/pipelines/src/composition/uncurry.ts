@@ -27,7 +27,8 @@ import type { UnknownFunction } from './types';
  * divideUncurried(2, 100); // 50
  *
  * @param fn - A curried unary function chain (e.g., a => b => c => r)
- * @returns A multi-argument function equivalent to applying the curried chain in sequence
+ * @returns A multi-argument function equivalent to applying the curried chain in sequence. It takes its arguments
+ *   however many there are, so its `length` is 0, and for 2 to 5 parameters its type says so: `curry` doesn't curry it.
  */
 
 // Overloads ordered from most specific (5-arity) to least specific (2-arity)
@@ -36,21 +37,20 @@ import type { UnknownFunction } from './types';
 // 5-arity
 export function uncurry<A, B, C, D, E, R>(
   fn: (a: A) => (b: B) => (c: C) => (d: D) => (e: E) => R,
-): (a: A, b: B, c: C, d: D, e: E) => R;
-
-// 5-arity
-export function uncurry<A, B, C, D, E, R>(
-  fn: (a: A) => (b: B) => (c: C) => (d: D) => (e: E) => R,
-): (a: A, b: B, c: C, d: D, e: E) => R;
+): ((a: A, b: B, c: C, d: D, e: E) => R) & { readonly length: 0 };
 
 // 4-arity
-export function uncurry<A, B, C, D, R>(fn: (a: A) => (b: B) => (c: C) => (d: D) => R): (a: A, b: B, c: C, d: D) => R;
+export function uncurry<A, B, C, D, R>(
+  fn: (a: A) => (b: B) => (c: C) => (d: D) => R,
+): ((a: A, b: B, c: C, d: D) => R) & { readonly length: 0 };
 
 // 3-arity
-export function uncurry<A, B, C, R>(fn: (a: A) => (b: B) => (c: C) => R): (a: A, b: B, c: C) => R;
+export function uncurry<A, B, C, R>(
+  fn: (a: A) => (b: B) => (c: C) => R,
+): ((a: A, b: B, c: C) => R) & { readonly length: 0 };
 
 // 2-arity
-export function uncurry<A, B, R>(fn: (a: A) => (b: B) => R): (a: A, b: B) => R;
+export function uncurry<A, B, R>(fn: (a: A) => (b: B) => R): ((a: A, b: B) => R) & { readonly length: 0 };
 
 // 1-arity (identity - technically not curried, but allows for consistent API)
 export function uncurry<A, R>(fn: (a: A) => R): (a: A) => R;

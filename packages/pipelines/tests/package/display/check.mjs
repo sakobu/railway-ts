@@ -40,7 +40,8 @@ try {
   rmSync(out, { recursive: true, force: true });
 }
 
-// A function curry() refuses, here one whose return type is any, is refused with the reason in the error
+// A function curry() refuses, here one whose return type is any, is refused with the reason in the error, and what it
+// gives for a function it would call on the first call names the reason where it is called
 const refused = spawnSync(process.execPath, [tscBin, '-p', path.join(import.meta.dirname, 'tsconfig.refusals.json')], {
   encoding: 'utf8',
 });
@@ -50,6 +51,11 @@ assert.match(
   refused.stdout,
   /refused: "curry\(\) takes a function whose parameters are all required/,
   `curry(JSON.parse)'s error doesn't give the reason:\n${refused.stdout}`,
+);
+assert.match(
+  refused.stdout,
+  /refused: "curry\(\) would call it on its first call/,
+  `curry(uncurry(…))'s error doesn't give the reason:\n${refused.stdout}`,
 );
 
 console.log('printed types check passed');

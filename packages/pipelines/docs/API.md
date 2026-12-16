@@ -2011,7 +2011,7 @@ function flow<A, B, C>(fn1: (a: A) => B, fn2: (b: B) => C): (a: A) => C;
 // ... up to 10 functions
 ```
 
-Compose functions left-to-right into a reusable pipeline. Like `pipe` but returns a function.
+Compose functions left-to-right into a reusable pipeline. Like `pipe` but returns a function. The function it returns has the first function's `length`, which `curry` reads, and where the first function's type states its length (see [`curry`](#curry)), so does its type.
 
 ```typescript
 const process = flow(
@@ -2042,17 +2042,17 @@ export declare namespace between {
 curry(between); // (min: number) => (max: number) => …
 ```
 
-A function made by `flow`, `uncurry` or `untupled` has a length of 0 whatever its types say, so `curry` calls it on the first call.
+A function made by `flow` or `flowAsync` has the first function's length, so `curry` curries it as its types say. One made by `uncurry` or `untupled` of 2 to 5 parameters has a length of 0, since they can't tell how many parameters it takes as they run, and their types state it. `curry` calls a function of length 0 on its first call, so for one of these it gives a value that can't be called, whose type names the reason; the error shows where that value is called, since a signature that refused the call would lose a generic function's type parameters. To curry `untupled(sumPair)`, curry a function whose parameters are all required instead: `curry((a: number, b: number) => sumPair([a, b]))`.
 
 #### `uncurry`
 
 ```typescript
-function uncurry<A, B, R>(fn: (a: A) => (b: B) => R): (a: A, b: B) => R;
-function uncurry<A, B, C, R>(fn: (a: A) => (b: B) => (c: C) => R): (a: A, b: B, c: C) => R;
+function uncurry<A, B, R>(fn: (a: A) => (b: B) => R): ((a: A, b: B) => R) & { readonly length: 0 };
+function uncurry<A, B, C, R>(fn: (a: A) => (b: B) => (c: C) => R): ((a: A, b: B, c: C) => R) & { readonly length: 0 };
 // ... up to 5 parameters
 ```
 
-Reverse of `curry`. Convert a curried function back to multi-argument form.
+Reverse of `curry`. Convert a curried function back to multi-argument form. The function it returns takes its arguments however many there are, so its `length` is 0, and for 2 to 5 parameters its type says so (`& { readonly length: 0 }`): `curry` doesn't curry it (see [`curry`](#curry)).
 
 #### `tupled`
 
@@ -2074,13 +2074,17 @@ tupledAdd([1, 2]); // 3
 #### `untupled`
 
 ```typescript
-function untupled<A, B, R>(fn: (args: [A, B]) => R): (a: A, b: B) => R;
-function untupled<A, B, C, R>(fn: (args: [A, B, C]) => R): (a: A, b: B, c: C) => R;
-function untupled<A, B, C, D, R>(fn: (args: [A, B, C, D]) => R): (a: A, b: B, c: C, d: D) => R;
-function untupled<A, B, C, D, E, R>(fn: (args: [A, B, C, D, E]) => R): (a: A, b: B, c: C, d: D, e: E) => R;
+function untupled<A, B, R>(fn: (args: [A, B]) => R): ((a: A, b: B) => R) & { readonly length: 0 };
+function untupled<A, B, C, R>(fn: (args: [A, B, C]) => R): ((a: A, b: B, c: C) => R) & { readonly length: 0 };
+function untupled<A, B, C, D, R>(
+  fn: (args: [A, B, C, D]) => R,
+): ((a: A, b: B, c: C, d: D) => R) & { readonly length: 0 };
+function untupled<A, B, C, D, E, R>(
+  fn: (args: [A, B, C, D, E]) => R,
+): ((a: A, b: B, c: C, d: D, e: E) => R) & { readonly length: 0 };
 ```
 
-Reverse of `tupled`. Convert a tuple-argument function back to multi-argument form.
+Reverse of `tupled`. Convert a tuple-argument function back to multi-argument form. As with `uncurry`, the function it returns has a length of 0, and its type says so: `curry` doesn't curry it (see [`curry`](#curry)).
 
 ### Async
 
@@ -2105,7 +2109,7 @@ function flowAsync<A, B, C>(fn1: (a: A) => MaybeAsync<B>, fn2: (b: B) => MaybeAs
 // ... up to 10 functions
 ```
 
-Like `flow`, but returns an async pipeline. Accepts both sync and async functions.
+Like `flow`, but returns an async pipeline. Accepts both sync and async functions. As with `flow`, the function it returns has the first function's `length`, with one function too.
 
 ```typescript
 const processOrder = flowAsync(validateOrder, chargePayment, createShipment);

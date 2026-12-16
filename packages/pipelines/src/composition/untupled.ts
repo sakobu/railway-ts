@@ -35,20 +35,25 @@ import type { UnknownFunction } from './types';
  * parse("2", "3"); // some(5)
  *
  * @param fn - A function that accepts a tuple of arguments
- * @returns A function that accepts the same arguments positionally
+ * @returns A function that accepts the same arguments positionally. It takes them however many there are, so its
+ *   `length` is 0, and its type says so: `curry` doesn't curry it.
  */
 
 // 2-arity
-export function untupled<A, B, R>(fn: (args: [A, B]) => R): (a: A, b: B) => R;
+export function untupled<A, B, R>(fn: (args: [A, B]) => R): ((a: A, b: B) => R) & { readonly length: 0 };
 
 // 3-arity
-export function untupled<A, B, C, R>(fn: (args: [A, B, C]) => R): (a: A, b: B, c: C) => R;
+export function untupled<A, B, C, R>(fn: (args: [A, B, C]) => R): ((a: A, b: B, c: C) => R) & { readonly length: 0 };
 
 // 4-arity
-export function untupled<A, B, C, D, R>(fn: (args: [A, B, C, D]) => R): (a: A, b: B, c: C, d: D) => R;
+export function untupled<A, B, C, D, R>(
+  fn: (args: [A, B, C, D]) => R,
+): ((a: A, b: B, c: C, d: D) => R) & { readonly length: 0 };
 
 // 5-arity
-export function untupled<A, B, C, D, E, R>(fn: (args: [A, B, C, D, E]) => R): (a: A, b: B, c: C, d: D, e: E) => R;
+export function untupled<A, B, C, D, E, R>(
+  fn: (args: [A, B, C, D, E]) => R,
+): ((a: A, b: B, c: C, d: D, e: E) => R) & { readonly length: 0 };
 
 // Implementation
 export function untupled<T extends UnknownFunction>(fn: T): UnknownFunction {
