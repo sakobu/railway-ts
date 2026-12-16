@@ -1083,6 +1083,20 @@ describe('changedPaths', () => {
 });
 
 describe('replacedPaths', () => {
+  test('replaces whole, at its own path, an error or a tagged instance whose causes or fields differ', () => {
+    class Tagged {
+      get [Symbol.toStringTag]() {
+        return 'Tagged';
+      }
+      constructor(readonly inner: unknown) {}
+    }
+    expect(replacedPaths({ at: new Tagged({ v: 1 }) }, { at: new Tagged({ v: 2 }) })).toEqual(['at']);
+    expect(replacedPaths({ at: new Tagged({ v: 1 }) }, { at: new Tagged({ v: 1 }) })).toEqual([]);
+    const failure = (cause: unknown) => new Error('m', { cause });
+    expect(replacedPaths({ e: failure({ code: 1 }) }, { e: failure({ code: 2 }) })).toEqual(['e']);
+    expect(replacedPaths({ e: failure({ code: 1 }) }, { e: failure({ code: 1 }) })).toEqual([]);
+  });
+
   test('lists each path where the two values part: the key itself where a value was replaced whole', () => {
     const before = { name: 'a', address: { city: 'x', zip: '1' }, tags: ['a'] };
     expect(replacedPaths(before, { ...before, address: { city: 'y', zip: '1' } })).toEqual(['address.city']);
@@ -1691,6 +1705,62 @@ describe('deepEqual', () => {
       const first = labelled(one);
       expect([one, deepEqual(first, labelled(other)), deepEqual(first, first)]).toEqual([one, false, true]);
     }
+  });
+
+  describe('two values nested deep, compared without running the stack out (#101)', () => {
+    /** Two separate chains `levels` deep, built by `wrap`, around `leaf`. */
+    const chain = (levels: number, leaf: unknown, wrap: (inner: unknown) => unknown): unknown => {
+      let value = leaf;
+      for (let level = 0; level < levels; level += 1) value = wrap(value);
+      return value;
+    };
+
+    test('objects and lists 50,000 levels deep are equal, and differ at their deepest leaf', () => {
+      const wrap = (inner: unknown) => ({ a: [inner] });
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 1, wrap))).toBe(true);
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 2, wrap))).toBe(false);
+    });
+
+    test('errors whose causes chain 50,000 deep are equal, and differ at the last cause', () => {
+      const wrap = (inner: unknown) => new Error('m', { cause: inner });
+      expect(deepEqual(chain(50_000, 'end', wrap), chain(50_000, 'end', wrap))).toBe(true);
+      expect(deepEqual(chain(50_000, 'end', wrap), chain(50_000, 'other', wrap))).toBe(false);
+    });
+
+    test('class instances compared by their fields, chained 50,000 deep, are equal, and differ at the last', () => {
+      class Link {
+        constructor(readonly next: unknown) {}
+      }
+      const wrap = (inner: unknown) => new Link(inner);
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 1, wrap))).toBe(true);
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 2, wrap))).toBe(false);
+    });
+
+    test('replacedPaths, changedPaths and outdatedBy find the deepest leaf of values 50,000 levels deep', () => {
+      const wrap = (inner: unknown) => ({ a: inner });
+      const deepest = `${'a.'.repeat(50_000)}leaf`;
+      const before = chain(50_000, { leaf: 1 }, wrap);
+      const after = chain(50_000, { leaf: 2 }, wrap);
+      expect(replacedPaths(before, after)).toEqual([deepest]);
+      expect(changedPaths(before, after)).toEqual([deepest]);
+      expect(outdatedBy(before, after)?.(deepest)).toBe(true);
+    });
+  });
+
+  test("reads each side's getter as it compares the field, again as it walks into it, and stops at the first difference", () => {
+    const reads: string[] = [];
+    const side = (name: string) => ({
+      get x() {
+        reads.push(`${name}.x`);
+        return { v: name };
+      },
+      get y() {
+        reads.push(`${name}.y`);
+        return 1;
+      },
+    });
+    expect(deepEqual(side('a'), side('b'))).toBe(false);
+    expect(reads).toEqual(['a.x', 'b.x', 'a.x', 'b.x']);
   });
 });
 

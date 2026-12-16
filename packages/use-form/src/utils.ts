@@ -881,38 +881,8 @@ const comparesByFields = (value: object, tag: string): boolean =>
 /** A `found` for {@link walkDifferences} that stops the walk at the first place two values part. */
 const never = (): boolean => false;
 
-/**
- * Walks two values by {@link deepEqual}'s rules, calling `found` at each path where they part, until it returns
- * `false`. They part where the walk can't go on into both: at a key or item only one side has, at a value the form
- * looks inside (see {@link isBranch}) against one it doesn't, at an array against an object, and at two other values
- * that differ. `found` gets the two values there, `undefined` for a side that lacks the key. A pair met again inside
- * itself is settled by the walk already running on it, so a value that contains itself is walked once.
- *
- * @param a - The first value
- * @param b - The second value
- * @param path - The path of the values walked, `''` at the root
- * @param running - The pairs of values whose walk is running, outermost first
- * @param found - Called with each path where the values part, and the values there. Returning `false` stops the walk.
- * @returns `false` when `found` stopped the walk, and `true` otherwise
- */
-const walkDifferences = (
-  a: unknown,
-  b: unknown,
-  path: FieldPath,
-  running: Array<readonly [object, object]>,
-  found: (path: FieldPath, before: unknown, after: unknown) => boolean,
-): boolean => {
-  if (Object.is(a, b)) return true;
-  // The form's edits keep an array an array
-  if (isBranch(a)) {
-    return isBranch(b) && Array.isArray(a) === Array.isArray(b)
-      ? walkInside(a, b, path, running, found)
-      : found(path, a, b);
-  }
-  // Two objects the form doesn't look inside compare by what they hold, and part whole, at their own path. Any other
-  // pair, two primitives or two functions among them, compares by identity, which Object.is has ruled out
-  return (isReadable(a) && isReadable(b) && holdsTheSame(a, b, path, running)) || found(path, a, b);
-};
+/** Called with a path where two values part and the values there: `false` stops the walk. */
+type Found = (path: FieldPath, before: unknown, after: unknown) => boolean;
 
 /**
  * The fields ECMAScript's error constructors give an error, besides its message, for what it carries: its `cause`, an
@@ -935,65 +905,15 @@ const carriedBy = (error: object, key: string): unknown => {
 };
 
 /**
- * Whether two errors carry the same ({@link CARRIED}), compared by the rules of {@link deepEqual}, so a nested error
- * compares as they do. One that carries a field the other doesn't differs from it, and one held by a getter, which
- * can't be read, differs from anything. A pair met again inside itself, as an error that is its own cause, is settled by
- * the comparison already running on it.
- *
- * @param a - The first error
- * @param b - The second error
- * @param path - The path of the errors, `''` at the root
- * @param running - The pairs of values whose walk is running, outermost first
- * @returns Whether they carry the same
- */
-const carriesTheSame = (
-  a: Readonly<Record<string, unknown>>,
-  b: Readonly<Record<string, unknown>>,
-  path: FieldPath,
-  running: Array<readonly [object, object]>,
-): boolean => {
-  for (const key of CARRIED) {
-    const fromA = carriedBy(a, key);
-    const fromB = carriedBy(b, key);
-    // Neither holds the field: nothing to compare. One that holds it and one that doesn't differ below, since no value
-    // is ABSENT. One held by a getter can't be read, so it differs, unread
-    if (fromA === ABSENT && fromB === ABSENT) continue;
-    if (fromA === IN_GETTER || fromB === IN_GETTER) return false;
-    if (!sameCarried(a, b, fromA, fromB, path, running)) return false;
-  }
-  return true;
-};
-
-/**
- * Whether two values that errors `a` and `b` carry are the same, by the rules of {@link deepEqual}. The pair of errors is
- * running while they are compared, so an error that carries itself, as its own cause, is settled by the comparison
- * already running on it.
- */
-const sameCarried = (
-  a: object,
-  b: object,
-  fromA: unknown,
-  fromB: unknown,
-  path: FieldPath,
-  running: Array<readonly [object, object]>,
-): boolean => {
-  if (running.some(([x, y]) => x === a && y === b)) return true;
-  running.push([a, b]);
-  try {
-    return walkDifferences(fromA, fromB, path, running, never);
-  } finally {
-    running.pop();
-  }
-};
-
-/**
- * Whether two objects the form doesn't look inside hold the same, so one built anew on every render is no new version:
+ * What the checks of two objects the form doesn't look inside say, before any walk inside them: whether they hold the
+ * same, or which walk settles it:
  * - two dates, by time, read as the schema reads it: one from another realm, or made under a clock fake, too;
  * - two RegExps, by source and flags, one from another realm too ({@link sameRegExp});
- * - two `Error`s of one class, where each holds its message as a field, by what they carry: their messages, their
- *   causes and inner errors ({@link CARRIED}) and their own fields. Their stacks don't count. Two whose messages are getters, their own or their prototype's, as a
- *   `DOMException`'s are, compare as the others below, and one of each kind differs from the other;
- * - two others of one class that hold their contents in fields of their own, by those fields
+ * - two `Error`s of one class, where each holds its message as a field, by what they carry, `'carried'`: their
+ *   messages, their causes and inner errors ({@link CARRIED}) and their own fields. Their stacks don't count. Two whose
+ *   messages are getters, their own or their prototype's, as a `DOMException`'s are, compare as the others below, and
+ *   one of each kind differs from the other;
+ * - two others of one class that hold their contents in fields of their own, by those fields, `'fields'`
  *   ({@link comparesByFields}).
  *
  * Any other pair holds the same only when it is one value, which the caller has ruled out. It is asked only of a pair
@@ -1004,16 +924,12 @@ const sameCarried = (
  *
  * @param a - The first value
  * @param b - The second value
- * @param path - The path of the values, `''` at the root
- * @param running - The pairs of values whose walk is running, outermost first
- * @returns Whether they hold the same
+ * @returns Whether they hold the same, or the walk that settles it
  */
 const holdsTheSame = (
   a: Readonly<Record<string, unknown>>,
   b: Readonly<Record<string, unknown>>,
-  path: FieldPath,
-  running: Array<readonly [object, object]>,
-): boolean => {
+): boolean | 'carried' | 'fields' => {
   if (a instanceof RegExp) return sameRegExp(a, b);
   if (isDate(a) && isDate(b)) return Object.is(timeOf(a), timeOf(b));
   const tagA = tagOf(a);
@@ -1025,65 +941,278 @@ const holdsTheSame = (
     // can't be read
     const message = messageOf(a);
     if (!Object.is(message, messageOf(b))) return false;
-    if (message !== IN_GETTER) return carriesTheSame(a, b, path, running) && walkInside(a, b, path, running, never);
+    if (message !== IN_GETTER) return 'carried';
     // Two whose messages are getters compare as any value with a type tag of its own
   }
-  return comparesByFields(a, tagA) && comparesByFields(b, tagB) && walkInside(a, b, path, running, never);
+  return comparesByFields(a, tagA) && comparesByFields(b, tagB) && 'fields';
+};
+
+/** A frame of {@link walkDifferences} that is walking two arrays' items: the next index to walk. */
+type ItemsWalk = {
+  readonly kind: 'items';
+  readonly a: readonly unknown[];
+  readonly b: readonly unknown[];
+  readonly path: FieldPath;
+  readonly found: Found;
+  next: number;
+};
+
+/** A frame of {@link walkDifferences} that is walking two objects' fields: their keys, read as it began, and the next. */
+type FieldsWalk = {
+  readonly kind: 'fields';
+  readonly a: Readonly<Record<string, unknown>>;
+  readonly b: Readonly<Record<string, unknown>>;
+  readonly path: FieldPath;
+  readonly found: Found;
+  readonly keys: readonly string[];
+  next: number;
 };
 
 /**
- * Walks the items or fields of two values {@link walkDifferences} goes inside, two arrays or two objects, by its
- * rules.
+ * A frame of {@link walkDifferences} that is comparing what two errors carry ({@link CARRIED}), then their fields: the
+ * next field of `CARRIED` to compare, and whether the pair is running while one is.
+ */
+type CarriedWalk = {
+  readonly kind: 'carried';
+  readonly a: Readonly<Record<string, unknown>>;
+  readonly b: Readonly<Record<string, unknown>>;
+  readonly path: FieldPath;
+  next: number;
+  holding: boolean;
+};
+
+/** A frame of {@link walkDifferences} that waits for whether two objects hold the same, then calls `found` if not. */
+type HeldWalk = {
+  readonly kind: 'held';
+  readonly a: unknown;
+  readonly b: unknown;
+  readonly path: FieldPath;
+  readonly found: Found;
+};
+
+type Walk = ItemsWalk | FieldsWalk | CarriedWalk | HeldWalk;
+
+/** What a step of {@link walkDifferences} gives when it put a frame on the stack, whose answer comes later. */
+const LATER = Symbol('answered later');
+
+/**
+ * The state of one {@link walkDifferences}: the pairs of values whose walk is running, so a pair met again inside
+ * itself is settled by it, made as the first pair runs, and the frames waiting, outermost first.
+ */
+type DifferencesWalk = {
+  readonly running: (readonly [object, object])[];
+  index: Map<object, Set<object>> | undefined;
+  readonly stack: Walk[];
+};
+
+/**
+ * How many pairs may be running before {@link walkDifferences} looks them up by pair: a few, as typical values give,
+ * are found fastest in the list, and the many a value nested deep gives, by pair, so the walk takes no longer at each
+ * level the deeper it goes.
+ */
+const LISTED = 64;
+
+/** Whether the walk of a pair is running. */
+const isRunning = (walk: DifferencesWalk, x: object, y: object): boolean =>
+  walk.index === undefined ? walk.running.some(([a, b]) => a === x && b === y) : walk.index.get(x)?.has(y) === true;
+
+/** Adds a pair to an index of the pairs running. */
+const indexPair = (index: Map<object, Set<object>>, x: object, y: object): void => {
+  const others = index.get(x);
+  if (others === undefined) index.set(x, new Set([y]));
+  else others.add(y);
+};
+
+/** Marks a pair's walk as running, past {@link LISTED} pairs in an index by pair too. */
+const run = (walk: DifferencesWalk, x: object, y: object): void => {
+  walk.running.push([x, y]);
+  if (walk.index !== undefined) indexPair(walk.index, x, y);
+  else if (walk.running.length > LISTED) {
+    walk.index = new Map();
+    for (const [a, b] of walk.running) indexPair(walk.index, a, b);
+  }
+};
+
+/** Marks the walk of the pair that started running last as ended: the walks run nested, so it is the one ending. */
+const stop = (walk: DifferencesWalk): void => {
+  const [x, y] = walk.running.pop() ?? [];
+  if (x !== undefined && y !== undefined) walk.index?.get(x)?.delete(y);
+};
+
+/** Starts walking the items or fields of two values the form goes inside, or settles a pair running already. */
+const startInside = (
+  walk: DifferencesWalk,
+  x: Readonly<Record<string, unknown>>,
+  y: Readonly<Record<string, unknown>>,
+  at: FieldPath,
+  found: Found,
+): boolean | typeof LATER => {
+  // Met again inside itself: the walk already running on this pair settles it
+  if (isRunning(walk, x, y)) return true;
+  run(walk, x, y);
+  if (Array.isArray(x) && Array.isArray(y)) {
+    walk.stack.push({ kind: 'items', a: x, b: y, path: at, found, next: 0 });
+    return LATER;
+  }
+  // a's keys, then b's that a doesn't list, as a set of both would order them
+  const keys = Object.keys(x);
+  for (const key of Object.keys(y)) if (!listsKey(x, key)) keys.push(key);
+  walk.stack.push({ kind: 'fields', a: x, b: y, path: at, found, keys, next: 0 });
+  return LATER;
+};
+
+/** Starts walking two values: settled now, or a frame on the stack whose answer comes later. */
+const startPair = (
+  walk: DifferencesWalk,
+  x: unknown,
+  y: unknown,
+  at: FieldPath,
+  found: Found,
+): boolean | typeof LATER => {
+  if (Object.is(x, y)) return true;
+  // The form's edits keep an array an array
+  if (isBranch(x)) {
+    return isBranch(y) && Array.isArray(x) === Array.isArray(y) ? startInside(walk, x, y, at, found) : found(at, x, y);
+  }
+  // Two objects the form doesn't look inside compare by what they hold, and part whole, at their own path. Any other
+  // pair, two primitives or two functions among them, compares by identity, which Object.is has ruled out
+  if (!isReadable(x) || !isReadable(y)) return found(at, x, y);
+  const held = holdsTheSame(x, y);
+  if (typeof held === 'boolean') return held || found(at, x, y);
+  walk.stack.push({ kind: 'held', a: x, b: y, path: at, found });
+  if (held === 'carried') {
+    walk.stack.push({ kind: 'carried', a: x, b: y, path: at, next: 0, holding: false });
+    return LATER;
+  }
+  const fields = startInside(walk, x, y, at, never);
+  if (fields === LATER) return LATER;
+  walk.stack.pop();
+  return fields || found(at, x, y);
+};
+
+/** Takes the frame on top off the stack, ending the pair's walk, with its answer. */
+const endInside = (walk: DifferencesWalk, answer: boolean): boolean => {
+  stop(walk);
+  walk.stack.pop();
+  return answer;
+};
+
+/**
+ * Goes on with the frame on top, given the answer of the pair it waited for, if any: `LATER` when it put another frame
+ * on top, or its own answer, once it is off the stack.
+ */
+const advance = (walk: DifferencesWalk, frame: Walk, answer: boolean | undefined): boolean | typeof LATER => {
+  switch (frame.kind) {
+    case 'held': {
+      walk.stack.pop();
+      return answer === true || frame.found(frame.path, frame.a, frame.b);
+    }
+    case 'items': {
+      if (answer === false) return endInside(walk, false);
+      const { a: x, b: y } = frame;
+      for (let i = frame.next; i < Math.max(x.length, y.length); i++) {
+        const inBoth = i < x.length && i < y.length;
+        // A child both sides hold by the same reference doesn't part, so the walk skips it before building its path:
+        // an edit shares every subtree it left as it was, and deepEqual and the per-edit diffs stay cheap
+        if (inBoth && Object.is(x[i], y[i])) continue;
+        const at = join(frame.path, i);
+        frame.next = i + 1;
+        const walked = inBoth ? startPair(walk, x[i], y[i], at, frame.found) : frame.found(at, x[i], y[i]);
+        if (walked === LATER) return LATER;
+        if (!walked) return endInside(walk, false);
+      }
+      return endInside(walk, true);
+    }
+    case 'fields': {
+      if (answer === false) return endInside(walk, false);
+      const { a: x, b: y, keys } = frame;
+      for (let k = frame.next; k < keys.length; k++) {
+        const key = keys[k] ?? '';
+        const inA = listsKey(x, key);
+        const inB = listsKey(y, key);
+        if (inA && inB && Object.is(x[key], y[key])) continue;
+        const at = join(frame.path, key);
+        frame.next = k + 1;
+        const walked =
+          inA && inB
+            ? startPair(walk, x[key], y[key], at, frame.found)
+            : frame.found(at, inA ? x[key] : undefined, inB ? y[key] : undefined);
+        if (walked === LATER) return LATER;
+        if (!walked) return endInside(walk, false);
+      }
+      return endInside(walk, true);
+    }
+    case 'carried': {
+      // Two errors carry the same when each field of CARRIED is the same by these rules. A pair met again inside
+      // itself, as an error that is its own cause, is settled by the comparison already running on it
+      const { a: x, b: y } = frame;
+      if (frame.holding) {
+        stop(walk);
+        frame.holding = false;
+        if (answer === false) {
+          walk.stack.pop();
+          return false;
+        }
+      }
+      while (frame.next < CARRIED.length) {
+        const key = CARRIED[frame.next] ?? '';
+        frame.next += 1;
+        const fromA = carriedBy(x, key);
+        const fromB = carriedBy(y, key);
+        // Neither holds the field: nothing to compare. One that holds it and one that doesn't differ below, since no
+        // value is ABSENT. One held by a getter can't be read, so it differs, unread
+        if (fromA === ABSENT && fromB === ABSENT) continue;
+        if (fromA === IN_GETTER || fromB === IN_GETTER) {
+          walk.stack.pop();
+          return false;
+        }
+        if (isRunning(walk, x, y)) continue;
+        run(walk, x, y);
+        const same = startPair(walk, fromA, fromB, frame.path, never);
+        if (same === LATER) {
+          frame.holding = true;
+          return LATER;
+        }
+        stop(walk);
+        if (!same) {
+          walk.stack.pop();
+          return false;
+        }
+      }
+      // Then their own fields, as any two objects compared by their fields
+      walk.stack.pop();
+      return startInside(walk, x, y, frame.path, never);
+    }
+  }
+};
+
+/**
+ * Walks two values by {@link deepEqual}'s rules, calling `found` at each path where they part, until it returns
+ * `false`. They part where the walk can't go on into both: at a key or item only one side has, at a value the form
+ * looks inside (see {@link isBranch}) against one it doesn't, at an array against an object, and at two other values
+ * that differ. `found` gets the two values there, `undefined` for a side that lacks the key. A pair met again inside
+ * itself is settled by the walk already running on it, so a value that contains itself is walked once. Two objects the
+ * form doesn't look inside compare by what they hold ({@link holdsTheSame}), and part whole, at their own path.
+ *
+ * It keeps a stack of its own, so it takes no call frame for each level of the values: each frame is a pair whose walk
+ * waits for the answer of a pair inside it, and goes on with that answer as the recursion it replaces did, reading the
+ * same values in the same order.
  *
  * @param a - The first value
  * @param b - The second value
  * @param path - The path of the values walked, `''` at the root
- * @param running - The pairs of values whose walk is running, outermost first
  * @param found - Called with each path where the values part, and the values there. Returning `false` stops the walk.
  * @returns `false` when `found` stopped the walk, and `true` otherwise
  */
-const walkInside = (
-  a: Readonly<Record<string, unknown>>,
-  b: Readonly<Record<string, unknown>>,
-  path: FieldPath,
-  running: Array<readonly [object, object]>,
-  found: (path: FieldPath, before: unknown, after: unknown) => boolean,
-): boolean => {
-  // Met again inside itself: the walk already running on this pair settles it
-  if (running.some(([x, y]) => x === a && y === b)) return true;
-
-  running.push([a, b]);
-  // A child both sides hold by the same reference doesn't part, so the walk skips it before building its path: an
-  // edit shares every subtree it left as it was, and deepEqual and the per-edit diffs stay cheap
-  try {
-    if (Array.isArray(a) && Array.isArray(b)) {
-      for (let i = 0; i < Math.max(a.length, b.length); i++) {
-        const inBoth = i < a.length && i < b.length;
-        if (inBoth && Object.is(a[i], b[i])) continue;
-        const at = join(path, i);
-        const walked = inBoth ? walkDifferences(a[i], b[i], at, running, found) : found(at, a[i], b[i]);
-        if (!walked) return false;
-      }
-      return true;
-    }
-    // a's keys, then b's that a doesn't list, as a set of both would order them
-    const keys = Object.keys(a);
-    for (const key of Object.keys(b)) if (!listsKey(a, key)) keys.push(key);
-    for (const key of keys) {
-      const inA = listsKey(a, key);
-      const inB = listsKey(b, key);
-      if (inA && inB && Object.is(a[key], b[key])) continue;
-      const at = join(path, key);
-      const walked =
-        inA && inB
-          ? walkDifferences(a[key], b[key], at, running, found)
-          : found(at, inA ? a[key] : undefined, inB ? b[key] : undefined);
-      if (!walked) return false;
-    }
-    return true;
-  } finally {
-    running.pop();
+const walkDifferences = (a: unknown, b: unknown, path: FieldPath, found: Found): boolean => {
+  // Most comparisons are of one value, as an edit shares every subtree it left as it was: they need no walk
+  if (Object.is(a, b)) return true;
+  const walk: DifferencesWalk = { running: [], index: undefined, stack: [] };
+  let answer = startPair(walk, a, b, path, found);
+  for (let top = walk.stack.at(-1); top !== undefined; top = walk.stack.at(-1)) {
+    answer = advance(walk, top, answer === LATER ? undefined : answer);
   }
+  return answer === true;
 };
 
 /**
@@ -1100,7 +1229,7 @@ const collectParted = (
   pathsAt: (path: FieldPath, before: unknown, after: unknown) => readonly FieldPath[],
 ): FieldPath[] => {
   const paths: FieldPath[] = [];
-  walkDifferences(before, after, '', [], (path, from, to) => {
+  walkDifferences(before, after, '', (path, from, to) => {
     for (const at of pathsAt(path, from, to)) paths.push(at);
     return true;
   });
@@ -1221,4 +1350,4 @@ export const changedPaths = (before: unknown, after: unknown): FieldPath[] =>
  * deepEqual(new Date("2024-01-01"), new Date("2024-01-01")); // true
  * deepEqual(new File(["a"], "a.txt"), new File(["a"], "a.txt")); // false: compared by identity
  */
-export const deepEqual = (a: unknown, b: unknown): boolean => walkDifferences(a, b, '', [], never);
+export const deepEqual = (a: unknown, b: unknown): boolean => walkDifferences(a, b, '', never);
