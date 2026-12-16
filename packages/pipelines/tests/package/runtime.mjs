@@ -393,4 +393,23 @@ for (const timeZone of ['America/Chicago', 'Asia/Kolkata']) {
   });
 }
 
+// Under Node, a value nested deep enough to run the stack out fails with an error at a path of 500 keys, as data a
+// sender nests would: the docs' category schema on JSON nested 2,000 levels, 50.8 KB, threw a RangeError before
+{
+  let categoryChildren;
+  const category = schema.object({
+    name: schema.required(schema.string()),
+    get children() {
+      return (categoryChildren ??= schema.required(schema.array(category)));
+    },
+  });
+  const levels = 2000;
+  const body = '{"name":"a","children":['.repeat(levels) + '{"name":"a","children":[]}' + ']}'.repeat(levels);
+  const deepest = Array.from({ length: 250 }, () => ['children', '0']).flat();
+  assert.deepStrictEqual(
+    schema.validate(JSON.parse(body), category),
+    result.err([{ path: deepest, message: 'Nested too deep: 500 keys or more' }]),
+  );
+}
+
 console.log('package runtime checks passed');

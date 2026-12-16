@@ -12,6 +12,28 @@ import type { ValidationError } from './core';
  */
 export const NO_ANSWER: unique symbol = Symbol('no answer');
 
+/**
+ * How deep, in path keys, a combinator that runs children at a longer path runs: `object()`, `array()`, `tuple()` and
+ * `tupleOf()` called at a path of this many keys or more fail at once with one error there ({@link TOO_DEEP}), before
+ * they read the value. A sync run takes call frames in proportion to depth, so without it a value nested deep enough
+ * runs the stack out and throws, as a sender could make a server's check do. Under Node, the densest shape measured, a
+ * `chain()` at each level, runs the stack out at 1,349 keys, and the docs' tree schema at 3,414.
+ *
+ * Not part of the package's API.
+ */
+export const DEEPEST = 500;
+
+/** The message of the error a combinator gives at a path of {@link DEEPEST} keys or more. */
+export const TOO_DEEP = `Nested too deep: ${DEEPEST} keys or more`;
+
+/**
+ * The error a combinator gives at a path of {@link DEEPEST} keys or more, without reading its value.
+ *
+ * @param path - The combinator's path, {@link DEEPEST} keys or more
+ * @returns One error at that path
+ */
+export const tooDeep = (path: string[]): Result<never, ValidationError[]> => err([{ path, message: TOO_DEEP }]);
+
 /** What one child of a combinator answers: now, later, or `NO_ANSWER` when it has no validator. */
 type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, ValidationError[]>> | typeof NO_ANSWER;
 

@@ -741,6 +741,8 @@ const category: Validator<unknown, Category> = object({
 });
 ```
 
+A value can be nested deeper than a schema can check it. `object`, `array`, `tuple` and `tupleOf` don't run at a path of 500 keys or more: called there, they fail at once with one error at that path, `Nested too deep: 500 keys or more`, before they read the value, whatever it is. A sync run takes call frames in proportion to a value's depth, so without this a value nested deep enough would run the stack out and throw a `RangeError`, as JSON a sender nests could make a server's check do: under Node, the `category` schema above ran out at about 1,700 levels, 3,400 keys, on a body of 50 KB. The limit is the same on every engine, and leaves a margin: under Node, the densest shape measured, a `chain` at each level, ran out at 1,349 keys. After an `await` a run goes on from a fresh stack, but the path is what's counted, so the limit holds there too. A union runs its members at its own path, so the `object` or `array` inside counts. What it doesn't cover: a validator of your own that calls itself, or a schema with many more validators to a key than those measured, can still run the stack out first, and so can a caller already deep in it. The `RangeError` then comes out of the validator, and [`toStandardSchema`](#tostandardschema)'s `validate()` turns it into one issue, as it does any throw.
+
 #### `array`
 
 ```typescript
