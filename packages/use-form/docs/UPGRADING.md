@@ -6,7 +6,7 @@ What changes for an app written for an earlier version, and what to do, newest f
 
 - **Requires pipelines 0.17.**
   - **A value nested 500 keys deep or more fails:** `object()`, `array()`, `tuple()` and `tupleOf()` at a path of 500 keys or more fail with `Nested too deep: 500 keys or more` there, before they read the value. A form whose values nest that deep shows that error where a write threw a `RangeError`. **Do:** nothing, unless your values nest that deep.
-  - **`curry()` with `flow()`, `uncurry()` and `untupled()`:** `curry(flow(…))` waits for every argument of the first function, as its types said, where it called it with one. `curry(uncurry(f))` and `curry(untupled(g))` give a value that can't be called, whose type names the reason. **Do:** curry a function whose parameters are all required.
+  - **`curry()` with `flow()`, `uncurry()` and `untupled()`:** `curry(flow(…))` waits for every argument of the first function, as its types said, where it called it with one; not when the first function comes from `uncurry()` or `untupled()`: then what `curry()` gives is typed one argument per call and calls it on the first. `curry(uncurry(f))` and `curry(untupled(g))` give a value that can't be called, whose type names the reason. **Do:** curry a function whose parameters are all required.
   - **A read budget is for one walk:** a `PartsBudget` kept after its walk doesn't see a key added to a record it listed. **Do:** take a new budget for each walk, as the form does.
 
 ## To 0.24

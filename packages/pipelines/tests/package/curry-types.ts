@@ -94,8 +94,8 @@ const throwsOnOne = curry((a: number): never => {
 });
 export const curryNever: (a: number) => never = throwsOnOne;
 
-// #147: flow() and flowAsync() give their function the first function's length, and their types say so where the first
-// function's type states one; uncurry() and untupled() state the length their functions have, 0
+// #147: flow() and flowAsync() give their function the first function's length; a length the first function's type
+// states doesn't pass to their types (below). uncurry() and untupled() state the length their functions have, 0
 const addTwo = (a: number, b: number) => a + b;
 const doubled = (n: number) => n * 2;
 const composed = flow(addTwo, doubled);

@@ -113,8 +113,9 @@ type CalledEarlyOr<F extends StatedLength, Curried> = F extends (...args: infer 
  * that length says. One it would call before it has every required argument, as it would the functions `uncurry` and
  * `untupled` give, whose length is 0, gives a value that can't be called, whose type names the reason: a signature
  * that refused the call would lose a generic function's type parameters. A function `flow` or `flowAsync` gives has
- * the first function's length, but not a length the first function's type states, so `curry` of one whose first
- * function is `uncurry`'s is typed one argument per call and calls it on the first.
+ * the first function's length at run time, but its type doesn't carry a length the first function's type states, so
+ * `curry` of one whose first function is `uncurry`'s or `untupled`'s is typed one argument per call and calls it on
+ * the first.
  *
  * @example
  * // Basic (2-arity)
