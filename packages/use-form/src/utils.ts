@@ -525,10 +525,19 @@ const isBranch = (value: unknown, key?: string | number): value is Readonly<Reco
 /** The path of `key` inside the value at `path`, where `''` is the root. */
 const join = (path: FieldPath, key: string | number): FieldPath => (path ? `${path}.${key}` : `${key}`);
 
+/** A branch {@link walkPaths} is walking: its entries, read as it was met, the next one to walk, and its path. */
+type BranchWalk = {
+  readonly branch: object;
+  readonly entries: readonly (readonly [string, unknown])[];
+  next: number;
+  readonly at: FieldPath;
+};
+
 /**
  * Walks a value and every value inside it the form looks inside (see {@link isBranch}), calling `visit` at each path,
  * outer paths first. A leaf is a value the form doesn't look inside, an empty branch, or a value met again inside
- * itself, which is walked once.
+ * itself, which is walked once. A branch's entries are read as it is met, before the walk goes into any of them. It
+ * keeps a stack of its own, so it takes no call frame for each level of the value.
  *
  * @param value - The value
  * @param path - The value's path
@@ -537,16 +546,29 @@ const join = (path: FieldPath, key: string | number): FieldPath => (path ? `${pa
 const walkPaths = (value: unknown, path: FieldPath, visit: (path: FieldPath, isLeaf: boolean) => void): void => {
   // The values being walked, so a value that contains itself is walked once
   const ancestors = new Set<object>();
-  const walk = (current: unknown, at: FieldPath): void => {
+  // The branches being walked, outermost first, each with its entries, read as it was met, and the next one to walk: a
+  // stack of its own, so the walk takes no call frame for each level of the value
+  const walking: BranchWalk[] = [];
+  /** Visits the value at `at`, and when the form looks inside it, reads its entries and puts it on the stack. */
+  const meet = (current: unknown, at: FieldPath): void => {
     const branch = isBranch(current);
     const entries = branch && !ancestors.has(current) ? Object.entries(current) : [];
     visit(at, entries.length === 0);
     if (!branch || entries.length === 0) return;
     ancestors.add(current);
-    for (const [key, child] of entries) walk(child, join(at, key));
-    ancestors.delete(current);
+    walking.push({ branch: current, entries, next: 0, at });
   };
-  walk(value, path);
+  meet(value, path);
+  for (let top = walking.at(-1); top !== undefined; top = walking.at(-1)) {
+    const entry = top.entries[top.next];
+    if (entry === undefined) {
+      ancestors.delete(top.branch);
+      walking.pop();
+      continue;
+    }
+    top.next += 1;
+    meet(entry[1], join(top.at, entry[0]));
+  }
 };
 
 /**

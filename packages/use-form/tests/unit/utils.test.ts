@@ -788,6 +788,54 @@ describe('collectFieldPaths', () => {
     expect(paths).toContain('user.contacts.1.type');
     expect(paths).toContain('user.contacts.1.value');
   });
+
+  test('walks a value 50,000 levels deep without running the stack out (#101)', () => {
+    let value: Record<string, unknown> = { leaf: 1 };
+    for (let level = 0; level < 50_000; level += 1) value = { a: value };
+    const paths = collectFieldPaths(value);
+    expect(paths).toHaveLength(50_001);
+    expect(paths[0]).toBe('a');
+    expect(paths.at(-1)).toBe(`${'a.'.repeat(50_000)}leaf`);
+  });
+
+  test("reads a branch's entries as it meets it, before it goes into any of them", () => {
+    const reads: string[] = [];
+    const value = {
+      get x() {
+        reads.push('x');
+        return {
+          get y() {
+            reads.push('y');
+            return 1;
+          },
+        };
+      },
+      get z() {
+        reads.push('z');
+        return 2;
+      },
+    };
+    expect(collectFieldPaths(value)).toEqual(['x', 'x.y', 'z']);
+    expect(reads).toEqual(['x', 'z', 'y']);
+  });
+
+  test('lets the error of a getter that throws out, having read the entries before it', () => {
+    const reads: string[] = [];
+    const value = {
+      a: {
+        get b() {
+          reads.push('b');
+          throw new Error('getter');
+        },
+      },
+      get c() {
+        reads.push('c');
+        return 1;
+      },
+    };
+    expect(() => collectFieldPaths(value)).toThrow('getter');
+    expect(reads).toEqual(['c', 'b']);
+  });
 });
 
 describe('deepMerge', () => {
