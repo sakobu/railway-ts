@@ -146,3 +146,6 @@ export const curryUncurryOne: Equal<typeof single, (a: number) => number> = true
 declare const statedZeroOne: ((a: number) => number) & { readonly length: 0 };
 const curriedStatedZeroOne = curry(statedZeroOne);
 export const curryStatedZeroOne: Equal<typeof curriedStatedZeroOne, (a: number) => number> = true;
+// curry() of what curry() gives is typed as it was: its function takes one argument at a time
+const twice = curry(curry((a: number, b: number) => a + b));
+export const curryCurried: Equal<typeof twice, (a: number) => (b: number) => number> = true;
