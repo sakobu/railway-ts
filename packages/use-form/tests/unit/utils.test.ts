@@ -1012,6 +1012,63 @@ describe('deepMerge', () => {
     const result: Record<string, unknown> = deepMerge({ tags: { a: 1 } }, { tags });
     expect(result.tags).toBe(tags);
   });
+
+  test('merges values 100,000 levels deep without running the stack out (#101)', () => {
+    let target: Record<string, unknown> = { leaf: 1, kept: true };
+    let source: Record<string, unknown> = { leaf: 2 };
+    for (let level = 0; level < 100_000; level += 1) {
+      target = { a: target };
+      source = { a: source };
+    }
+    let merged: unknown = deepMerge(target, source);
+    for (let level = 0; level < 100_000; level += 1) merged = (merged as Record<string, unknown>)['a'];
+    expect(merged).toEqual({ leaf: 2, kept: true });
+  });
+
+  test('a value that contains itself, merged into values that do, is written as given where its merge would begin again', () => {
+    const target: Record<string, unknown> = { v: 1 };
+    target['self'] = target;
+    const source: Record<string, unknown> = { v: 2 };
+    source['self'] = source;
+    const merged = deepMerge(target, source);
+    expect(merged['v']).toBe(2);
+    expect(merged['self']).toBe(source);
+  });
+
+  test('a source met again over a different value before it merges into each, as before', () => {
+    const source: Record<string, unknown> = { x: 9 };
+    source['a'] = source;
+    const target: Record<string, unknown> = { a: { a: { x: 1 } } };
+    const merged = deepMerge(target, source);
+    expect(merged).toEqual({ x: 9, a: { x: 9, a: { x: 9, a: source } } });
+  });
+
+  test('reads each key of source, then the value before it, and merges a plain object into it before the next key', () => {
+    const reads: string[] = [];
+    const source = {
+      get a() {
+        reads.push('source.a');
+        return {
+          get x() {
+            reads.push('source.a.x');
+            return 1;
+          },
+        };
+      },
+      get b() {
+        reads.push('source.b');
+        return 2;
+      },
+    };
+    const target: Record<string, unknown> = {
+      get a() {
+        reads.push('target.a');
+        return { x: 0, y: 0 };
+      },
+    };
+    expect(deepMerge(target, source)).toEqual({ a: { x: 1, y: 0 }, b: 2 });
+    expect(reads).toEqual(['target.a', 'source.a', 'target.a', 'source.a.x', 'source.b']);
+  });
 });
 
 describe('changedPaths', () => {

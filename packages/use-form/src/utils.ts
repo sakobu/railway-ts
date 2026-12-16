@@ -651,6 +651,46 @@ export const isMergeTarget = (value: unknown): value is Record<string, unknown> 
   isBranch(value) && !Array.isArray(value);
 
 /**
+ * A merge {@link deepMerge} is making: what it merges into and from, the keys of `source` it applies, its result so
+ * far, the next key to merge, and the merge and the key its result goes to, none for the outermost.
+ */
+type Merging = {
+  readonly target: Record<string, unknown>;
+  readonly source: Record<string, unknown>;
+  readonly applied: readonly string[];
+  readonly result: Container;
+  next: number;
+  readonly into: Merging | undefined;
+  readonly key: string;
+};
+
+/**
+ * Starts merging `source` into `target` ({@link deepMerge}): puts the merge on the stack, or gives undefined when no
+ * key of `source` applies, and `target` stays as it is.
+ */
+const startMerge = (
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+  merging: Merging[],
+  into: Merging | undefined,
+  key: string,
+): Merging | undefined => {
+  const intoList = Array.isArray(target);
+  // A key that is no index names no item of a list, as a write with it names none
+  const applied = Object.keys(source).filter((at) => at !== '__proto__' && !namesNoItem(target, at));
+  if (applied.length === 0) return undefined;
+  // What the form looks inside is merged into, a list kept a list: anything else is replaced, as below
+  const result: Container = intoList ? Array.from<unknown>(target) : isBranch(target) ? { ...target } : {};
+  const merge: Merging = { target, source, applied, result, next: 0, into, key };
+  merging.push(merge);
+  return merge;
+};
+
+/** Whether the merge of `source` into `target` is under way: one met again inside itself ({@link deepMerge}). */
+const isMerging = (merging: readonly Merging[], target: unknown, source: object): boolean =>
+  merging.some((merge) => merge.target === target && merge.source === source);
+
+/**
  * Merges `source` into `target` for `setValues`, returning a new object.
  *
  * A plain object in `source` is a partial update. It merges into the object there, as
@@ -676,20 +716,43 @@ export const isMergeTarget = (value: unknown): value is Record<string, unknown> 
  * deepMerge({ avatar: oldFile }, { avatar: newFile }); // { avatar: newFile }
  */
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
-  const intoList = Array.isArray(target);
-  // A key that is no index names no item of a list, as a write with it names none
-  const applied = Object.keys(source).filter((key) => key !== '__proto__' && !namesNoItem(target, key));
-  if (applied.length === 0) return target;
-  // What the form looks inside is merged into, a list kept a list: anything else is replaced, as below
-  const result: Container = intoList ? Array.from<unknown>(target) : isBranch(target) ? { ...target } : {};
-
-  for (const key of applied) {
-    const value = source[key];
-    const before = readOwn(target, key);
-    define(result, key, isPlainObject(value) && isMergeTarget(before) ? deepMerge(before, value) : value);
+  // The merges being made, outermost first: a stack of its own, so a merge takes no call frame for each level
+  const merging: Merging[] = [];
+  const root = startMerge(target, source, merging, undefined, '');
+  if (root === undefined) return target;
+  // How many merges of each source are under way, made as the first plain object is met, so a merge met again inside
+  // itself is told by a lookup, and a list search only where a source repeats
+  let sources: Map<object, number> | undefined;
+  while (merging.length > 0) {
+    const top = merging[merging.length - 1] ?? root;
+    let nested: Merging | undefined;
+    while (nested === undefined && top.next < top.applied.length) {
+      const key = top.applied[top.next] ?? '';
+      top.next += 1;
+      const value = top.source[key];
+      const before = readOwn(top.target, key);
+      const plain = isPlainObject(value);
+      if (plain) sources ??= new Map(merging.map((merge) => [merge.source, 1]));
+      // A merge met again inside itself, of a value that contains itself into values that do, would never end: the
+      // value is written as given, its cycle with it
+      const again = plain && sources?.has(value) === true && isMerging(merging, before, value);
+      if (again || !plain || !isMergeTarget(before)) define(top.result, key, value);
+      else {
+        nested = startMerge(before, value, merging, top, key);
+        // A plain object that applies no key to the value before it keeps that value
+        if (nested === undefined) define(top.result, key, before);
+        else sources?.set(value, (sources.get(value) ?? 0) + 1);
+      }
+    }
+    if (nested !== undefined) continue;
+    // Merged: its result goes to its key in the merge around it, before the merge there goes on to its next key
+    merging.pop();
+    const left = (sources?.get(top.source) ?? 0) - 1;
+    if (left > 0) sources?.set(top.source, left);
+    else sources?.delete(top.source);
+    if (top.into !== undefined) define(top.into.result, top.key, top.result);
   }
-
-  return result as T;
+  return root.result as T;
 };
 
 /**

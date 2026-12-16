@@ -622,3 +622,38 @@ describe('an item binding that names no field', () => {
     expect(consoleError.mock.calls).toEqual([[noItemIndex], [noPath], [noIndex]]);
   });
 });
+
+describe('setValues given plain objects nested deep (#101)', () => {
+  /** A schema that says every key is a field, so every plain object given is walked into. */
+  const everyField: SchemaFields = { knowsKeys: () => 'field', forWrite: () => ({ known: 'field', parents: [] }) };
+
+  test('a value 25,000 levels deep is filtered without running the stack out, and a refused key at the bottom dropped', () => {
+    const refusals = createRefusals();
+    const refusing: SchemaFields = {
+      ...everyField,
+      knowsKeys: (keys) => (keys.at(-1) === 'refused' ? 'none' : 'field'),
+    };
+    let given: Record<string, unknown> = { leaf: 1, refused: 2 };
+    for (let level = 0; level < 25_000; level += 1) given = { a: given };
+    let kept: unknown = refusals.valuesToApply(given, refusing, {});
+    for (let level = 0; level < 25_000; level += 1) kept = (kept as Record<string, unknown>)['a'];
+    expect(kept).toEqual({ leaf: 1 });
+    expect(consoleError.mock.calls).toEqual([[refused(`${'a.'.repeat(25_000)}refused`)]]);
+  });
+
+  test('a plain object that contains itself, where every level is a field, is kept as given where it repeats', () => {
+    const given: Record<string, unknown> = { v: 1 };
+    given['self'] = given;
+    expect(createRefusals().valuesToApply(given, everyField, {})).toBe(given);
+  });
+
+  test('a plain object that loses no key is kept as given, and one that loses every key is dropped', () => {
+    const refusals = createRefusals();
+    const refusing: SchemaFields = { ...everyField, knowsKeys: (keys) => (keys.at(-1) === 'gone' ? 'none' : 'field') };
+    const inner = { leaf: 1 };
+    const given = { keep: inner, lose: { gone: 1 }, after: 2 };
+    const kept = refusals.valuesToApply(given, refusing, {});
+    expect(kept).toEqual({ keep: inner, after: 2 });
+    expect(kept['keep']).toBe(inner);
+  });
+});
