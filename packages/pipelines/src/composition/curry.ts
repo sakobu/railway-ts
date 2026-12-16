@@ -1,4 +1,3 @@
-import type { StatedLengths } from './length';
 import type { UnknownFunction } from './types';
 
 /** The parameter lists curry() takes: 0 to 5 parameters, each one required. */
@@ -46,7 +45,7 @@ type FirstParameters<P extends unknown[], N extends number, Taken extends unknow
     : FirstParameters<OtherParameters<P>, N, [...Taken, ...FirstParameter<P>]>;
 
 /** A function whose type states its `length`, as the five schema functions that have a default do (`dateRange` 2). */
-type StatedLength = ((...args: never[]) => unknown) & { readonly length: StatedLengths };
+type StatedLength = ((...args: never[]) => unknown) & { readonly length: 0 | 1 | 2 | 3 | 4 | 5 };
 
 /** A function curried as its stated length says: one call per parameter JavaScript counts in it. */
 type CurriedToLength<F extends StatedLength> = F extends (...args: infer P) => infer R
@@ -114,7 +113,8 @@ type CalledEarlyOr<F extends StatedLength, Curried> = F extends (...args: infer 
  * that length says. One it would call before it has every required argument, as it would the functions `uncurry` and
  * `untupled` give, whose length is 0, gives a value that can't be called, whose type names the reason: a signature
  * that refused the call would lose a generic function's type parameters. A function `flow` or `flowAsync` gives has
- * the first function's length, and the length its type states, if any.
+ * the first function's length, but not a length the first function's type states, so `curry` of one whose first
+ * function is `uncurry`'s is typed one argument per call and calls it on the first.
  *
  * @example
  * // Basic (2-arity)

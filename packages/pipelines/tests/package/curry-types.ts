@@ -113,9 +113,14 @@ export const genericFlowAsync: <T>(x: T) => Promise<T> = flowAsync(
   <T>(x: T) => [x],
   <U>(xs: U[]) => xs[0],
 );
-// A first function whose type states its length gives it to the function flow() returns
-const rangeFlow = flow(dateRange, (validator: Validator<Date>) => validator);
-export const flowStatedLength: Equal<(typeof rangeFlow)['length'], 2> = true;
+// A generic first function keeps its type parameters through flow() and flowAsync(), one that states its length too
+const enumFlow = flow(stringEnum, (validator) => validator);
+export const flowKeepsEnum: Validator<unknown, 'a' | 'b'> = enumFlow(['a', 'b']);
+export const flowKeepsLiteral: Validator<unknown, 'x'> = flow(literal, (validator) => validator)('x' as const);
+export const flowAsyncKeepsEnum: Promise<Validator<unknown, 'a' | 'b'>> = flowAsync(
+  stringEnum,
+  (validator) => validator,
+)(['a', 'b']);
 const sum = uncurry((a: number) => (b: number) => a + b);
 export const uncurryLength: Equal<typeof sum, ((a: number, b: number) => number) & { readonly length: 0 }> = true;
 const fromTuple = untupled(([a, b]: [number, number]) => a + b);
@@ -129,8 +134,10 @@ const curriedSum = curry(sum);
 export const curryUncurry: Equal<typeof curriedSum, CalledEarly> = true;
 const curriedTuple = curry(fromTuple);
 export const curryUntupled: Equal<typeof curriedTuple, CalledEarly> = true;
+// A length a type states doesn't pass through flow(), so curry() of uncurry()'s function through flow() is typed one
+// argument per call, though it calls it on the first: a documented gap (API.md, curry)
 const curriedThroughFlow = curry(flow(sum, doubled));
-export const curryThroughFlow: Equal<typeof curriedThroughFlow, CalledEarly> = true;
+export const curryThroughFlow: Equal<typeof curriedThroughFlow, (a: number) => (b: number) => number> = true;
 // @ts-expect-error what curry() gives for uncurry()'s function can't be called
 export const calledEarly = curry(sum)(1);
 // One parameter is right: curry() calls a function of length 0 on its first call, with that one argument

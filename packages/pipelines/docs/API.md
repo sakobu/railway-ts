@@ -2013,7 +2013,7 @@ function flow<A, B, C>(fn1: (a: A) => B, fn2: (b: B) => C): (a: A) => C;
 // ... up to 10 functions
 ```
 
-Compose functions left-to-right into a reusable pipeline. Like `pipe` but returns a function. The function it returns has the first function's `length`, which `curry` reads, and where the first function's type states its length (see [`curry`](#curry)), so does its type.
+Compose functions left-to-right into a reusable pipeline. Like `pipe` but returns a function. The function it returns has the first function's `length`, which `curry` reads.
 
 ```typescript
 const process = flow(
@@ -2044,7 +2044,7 @@ export declare namespace between {
 curry(between); // (min: number) => (max: number) => …
 ```
 
-A function made by `flow` or `flowAsync` has the first function's length, so `curry` curries it as its types say. One made by `uncurry` or `untupled` of 2 to 5 parameters has a length of 0, since they can't tell how many parameters it takes as they run, and their types state it. `curry` calls a function of length 0 on its first call, so for one of these it gives a value that can't be called, whose type names the reason; the error shows where that value is called, since a signature that refused the call would lose a generic function's type parameters. To curry `untupled(sumPair)`, curry a function whose parameters are all required instead: `curry((a: number, b: number) => sumPair([a, b]))`.
+A function made by `flow` or `flowAsync` has the first function's length, so `curry` curries it as its types say. A length the first function's type states doesn't pass to the type of the function they return, since a signature that took it would lose a generic function's type parameters: `curry(flow(uncurry(f), g))` is typed one argument per call, and calls it on the first. One made by `uncurry` or `untupled` of 2 to 5 parameters has a length of 0, since they can't tell how many parameters it takes as they run, and their types state it. `curry` calls a function of length 0 on its first call, so for one of these it gives a value that can't be called, whose type names the reason; the error shows where that value is called, since a signature that refused the call would lose a generic function's type parameters. To curry `untupled(sumPair)`, curry a function whose parameters are all required instead: `curry((a: number, b: number) => sumPair([a, b]))`.
 
 #### `uncurry`
 
