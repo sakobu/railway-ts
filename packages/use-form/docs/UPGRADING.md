@@ -2,6 +2,13 @@
 
 What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
 
+## To 0.25
+
+- **Requires pipelines 0.17.**
+  - **A value nested 500 keys deep or more fails:** `object()`, `array()`, `tuple()` and `tupleOf()` at a path of 500 keys or more fail with `Nested too deep: 500 keys or more` there, before they read the value. A form whose values nest that deep shows that error where a write threw a `RangeError`. **Do:** nothing, unless your values nest that deep.
+  - **`curry()` with `flow()`, `uncurry()` and `untupled()`:** `curry(flow(…))` waits for every argument of the first function, as its types said, where it called it with one. `curry(uncurry(f))` and `curry(untupled(g))` give a value that can't be called, whose type names the reason. **Do:** curry a function whose parameters are all required.
+  - **A read budget is for one walk:** a `PartsBudget` kept after its walk doesn't see a key added to a record it listed. **Do:** take a new budget for each walk, as the form does.
+
 ## To 0.24
 
 - **Requires pipelines 0.16.**
