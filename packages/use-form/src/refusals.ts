@@ -239,13 +239,6 @@ export type Refusals = {
 };
 
 /**
- * Creates the refusals of one form, which has reported no refusal, and reports with `console.error` until
- * {@link Refusals.reportTo} says otherwise. The form creates it once and keeps it as long as it lives, so a line
- * reported stays reported through a new schema, `resetForm()` and a `resetKey` change.
- *
- * @returns The refusals
- */
-/**
  * A plain object `setValues` was given that is being filtered of the keys it refuses: its entries, read as it began,
  * those kept so far, the next to ask, and the object and the key it goes to, none for the outermost.
  */
@@ -269,6 +262,13 @@ const keptOf = ({ given, entries, kept }: Filtering): Record<string, unknown> | 
   return unchanged ? given : Object.fromEntries(kept);
 };
 
+/**
+ * Creates the refusals of one form, which has reported no refusal, and reports with `console.error` until
+ * {@link Refusals.reportTo} says otherwise. The form creates it once and keeps it as long as it lives, so a line
+ * reported stays reported through a new schema, `resetForm()` and a `resetKey` change.
+ *
+ * @returns The refusals
+ */
 export const createRefusals = (): Refusals => {
   // The lines this form has reported, so each is reported once. A refused write is keyed by its path's segments
   // (lineKey), and a line reported once per form by its symbol. An array helper's write to a field that holds no list
