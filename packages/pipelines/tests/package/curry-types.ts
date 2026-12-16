@@ -138,6 +138,8 @@ export const curryUntupled: Equal<typeof curriedTuple, CalledEarly> = true;
 // argument per call, though it calls it on the first: a documented gap (API.md, curry)
 const curriedThroughFlow = curry(flow(sum, doubled));
 export const curryThroughFlow: Equal<typeof curriedThroughFlow, (a: number) => (b: number) => number> = true;
+const curriedTupleThroughFlow = curry(flow(fromTuple, doubled));
+export const curryTupleThroughFlow: Equal<typeof curriedTupleThroughFlow, (a: number) => (b: number) => number> = true;
 // @ts-expect-error what curry() gives for uncurry()'s function can't be called
 export const calledEarly = curry(sum)(1);
 // One parameter is right: curry() calls a function of length 0 on its first call, with that one argument
