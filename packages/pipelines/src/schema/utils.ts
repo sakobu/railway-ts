@@ -1,8 +1,8 @@
 /* eslint-disable unicorn/no-array-reduce */
+import { afterAnswer, callWithAbortEarly, getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike, mapAnswer } from '../internal/answers';
 import { isErr, ok, err, type Result, match } from '../result';
 
-import { _withAbortEarly } from './core';
 import { markAsked } from './parts';
 
 import type { AsyncValidator, MaybeAsyncValidator, ValidationError, ValidationResult, Validator } from './core';
@@ -10,7 +10,23 @@ import type { AsyncValidator, MaybeAsyncValidator, ValidationError, ValidationRe
 /**
  * Options for controlling validation behavior.
  */
-export type ValidateOptions = { abortEarly?: boolean | undefined };
+export type ValidateOptions = {
+  /**
+   * When true, a failing validation gives one error: the first a full validation lists, in schema order (an object's
+   * unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a
+   * chain's first failing step), the same whether a validator is sync or async. Validators stop at the first failure
+   * where they can, and so do the ones that `chain()`, `chainAsync()`, `union()`, `when()` and `whenAsync()` call after
+   * an `await`. That holds for the error, not for which validators run: a validator that throws or rejects can still
+   * reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an
+   * earlier one is still waiting for its answer; a union tries every member; and a validator of your own that calls
+   * another after an `await` does its full work.
+   */
+  abortEarly?: boolean | undefined;
+};
+
+/** A failing result cut to its first error, as `abortEarly` gives it. */
+const toFirstError = <T>(result: Result<T, ValidationError[]>): Result<T, ValidationError[]> =>
+  result.ok || result.error.length <= 1 ? result : err([result.error[0]!]);
 
 /**
  * The key used in formatted error objects for root-level validation errors (i.e. errors with an empty path).
@@ -87,10 +103,85 @@ export function chain<A, B, C, D, E, F, G, H, I, J, K>(
   v9: Validator<I, J>,
   v10: Validator<J, K>,
 ): Validator<A, K>;
+// A step that may answer later makes the chain one that may answer later
+export function chain<A, B>(v1: MaybeAsyncValidator<A, B>): MaybeAsyncValidator<A, B>;
+export function chain<A, B, C>(v1: MaybeAsyncValidator<A, B>, v2: MaybeAsyncValidator<B, C>): MaybeAsyncValidator<A, C>;
+export function chain<A, B, C, D>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+): MaybeAsyncValidator<A, D>;
+export function chain<A, B, C, D, E>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+  v4: MaybeAsyncValidator<D, E>,
+): MaybeAsyncValidator<A, E>;
+export function chain<A, B, C, D, E, F>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+  v4: MaybeAsyncValidator<D, E>,
+  v5: MaybeAsyncValidator<E, F>,
+): MaybeAsyncValidator<A, F>;
+export function chain<A, B, C, D, E, F, G>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+  v4: MaybeAsyncValidator<D, E>,
+  v5: MaybeAsyncValidator<E, F>,
+  v6: MaybeAsyncValidator<F, G>,
+): MaybeAsyncValidator<A, G>;
+export function chain<A, B, C, D, E, F, G, H>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+  v4: MaybeAsyncValidator<D, E>,
+  v5: MaybeAsyncValidator<E, F>,
+  v6: MaybeAsyncValidator<F, G>,
+  v7: MaybeAsyncValidator<G, H>,
+): MaybeAsyncValidator<A, H>;
+export function chain<A, B, C, D, E, F, G, H, I>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+  v4: MaybeAsyncValidator<D, E>,
+  v5: MaybeAsyncValidator<E, F>,
+  v6: MaybeAsyncValidator<F, G>,
+  v7: MaybeAsyncValidator<G, H>,
+  v8: MaybeAsyncValidator<H, I>,
+): MaybeAsyncValidator<A, I>;
+export function chain<A, B, C, D, E, F, G, H, I, J>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+  v4: MaybeAsyncValidator<D, E>,
+  v5: MaybeAsyncValidator<E, F>,
+  v6: MaybeAsyncValidator<F, G>,
+  v7: MaybeAsyncValidator<G, H>,
+  v8: MaybeAsyncValidator<H, I>,
+  v9: MaybeAsyncValidator<I, J>,
+): MaybeAsyncValidator<A, J>;
+export function chain<A, B, C, D, E, F, G, H, I, J, K>(
+  v1: MaybeAsyncValidator<A, B>,
+  v2: MaybeAsyncValidator<B, C>,
+  v3: MaybeAsyncValidator<C, D>,
+  v4: MaybeAsyncValidator<D, E>,
+  v5: MaybeAsyncValidator<E, F>,
+  v6: MaybeAsyncValidator<F, G>,
+  v7: MaybeAsyncValidator<G, H>,
+  v8: MaybeAsyncValidator<H, I>,
+  v9: MaybeAsyncValidator<I, J>,
+  v10: MaybeAsyncValidator<J, K>,
+): MaybeAsyncValidator<A, K>;
 
 /**
  * Combine multiple validators into a single validator, applying them in sequence.
  * Each validator's output feeds into the next. Short-circuits on first error.
+ *
+ * A step may answer later, as `object()` reads one: the chain waits for it and goes on with the next step, and its
+ * answer is then a native promise of the `Result`. While each step answers now, the chain answers now. Use
+ * {@link chainAsync} for a chain that always gives a promise.
  *
  * @example
  * const validate = chain(string(), nonEmpty(), minLength(8));
@@ -100,28 +191,47 @@ export function chain<A, B, C, D, E, F, G, H, I, J, K>(
  * @param validators - A list of validators to compose
  * @returns A combined validator that applies all validators in sequence
  */
-export function chain(...validators: Validator<unknown, unknown>[]): Validator<unknown, unknown> {
-  return markAsked(
-    (value, path = []) => {
-      let result: Result<unknown, ValidationError[]> = ok(value);
-
-      for (const validator of validators) {
-        if (isErr(result)) return result;
-
-        const nextResult = validator(result.value, path);
-        result = isErr(nextResult) ? nextResult : ok(nextResult.value);
-      }
-
-      return result;
-    },
-    { kind: 'chain', steps: validators },
-  );
+export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): MaybeAsyncValidator<unknown, unknown> {
+  return markAsked((value, path = []) => stepsFrom(validators, 0, value, path), { kind: 'chain', steps: validators });
 }
+
+/**
+ * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, with `abortEarly` as it
+ * was when that step ran. Outside {@link stepsFrom}'s loop, so a chain whose steps answer now makes no closure.
+ */
+const stepsAfter = (
+  validators: MaybeAsyncValidator<unknown, unknown>[],
+  next: number,
+  answer: PromiseLike<Result<unknown, ValidationError[]>>,
+  path: string[],
+): Promise<Result<unknown, ValidationError[]>> =>
+  afterAnswer(answer, (result) => (result.ok ? stepsFrom(validators, next, result.value, path) : result));
+
+/**
+ * Runs a chain's steps from `from` on, given `current`: now while each answers now, and once a step that answers later
+ * settles, on from the step after it, with `abortEarly` set again as it was when that step ran.
+ */
+const stepsFrom = (
+  validators: MaybeAsyncValidator<unknown, unknown>[],
+  from: number,
+  current: unknown,
+  path: string[],
+): Result<unknown, ValidationError[]> | Promise<Result<unknown, ValidationError[]>> => {
+  for (let i = from; i < validators.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    const answer = validators[i]!(current, path);
+    if (isPromiseLike(answer)) return stepsAfter(validators, i + 1, answer, path);
+    if (!answer.ok) return answer;
+    current = answer.value;
+  }
+  return ok(current);
+};
 
 /**
  * Combine multiple validators (sync or async) into a single async validator.
  * Each validator's output feeds into the next. Short-circuits on first error.
- * This is the async counterpart of {@link chain}.
+ * {@link chain} waits for a step that answers later too, and answers now while each step answers now; this one
+ * always gives a promise.
  *
  * @example
  * const validate = chainAsync(
@@ -207,9 +317,11 @@ export function chainAsync<A, B, C, D, E, F, G, H, I, J, K>(
 export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[]): AsyncValidator<unknown, unknown> {
   return markAsked(
     async (value, path = []) => {
+      // Each step after the first runs after an await, so abortEarly is set again for it, as it was when the chain ran
+      const abortEarly = getAbortEarly();
       let current = value;
       for (const validator of validators) {
-        const result = await validator(current, path);
+        const result = await callWithAbortEarly(abortEarly, validator, current, path);
         if (isErr(result)) return result;
         current = result.value;
       }
@@ -227,7 +339,7 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
  * // ok(10)
  *
  * @example
- * // With abortEarly option — stops on first error
+ * // With abortEarly option — the first error only
  * const result = validate(input, userSchema, { abortEarly: true });
  *
  * @param value - The value to validate
@@ -282,14 +394,20 @@ export function validate<T>(
   const path = Array.isArray(pathOrOptions) ? pathOrOptions : [];
   const options = Array.isArray(pathOrOptions) ? maybeOptions : pathOrOptions;
 
-  const answer = options?.abortEarly ? _withAbortEarly(true, () => validator(value, path)) : validator(value, path);
+  if (options?.abortEarly) {
+    return mapAnswer(
+      withAbortEarly(true, () => validator(value, path)),
+      toFirstError,
+    );
+  }
+  const answer = validator(value, path);
   // A thenable, or a promise of another realm, is handed back as a native promise
   return isPromiseLike(answer) ? Promise.resolve(answer) : answer;
 }
 
 /**
  * Check whether a value satisfies a validator, returning a boolean.
- * Always short-circuits on first error for maximum performance.
+ * Runs with `abortEarly`, so validators stop at the first failure where they can.
  *
  * @example
  * is('hello', string());       // true
@@ -304,7 +422,7 @@ export function is(value: unknown, validator: Validator<unknown, unknown>): bool
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean>;
 export function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): boolean | Promise<boolean> {
   return mapAnswer(
-    _withAbortEarly(true, () => validator(value)),
+    withAbortEarly(true, () => validator(value)),
     (result) => result.ok,
   );
 }
@@ -373,12 +491,13 @@ export function validateAndFormatResult<T>(
       ok: (data) => ({ valid: true as const, data }),
       err: (errors) => ({ valid: false as const, errors: formatErrors(errors) }),
     });
-  const run = () => mapAnswer(schema(input), format);
-
   if (options?.abortEarly) {
-    return _withAbortEarly(true, run);
+    return mapAnswer(
+      withAbortEarly(true, () => schema(input)),
+      (result) => format(toFirstError(result)),
+    );
   }
-  return run();
+  return mapAnswer(schema(input), format);
 }
 
 /**
@@ -404,25 +523,35 @@ export function transform<I, O>(transformer: (value: I) => O): Validator<I, O> {
  * isEven(4); // ok(4)
  * isEven(3); // err([{ path: [], message: 'Must be even' }])
  *
- * @param predicate - A function that returns true if the value is valid
+ * A predicate may answer later, as `object()` reads an answer: the validator then gives a native promise of the
+ * `Result`. Use {@link refineAsync} for one that always gives a promise.
+ *
+ * @param predicate - A function that returns true if the value is valid, now or later
  * @param message - The error message if validation fails
  * @returns A validator that checks the predicate
  */
+export function refine<T>(predicate: (value: T) => boolean, message?: string): Validator<T, T>;
 export function refine<T>(
-  predicate: (value: T) => boolean,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  message?: string,
+): MaybeAsyncValidator<T, T>;
+export function refine<T>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
   message: string = 'Custom validation failed',
-): Validator<T, T> {
+): MaybeAsyncValidator<T, T> {
   return (value, path = []) => {
-    if (!predicate(value)) {
-      return err([{ path, message }]);
+    const holds = predicate(value);
+    if (isPromiseLike(holds)) {
+      return Promise.resolve(holds).then((held) => (held ? ok(value) : err([{ path, message }])));
     }
-    return ok(value);
+    return holds ? ok(value) : err([{ path, message }]);
   };
 }
 
 /**
  * Create an async validator that refines a value with an asynchronous predicate.
- * This is the async counterpart of {@link refine}.
+ * {@link refine} waits for a predicate that answers later too, and answers now while its predicate answers now; this one
+ * always gives a promise.
  *
  * @example
  * const unique = refineAsync<string>(
@@ -446,6 +575,10 @@ export function refineAsync<T>(
   };
 }
 
+/** The failure `refineAt()` and `refineAtAsync()` give: `message` at `targetPath` below `parentPath`. */
+const failAt = (parentPath: string[], targetPath: string | string[], message: string) =>
+  err([{ path: [...parentPath, ...(Array.isArray(targetPath) ? targetPath : [targetPath])], message }]);
+
 /**
  * Create a validator that targets a specific field path with cross-field validation.
  * Unlike `refine`, receives the entire parent object and attaches errors to a specific field.
@@ -456,8 +589,10 @@ export function refineAsync<T>(
  *   refineAt('confirm', (d) => d.password === d.confirm, 'Passwords must match')
  * );
  *
+ * A predicate may answer later, as for {@link refine}: the validator then gives a native promise of the `Result`.
+ *
  * @param targetPath - The field path where the error should be attached
- * @param predicate - Validation function that receives the entire parent object
+ * @param predicate - Validation function that receives the entire parent object, answering now or later
  * @param message - Error message when validation fails
  * @returns A validator for cross-field validation
  *
@@ -467,19 +602,30 @@ export function refineAt<T>(
   targetPath: string | string[],
   predicate: (value: T) => boolean,
   message: string,
-): Validator<T, T> {
+): Validator<T, T>;
+export function refineAt<T>(
+  targetPath: string | string[],
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  message: string,
+): MaybeAsyncValidator<T, T>;
+export function refineAt<T>(
+  targetPath: string | string[],
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  message: string,
+): MaybeAsyncValidator<T, T> {
   return (value: T, parentPath: string[] = []) => {
-    if (!predicate(value)) {
-      const fieldPath = Array.isArray(targetPath) ? targetPath : [targetPath];
-      return err([{ path: [...parentPath, ...fieldPath], message }]);
+    const holds = predicate(value);
+    if (isPromiseLike(holds)) {
+      return Promise.resolve(holds).then((held) => (held ? ok(value) : failAt(parentPath, targetPath, message)));
     }
-    return ok(value);
+    return holds ? ok(value) : failAt(parentPath, targetPath, message);
   };
 }
 
 /**
  * Create an async validator that targets a specific field path with cross-field validation.
- * This is the async counterpart of {@link refineAt}.
+ * {@link refineAt} waits for a predicate that answers later too, and answers now while its predicate answers now; this one
+ * always gives a promise.
  *
  * @example
  * const validate = chainAsync(
@@ -496,7 +642,7 @@ export function refineAt<T>(
  * @param message - Error message when validation fails
  * @returns An async validator for cross-field validation
  *
- * @see refineAt - For synchronous cross-field validation
+ * @see refineAt - Which waits for an async predicate too, and answers now while its predicate does
  */
 export function refineAtAsync<T>(
   targetPath: string | string[],
@@ -505,12 +651,23 @@ export function refineAtAsync<T>(
 ): AsyncValidator<T, T> {
   return async (value: T, parentPath: string[] = []) => {
     if (!(await predicate(value))) {
-      const fieldPath = Array.isArray(targetPath) ? targetPath : [targetPath];
-      return err([{ path: [...parentPath, ...fieldPath], message }]);
+      return failAt(parentPath, targetPath, message);
     }
     return ok(value);
   };
 }
+
+/** Runs the branch `holds` picks for `when()`: `thenValidator`, else `elseValidator`, else the value passes through. */
+const runBranch = <T>(
+  holds: boolean,
+  value: T,
+  path: string[],
+  thenValidator: MaybeAsyncValidator<T, T>,
+  elseValidator: MaybeAsyncValidator<T, T> | undefined,
+): Result<T, ValidationError[]> | Promise<Result<T, ValidationError[]>> => {
+  if (holds) return thenValidator(value, path);
+  return elseValidator ? elseValidator(value, path) : ok(value);
+};
 
 /**
  * Create a conditional validator that applies different validators based on a predicate.
@@ -524,7 +681,11 @@ export function refineAtAsync<T>(
  *   refineAt('phone', (d) => d.phone.length > 0, 'Phone required'),
  * );
  *
- * @param predicate - A function that determines which validator to apply
+ * The predicate may answer later, as for {@link refine}, and a branch may be a validator that answers later: the
+ * validator then gives a promise of the `Result`. A branch's answer is handed on as it is, as `required()` hands on its
+ * validator's. Use {@link whenAsync} for one that always gives a promise.
+ *
+ * @param predicate - A function that determines which validator to apply, now or later
  * @param thenValidator - Validator applied when predicate returns true
  * @param elseValidator - Optional validator applied when predicate returns false
  * @returns A validator that conditionally applies validation
@@ -533,18 +694,29 @@ export function when<T>(
   predicate: (data: T) => boolean,
   thenValidator: Validator<T, T>,
   elseValidator?: Validator<T, T>,
-): Validator<T, T> {
+): Validator<T, T>;
+export function when<T>(
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
+  thenValidator: MaybeAsyncValidator<T, T>,
+  elseValidator?: MaybeAsyncValidator<T, T>,
+): MaybeAsyncValidator<T, T>;
+export function when<T>(
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
+  thenValidator: MaybeAsyncValidator<T, T>,
+  elseValidator?: MaybeAsyncValidator<T, T>,
+): MaybeAsyncValidator<T, T> {
   return (value, path = []) => {
-    if (predicate(value)) {
-      return thenValidator(value, path);
-    }
-    return elseValidator ? elseValidator(value, path) : ok(value);
+    const holds = predicate(value);
+    if (!isPromiseLike(holds)) return runBranch(holds, value, path, thenValidator, elseValidator);
+    // A predicate that answers later picks the branch once it settles, with abortEarly as it was when this ran
+    return afterAnswer(holds, (held) => runBranch(held, value, path, thenValidator, elseValidator));
   };
 }
 
 /**
  * Create a conditional async validator that applies different validators based on a predicate.
- * This is the async counterpart of {@link when}.
+ * {@link when} waits for a predicate that answers later too, and answers now while its predicate answers now; this one
+ * always gives a promise.
  *
  * @example
  * const validate = whenAsync<FormData>(
@@ -552,20 +724,21 @@ export function when<T>(
  *   refineAtAsync('code', async (d) => await verifyCode(d.code), 'Invalid code'),
  * );
  *
- * @param predicate - A function that determines which validator to apply
+ * @param predicate - A function that determines which validator to apply, now or later
  * @param thenValidator - Validator applied when predicate returns true
  * @param elseValidator - Optional validator applied when predicate returns false
  * @returns An async validator that conditionally applies validation
  */
 export function whenAsync<T>(
-  predicate: (data: T) => boolean,
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
   thenValidator: MaybeAsyncValidator<T, T>,
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): AsyncValidator<T, T> {
   return async (value, path = []) => {
-    if (predicate(value)) {
-      return thenValidator(value, path);
-    }
-    return elseValidator ? elseValidator(value, path) : ok(value);
+    // The branch runs after an await, so abortEarly is set again for it, as it was when this ran
+    const abortEarly = getAbortEarly();
+    const holds = await predicate(value);
+    const chosen = holds ? thenValidator : elseValidator;
+    return chosen ? callWithAbortEarly(abortEarly, chosen, value, path) : ok(value);
   };
 }

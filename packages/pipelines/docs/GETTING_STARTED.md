@@ -240,7 +240,7 @@ match(result, {
 >
 > ```typescript
 > const result = validate(input, userSchema, { abortEarly: true });
-> // stops at the first failing field
+> // only the first failing field's first error
 > ```
 >
 > See [Recipes: Abort Early](RECIPES.md#abort-early) for details.

@@ -1,0 +1,6 @@
+{
+  // Type-checks refusals.ts for check.mjs, which expects it to fail. Same consumer settings as ../tsconfig.json.
+  "extends": "../tsconfig.json",
+  "include": [],
+  "files": ["refusals.ts"]
+}

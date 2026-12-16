@@ -74,9 +74,13 @@ Transform the Ok value. Err passes through unchanged.
 
 ```typescript
 function flatMap<T, U, E1, E2>(result: Result<T, E1>, fn: (value: T) => Result<U, E2>): Result<U, E1 | E2>;
+function flatMap<T, U, E1, E2>(
+  result: Result<T, E1>,
+  fn: (value: T) => Result<U, E2> | Promise<Result<U, E2>>,
+): Result<U, E1 | E2> | Promise<Result<U, E1 | E2>>;
 ```
 
-Transform the Ok value with a function that returns a Result. Useful for chaining operations that can fail.
+Transform the Ok value with a function that returns a Result. Useful for chaining operations that can fail. `fn` may answer later, with a promise of a Result: it is handed back as it is. An Err, on which `fn` doesn't run, comes back as it is, so the type of what it returns then is `Result | Promise<Result>`: await it, rather than call `.then` on it.
 
 #### `mapErr`
 
@@ -98,27 +102,32 @@ Transform both Ok and Err branches in one call.
 
 ```typescript
 function filter<T, E1, E2>(result: Result<T, E1>, predicate: (value: T) => boolean, error: E2): Result<T, E1 | E2>;
+function filter<T, E1, E2>(
+  result: Result<T, E1>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): Result<T, E1 | E2> | Promise<Result<T, E1 | E2>>;
 ```
 
-Keep the Ok value if the predicate passes, otherwise return the provided error. Err passes through unchanged.
+Keep the Ok value if the predicate passes, otherwise return the provided error. Err passes through unchanged. The predicate may answer later, with a promise of any realm or any other thenable: it is awaited, and `filter` returns a native promise of the Result. An Err, which it doesn't test, comes back as it is, so the type of what it returns then is `Result | Promise<Result>`.
 
 ### Side Effects
 
 #### `tap`
 
 ```typescript
-function tap<T, E>(result: Result<T, E>, fn: (value: T) => void): Result<T, E>;
+function tap<T, E, A>(result: Result<T, E>, fn: (value: T) => A): Result<T, E> | Promise<Result<T, E>>; // see below
 ```
 
-Execute a side effect on the Ok value without changing the Result. Useful for logging.
+Execute a side effect on the Ok value without changing the Result. Useful for logging. Supports both sync and async side effects, as [`tapWith`](#tapwith) does: one that gives a promise of any realm, or any other thenable, is awaited, and `tap` returns a native promise of the Result, which rejects if the side effect rejects. An Err, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: a `Result` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Result | Promise<Result>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's and error's types given as type arguments, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there. A side effect typed to return `void` that is async at run time, such as an `async` handler stored in a `void`-typed prop, is typed sync too, since TypeScript lets an async function pass as one that returns `void`, but it is awaited, so what comes back is a promise the types don't show: type a side effect that may be async as returning a promise.
 
 #### `tapErr`
 
 ```typescript
-function tapErr<T, E>(result: Result<T, E>, fn: (error: E) => void): Result<T, E>;
+function tapErr<T, E, A>(result: Result<T, E>, fn: (error: E) => A): Result<T, E> | Promise<Result<T, E>>; // as for tap
 ```
 
-Execute a side effect on the Err value without changing the Result.
+Execute a side effect on the Err value without changing the Result. Supports both sync and async side effects, as [`tap`](#tap) does, and returns an Ok, which it doesn't tap, as it is. Its type comes from what the side effect answers, as `tap`'s does.
 
 ### Recovery
 
@@ -126,9 +135,13 @@ Execute a side effect on the Err value without changing the Result.
 
 ```typescript
 function orElse<T1, E1, T2, E2>(result: Result<T1, E1>, fn: (error: E1) => Result<T2, E2>): Result<T1 | T2, E2>;
+function orElse<T1, E1, T2, E2>(
+  result: Result<T1, E1>,
+  fn: (error: E1) => Result<T2, E2> | Promise<Result<T2, E2>>,
+): Result<T1 | T2, E2> | Promise<Result<T1 | T2, E2>>;
 ```
 
-Recover from an Err by applying `fn` to the error. Ok passes through unchanged.
+Recover from an Err by applying `fn` to the error. Ok passes through unchanged. `fn` may answer later, with a promise of a Result: it is handed back as it is, and an Ok comes back as it is, so the type of what `orElse` returns then is `Result | Promise<Result>`.
 
 ### Pattern Matching
 
@@ -169,9 +182,10 @@ Extract the Ok value, or return a default if Err.
 
 ```typescript
 function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => T): T;
+function unwrapOrElse<T, E>(result: Result<T, E>, defaultFn: () => T | Promise<T>): T | Promise<T>;
 ```
 
-Extract the Ok value, or compute a default lazily if Err.
+Extract the Ok value, or compute a default lazily if Err. `defaultFn` may answer later: its promise is handed back as it is, and an Ok's value comes back as it is, so the type is then `T | Promise<T>`.
 
 ### Combining
 
@@ -283,11 +297,11 @@ function mapWith<T, U>(fn: (value: T) => U): <E>(result: Result<T, E>) => Result
 ```typescript
 function flatMapWith<T, U, E2>(fn: (value: T) => Result<U, E2>): <E1>(result: Result<T, E1>) => Result<U, E1 | E2>;
 function flatMapWith<T, U, E2>(
-  fn: (value: T) => Promise<Result<U, E2>>,
-): <E1>(result: Result<T, E1>) => Promise<Result<U, E1 | E2>>;
+  fn: (value: T) => Result<U, E2> | Promise<Result<U, E2>>,
+): <E1>(result: Result<T, E1>) => Result<U, E1 | E2> | Promise<Result<U, E1 | E2>>;
 ```
 
-Supports both sync and async step functions.
+Supports both sync and async step functions. An Err, on which `fn` doesn't run, comes back as it is, so for a step that answers later the type of what the function returns is `Result | Promise<Result>`: await it, rather than call `.then` on it.
 
 #### `mapErrWith`
 
@@ -302,26 +316,26 @@ function filterWith<T, E2>(
   predicate: (value: T) => boolean,
   error: E2,
 ): <E1>(result: Result<T, E1>) => Result<T, E1 | E2>;
+function filterWith<T, E2>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  error: E2,
+): <E1>(result: Result<T, E1>) => Result<T, E1 | E2> | Promise<Result<T, E1 | E2>>;
 ```
+
+The predicate may answer later, as for [`filter`](#filter).
 
 #### `tapWith`
 
 ```typescript
-function tapWith<T>(fn: (value: T) => void): <E>(result: Result<T, E>) => Result<T, E>;
-function tapWith<T>(
-  fn: (value: T) => PromiseLike<unknown>,
-): <E>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>;
+function tapWith<T, A>(fn: (value: T) => A): <E>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>; // as for tap
 ```
 
-Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Result. An Err, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Result | Promise<Result>`: await it, rather than call `.then` on it.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Result. An Err, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Result | Promise<Result>`: await it, rather than call `.then` on it. Its type comes from what the side effect answers, as [`tap`](#tap)'s does.
 
 #### `tapErrWith`
 
 ```typescript
-function tapErrWith<E>(fn: (error: E) => void): <T>(result: Result<T, E>) => Result<T, E>;
-function tapErrWith<E>(
-  fn: (error: E) => PromiseLike<unknown>,
-): <T>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>;
+function tapErrWith<E, A>(fn: (error: E) => A): <T>(result: Result<T, E>) => Result<T, E> | Promise<Result<T, E>>; // as for tap
 ```
 
 Supports both sync and async side effects, as [`tapWith`](#tapwith) does, and returns an Ok, which it doesn't tap, as it is.
@@ -330,7 +344,12 @@ Supports both sync and async side effects, as [`tapWith`](#tapwith) does, and re
 
 ```typescript
 function orElseWith<E1, T2, E2>(fn: (error: E1) => Result<T2, E2>): <T1>(result: Result<T1, E1>) => Result<T1 | T2, E2>;
+function orElseWith<E1, T2, E2>(
+  fn: (error: E1) => Result<T2, E2> | Promise<Result<T2, E2>>,
+): <T1>(result: Result<T1, E1>) => Result<T1 | T2, E2> | Promise<Result<T1 | T2, E2>>;
 ```
+
+`fn` may answer later, as for [`orElse`](#orelse).
 
 ---
 
@@ -394,35 +413,48 @@ Transform the Some value. None passes through.
 
 ```typescript
 function flatMap<T, U>(option: Option<T>, fn: (value: T) => Option<U>): Option<U>;
+function flatMap<T, U>(
+  option: Option<T>,
+  fn: (value: T) => Option<U> | Promise<Option<U>>,
+): Option<U> | Promise<Option<U>>;
 ```
 
-Transform the Some value with a function that returns an Option.
+Transform the Some value with a function that returns an Option. `fn` may answer later, with a promise of an Option: it is handed back as it is, and a None comes back now, so the type of what it returns then is `Option | Promise<Option>`.
 
 #### `bimap`
 
 ```typescript
 function bimap<T, U>(option: Option<T>, someFn: (value: T) => Option<U>, noneFn: () => Option<U>): Option<U>;
+function bimap<T, U>(
+  option: Option<T>,
+  someFn: (value: T) => Option<U> | Promise<Option<U>>,
+  noneFn: () => Option<U> | Promise<Option<U>>,
+): Option<U> | Promise<Option<U>>;
 ```
 
-Handle both Some and None branches, each returning a new Option.
+Handle both Some and None branches, each returning a new Option. Either function may answer later, with a promise of an Option: it is handed back as it is.
 
 #### `filter`
 
 ```typescript
 function filter<T>(option: Option<T>, predicate: (value: T) => boolean): Option<T>;
+function filter<T>(
+  option: Option<T>,
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): Option<T> | Promise<Option<T>>;
 ```
 
-Keep the Some value if the predicate passes, otherwise return None.
+Keep the Some value if the predicate passes, otherwise return None. The predicate may answer later, with a promise of any realm or any other thenable: it is awaited, and `filter` returns a native promise of the Option. A None, which it doesn't test, comes back now.
 
 ### Side Effects
 
 #### `tap`
 
 ```typescript
-function tap<T>(option: Option<T>, fn: (value: T) => void): Option<T>;
+function tap<T, A>(option: Option<T>, fn: (value: T) => A): Option<T> | Promise<Option<T>>; // see below
 ```
 
-Execute a side effect on the Some value without changing the Option.
+Execute a side effect on the Some value without changing the Option. Supports both sync and async side effects, as [`tapWith`](#tapwith-1) does: one that answers later is awaited, and `tap` returns a native promise of the Option, which rejects if the side effect rejects. A None, which it doesn't tap, comes back as it is. The type of what it returns comes from what the side effect answers: an `Option` when no promise fits that type (`void`, a primitive, `any`, an object of a known shape), else `Option | Promise<Option>`, so a side effect that answers with a promise only sometimes is typed as one that may answer later. With only the value's type given as a type argument, TypeScript infers nothing from the side effect: a primitive or `void` answer is typed sync, any other may answer later, and one typed `unknown` is typed sync, since it can't be told from `void` there. A side effect typed to return `void` that is async at run time, such as an `async` handler stored in a `void`-typed prop, is typed sync too, since TypeScript lets an async function pass as one that returns `void`, but it is awaited, so what comes back is a promise the types don't show: type a side effect that may be async as returning a promise.
 
 ### Pattern Matching
 
@@ -456,9 +488,10 @@ Extract the Some value, or return a default if None.
 
 ```typescript
 function unwrapOrElse<T>(option: Option<T>, defaultFn: () => T): T;
+function unwrapOrElse<T>(option: Option<T>, defaultFn: () => T | Promise<T>): T | Promise<T>;
 ```
 
-Extract the Some value, or compute a default lazily if None.
+Extract the Some value, or compute a default lazily if None. `defaultFn` may answer later: its promise is handed back as it is, so the type is then `T | Promise<T>`.
 
 ### Combining
 
@@ -502,25 +535,31 @@ function mapWith<T, U>(fn: (value: T) => U): (option: Option<T>) => Option<U>;
 
 ```typescript
 function flatMapWith<T, U>(fn: (value: T) => Option<U>): (option: Option<T>) => Option<U>;
-function flatMapWith<T, U>(fn: (value: T) => Promise<Option<U>>): (option: Option<T>) => Promise<Option<U>>;
+function flatMapWith<T, U>(
+  fn: (value: T) => Option<U> | Promise<Option<U>>,
+): (option: Option<T>) => Option<U> | Promise<Option<U>>;
 ```
 
-Supports both sync and async step functions.
+Supports both sync and async step functions. A None, on which `fn` doesn't run, comes back as it is, so for a step that answers later the type of what the function returns is `Option | Promise<Option>`: await it, rather than call `.then` on it.
 
 #### `filterWith`
 
 ```typescript
 function filterWith<T>(predicate: (value: T) => boolean): (option: Option<T>) => Option<T>;
+function filterWith<T>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+): (option: Option<T>) => Option<T> | Promise<Option<T>>;
 ```
+
+The predicate may answer later, as for [`filter`](#filter-1).
 
 #### `tapWith`
 
 ```typescript
-function tapWith<T>(fn: (value: T) => void): (option: Option<T>) => Option<T>;
-function tapWith<T>(fn: (value: T) => PromiseLike<unknown>): (option: Option<T>) => Option<T> | Promise<Option<T>>;
+function tapWith<T, A>(fn: (value: T) => A): (option: Option<T>) => Option<T> | Promise<Option<T>>; // as for tap
 ```
 
-Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Option. A None, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Option | Promise<Option>`: await it, rather than call `.then` on it.
+Supports both sync and async side effects. A side effect that gives a promise of any realm, or any other thenable, whatever it settles to, is awaited, and the function returns a native promise of the Option. A None, which it doesn't tap, it returns as it is, so the type of what it returns for an async side effect is `Option | Promise<Option>`: await it, rather than call `.then` on it. Its type comes from what the side effect answers, as [`tap`](#tap-1)'s does.
 
 #### `mapToResultWith`
 
@@ -569,6 +608,8 @@ type MaybeAsyncValidator<I, O = I> = (
 
 A validator that may return either sync or async. Used when mixing sync and async field validators. An answer is async when its `then` is a function: a `Promise` of any realm, such as an iframe's or `node:vm`'s, or any other thenable, as `@railway-ts/use-form` reads one. What reads the answer, a combinator such as `object()` or `union()`, or [`validate`](#validate), [`is`](#is), [`validateAndFormatResult`](#validateandformatresult) and [`toStandardSchema`](#tostandardschema), awaits it and gives a native promise. A wrapper such as `required()`, `optional()`, `emptyAsOptional()`, `withParts()` or `discriminatedUnion()` hands on its validator's answer as it is.
 
+`object()`, `array()`, `tuple()` and `tupleOf()` start each child in order and give the same answer whether a child answers now or later: their errors come in schema order (an object's unexpected keys, then its fields in the schema's order; a list's or a tuple's items by index), and an object's output has its keys in the schema's order.
+
 #### `Schema<T>`
 
 ```typescript
@@ -607,7 +648,7 @@ The result of a validation-and-format operation.
 type ValidateOptions = { abortEarly?: boolean | undefined };
 ```
 
-Options for controlling validation behavior. When `abortEarly` is `true`, validation stops after the first error instead of collecting all errors.
+Options for controlling validation behavior. When `abortEarly` is `true`, a failing validation gives one error: the first a full validation lists, in schema order (an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a chain's first failing step). The error is the same whether a validator is sync or async. Validators stop at the first failure where they can, and so do the ones that `chain`, `chainAsync`, `union`, `when` and `whenAsync` call after an `await`. That holds for the error, not for which validators run: a validator that throws or rejects can still reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an earlier one is still waiting for its answer; a union tries every member; and a validator of your own that calls another after an `await` does its full work.
 
 #### `UnionOptions`
 
@@ -1359,13 +1400,18 @@ Ensure an array is not empty.
 #### `unique`
 
 ```typescript
-function unique<T>(message?: string, keyExtractor?: (item: T) => unknown): Validator<T[], T[]>;
+function unique<T>(message?: string, keyExtractor?: undefined): Validator<T[], T[]>;
+function unique<T, K>(
+  message: string | undefined,
+  keyExtractor: ((item: T) => K) | undefined,
+): Validator<T[], T[]> | MaybeAsyncValidator<T[], T[]>; // MaybeAsyncValidator when a thenable fits K
 ```
 
-Ensure all array elements are unique. Optional `keyExtractor` for comparing objects.
+Ensure all array elements are unique. Optional `keyExtractor` for comparing objects. A key may answer later, such as a hash from `crypto.subtle.digest`: every key from it on is read, and the list is checked in index order once they settle, so the duplicate reported is the one sync keys would give, and the validator gives a native promise of the `Result`. The types say so: the validator is a `MaybeAsyncValidator` when the key's type fits a thenable (a promise, `unknown`, `object`), and a `Validator` otherwise, a key typed `any` included, as `any` is read by every helper. With the item's type given and the key's left out (`unique<Item>(…)`), TypeScript infers no key type, so a primitive key is read now and any other may answer later. Without `keyExtractor`, each item is its own key, compared as it is.
 
 ```typescript
 unique<{ id: number }>('Duplicate ID', (item) => item.id);
+unique('Duplicate file', async (file: File) => hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())));
 ```
 
 ### Enums
@@ -1451,9 +1497,11 @@ Its variants are the keys `Object.keys` gives of the map, as an object's fields 
 function chain<A, B>(v1: Validator<A, B>): Validator<A, B>;
 function chain<A, B, C>(v1: Validator<A, B>, v2: Validator<B, C>): Validator<A, C>;
 // ... up to 10 validators
+// The same with MaybeAsyncValidator steps, giving a MaybeAsyncValidator
+function chain<A, B, C>(v1: MaybeAsyncValidator<A, B>, v2: MaybeAsyncValidator<B, C>): MaybeAsyncValidator<A, C>;
 ```
 
-Compose validators in sequence. Each output feeds into the next. Short-circuits on first error.
+Compose validators in sequence. Each output feeds into the next. Short-circuits on first error. A step may answer later, as [`MaybeAsyncValidator`](#maybeasyncvalidatori-o) says: the chain waits for it and goes on with the next step, and then gives a native promise of the `Result`. While every step answers now, it answers now.
 
 ```typescript
 const validate = chain(string(), nonEmpty(), minLength(8));
@@ -1468,7 +1516,7 @@ function chainAsync<A, B, C>(v1: MaybeAsyncValidator<A, B>, v2: MaybeAsyncValida
 // ... up to 10 validators
 ```
 
-Like `chain`, but accepts async validators. Always returns an `AsyncValidator`.
+Like `chain`, but always returns an `AsyncValidator`: a promise, even when every step answers now.
 
 ```typescript
 const validate = chainAsync(
@@ -1498,9 +1546,13 @@ const normalize = chain(
 
 ```typescript
 function refine<T>(predicate: (value: T) => boolean, message?: string): Validator<T, T>;
+function refine<T>(
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  message?: string,
+): MaybeAsyncValidator<T, T>;
 ```
 
-Create a validator with a custom predicate.
+Create a validator with a custom predicate. A predicate may answer later, such as a lookup: the validator then gives a native promise of the `Result`.
 
 ```typescript
 const isEven = refine<number>((n) => n % 2 === 0, 'Must be even');
@@ -1512,7 +1564,7 @@ const isEven = refine<number>((n) => n % 2 === 0, 'Must be even');
 function refineAsync<T>(predicate: (value: T) => Promise<boolean>, message?: string): AsyncValidator<T, T>;
 ```
 
-Async version of `refine`. Use for database lookups, API checks, etc.
+Like `refine` given an async predicate, but always returns an `AsyncValidator`. Use for database lookups, API checks, etc.
 
 ### Cross-Field Validation
 
@@ -1520,9 +1572,14 @@ Async version of `refine`. Use for database lookups, API checks, etc.
 
 ```typescript
 function refineAt<T>(targetPath: string | string[], predicate: (value: T) => boolean, message: string): Validator<T, T>;
+function refineAt<T>(
+  targetPath: string | string[],
+  predicate: (value: T) => boolean | PromiseLike<boolean>,
+  message: string,
+): MaybeAsyncValidator<T, T>;
 ```
 
-Validate across fields, attaching the error to a specific field path. Receives the entire parent object.
+Validate across fields, attaching the error to a specific field path. Receives the entire parent object. A predicate may answer later, as for [`refine`](#refine).
 
 ```typescript
 const validate = chain(
@@ -1541,7 +1598,7 @@ function refineAtAsync<T>(
 ): AsyncValidator<T, T>;
 ```
 
-Async version of `refineAt`.
+Like `refineAt` given an async predicate, but always returns an `AsyncValidator`.
 
 ```typescript
 const validate = chainAsync(
@@ -1560,9 +1617,14 @@ function when<T>(
   thenValidator: Validator<T, T>,
   elseValidator?: Validator<T, T>,
 ): Validator<T, T>;
+function when<T>(
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
+  thenValidator: MaybeAsyncValidator<T, T>,
+  elseValidator?: MaybeAsyncValidator<T, T>,
+): MaybeAsyncValidator<T, T>;
 ```
 
-Apply different validators based on a runtime predicate. When the predicate returns `true`, `thenValidator` runs. When `false`, `elseValidator` runs (if provided), otherwise the value passes through unchanged.
+Apply different validators based on a runtime predicate. When the predicate returns `true`, `thenValidator` runs. When `false`, `elseValidator` runs (if provided), otherwise the value passes through unchanged. The predicate may answer later, and a branch may be a validator that answers later: `when` picks the branch once the predicate settles and hands on the branch's answer as it is.
 
 ```typescript
 const validate = chain(
@@ -1583,13 +1645,13 @@ const validate = chain(
 
 ```typescript
 function whenAsync<T>(
-  predicate: (data: T) => boolean,
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
   thenValidator: MaybeAsyncValidator<T, T>,
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): AsyncValidator<T, T>;
 ```
 
-Async version of `when`. Use when the branch validators involve async operations (database checks, API calls, etc.).
+Like `when`, but always returns an `AsyncValidator`. Use when the predicate or the branch validators involve async operations (database checks, API calls, etc.).
 
 ```typescript
 const validate = chainAsync(
@@ -1628,7 +1690,7 @@ function validate<T>(
 
 Run a validator against a value. Returns sync when the validator is sync.
 
-Pass `{ abortEarly: true }` to stop on the first validation error instead of collecting all errors. The third argument can be either a base `path` (string array) for error reporting, or an options object. When both are needed, pass `path` third and `options` fourth.
+Pass `{ abortEarly: true }` to get only the first error, the one a full validation lists first ([`ValidateOptions`](#validateoptions)). The third argument can be either a base `path` (string array) for error reporting, or an options object. When both are needed, pass `path` third and `options` fourth.
 
 #### `is`
 
@@ -1639,7 +1701,7 @@ function is(value: unknown, validator: MaybeAsyncValidator<unknown, unknown>): b
 
 Check if a value passes validation. Returns `true` if valid, `false` if not. Shorthand for `isOk(validate(value, validator))`.
 
-Uses `abortEarly` internally for efficiency — stops on the first error. Returns a `Promise<boolean>` when given an async validator.
+Uses `abortEarly` internally for efficiency: validators stop at the first failure where they can. Returns a `Promise<boolean>` when given an async validator.
 
 ```typescript
 is('hello', string()); // true
@@ -1664,7 +1726,7 @@ function validateAndFormatResult<T>(
 
 Validate and format in one call. Returns `{ valid: true, data }` or `{ valid: false, errors }`.
 
-Pass `{ abortEarly: true }` as the third argument to stop on the first error.
+Pass `{ abortEarly: true }` as the third argument to get only the first error, as [`validate`](#validate) gives it.
 
 #### `formatErrors`
 
@@ -1910,7 +1972,16 @@ Build pipelines. No nested function calls.
 type MaybeAsync<T> = T | Promise<T>;
 ```
 
-A value that may or may not be wrapped in a Promise.
+A value that may or may not be wrapped in a Promise. Also exported from `@railway-ts/pipelines/result` and `@railway-ts/pipelines/option`, whose async overloads give it.
+
+#### `AnswersNow<A>` and `IfLater<A, Then>`
+
+```typescript
+type AnswersNow<A> = /* true when no thenable fits A, or A is any; else false */;
+type IfLater<A, Then> = AnswersNow<A> extends true ? never : Then;
+```
+
+What the taps and `unique()` are typed by: a side effect or a key whose type no thenable fits answers now, and one a thenable fits (a promise, `unknown`, `object`, or a type that holds a promise) may answer later. A tap gives `Result<T, E> | IfLater<A, Promise<Result<T, E>>>`, a Result or a promise of one, and `unique()` a `Validator` or a `MaybeAsyncValidator` by `AnswersNow<K>`. Exported from `@railway-ts/pipelines/result` and `@railway-ts/pipelines/option` (both), and `@railway-ts/pipelines/schema` (`AnswersNow`), so that the declarations TypeScript writes for a helper of your own can name the type these functions give.
 
 ### Sync
 
@@ -1953,12 +2024,25 @@ process(5); // 11
 #### `curry`
 
 ```typescript
-function curry<A, B, R>(fn: (a: A, b: B) => R): (a: A) => (b: B) => R;
-function curry<A, B, C, R>(fn: (a: A, b: B, c: C) => R): (a: A) => (b: B) => (c: C) => R;
-// ... up to 5 parameters
+// A function of 0 to 5 parameters, all required: one call per parameter
+function curry<R, P extends unknown[]>(fn: (...args: P) => R): (a: P[0]) => (b: P[1]) => … => R;
+// A function whose type states its length: one call per parameter that length counts
+function curry<F extends ((...args: never[]) => unknown) & { readonly length: 0 | 1 | 2 | 3 | 4 | 5 }>(fn: F): …;
 ```
 
-Convert a multi-argument function into a chain of single-argument functions.
+Convert a multi-argument function into a chain of single-argument functions. `curry` waits for as many arguments as `fn.length` says, and its types say the same: `curry((a: number, b: number) => a + b)` is `(a: number) => (b: number) => number`, `curry((x: number) => x)` is `(x: number) => number`, and a generic function stays generic. A function with a parameter that is optional, has a default or is a rest parameter doesn't compile, since JavaScript's `length` leaves out a parameter with a default and every one after it, and a rest parameter, but counts a `?` one, and the types can't tell those apart: a validator (whose `path` is optional) is refused, and so is `minLength`. Wrap such a function in one whose parameters are all required: `curry((min: number, value: string) => minLength(min)(value))`. `dateRange` (2), `stringEnum` (1), `literal` (1), `date` (0) and `parseBigInt` (0) state their length in their types, so `curry(dateRange)` is `(min: Date) => (max: Date) => Validator<Date>`; a generic one such as `literal` is curried with its type parameter's constraint. Your own function can state its length the same way:
+
+```typescript
+export function between(min: number, max: number, message = 'Out of range') {
+  /* … */
+}
+export declare namespace between {
+  export const length: 2;
+}
+curry(between); // (min: number) => (max: number) => …
+```
+
+A function made by `flow`, `uncurry` or `untupled` has a length of 0 whatever its types say, so `curry` calls it on the first call.
 
 #### `uncurry`
 

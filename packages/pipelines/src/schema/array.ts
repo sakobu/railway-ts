@@ -1,7 +1,8 @@
-import { isPromiseLike } from '../internal/answers';
-import { err, isOk, ok } from '../result';
+import { getAbortEarly } from '../internal/abort-early';
+import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
+import { err, isOk, ok, type Result } from '../result';
 
-import { _getAbortEarly } from './core';
+import { finishInOrder } from './children';
 import { mark, markValue } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
@@ -30,46 +31,37 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
         return err([{ path: parentPath, message: 'Expected an array' }]);
       }
 
-      const abortEarly = _getAbortEarly();
+      const abortEarly = getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedItems: O[] = Array.from({ length: value.length }) as O[];
-      const pendingResults: Promise<void>[] = [];
 
       for (let i = 0; i < value.length; i += 1) {
-        if (abortEarly && allErrors.length > 0) break;
-
         // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const item: unknown = value[i];
-        const itemPath = [...parentPath, i.toString()];
-        const result = itemValidator(item as I, itemPath);
-
+        const result = itemValidator(value[i] as I, [...parentPath, i.toString()]);
         if (isPromiseLike(result)) {
-          if (abortEarly && allErrors.length > 0) continue;
-          const index = i;
-          pendingResults.push(
-            Promise.resolve(result).then((r) => {
-              if (isOk(r)) {
-                // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-                validatedItems[index] = r.value;
-              } else {
-                allErrors.push(...r.error);
-              }
-            }),
+          // From here on, each item's answer is kept in its place, so errors come in index order
+          return finishInOrder(
+            i,
+            result,
+            value.length,
+            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+            (j) => itemValidator(value[j] as I, [...parentPath, j.toString()]),
+            (j, item) => {
+              // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+              validatedItems[j] = item;
+            },
+            allErrors,
+            abortEarly,
+            validatedItems,
           );
-        } else if (isOk(result)) {
+        }
+        if (isOk(result)) {
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
           validatedItems[i] = result.value;
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
         }
-      }
-
-      if (pendingResults.length > 0) {
-        return Promise.all(pendingResults).then(() => {
-          if (allErrors.length > 0) return err(allErrors);
-          return ok(validatedItems);
-        });
       }
 
       if (allErrors.length > 0) return err(allErrors);
@@ -143,9 +135,49 @@ export function notEmpty<T>(message: string = 'Array must not be empty'): Valida
 }
 
 /**
+ * Finishes {@link unique} from the key at `first`, which answers later: reads every key after it, then checks them in
+ * index order against the keys already seen, once all settle. Outside unique()'s loop, so a list whose keys all answer
+ * now makes no closure.
+ */
+const uniqueLater = <T>(
+  value: T[],
+  first: number,
+  key: PromiseLike<unknown>,
+  keyExtractor: (item: T) => unknown,
+  seen: Set<unknown>,
+  path: string[],
+  message: string,
+): Promise<Result<T[], ValidationError[]>> => {
+  const rest: unknown[] = [key];
+  try {
+    for (let j = first + 1; j < value.length; j += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+      rest.push(keyExtractor(value[j]!));
+    }
+  } catch (error) {
+    // The throw is the answer; the keys read before it are left to settle unheard
+    ignoreRejections(rest);
+    throw error;
+  }
+  return Promise.all(rest).then((keys) => {
+    for (const [k, settled] of keys.entries()) {
+      if (seen.has(settled)) return err([{ path: [...path, (first + k).toString()], message }]);
+      seen.add(settled);
+    }
+    return ok(value);
+  });
+};
+
+/**
  * Validate that an array contains only unique values.
  *
  * The array is read by its indexes, as `array` reads it: no method of the array is called.
+ *
+ * A key that `keyExtractor` gives may answer later, as `object()` reads an answer, such as a hash from
+ * `crypto.subtle.digest`: every key from it on is read, and the list is checked in index order once they settle, so the
+ * duplicate reported is the one sync keys would give, and the validator gives a native promise of the `Result`. While
+ * every key answers now, it answers now and stops at the first duplicate. Without `keyExtractor`, each item is its own
+ * key, compared as it is.
  *
  * @example
  * const validate = unique();
@@ -157,29 +189,40 @@ export function notEmpty<T>(message: string = 'Array must not be empty'): Valida
  * const validate = unique<{ id: number }>('Duplicate ID', (item) => item.id);
  *
  * @param message - Custom error message
- * @param keyExtractor - Optional function to extract a comparison key from each item
- * @returns A validator that checks for unique array values
+ * @param keyExtractor - Optional function to extract a comparison key from each item, now or later
+ * @returns A validator that checks for unique array values: a `MaybeAsyncValidator` when a key's type fits a thenable
  */
+// The key extractor stays optional, as it was: each overload takes `undefined` for it, as a wrapper's optional one gives
+export function unique<T>(message?: string, keyExtractor?: undefined): Validator<T[], T[]>;
+export function unique<T, K>(
+  message: string | undefined,
+  keyExtractor: ((item: T) => K) | undefined,
+): AnswersNow<K> extends true ? Validator<T[], T[]> : MaybeAsyncValidator<T[], T[]>;
+// With the item's type given and the key's left out, TypeScript infers no key type: a primitive key is read now, and any
+// other key may answer later
+export function unique<T>(
+  message: string | undefined,
+  keyExtractor: ((item: T) => PrimitiveAnswer) | undefined,
+): Validator<T[], T[]>;
+export function unique<T>(
+  message: string | undefined,
+  keyExtractor: ((item: T) => unknown) | undefined,
+): MaybeAsyncValidator<T[], T[]>;
 export function unique<T>(
   message: string = 'Array must contain unique values',
   keyExtractor?: (item: T) => unknown,
-): Validator<T[], T[]> {
+): MaybeAsyncValidator<T[], T[]> {
   return (value, path = []) => {
-    const seen = new Set();
+    const seen = new Set<unknown>();
 
     for (let i = 0; i < value.length; i += 1) {
       // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
       const item = value[i]!;
       const key = keyExtractor ? keyExtractor(item) : item;
 
-      if (seen.has(key)) {
-        return err([
-          {
-            path: [...path, i.toString()],
-            message,
-          },
-        ]);
-      }
+      if (keyExtractor && isPromiseLike(key)) return uniqueLater(value, i, key, keyExtractor, seen, path, message);
+
+      if (seen.has(key)) return err([{ path: [...path, i.toString()], message }]);
       seen.add(key);
     }
 
@@ -249,7 +292,7 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
  */
 export function stringEnum<T extends string>(
   allowedValues: T[],
-  // A default, not an optional parameter, so that stringEnum.length is 1, as curry() reads it
+  // A default, not an optional parameter, so that stringEnum.length is 1, as curry() reads it and the namespace below states
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
@@ -261,4 +304,7 @@ export function stringEnum<T extends string>(
       ? isAllowed(value as T, path)
       : err([{ path, message: message ?? 'Value must be a string' }]),
   );
+}
+export declare namespace stringEnum {
+  export const length: 1;
 }

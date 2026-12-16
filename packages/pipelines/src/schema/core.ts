@@ -1,7 +1,9 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
+import { getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
+import { finishInOrder, NO_ANSWER } from './children';
 import { mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
@@ -37,6 +39,9 @@ export type AsyncValidator<I, O = I> = (value: I, path?: string[]) => Promise<Re
  * A validator function that may return either a synchronous Result or a Promise.
  * Use this type when a validator accepts both sync and async validators
  * (e.g., in `object()` schemas that mix sync and async field validators).
+ *
+ * `object()`, `array()`, `tuple()` and `tupleOf()` give the same answer whether a child answers now or later: errors
+ * in schema order, and an object's output keys in the schema's order.
  *
  * @param value - The value to validate
  * @param path - The path to the current value (used for nested objects)
@@ -94,24 +99,16 @@ export type Schema<T = Record<string, unknown>> = {
 export type ValidationResult<T> = { valid: true; data: T } | { valid: false; errors: Record<string, string> };
 
 // --- Abort-early context (internal) ---
-let _abortEarly = false;
+// The setting lives in internal/abort-early.ts; these two read and set it, as they did before it moved there.
 
 /** @internal */
 export function _getAbortEarly(): boolean {
-  return _abortEarly;
+  return getAbortEarly();
 }
 
 /** @internal - Sets abortEarly for the duration of fn's synchronous execution */
 export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
-  const prev = _abortEarly;
-  // Deliberately sets the module-level abort-early context.
-  _abortEarly = enabled;
-  try {
-    return fn();
-  } finally {
-    // Restore the previous context.
-    _abortEarly = prev;
-  }
+  return withAbortEarly(enabled, fn);
 }
 
 /**
@@ -189,7 +186,7 @@ export function object<T extends Record<string, unknown>>(
         return err([{ path: parentPath, message: 'Expected an object' }]);
       }
 
-      const abortEarly = _getAbortEarly();
+      const abortEarly = getAbortEarly();
       const allErrors: ValidationError[] = [];
       const validatedObj: Record<string, unknown> = {};
       const fields = Object.keys(schema);
@@ -210,48 +207,46 @@ export function object<T extends Record<string, unknown>>(
         }
       }
 
-      if (abortEarly && allErrors.length > 0) return err(allErrors);
-
-      const pendingResults: Promise<void>[] = [];
-
-      for (const key of fields) {
+      for (let i = 0; i < fields.length; i += 1) {
+        const key = fields[i]!;
         const validator = schema[key];
         if (!validator) continue;
-
-        if (abortEarly && allErrors.length > 0) break;
 
         // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
         // The output has the key when the input has it, or when the validator returns a value.
         const present = Object.hasOwn(obj, key);
-        const value = present ? obj[key] : undefined;
-        const fieldPath = [...parentPath, key];
-
-        const result = validator(value, fieldPath);
+        const result = validator(present ? obj[key] : undefined, [...parentPath, key]);
 
         if (isPromiseLike(result)) {
-          if (abortEarly && allErrors.length > 0) continue;
-          pendingResults.push(
-            Promise.resolve(result).then((r) => {
-              if (isOk(r)) {
-                if (present || r.value !== undefined) setKey(validatedObj, key, r.value);
-              } else {
-                allErrors.push(...r.error);
-              }
-            }),
+          // From here on, each field's answer is kept in its place, so keys and errors come in schema order
+          const presentAt: boolean[] = [];
+          presentAt[i] = present;
+          return finishInOrder(
+            i,
+            result,
+            fields.length,
+            (j) => {
+              const nextKey = fields[j]!;
+              const next = schema[nextKey];
+              if (!next) return NO_ANSWER;
+              presentAt[j] = Object.hasOwn(obj, nextKey);
+              return next(presentAt[j] ? obj[nextKey] : undefined, [...parentPath, nextKey]);
+            },
+            (j, value) => {
+              if (presentAt[j] || value !== undefined) setKey(validatedObj, fields[j]!, value);
+            },
+            allErrors,
+            abortEarly,
+            validatedObj as T,
           );
-        } else if (isOk(result)) {
+        }
+
+        if (isOk(result)) {
           if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
         } else {
           allErrors.push(...result.error);
           if (abortEarly) break;
         }
-      }
-
-      if (pendingResults.length > 0) {
-        return Promise.all(pendingResults).then(() => {
-          if (allErrors.length > 0) return err(allErrors);
-          return ok(validatedObj as T);
-        });
       }
 
       if (allErrors.length > 0) return err(allErrors);
@@ -432,13 +427,16 @@ export function emptyAsOptional<I, O>(
  */
 export function literal<T>(
   expectedValue: T,
-  // A default, not an optional parameter, so that literal.length is 1, as curry() reads it
+  // A default, not an optional parameter, so that literal.length is 1, as curry() reads it and the namespace below states
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
   const check = literalCheck(expectedValue, message);
   return isPrimitive(expectedValue) ? markValue(check) : check;
+}
+export declare namespace literal {
+  export const length: 1;
 }
 
 /**

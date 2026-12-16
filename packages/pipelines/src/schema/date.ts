@@ -25,7 +25,7 @@ import type { DayOptions } from './dates';
  * @returns A validator that checks if value is a valid Date
  */
 export function date(
-  // A default, not an optional parameter, so that date.length is 0, as curry() reads it
+  // A default, not an optional parameter, so that date.length is 0, as curry() reads it and the namespace below states
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, Date> {
@@ -38,6 +38,9 @@ export function date(
     }
     return ok(value);
   });
+}
+export declare namespace date {
+  export const length: 0;
 }
 
 /** Throws a `TypeError` when `dateRange`'s bound `name` is no valid date; reads no day and makes no date. */
@@ -91,7 +94,7 @@ const rangeMessage = (days: readonly unknown[]): string =>
 export function dateRange(
   min: Date,
   max: Date,
-  // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it
+  // A default, not an optional parameter, so that dateRange.length is 2, as curry() reads it and the namespace below states
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
   options?: DayOptions,
@@ -113,6 +116,9 @@ export function dateRange(
     if (!(day <= maxDay)) return err([{ path, message: message ?? messageFor([minDay, maxDay]) }]);
     return ok(value);
   };
+}
+export declare namespace dateRange {
+  export const length: 2;
 }
 
 /**

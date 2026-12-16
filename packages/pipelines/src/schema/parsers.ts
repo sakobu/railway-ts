@@ -50,7 +50,7 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
  * @returns A validator that parses and validates BigInt values
  */
 export function parseBigInt(
-  // A default, not an optional parameter, so that parseBigInt.length is 0, as curry() reads it
+  // A default, not an optional parameter, so that parseBigInt.length is 0, as curry() reads it and the namespace below states
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, bigint> {
@@ -69,6 +69,9 @@ export function parseBigInt(
     }
     return err([{ path, message: message ?? 'Must be a valid BigInt' }]);
   });
+}
+export declare namespace parseBigInt {
+  export const length: 0;
 }
 
 /**

@@ -29,12 +29,12 @@ Each layer works independently. Combine them when it makes sense.
 
 Fully tree-shakable:
 
-- `result` -- 1.14 kB
-- `option` -- 590 B
+- `result` -- 1.13 kB
+- `option` -- 595 B
 - `composition` -- 269 B
-- `schema` -- 8.9 kB
+- `schema` -- 9.37 kB
 
-**~10.9 kB total** (minified + brotli)
+**~11.4 kB total** (minified + brotli)
 
 See how it compares at [schemabenchmarks.dev](https://schemabenchmarks.dev) — smallest bundle size of all benchmarked libraries.
 
@@ -188,7 +188,7 @@ const result = validate(input, userSchema);
 // Result<User, ValidationError[]>
 ```
 
-Pass `{ abortEarly: true }` to `validate()` or `validateAndFormatResult()` to stop on the first error.
+Pass `{ abortEarly: true }` to `validate()` or `validateAndFormatResult()` to get only the first error.
 
 `object` · `array` · `tuple` · `required` · `optional` · `chain` · `string` · `parseNumber` · `email` · `min` · `max` · `union` · `discriminatedUnion` · `refine` · `refineAt` · `transform` · `validate` · `toStandardSchema` -- [full API](docs/API.md#schema)
 

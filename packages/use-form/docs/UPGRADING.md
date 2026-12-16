@@ -2,6 +2,15 @@
 
 What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
 
+## To 0.24
+
+- **Requires pipelines 0.16.**
+  - **Errors in schema order:** an object's, a list's and a tuple's errors come in schema order whether a check answers now or later. When two fields report at one path, which only a validator that ignores its `path` does, the form shows the later one in schema order. **Do:** nothing, unless a validator of yours reports at a path it wasn't given.
+  - **Async steps and predicates are awaited:** `chain()`, `refine()`, `refineAt()` and `when()` given one that answers later wait for it, where they took its promise for the answer (`refine(async …)` passed every value). Their types call such a schema one that may answer later, which the form handles as it handles any async schema.
+  - **`unique()`'s key types:** a list check whose key's type fits a promise (`unknown`, `object`, or `unique<Item>(…)` with an object key) is typed as one that may answer later. **Do:** give the key its type, or put the item's type on the parameter: `unique('Duplicate', (item: Item) => item.id)`.
+  - **`curry()` refuses a validator,** whose `path` is optional, and any function with an optional, defaulted or rest parameter, since its run-time length disagrees with its types. **Do:** wrap such a function in one whose parameters are all required.
+  - **The taps wait for an async side effect:** `tap()` and `tapErr()` given one give `Result | Promise<Result>`, where they gave the Result at once, and the four taps are typed by what their side effect answers, so one that answers with a promise only sometimes, or whose answer is typed `unknown`, gives `Result | Promise<Result>` too. A side effect typed `(v) => void` that is async at run time, such as an `async onSave` in a `void`-typed prop, is typed sync but awaited, so the promise it gives is typed as a Result. **Do:** await what an async tap gives, and type a side effect that may be async as returning a promise.
+
 ## To 0.23
 
 - **Requires pipelines 0.15.**

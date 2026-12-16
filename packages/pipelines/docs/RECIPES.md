@@ -87,7 +87,7 @@ const processOrder = async (input: unknown) => {
 
 ### Parallel Execution in Object Schemas
 
-When an `object()` schema contains async validators, all fields are validated concurrently using `Promise.all`. This means three async field validators that each take 50ms finish in ~50ms total, not 150ms:
+When an `object()` schema contains async validators, all fields are validated concurrently using `Promise.all`. This means three async field validators that each take 50ms finish in ~50ms total, not 150ms. The errors still come in the schema's order, and so do the keys of the value it gives:
 
 ```typescript
 import { object, required, chainAsync, string, refineAsync, validate } from '@railway-ts/pipelines/schema';
@@ -249,7 +249,7 @@ match(result, {
 
 ### Abort Early
 
-By default, validation collects every error. Pass `{ abortEarly: true }` to stop on the first failure — useful for large forms or performance-sensitive paths:
+By default, validation collects every error. Pass `{ abortEarly: true }` to get only the first — useful for large forms or performance-sensitive paths:
 
 ```typescript
 import {
@@ -274,7 +274,7 @@ const input = { name: '', email: 'bad' };
 const all = validate(input, userSchema);
 // Err([{ path: ['name'], ... }, { path: ['email'], ... }])
 
-// Abort early: stops at first error
+// Abort early: the first error only
 const first = validate(input, userSchema, { abortEarly: true });
 // Err([{ path: ['name'], message: 'Must be at least 3 characters' }])
 
@@ -283,7 +283,7 @@ const result = validateAndFormatResult(input, userSchema, { abortEarly: true });
 // { valid: false, errors: { name: 'Must be at least 3 characters' } }
 ```
 
-`abortEarly` propagates through nested `object()`, `array()`, `tuple()`, and `tupleOf()` validators — the entire tree stops as soon as the first error is found.
+The error given is the first a full validation lists, in schema order: an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order. It is the same whether a validator is sync or async. Nested `object()`, `array()`, `tuple()` and `tupleOf()` validators stop at the first failure where they can, so the rest of the tree isn't checked once a failure is known, and so do the validators that `chain()`, `chainAsync()`, `union()`, `when()` and `whenAsync()` call after an `await`. That holds for the error, not for which validators run: a validator that throws or rejects can still reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an earlier one is still waiting for its answer; a union tries every member; and a validator of your own that calls another after an `await` does its full work.
 
 ### Quick Validity Check
 
@@ -310,7 +310,7 @@ is({ name: 'Alice', email: 'alice@example.com' }, userSchema); // true
 is({ name: 'Alice', email: 'nope' }, userSchema); // false
 ```
 
-`is()` uses `abortEarly` internally — it short-circuits on the first error since you only need pass/fail.
+`is()` uses `abortEarly` internally — validators stop at the first failure where they can, since you only need pass/fail.
 
 ### Conditional Validation
 
@@ -843,6 +843,8 @@ add5(3); // 8
 const originalAdd = uncurry(curriedAdd);
 originalAdd(5, 3); // 8
 ```
+
+`curry` takes a function whose parameters are all required, since it reads `fn.length`, which a parameter with a default or a `?` makes disagree with the types. Wrap one that has such a parameter: `curry((min: number, value: string) => minLength(min)(value))`. See [`curry`](API.md#curry) for the functions that state their length.
 
 ### `tupled` / `untupled` -- Tuple Conversion
 
