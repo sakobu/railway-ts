@@ -1033,7 +1033,7 @@ type FieldsWalk = {
 
 /**
  * A frame of {@link walkDifferences} that is comparing what two errors carry ({@link CARRIED}), then their fields: the
- * next field of `CARRIED` to compare, and whether the pair is running while one is.
+ * next field of `CARRIED` to compare. While one is compared, the pair is running.
  */
 type CarriedWalk = {
   readonly kind: 'carried';
@@ -1041,7 +1041,6 @@ type CarriedWalk = {
   readonly b: Readonly<Record<string, unknown>>;
   readonly path: FieldPath;
   next: number;
-  holding: boolean;
 };
 
 /** A frame of {@link walkDifferences} that waits for whether two objects hold the same, then calls `found` if not. */
@@ -1096,10 +1095,10 @@ const run = (walk: DifferencesWalk, x: object, y: object): void => {
   }
 };
 
-/** Marks the walk of the pair that started running last as ended: the walks run nested, so it is the one ending. */
-const stop = (walk: DifferencesWalk): void => {
-  const [x, y] = walk.running.pop() ?? [];
-  if (x !== undefined && y !== undefined) walk.index?.get(x)?.delete(y);
+/** Marks a pair's walk as ended: the walks run nested, so it is the one that started running last. */
+const stop = (walk: DifferencesWalk, x: object, y: object): void => {
+  walk.running.pop();
+  walk.index?.get(x)?.delete(y);
 };
 
 /** Starts walking the items or fields of two values the form goes inside, or settles a pair running already. */
@@ -1109,7 +1108,7 @@ const startInside = (
   y: Readonly<Record<string, unknown>>,
   at: FieldPath,
   found: Found,
-): boolean | typeof LATER => {
+): true | typeof LATER => {
   // Met again inside itself: the walk already running on this pair settles it
   if (isRunning(walk, x, y)) return true;
   run(walk, x, y);
@@ -1144,34 +1143,34 @@ const startPair = (
   if (typeof held === 'boolean') return held || found(at, x, y);
   walk.stack.push({ kind: 'held', a: x, b: y, path: at, found });
   if (held === 'carried') {
-    walk.stack.push({ kind: 'carried', a: x, b: y, path: at, next: 0, holding: false });
+    walk.stack.push({ kind: 'carried', a: x, b: y, path: at, next: 0 });
     return LATER;
   }
-  const fields = startInside(walk, x, y, at, never);
-  if (fields === LATER) return LATER;
+  // Their fields, a pair met again inside itself settled at once
+  if (startInside(walk, x, y, at, never) === LATER) return LATER;
   walk.stack.pop();
-  return fields || found(at, x, y);
+  return true;
 };
 
-/** Takes the frame on top off the stack, ending the pair's walk, with its answer. */
-const endInside = (walk: DifferencesWalk, answer: boolean): boolean => {
-  stop(walk);
+/** Takes the frame on top off the stack, ending its pair's walk, with its answer. */
+const endInside = (walk: DifferencesWalk, frame: ItemsWalk | FieldsWalk | CarriedWalk, answer: boolean): boolean => {
+  stop(walk, frame.a, frame.b);
   walk.stack.pop();
   return answer;
 };
 
 /**
- * Goes on with the frame on top, given the answer of the pair it waited for, if any: `LATER` when it put another frame
- * on top, or its own answer, once it is off the stack.
+ * Goes on with the frame on top, given the answer of the pair it waited for, or `LATER` when it is new: `LATER` when it
+ * put another frame on top, or its own answer, once it is off the stack.
  */
-const advance = (walk: DifferencesWalk, frame: Walk, answer: boolean | undefined): boolean | typeof LATER => {
+const advance = (walk: DifferencesWalk, frame: Walk, answer: boolean | typeof LATER): boolean | typeof LATER => {
   switch (frame.kind) {
     case 'held': {
       walk.stack.pop();
       return answer === true || frame.found(frame.path, frame.a, frame.b);
     }
     case 'items': {
-      if (answer === false) return endInside(walk, false);
+      if (answer === false) return endInside(walk, frame, false);
       const { a: x, b: y } = frame;
       for (let i = frame.next; i < Math.max(x.length, y.length); i++) {
         const inBoth = i < x.length && i < y.length;
@@ -1182,43 +1181,38 @@ const advance = (walk: DifferencesWalk, frame: Walk, answer: boolean | undefined
         frame.next = i + 1;
         const walked = inBoth ? startPair(walk, x[i], y[i], at, frame.found) : frame.found(at, x[i], y[i]);
         if (walked === LATER) return LATER;
-        if (!walked) return endInside(walk, false);
+        if (!walked) return endInside(walk, frame, false);
       }
-      return endInside(walk, true);
+      return endInside(walk, frame, true);
     }
     case 'fields': {
-      if (answer === false) return endInside(walk, false);
+      if (answer === false) return endInside(walk, frame, false);
       const { a: x, b: y, keys } = frame;
-      for (let k = frame.next; k < keys.length; k++) {
-        const key = keys[k] ?? '';
+      for (let key = keys[frame.next]; key !== undefined; key = keys[frame.next]) {
+        frame.next += 1;
         const inA = listsKey(x, key);
         const inB = listsKey(y, key);
         if (inA && inB && Object.is(x[key], y[key])) continue;
         const at = join(frame.path, key);
-        frame.next = k + 1;
         const walked =
           inA && inB
             ? startPair(walk, x[key], y[key], at, frame.found)
             : frame.found(at, inA ? x[key] : undefined, inB ? y[key] : undefined);
         if (walked === LATER) return LATER;
-        if (!walked) return endInside(walk, false);
+        if (!walked) return endInside(walk, frame, false);
       }
-      return endInside(walk, true);
+      return endInside(walk, frame, true);
     }
     case 'carried': {
       // Two errors carry the same when each field of CARRIED is the same by these rules. A pair met again inside
       // itself, as an error that is its own cause, is settled by the comparison already running on it
       const { a: x, b: y } = frame;
-      if (frame.holding) {
-        stop(walk);
-        frame.holding = false;
-        if (answer === false) {
-          walk.stack.pop();
-          return false;
-        }
+      // Given an answer, the frame left its pair running while a carried field was compared
+      if (answer !== LATER) {
+        if (!answer) return endInside(walk, frame, false);
+        stop(walk, x, y);
       }
-      while (frame.next < CARRIED.length) {
-        const key = CARRIED[frame.next] ?? '';
+      for (let key = CARRIED[frame.next]; key !== undefined; key = CARRIED[frame.next]) {
         frame.next += 1;
         const fromA = carriedBy(x, key);
         const fromB = carriedBy(y, key);
@@ -1232,15 +1226,9 @@ const advance = (walk: DifferencesWalk, frame: Walk, answer: boolean | undefined
         if (isRunning(walk, x, y)) continue;
         run(walk, x, y);
         const same = startPair(walk, fromA, fromB, frame.path, never);
-        if (same === LATER) {
-          frame.holding = true;
-          return LATER;
-        }
-        stop(walk);
-        if (!same) {
-          walk.stack.pop();
-          return false;
-        }
+        if (same === LATER) return LATER;
+        if (!same) return endInside(walk, frame, false);
+        stop(walk, x, y);
       }
       // Then their own fields, as any two objects compared by their fields
       walk.stack.pop();
@@ -1273,7 +1261,7 @@ const walkDifferences = (a: unknown, b: unknown, path: FieldPath, found: Found):
   const walk: DifferencesWalk = { running: [], index: undefined, stack: [] };
   let answer = startPair(walk, a, b, path, found);
   for (let top = walk.stack.at(-1); top !== undefined; top = walk.stack.at(-1)) {
-    answer = advance(walk, top, answer === LATER ? undefined : answer);
+    answer = advance(walk, top, answer);
   }
   return answer === true;
 };
