@@ -68,7 +68,9 @@ try {
     }
     const packed = await $`bun pm pack --destination ${tmp} --quiet`.cwd(dir).text();
     const tarball = path.join(tmp, path.basename(packed.trim()));
-    const args = [tarball, '--access', 'public', ...(dryRun ? ['--dry-run'] : [])];
+    // The 0.16 line publishes under its own dist-tag, so `latest` stays on main's line. npm reads no publishConfig.tag
+    // from a tarball, and refuses a tag that is a semver range, such as v0.16.
+    const args = [tarball, '--access', 'public', '--tag', 'release-0.16', ...(dryRun ? ['--dry-run'] : [])];
     console.log(`$ npm publish ${args.join(' ')}`);
     await $`npm publish ${args}`;
   }

@@ -1,8 +1,10 @@
 name: Release
 
+# On release/0.16, the 0.16 line's fixes: scripts/publish.ts publishes them under the npm tag release-0.16, so
+# `latest` stays on main's line.
 on:
   push:
-    branches: [main]
+    branches: [release/0.16]
 
 concurrency: release
 
@@ -72,4 +74,4 @@ jobs:
       - name: Run CI on the Version Packages PR
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/release/0.16

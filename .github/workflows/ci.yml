@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [release/0.16]
   pull_request:
-    branches: [main]
+    branches: [release/0.16]
   # The release workflow starts this on the "Version Packages" PR's branch, which
   # gets no pull_request run (see release.yml's start-ci job).
   workflow_dispatch:
