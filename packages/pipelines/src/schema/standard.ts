@@ -1,4 +1,5 @@
 import { mapAnswer } from '../internal/answers';
+import { inNewRun } from '../internal/run';
 import { thrownMessage } from '../internal/thrown';
 
 import type { Result } from '../result';
@@ -139,7 +140,11 @@ export function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>):
         try {
           // A thenable, or a promise of another realm, is awaited as a native promise, whose rejection is the
           // validator's throw
-          return mapAnswer(validator(value), issuesOf, threw);
+          return mapAnswer(
+            inNewRun(() => validator(value)),
+            issuesOf,
+            threw,
+          );
         } catch (error) {
           return threw(error);
         }

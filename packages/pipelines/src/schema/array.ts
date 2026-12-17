@@ -1,5 +1,5 @@
-import { getAbortEarly } from '../internal/abort-early';
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
+import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
 import { addErrors, DEEPEST, finishInOrder, tooDeep } from './children';

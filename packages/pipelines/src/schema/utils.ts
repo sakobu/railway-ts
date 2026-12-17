@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-array-reduce */
-import { afterAnswer, callWithAbortEarly, getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike, mapAnswer } from '../internal/answers';
+import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
 import { isErr, ok, err, type Result, match } from '../result';
 
 import { markAsked } from './parts';
@@ -196,8 +196,9 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
 }
 
 /**
- * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, with `abortEarly` as it
- * was when that step ran. Outside {@link stepsFrom}'s loop, so a chain whose steps answer now makes no closure.
+ * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, in the run that step ran
+ * in, with its `abortEarly` and the answers its unions keep. Outside {@link stepsFrom}'s loop, so a chain whose steps
+ * answer now makes no closure.
  */
 const stepsAfter = (
   validators: MaybeAsyncValidator<unknown, unknown>[],
@@ -209,7 +210,7 @@ const stepsAfter = (
 
 /**
  * Runs a chain's steps from `from` on, given `current`: now while each answers now, and once a step that answers later
- * settles, on from the step after it, with `abortEarly` set again as it was when that step ran.
+ * settles, on from the step after it, in the run that step ran in.
  */
 const stepsFrom = (
   validators: MaybeAsyncValidator<unknown, unknown>[],
@@ -317,11 +318,11 @@ export function chainAsync<A, B, C, D, E, F, G, H, I, J, K>(
 export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[]): AsyncValidator<unknown, unknown> {
   return markAsked(
     async (value, path = []) => {
-      // Each step after the first runs after an await, so abortEarly is set again for it, as it was when the chain ran
-      const abortEarly = getAbortEarly();
+      // Each step after the first runs after an await, so it is run again in the run the chain ran in
+      const run = currentRun();
       let current = value;
       for (const validator of validators) {
-        const result = await callWithAbortEarly(abortEarly, validator, current, path);
+        const result = await callInRun(run, validator, current, path);
         if (isErr(result)) return result;
         current = result.value;
       }
@@ -400,7 +401,7 @@ export function validate<T>(
       toFirstError,
     );
   }
-  const answer = validator(value, path);
+  const answer = inNewRun(() => validator(value, path));
   // A thenable, or a promise of another realm, is handed back as a native promise
   return isPromiseLike(answer) ? Promise.resolve(answer) : answer;
 }
@@ -497,7 +498,10 @@ export function validateAndFormatResult<T>(
       (result) => format(toFirstError(result)),
     );
   }
-  return mapAnswer(schema(input), format);
+  return mapAnswer(
+    inNewRun(() => schema(input)),
+    format,
+  );
 }
 
 /**
@@ -708,7 +712,7 @@ export function when<T>(
   return (value, path = []) => {
     const holds = predicate(value);
     if (!isPromiseLike(holds)) return runBranch(holds, value, path, thenValidator, elseValidator);
-    // A predicate that answers later picks the branch once it settles, with abortEarly as it was when this ran
+    // A predicate that answers later picks the branch once it settles, in the run this ran in
     return afterAnswer(holds, (held) => runBranch(held, value, path, thenValidator, elseValidator));
   };
 }
@@ -735,10 +739,10 @@ export function whenAsync<T>(
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): AsyncValidator<T, T> {
   return async (value, path = []) => {
-    // The branch runs after an await, so abortEarly is set again for it, as it was when this ran
-    const abortEarly = getAbortEarly();
+    // The branch runs after an await, so it is run again in the run this ran in
+    const run = currentRun();
     const holds = await predicate(value);
     const chosen = holds ? thenValidator : elseValidator;
-    return chosen ? callWithAbortEarly(abortEarly, chosen, value, path) : ok(value);
+    return chosen ? callInRun(run, chosen, value, path) : ok(value);
   };
 }
