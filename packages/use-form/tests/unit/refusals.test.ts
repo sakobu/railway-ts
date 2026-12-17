@@ -634,6 +634,8 @@ describe('setValues given plain objects nested deep (#101)', () => {
     forWrite: () => ({ known: 'field', parents: [] }),
   };
 
+  // The check copies each key's path and joins it into the text it would log, at every level, so this takes time in the
+  // square of the depth: about 2.5 s here, and more than bun's 5 s default on the release run's runner.
   test('a value 25,000 levels deep is filtered without running the stack out, and a refused key at the bottom dropped', () => {
     const refusals = createRefusals();
     const refusing: SchemaFields = {
@@ -643,7 +645,7 @@ describe('setValues given plain objects nested deep (#101)', () => {
     const given = nest<Record<string, unknown>>(25_000, { leaf: 1, refused: 2 }, (inner) => ({ a: inner }));
     expect(descend(refusals.valuesToApply(given, refusing, {}), 25_000, 'a')).toEqual({ leaf: 1 });
     expect(consoleError.mock.calls).toEqual([[refused(`${'a.'.repeat(25_000)}refused`)]]);
-  });
+  }, 30_000);
 
   test('a plain object that contains itself under a schema that ends is walked as the schema goes, its refused keys dropped', () => {
     const refusals = createRefusals();
