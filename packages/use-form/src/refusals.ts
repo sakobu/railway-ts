@@ -1,6 +1,6 @@
 import { isPlainObject } from '@railway-ts/pipelines/schema';
 
-import { DIGITS, getValueByPath, isMergeTarget, missesItem, pathSegments, withoutPaths } from './utils';
+import { DIGITS, getValueByPath, isMergeTarget, LISTED, missesItem, pathSegments, withoutPaths } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
 import type { FieldPath, ParentKinds, Refusal } from './types';
@@ -240,15 +240,20 @@ export type Refusals = {
 
 /**
  * A plain object `setValues` was given that is being filtered of the keys it refuses: its entries, read as it began,
- * those kept so far, the next to ask, and the object and the key it goes to, none for the outermost.
+ * those kept so far, the next to ask, and its key in the object below it on the stack, which it goes to.
  */
 type Filtering = {
   readonly given: Record<string, unknown>;
   readonly entries: readonly (readonly [string, unknown])[];
   readonly kept: [string, unknown][];
   next: number;
-  readonly into: Filtering | undefined;
   readonly key: string;
+};
+
+/** Whether a plain object is being filtered already, by a search of the stack ({@link Refusals.valuesToApply}). */
+const isFiltering = (filtering: readonly Filtering[], value: object): boolean => {
+  for (const filtered of filtering) if (filtered.given === value) return true;
+  return false;
 };
 
 /**
@@ -333,23 +338,22 @@ export const createRefusals = (): Refusals => {
   ): Record<string, unknown> | undefined => {
     // The keys of the plain objects being filtered, after `prefix`, outermost first
     const path = [...prefix];
-    const filtering: Filtering[] = [
-      { given, entries: Object.entries(given), kept: [], next: 0, into: undefined, key: '' },
-    ];
+    const filtering: Filtering[] = [{ given, entries: Object.entries(given), kept: [], next: 0, key: '' }];
     let answer: Record<string, unknown> | undefined;
-    // The plain objects being filtered, made as the first inside another is met, so one met again inside itself is told
+    // The plain objects being filtered, made once more than LISTED are: below that the stack is searched
     let walked: Set<object> | undefined;
     for (let top = filtering.at(-1); top !== undefined; top = filtering.at(-1)) {
       const entry = top.entries[top.next];
       if (entry === undefined) {
-        // Filtered: what it keeps goes to its key in the object around it, and an object that lost every key it was
+        // Filtered: what it keeps goes to its key in the object below it, and an object that lost every key it was
         // given is dropped
         filtering.pop();
         walked?.delete(top.given);
         answer = keptOf(top);
-        if (top.into === undefined) continue;
+        const around = filtering.at(-1);
+        if (around === undefined) continue;
         path.pop();
-        if (answer !== undefined) top.into.kept.push([top.key, answer]);
+        if (answer !== undefined) around.kept.push([top.key, answer]);
         continue;
       }
       top.next += 1;
@@ -363,16 +367,16 @@ export const createRefusals = (): Refusals => {
         top.kept.push([key, value]);
         continue;
       }
-      walked ??= new Set(filtering.map((filtered) => filtered.given));
       // One met again inside itself, given a value that contains itself under a schema that names itself, would never
       // end: it is kept as given, its cycle with it
-      if (walked.has(value)) {
+      if (walked === undefined ? isFiltering(filtering, value) : walked.has(value)) {
         top.kept.push([key, value]);
         continue;
       }
-      walked.add(value);
       path.push(key);
-      filtering.push({ given: value, entries: Object.entries(value), kept: [], next: 0, into: top, key });
+      filtering.push({ given: value, entries: Object.entries(value), kept: [], next: 0, key });
+      if (walked !== undefined) walked.add(value);
+      else if (filtering.length > LISTED) walked = new Set(filtering.map((filtered) => filtered.given));
     }
     return answer;
   };

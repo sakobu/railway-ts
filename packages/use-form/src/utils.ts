@@ -651,11 +651,12 @@ export const isMergeTarget = (value: unknown): value is Record<string, unknown> 
   isBranch(value) && !Array.isArray(value);
 
 /**
- * How many pairs of values may be under way before a walk looks them up by pair: {@link walkDifferences}' pairs
- * compared, and {@link deepMerge}'s merges. A few, as typical values give, are found fastest in a list; the many a value
- * nested deep gives, by pair, so the walk takes no longer at each level the deeper it goes.
+ * How many values may be under way before a walk looks them up in an index: {@link walkDifferences}' pairs compared,
+ * {@link deepMerge}'s merges, and the plain objects `setValues`' check of the keys it was given is filtering. A few, as
+ * typical values give, are found fastest by searching; the many a value nested deep gives, in an index, so the walk
+ * takes no longer at each level the deeper it goes.
  */
-const LISTED = 64;
+export const LISTED = 64;
 
 /** Adds a pair to an index of the pairs under way. */
 const indexPair = (index: Map<object, Set<object>>, x: object, y: object): void => {
