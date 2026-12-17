@@ -1,5 +1,5 @@
-import { isPromiseLike } from '../internal/answers';
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
+import { isPromiseLike } from '../internal/answers';
 import { getAbortEarly, withAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
