@@ -189,8 +189,18 @@ export const sameValueZero = (a: unknown, b: unknown): boolean => a === b || (Nu
  * @param value - The value
  * @returns Whether it is a primitive
  */
-export const isPrimitive = (value: unknown): boolean =>
-  value === null || (typeof value !== 'object' && typeof value !== 'function');
+export const isPrimitive = (value: unknown): boolean => !isObjectLike(value);
+
+/**
+ * Whether a value is an object or a function, `null` left out: a value with an identity, and keys of its own.
+ *
+ * Not part of the package's API.
+ *
+ * @param value - The value
+ * @returns Whether it is an object or a function
+ */
+export const isObjectLike = (value: unknown): value is object =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function';
 
 /**
  * Whether a list holds `named`, value by value, as {@link sameValueZero} matches them, and no more. It reads the list
