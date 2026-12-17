@@ -47,11 +47,22 @@ type FirstParameters<P extends unknown[], N extends number, Taken extends unknow
 /** A function whose type states its `length`, as the five schema functions that have a default do (`dateRange` 2). */
 type StatedLength = ((...args: never[]) => unknown) & { readonly length: 0 | 1 | 2 | 3 | 4 | 5 };
 
-/** A function curried as its stated length says: one call per parameter JavaScript counts in it. */
+/**
+ * A function curried as its stated length says: one call per parameter JavaScript counts in it. When `curry()` would
+ * call it before it has every required argument, a value that can't be called, whose type names the reason
+ * ({@link CalledEarly}). The reason shows where the value is used, since a signature can't refuse the call without
+ * losing a generic function's type parameters in the other.
+ */
 type CurriedToLength<F extends StatedLength> = F extends (...args: infer P) => infer R
-  ? (
-      ...args: FirstParameter<FirstParameters<P, CalledWith<F['length'], P>>>
-    ) => Curried<OtherParameters<FirstParameters<P, CalledWith<F['length'], P>>>, R>
+  ? RequiredParameters<P> extends [
+      ...FirstParameters<RequiredParameters<P>, CalledWith<F['length'], P>>,
+      unknown,
+      ...unknown[],
+    ]
+    ? { readonly refused: CalledEarly }
+    : (
+        ...args: FirstParameter<FirstParameters<P, CalledWith<F['length'], P>>>
+      ) => Curried<OtherParameters<FirstParameters<P, CalledWith<F['length'], P>>>, R>
   : never;
 
 /**
@@ -78,26 +89,9 @@ type RequiredParameters<P extends unknown[]> = P extends [unknown, ...infer Rest
   ? [P[0], ...RequiredParameters<Rest>]
   : [];
 
-/** A tuple of `N` slots, `N` from 1 to 5. */
-type Slots<N extends number, Taken extends unknown[] = []> = Taken['length'] extends N
-  ? Taken
-  : Slots<N, [...Taken, unknown]>;
-
 /** The reason `curry()` gives for a function it would call before it has its required arguments. */
 type CalledEarly =
   'curry() would call it on its first call: its length, as its type states, is less than its required parameters';
-
-/**
- * What `curry()` gives for a function whose type states its length: `Curried`, or, when it would call the function
- * before it has every required argument, a value that can't be called, whose type names the reason. It calls a function
- * once it has `length` arguments, and at least one. The reason shows where the value is used, since a signature can't
- * refuse the call without losing a generic function's type parameters in the other.
- */
-type CalledEarlyOr<F extends StatedLength, Curried> = F extends (...args: infer P) => unknown
-  ? RequiredParameters<P> extends [...Slots<F['length'] extends 0 ? 1 : F['length']>, unknown, ...unknown[]]
-    ? { readonly refused: CalledEarly }
-    : Curried
-  : Curried;
 
 /**
  * Curries a multi-parameter function into a sequence of unary functions.
@@ -150,7 +144,7 @@ type CalledEarlyOr<F extends StatedLength, Curried> = F extends (...args: infer 
  * @param fn - The multi-argument function to transform into a unary curried chain
  * @returns A curried function that takes one argument at each application step
  */
-export function curry<F extends StatedLength>(fn: F): CalledEarlyOr<F, CurriedToLength<F>>;
+export function curry<F extends StatedLength>(fn: F): CurriedToLength<F>;
 export function curry<R, P extends unknown[]>(
   fn: ((...args: P) => CurryReturn<P, R>) & RefusedWhenUnchecked<P, R>,
 ): (...args: FirstParameter<P>) => Curried<OtherParameters<P>, R>;
