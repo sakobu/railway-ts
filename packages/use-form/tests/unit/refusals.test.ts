@@ -4,6 +4,7 @@ import * as S from '@railway-ts/pipelines/schema';
 
 import { createRefusals, itemFieldsOf, type ItemField, type Refusals } from '../../src/refusals';
 import { schemaFieldsOf, type SchemaFields } from '../../src/schemaFields';
+import { descend, nest } from '../fixtures/deep';
 import { noIndex, noItem, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
 import { own } from '../fixtures/validators';
 
@@ -633,11 +634,8 @@ describe('setValues given plain objects nested deep (#101)', () => {
       ...everyField,
       knowsKeys: (keys) => (keys.at(-1) === 'refused' ? 'none' : 'field'),
     };
-    let given: Record<string, unknown> = { leaf: 1, refused: 2 };
-    for (let level = 0; level < 25_000; level += 1) given = { a: given };
-    let kept: unknown = refusals.valuesToApply(given, refusing, {});
-    for (let level = 0; level < 25_000; level += 1) kept = (kept as Record<string, unknown>)['a'];
-    expect(kept).toEqual({ leaf: 1 });
+    const given = nest<Record<string, unknown>>(25_000, { leaf: 1, refused: 2 }, (inner) => ({ a: inner }));
+    expect(descend(refusals.valuesToApply(given, refusing, {}), 25_000, 'a')).toEqual({ leaf: 1 });
     expect(consoleError.mock.calls).toEqual([[refused(`${'a.'.repeat(25_000)}refused`)]]);
   });
 

@@ -24,6 +24,7 @@ import {
   inputsAt,
   missesItem,
 } from '../../src/utils';
+import { descend, nest } from '../fixtures/deep';
 import { engineDomException, foreignDOMExceptions, lazyErrorClass } from '../fixtures/errors';
 
 import type { ParentKinds } from '../../src/types';
@@ -790,9 +791,7 @@ describe('collectFieldPaths', () => {
   });
 
   test('walks a value 50,000 levels deep without running the stack out (#101)', () => {
-    let value: Record<string, unknown> = { leaf: 1 };
-    for (let level = 0; level < 50_000; level += 1) value = { a: value };
-    const paths = collectFieldPaths(value);
+    const paths = collectFieldPaths(nest<unknown>(50_000, { leaf: 1 }, (inner) => ({ a: inner })));
     expect(paths).toHaveLength(50_001);
     expect(paths[0]).toBe('a');
     expect(paths.at(-1)).toBe(`${'a.'.repeat(50_000)}leaf`);
@@ -1014,15 +1013,9 @@ describe('deepMerge', () => {
   });
 
   test('merges values 100,000 levels deep without running the stack out (#101)', () => {
-    let target: Record<string, unknown> = { leaf: 1, kept: true };
-    let source: Record<string, unknown> = { leaf: 2 };
-    for (let level = 0; level < 100_000; level += 1) {
-      target = { a: target };
-      source = { a: source };
-    }
-    let merged: unknown = deepMerge(target, source);
-    for (let level = 0; level < 100_000; level += 1) merged = (merged as Record<string, unknown>)['a'];
-    expect(merged).toEqual({ leaf: 2, kept: true });
+    const wrap = (inner: Record<string, unknown>) => ({ a: inner });
+    const merged = deepMerge(nest(100_000, { leaf: 1, kept: true }, wrap), nest(100_000, { leaf: 2 }, wrap));
+    expect(descend(merged, 100_000, 'a')).toEqual({ leaf: 2, kept: true });
   });
 
   test('a value that contains itself, merged into values that do, is written as given where its merge would begin again', () => {
@@ -1765,12 +1758,9 @@ describe('deepEqual', () => {
   });
 
   describe('two values nested deep, compared without running the stack out (#101)', () => {
-    /** Two separate chains `levels` deep, built by `wrap`, around `leaf`. */
-    const chain = (levels: number, leaf: unknown, wrap: (inner: unknown) => unknown): unknown => {
-      let value = leaf;
-      for (let level = 0; level < levels; level += 1) value = wrap(value);
-      return value;
-    };
+    /** A chain `levels` deep, built by `wrap`, around `leaf`: each call builds a new one. */
+    const chain = (levels: number, leaf: unknown, wrap: (inner: unknown) => unknown): unknown =>
+      nest(levels, leaf, wrap);
 
     test('objects and lists 50,000 levels deep are equal, and differ at their deepest leaf', () => {
       const wrap = (inner: unknown) => ({ a: [inner] });
