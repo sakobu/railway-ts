@@ -4,6 +4,7 @@ import * as S from '@railway-ts/pipelines/schema';
 
 import { createRefusals, itemFieldsOf, type ItemField, type Refusals } from '../../src/refusals';
 import { schemaFieldsOf, type SchemaFields } from '../../src/schemaFields';
+import { descend, nest } from '../fixtures/deep';
 import { noIndex, noItem, noItemIndex, noList, noPath, notValues, refused } from '../fixtures/lines';
 import { own } from '../fixtures/validators';
 
@@ -30,6 +31,7 @@ const counting = () => {
       asked.knowsKeys += 1;
       return fields.knowsKeys(keys);
     },
+    objectsAt: (keys) => fields.objectsAt(keys),
     forWrite: (keys) => {
       asked.forWrite += 1;
       return fields.forWrite(keys);
@@ -620,5 +622,82 @@ describe('an item binding that names no field', () => {
     indexFirst.refuseItemField('index');
 
     expect(consoleError.mock.calls).toEqual([[noItemIndex], [noPath], [noIndex]]);
+  });
+});
+
+describe('setValues given plain objects nested deep (#101)', () => {
+  /** A schema that names itself at every key, so every plain object given is walked into, and comes back to itself. */
+  const itself = new Set<unknown>(['itself']);
+  const everyField: SchemaFields = {
+    knowsKeys: () => 'field',
+    objectsAt: () => itself,
+    forWrite: () => ({ known: 'field', parents: [] }),
+  };
+
+  test('a value 25,000 levels deep is filtered without running the stack out, and a refused key at the bottom dropped', () => {
+    const refusals = createRefusals();
+    const refusing: SchemaFields = {
+      ...everyField,
+      knowsKeys: (keys) => (keys.at(-1) === 'refused' ? 'none' : 'field'),
+    };
+    const given = nest<Record<string, unknown>>(25_000, { leaf: 1, refused: 2 }, (inner) => ({ a: inner }));
+    expect(descend(refusals.valuesToApply(given, refusing, {}), 25_000, 'a')).toEqual({ leaf: 1 });
+    expect(consoleError.mock.calls).toEqual([[refused(`${'a.'.repeat(25_000)}refused`)]]);
+  });
+
+  test('a plain object that contains itself under a schema that ends is walked as the schema goes, its refused keys dropped', () => {
+    const refusals = createRefusals();
+    const ending = schemaFieldsOf(S.object({ a: S.object({ a: S.object({ x: S.string() }) }) }));
+    const given: Record<string, unknown> = { junk: 1 };
+    given['a'] = given;
+    expect(refusals.valuesToApply(given, ending, {})).toEqual({});
+    expect(consoleError.mock.calls).toEqual([
+      [refused('junk')],
+      [refused('a.junk')],
+      [refused('a.a.junk')],
+      [refused('a.a.a')],
+    ]);
+  });
+
+  test('a plain object that contains itself under a schema that ends 100 levels down is walked all the way, as main did', () => {
+    const refusals = createRefusals();
+    let schema: S.Validator<unknown, unknown> = S.object({});
+    for (let level = 0; level < 100; level += 1) schema = S.object({ a: schema });
+    const given: Record<string, unknown> = {};
+    given['a'] = given;
+    expect(refusals.valuesToApply(given, schemaFieldsOf(schema), {})).toEqual({});
+    expect(consoleError.mock.calls).toEqual([[refused(Array.from({ length: 101 }, () => 'a').join('.'))]]);
+  });
+
+  test('a plain object that contains itself under a schema that names itself through a getter that builds is kept as given where it repeats', () => {
+    const refusals = createRefusals();
+    const link: S.Validator<unknown, unknown> = S.object({
+      name: S.optional(S.string()),
+      get next(): S.Validator<unknown, unknown> {
+        return S.optional(link);
+      },
+    });
+    const given: Record<string, unknown> = { name: 'a', junk: 1 };
+    given['next'] = given;
+    const kept = refusals.valuesToApply(given, schemaFieldsOf(link), {});
+    expect(kept).toEqual({ name: 'a', next: given });
+    expect(kept['next']).toBe(given);
+    expect(consoleError.mock.calls).toEqual([[refused('junk')]]);
+  });
+
+  test('a plain object that contains itself, where every level is a field, is kept as given where it repeats', () => {
+    const given: Record<string, unknown> = { v: 1 };
+    given['self'] = given;
+    expect(createRefusals().valuesToApply(given, everyField, {})).toBe(given);
+  });
+
+  test('a plain object that loses no key is kept as given, and one that loses every key is dropped', () => {
+    const refusals = createRefusals();
+    const refusing: SchemaFields = { ...everyField, knowsKeys: (keys) => (keys.at(-1) === 'gone' ? 'none' : 'field') };
+    const inner = { leaf: 1 };
+    const given = { keep: inner, lose: { gone: 1 }, after: 2 };
+    const kept = refusals.valuesToApply(given, refusing, {});
+    expect(kept).toEqual({ keep: inner, after: 2 });
+    expect(kept['keep']).toBe(inner);
   });
 });

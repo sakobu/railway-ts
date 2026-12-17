@@ -1,6 +1,6 @@
 import { isPlainObject } from '@railway-ts/pipelines/schema';
 
-import { DIGITS, getValueByPath, isMergeTarget, missesItem, pathSegments, withoutPaths } from './utils';
+import { DIGITS, getValueByPath, isMergeTarget, LISTED, missesItem, pathSegments, withoutPaths } from './utils';
 
 import type { Known, SchemaFields } from './schemaFields';
 import type { FieldPath, ParentKinds, Refusal } from './types';
@@ -239,6 +239,65 @@ export type Refusals = {
 };
 
 /**
+ * A plain object `setValues` was given that is being filtered of the keys it refuses: its entries, read as it began,
+ * those kept so far, the next to ask, and its key in the object below it on the stack, which it goes to.
+ */
+type Filtering = {
+  readonly given: Record<string, unknown>;
+  readonly entries: readonly (readonly [string, unknown])[];
+  readonly kept: [string, unknown][];
+  next: number;
+  readonly key: string;
+};
+
+/** Whether a plain object is being filtered already, by a search of the stack ({@link Refusals.valuesToApply}). */
+const isFiltering = (filtering: readonly Filtering[], value: object): boolean => {
+  for (const filtered of filtering) if (filtered.given === value) return true;
+  return false;
+};
+
+/**
+ * Whether the schema names itself where a plain object being filtered already comes back, at `keys`: the field there
+ * resolves to an `object()` the field of an earlier place of the object on the stack resolves to too
+ * ({@link SchemaFields.objectsAt}), so the walk below would repeat with no end. Where the schema ends instead, the
+ * walk goes on, as far as the schema goes.
+ *
+ * @param fields - What the schema says
+ * @param filtering - The plain objects being filtered, outermost first, the first at `path`'s first `base` keys
+ * @param path - The keys of the plain objects being filtered
+ * @param base - How many keys of `path` lead to the first
+ * @param keys - Where the object comes back
+ * @param value - The object
+ */
+const namesItself = (
+  fields: SchemaFields,
+  filtering: readonly Filtering[],
+  path: readonly string[],
+  base: number,
+  keys: readonly string[],
+  value: object,
+): boolean => {
+  const now = fields.objectsAt(keys);
+  for (const [index, filtered] of filtering.entries()) {
+    if (filtered.given !== value) continue;
+    const before = fields.objectsAt(path.slice(0, base + index));
+    for (const object of now) if (before.has(object)) return true;
+  }
+  return false;
+};
+
+/**
+ * What a plain object keeps once filtered: itself, when it lost no key and each value is the one given, a copy of what
+ * it kept, or undefined when it was given keys and lost every one.
+ */
+const keptOf = ({ given, entries, kept }: Filtering): Record<string, unknown> | undefined => {
+  if (kept.length === 0 && entries.length > 0) return undefined;
+  // Kept as it is, not copied, when it lost no key and each value is the one given
+  const unchanged = kept.length === entries.length && kept.every(([, held], i) => held === entries[i]?.[1]);
+  return unchanged ? given : Object.fromEntries(kept);
+};
+
+/**
  * Creates the refusals of one form, which has reported no refusal, and reports with `console.error` until
  * {@link Refusals.reportTo} says otherwise. The form creates it once and keeps it as long as it lives, so a line
  * reported stays reported through a new schema, `resetForm()` and a `resetKey` change.
@@ -297,7 +356,8 @@ export const createRefusals = (): Refusals => {
 
   /**
    * What `setValues` was given below the keys `prefix`, without the keys it refuses ({@link Refusals.valuesToApply}).
-   * Each key is asked as one key, whatever it holds, and logged with the keys joined with dots.
+   * Each key is asked as one key, whatever it holds, and logged with the keys joined with dots. It keeps a stack of its
+   * own, so it takes no call frame for each level of the plain objects it is given.
    *
    * @returns What is kept, or undefined when it was given keys and lost every one
    */
@@ -306,26 +366,56 @@ export const createRefusals = (): Refusals => {
     fields: SchemaFields,
     prefix: readonly string[],
   ): Record<string, unknown> | undefined => {
-    const entries = Object.entries(given);
-    const kept: [string, unknown][] = [];
-    for (const [key, value] of entries) {
-      const keys = [...prefix, key];
+    // The keys of the plain objects being filtered, after `prefix`, outermost first
+    const path = [...prefix];
+    const filtering: Filtering[] = [{ given, entries: Object.entries(given), kept: [], next: 0, key: '' }];
+    let answer: Record<string, unknown> | undefined;
+    // How many times each plain object is being filtered, made once more than LISTED are: below that the stack is
+    // searched
+    let walked: Map<object, number> | undefined;
+    for (let top = filtering.at(-1); top !== undefined; top = filtering.at(-1)) {
+      const entry = top.entries[top.next];
+      if (entry === undefined) {
+        // Filtered: what it keeps goes to its key in the object below it, and an object that lost every key it was
+        // given is dropped
+        filtering.pop();
+        const count = walked?.get(top.given);
+        if (count === undefined || count <= 1) walked?.delete(top.given);
+        else walked?.set(top.given, count - 1);
+        answer = keptOf(top);
+        const around = filtering.at(-1);
+        if (around === undefined) continue;
+        path.pop();
+        if (answer !== undefined) around.kept.push([top.key, answer]);
+        continue;
+      }
+      top.next += 1;
+      const [key, value] = entry;
+      const keys = [...path, key];
       const known = fields.knowsKeys(keys);
       // A key the schema has no field for is dropped
       if (saysNoField(known, keys.join('.'), keys)) continue;
       // Only a plain object at a field can hold a key the schema refuses: any other value is kept as given
       if (known !== 'field' || !isPlainObject(value)) {
-        kept.push([key, value]);
+        top.kept.push([key, value]);
         continue;
       }
-      // An object that lost every key it was given is dropped
-      const inner = withoutRefused(value, fields, keys);
-      if (inner !== undefined) kept.push([key, inner]);
+      // One met again inside itself, given a value that contains itself under a schema that names itself, would never
+      // end: it is kept as given, its cycle with it. Under a schema that ends, it is walked again, as far as it goes
+      const again = walked === undefined ? isFiltering(filtering, value) : walked.has(value);
+      if (again && namesItself(fields, filtering, path, prefix.length, keys, value)) {
+        top.kept.push([key, value]);
+        continue;
+      }
+      path.push(key);
+      filtering.push({ given: value, entries: Object.entries(value), kept: [], next: 0, key });
+      if (walked !== undefined) walked.set(value, (walked.get(value) ?? 0) + 1);
+      else if (filtering.length > LISTED) {
+        walked = new Map();
+        for (const filtered of filtering) walked.set(filtered.given, (walked.get(filtered.given) ?? 0) + 1);
+      }
     }
-    if (kept.length === 0 && entries.length > 0) return undefined;
-    // Kept as it is, not copied, when it lost no key and each value is the one given
-    const unchanged = kept.length === entries.length && kept.every(([, held], i) => held === entries[i]?.[1]);
-    return unchanged ? given : Object.fromEntries(kept);
+    return answer;
   };
 
   return {

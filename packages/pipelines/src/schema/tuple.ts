@@ -2,7 +2,7 @@ import { getAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
-import { finishInOrder } from './children';
+import { addErrors, DEEPEST, finishInOrder, tooDeep } from './children';
 import { mark, markAsked } from './parts';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
@@ -40,6 +40,9 @@ type TupleType<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>> =
  * and one it takes out before the run reaches it throws a `TypeError`, as a hole in the list does. An ask says the
  * items a run checks, by the same rule.
  *
+ * Called at a path of 500 keys or more, it fails at once with one error there, `Nested too deep: 500 keys or more`,
+ * before it reads the value, so no value nested deep can run the stack out.
+ *
  * @example
  * const validate = tuple([string(), number(), boolean()]);
  * validate(['a', 1, true]); // ok(["a", 1, true])
@@ -59,6 +62,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 ): MaybeAsyncValidator<unknown, TupleType<V>> {
   return markAsked(
     (value, parentPath = []) => {
+      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
       if (!Array.isArray(value)) {
         return err([{ path: parentPath, message: 'Expected an array' }]);
       }
@@ -105,7 +109,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
           // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
           validatedItems[i] = result.value;
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }
@@ -121,6 +125,9 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
  * Validate a homogeneous tuple where all elements share the same type and fixed length.
  *
  * The array is read by its indexes, as `array` reads it: no method of the array is called.
+ *
+ * Called at a path of 500 keys or more, it fails at once with one error there, `Nested too deep: 500 keys or more`,
+ * before it reads the value, so no value nested deep can run the stack out.
  *
  * @example
  * const point3D = tupleOf(number(), 3);  // [number, number, number]
@@ -204,6 +211,7 @@ export function tupleOf<T>(
 ): MaybeAsyncValidator<unknown, T[]> {
   return mark(
     (value, parentPath = []) => {
+      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
       if (!Array.isArray(value)) {
         return err([{ path: parentPath, message: 'Expected an array' }]);
       }
@@ -245,7 +253,7 @@ export function tupleOf<T>(
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
           validatedItems[i] = result.value;
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }

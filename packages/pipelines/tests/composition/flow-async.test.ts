@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 
-import { flowAsync } from '@/composition';
+import { curry, flowAsync } from '@/composition';
 import {
   ok,
   err,
@@ -118,5 +118,20 @@ describe('flowAsync', () => {
 
     const result = await fn(0);
     expect(result).toBe(10);
+  });
+});
+
+describe('the length curry() reads (#147)', () => {
+  const add = (a: number, b: number) => a + b;
+  const double = (n: number) => n * 2;
+
+  test('the function flowAsync() returns has the length of the first function, with one function or more', () => {
+    expect(flowAsync(add, double).length).toBe(2);
+    expect(flowAsync(add).length).toBe(2);
+    expect(flowAsync(async () => 1, double).length).toBe(0);
+  });
+
+  test('curry() curries what flowAsync() returns one argument per call, as its types say', async () => {
+    expect(await curry(flowAsync(add, double))(1)(2)).toBe(6);
   });
 });

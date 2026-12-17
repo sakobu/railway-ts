@@ -2,7 +2,7 @@ import { getAbortEarly } from '../internal/abort-early';
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
-import { finishInOrder } from './children';
+import { addErrors, DEEPEST, finishInOrder, tooDeep } from './children';
 import { mark, markValue } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
@@ -13,6 +13,9 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
  *
  * The array is read by its indexes, from 0 up to its length: no method of the array is called, so one with an
  * `entries()` of its own is validated by what `value[i]` reads at each index.
+ *
+ * Called at a path of 500 keys or more, it fails at once with one error there, `Nested too deep: 500 keys or more`,
+ * before it reads the value, so no value nested deep can run the stack out.
  *
  * @example
  * const validate = array(string());
@@ -27,6 +30,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]> {
   return mark(
     (value, parentPath = []) => {
+      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
       if (!Array.isArray(value)) {
         return err([{ path: parentPath, message: 'Expected an array' }]);
       }
@@ -59,7 +63,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
           validatedItems[i] = result.value;
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }

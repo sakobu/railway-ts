@@ -27,7 +27,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "typecheck": "tsc --noEmit",
-    "test:package": "bun run build && tsc -p tests/package",
+    "test:package": "bun run build && tsc -p tests/package && node --stack-size=300 tests/package/deep.mjs",
     "test": "bun test",
     "test:coverage": "mkdir -p coverage && bun test --coverage --coverage-reporter=lcov"
   },
@@ -55,7 +55,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@railway-ts/pipelines": "^0.16.0",
+    "@railway-ts/pipelines": "^0.17.0",
     "react": "^19.0.0",
     "typescript": ">=6.0"
   },

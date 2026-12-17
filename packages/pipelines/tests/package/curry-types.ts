@@ -1,6 +1,6 @@
 // A consumer of the built package, type-checked by `bun run test:package`. curry()'s types say what it does: it waits
 // for as many arguments as `fn.length` says (#81).
-import { curry } from '@railway-ts/pipelines/composition';
+import { curry, flow, flowAsync, uncurry, untupled } from '@railway-ts/pipelines/composition';
 import {
   date,
   dateRange,
@@ -93,3 +93,61 @@ const throwsOnOne = curry((a: number): never => {
   throw new Error(String(a));
 });
 export const curryNever: (a: number) => never = throwsOnOne;
+
+// #147: flow() and flowAsync() give their function the first function's length; a length the first function's type
+// states doesn't pass to their types (below). uncurry() and untupled() state the length their functions have, 0
+const addTwo = (a: number, b: number) => a + b;
+const doubled = (n: number) => n * 2;
+const composed = flow(addTwo, doubled);
+export const flowPrintsAsBefore: Equal<typeof composed, (a: number, b: number) => number> = true;
+const curriedComposed = curry(flow(addTwo, doubled));
+export const curryFlow: Equal<typeof curriedComposed, (a: number) => (b: number) => number> = true;
+const curriedAsync = curry(flowAsync(addTwo, doubled));
+export const curryFlowAsync: Equal<typeof curriedAsync, (a: number) => (b: number) => Promise<number>> = true;
+// A generic first function stays generic, as it did before
+export const genericFlow: <T>(x: T) => number = flow(
+  <T>(x: T) => [x],
+  (xs) => xs.length,
+);
+export const genericFlowAsync: <T>(x: T) => Promise<T> = flowAsync(
+  <T>(x: T) => [x],
+  <U>(xs: U[]) => xs[0],
+);
+// A generic first function keeps its type parameters through flow() and flowAsync(), one that states its length too
+const enumFlow = flow(stringEnum, (validator) => validator);
+export const flowKeepsEnum: Validator<unknown, 'a' | 'b'> = enumFlow(['a', 'b']);
+export const flowKeepsLiteral: Validator<unknown, 'x'> = flow(literal, (validator) => validator)('x' as const);
+export const flowAsyncKeepsEnum: Promise<Validator<unknown, 'a' | 'b'>> = flowAsync(
+  stringEnum,
+  (validator) => validator,
+)(['a', 'b']);
+const sum = uncurry((a: number) => (b: number) => a + b);
+export const uncurryLength: Equal<typeof sum, ((a: number, b: number) => number) & { readonly length: 0 }> = true;
+const fromTuple = untupled(([a, b]: [number, number]) => a + b);
+export const untupledLength: Equal<typeof fromTuple, ((a: number, b: number) => number) & { readonly length: 0 }> =
+  true;
+// curry() would call them on the first call, so what it gives can't be called, and names the reason
+type CalledEarly = {
+  readonly refused: 'curry() would call it on its first call: its length, as its type states, is less than its required parameters';
+};
+const curriedSum = curry(sum);
+export const curryUncurry: Equal<typeof curriedSum, CalledEarly> = true;
+const curriedTuple = curry(fromTuple);
+export const curryUntupled: Equal<typeof curriedTuple, CalledEarly> = true;
+// A length a type states doesn't pass through flow(), so curry() of uncurry()'s function through flow() is typed one
+// argument per call, though it calls it on the first: a documented gap (API.md, curry)
+const curriedThroughFlow = curry(flow(sum, doubled));
+export const curryThroughFlow: Equal<typeof curriedThroughFlow, (a: number) => (b: number) => number> = true;
+const curriedTupleThroughFlow = curry(flow(fromTuple, doubled));
+export const curryTupleThroughFlow: Equal<typeof curriedTupleThroughFlow, (a: number) => (b: number) => number> = true;
+// @ts-expect-error what curry() gives for uncurry()'s function can't be called
+export const calledEarly = curry(sum)(1);
+// One parameter is right: curry() calls a function of length 0 on its first call, with that one argument
+const single = curry(uncurry((a: number) => a * 2));
+export const curryUncurryOne: Equal<typeof single, (a: number) => number> = true;
+declare const statedZeroOne: ((a: number) => number) & { readonly length: 0 };
+const curriedStatedZeroOne = curry(statedZeroOne);
+export const curryStatedZeroOne: Equal<typeof curriedStatedZeroOne, (a: number) => number> = true;
+// curry() of what curry() gives is typed as it was: its function takes one argument at a time
+const twice = curry(curry((a: number, b: number) => a + b));
+export const curryCurried: Equal<typeof twice, (a: number) => (b: number) => number> = true;

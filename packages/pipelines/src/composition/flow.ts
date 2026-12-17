@@ -57,7 +57,9 @@ import type { UnknownFunction } from './types';
  *
  * @param ab - The first function in the composition
  * @param functions - Additional functions to compose in sequence
- * @returns A new function that applies all the composed functions in sequence
+ * @returns A new function that applies all the composed functions in sequence. It has the first function's `length`,
+ *   which `curry` reads; with one function it is that function. A length the first function's type states doesn't pass
+ *   to its type: a signature that took it would lose a generic function's type parameters.
  */
 export function flow<A extends unknown[], B>(ab: (this: void, ...a: A) => B): (...a: A) => B;
 export function flow<A extends unknown[], B, C>(
@@ -138,11 +140,13 @@ export function flow(...fns: [UnknownFunction, ...UnknownFunction[]]): UnknownFu
   }
 
   const [first, ...rest] = fns;
-  return (...args: unknown[]): unknown => {
+  const composed = (...args: unknown[]): unknown => {
     let result = first(...args);
     for (const fn of rest) {
       result = fn(result);
     }
     return result;
   };
+  // curry() waits for as many arguments as a function's length: the first function's, which takes them
+  return Object.defineProperty(composed, 'length', { value: first.length });
 }

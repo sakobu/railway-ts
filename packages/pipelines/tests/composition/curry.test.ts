@@ -475,3 +475,10 @@ describe('curry', () => {
     ]);
   });
 });
+
+describe('curry() of what curry() gives', () => {
+  test('curries it again as it was: each call is one argument, so a function of length 0 called on the first is right', () => {
+    const add = (a: number, b: number) => a + b;
+    expect(curry(curry(add))(1)(2)).toBe(3);
+  });
+});

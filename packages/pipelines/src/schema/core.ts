@@ -3,7 +3,7 @@ import { getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
-import { finishInOrder, NO_ANSWER } from './children';
+import { addErrors, DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
 import { mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
@@ -138,6 +138,9 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * when it is asked; below a function of your own, nothing. A getter that keeps what it built builds it once, so the
  * schema checks faster than with one that builds it each time it is read.
  *
+ * Called at a path of 500 keys or more, it fails at once with one error there, `Nested too deep: 500 keys or more`,
+ * before it reads the value, so no value nested deep can run the stack out.
+ *
  * @example
  * const userSchema = object({
  *   name: required(string()),
@@ -182,6 +185,7 @@ export function object<T extends Record<string, unknown>>(
 ): MaybeAsyncValidator<unknown, T> {
   return markAsked(
     (obj, parentPath = []) => {
+      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
       if (!isObjectRecord(obj)) {
         return err([{ path: parentPath, message: 'Expected an object' }]);
       }
@@ -244,7 +248,7 @@ export function object<T extends Record<string, unknown>>(
         if (isOk(result)) {
           if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }

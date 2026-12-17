@@ -47,12 +47,29 @@ type FirstParameters<P extends unknown[], N extends number, Taken extends unknow
 /** A function whose type states its `length`, as the five schema functions that have a default do (`dateRange` 2). */
 type StatedLength = ((...args: never[]) => unknown) & { readonly length: 0 | 1 | 2 | 3 | 4 | 5 };
 
-/** A function curried as its stated length says: one call per parameter JavaScript counts in it. */
+/**
+ * A function curried as its stated length says: one call per parameter JavaScript counts in it. When `curry()` would
+ * call it before it has every required argument, a value that can't be called, whose type names the reason
+ * ({@link CalledEarly}). The reason shows where the value is used, since a signature can't refuse the call without
+ * losing a generic function's type parameters in the other.
+ */
 type CurriedToLength<F extends StatedLength> = F extends (...args: infer P) => infer R
-  ? (
-      ...args: FirstParameter<FirstParameters<P, F['length']>>
-    ) => Curried<OtherParameters<FirstParameters<P, F['length']>>, R>
+  ? RequiredParameters<P> extends [
+      ...FirstParameters<RequiredParameters<P>, CalledWith<F['length'], P>>,
+      unknown,
+      ...unknown[],
+    ]
+    ? { readonly refused: CalledEarly }
+    : (
+        ...args: FirstParameter<FirstParameters<P, CalledWith<F['length'], P>>>
+      ) => Curried<OtherParameters<FirstParameters<P, CalledWith<F['length'], P>>>, R>
   : never;
+
+/**
+ * How many arguments `curry()` calls a function of `length` `L` with: `L`, or one when `L` is 0 and the function
+ * takes a required parameter, since each call gives at least one.
+ */
+type CalledWith<L extends number, P extends unknown[]> = L extends 0 ? (RequiredParameters<P> extends [] ? 0 : 1) : L;
 
 /**
  * For a function whose return type is `any` or `never`, which CurryReturn's check can't refuse, since either fits the
@@ -67,6 +84,15 @@ type RefusedWhenUnchecked<P extends unknown[], R> = (
     : { readonly refused: CurryRefusal<P> }
   : unknown;
 
+/** The parameters of `P` up to its first that isn't required: the ones `fn.length` counts. */
+type RequiredParameters<P extends unknown[]> = P extends [unknown, ...infer Rest]
+  ? [P[0], ...RequiredParameters<Rest>]
+  : [];
+
+/** The reason `curry()` gives for a function it would call before it has its required arguments. */
+type CalledEarly =
+  'curry() would call it on its first call: its length, as its type states, is less than its required parameters';
+
 /**
  * Curries a multi-parameter function into a sequence of unary functions.
  * Enables partial application at any depth and composes cleanly with `pipe`.
@@ -78,7 +104,12 @@ type RefusedWhenUnchecked<P extends unknown[], R> = (
  * parameter is refused, since JavaScript's `length` leaves out a parameter with a default and every one after it, and a
  * rest parameter, but counts a `?` one, and the types can't tell those apart. A function whose type states its
  * `length`, as `dateRange` (2), `stringEnum` (1), `literal` (1), `date` (0) and `parseBigInt` (0) do, is curried as
- * that length says.
+ * that length says. One it would call before it has every required argument, as it would the functions `uncurry` and
+ * `untupled` give, whose length is 0, gives a value that can't be called, whose type names the reason: a signature
+ * that refused the call would lose a generic function's type parameters. A function `flow` or `flowAsync` gives has
+ * the first function's length at run time, but its type doesn't carry a length the first function's type states, so
+ * `curry` of one whose first function is `uncurry`'s or `untupled`'s is typed one argument per call and calls it on
+ * the first.
  *
  * @example
  * // Basic (2-arity)

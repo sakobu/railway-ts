@@ -29,7 +29,8 @@ import type { MaybeAsync, UnknownFunction } from './types';
  *
  * @param ab - The first function in the composition
  * @param functions - Additional functions to compose in sequence
- * @returns A new function that applies all the composed functions in sequence, returning a Promise
+ * @returns A new function that applies all the composed functions in sequence, returning a Promise. It has the first
+ *   function's `length`, which `curry` reads. A length the first function's type states doesn't pass to its type.
  */
 export function flowAsync<A extends unknown[], B>(ab: (this: void, ...a: A) => MaybeAsync<B>): (...a: A) => Promise<B>;
 export function flowAsync<A extends unknown[], B, C>(
@@ -108,11 +109,13 @@ export function flowAsync(
   first: (...args: unknown[]) => unknown,
   ...fns: UnknownFunction[]
 ): (...args: unknown[]) => Promise<unknown> {
-  return async (...args: unknown[]) => {
+  const composed = async (...args: unknown[]) => {
     let result = await first(...args);
     for (const fn of fns) {
       result = await fn(result);
     }
     return result;
   };
+  // curry() waits for as many arguments as a function's length: the first function's, which takes them
+  return Object.defineProperty(composed, 'length', { value: first.length });
 }

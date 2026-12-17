@@ -1758,3 +1758,68 @@ describe('a schema that comes to name itself after it is built: the walk ends', 
     }
   });
 });
+
+describe('a walk lists a record many members share once (#102)', () => {
+  test('a union of 500 objects sharing one record, with 1,000 keys Object.keys steps over, lists it once a walk', () => {
+    const lists = { count: 0 };
+    const own: Record<string, Check> = { name: S.string() };
+    for (let i = 0; i < 1_000; i += 1) Object.defineProperty(own, `hidden${i}`, { value: S.string() });
+    const record = new Proxy(own, {
+      ownKeys(target) {
+        lists.count += 1;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const schema = S.union([S.refine(() => true), ...Array.from({ length: 500 }, () => S.object(record))]);
+
+    const fields = schemaFieldsOf(schema);
+    // The check of setValues' keys walks once, and reads the record once for all 500 members
+    expect(fields.knowsKeys(pathSegments('name'))).toBe('field');
+    expect(lists.count).toBe(1);
+    // A write's walk takes a budget of its own, and lists the record again, once
+    expect(fields.forWrite(pathSegments('zz')).known).toBe('unknown');
+    expect(lists.count).toBe(2);
+  });
+});
+
+describe('objectsAt: the object() validators a field resolves to', () => {
+  test('through a wrapper a getter builds each time it is read, the object() it names, the same at each turn', () => {
+    const link: Check = S.object({
+      name: S.optional(S.string()),
+      get next(): Check {
+        return S.optional(link);
+      },
+    });
+    const fields = schemaFieldsOf(link);
+    expect([...fields.objectsAt([])]).toEqual([link]);
+    expect([...fields.objectsAt(['next'])]).toEqual([link]);
+    expect([...fields.objectsAt(['next', 'next'])]).toEqual([link]);
+  });
+
+  test('a schema that ends resolves to another object() at each depth, and to none past it or at a field of one value', () => {
+    const inner = S.object({ x: S.string() });
+    const outer = S.object({ a: S.required(inner) });
+    const fields = schemaFieldsOf(outer);
+    expect([...fields.objectsAt([])]).toEqual([outer]);
+    expect([...fields.objectsAt(['a'])]).toEqual([inner]);
+    expect(fields.objectsAt(['a', 'x']).size).toBe(0);
+    expect(fields.objectsAt(['b']).size).toBe(0);
+  });
+
+  test("through a union's members, a discriminated union's variants and a chain's first step, each object() once", () => {
+    const one = S.object({ kind: S.literal('one') });
+    const two = S.object({ kind: S.literal('two') });
+    const schema = S.object({
+      either: S.union([one, two, one]),
+      tagged: S.discriminatedUnion('kind', { one, two }),
+      chained: S.chain(
+        one,
+        S.refine(() => true),
+      ),
+    });
+    const fields = schemaFieldsOf(schema);
+    expect([...fields.objectsAt(['either'])]).toEqual([one, two]);
+    expect(new Set(fields.objectsAt(['tagged']))).toEqual(new Set([one, two]));
+    expect([...fields.objectsAt(['chained'])]).toEqual([one]);
+  });
+});

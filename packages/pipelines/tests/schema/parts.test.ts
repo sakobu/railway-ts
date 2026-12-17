@@ -2458,3 +2458,83 @@ describe('a budget bounds what partsOf reads', () => {
     expect(given?.left).toBe(given === undefined ? undefined : Number.POSITIVE_INFINITY);
   });
 });
+
+describe("a budget lists a record's keys once (#102)", () => {
+  /** A record of validators. */
+  type Fields = Record<string, S.Validator<unknown, unknown>>;
+  /** A record of `fields` whose keys are counted in `lists.count` each time they are listed. */
+  const counted = (fields: Fields, lists: { count: number }): Fields =>
+    new Proxy(fields, {
+      ownKeys(target) {
+        lists.count += 1;
+        return Reflect.ownKeys(target);
+      },
+    });
+  /** The field names the parts of an object say. */
+  const fieldsOf = (parts: S.SchemaParts | undefined): string[] =>
+    parts?.kind === 'object' ? Object.keys(parts.fields) : [];
+
+  test('a record read again on the same budget is listed once, as a walk reads one many members share', () => {
+    const lists = { count: 0 };
+    const record = counted({ a: S.string() }, lists);
+    const members = [S.object(record), S.object(record), S.object(record)];
+    const budget: S.PartsBudget = { left: 100 };
+    for (const member of members) expect(fieldsOf(S.partsOf(member, budget))).toEqual(['a']);
+    expect(lists.count).toBe(1);
+    // Each read still spends one for the validator and one for each key
+    expect(budget.left).toBe(94);
+  });
+
+  test('each read on the budget still reads every entry: a getter in the shared record runs on each', () => {
+    const runs = { count: 0 };
+    const record = {
+      get a() {
+        runs.count += 1;
+        return S.string();
+      },
+    };
+    const members = [S.object(record), S.object(record)];
+    const budget: S.PartsBudget = { left: 100 };
+    for (const member of members) S.partsOf(member, budget);
+    expect(runs.count).toBe(2);
+  });
+
+  test('the keys Object.keys steps over cost one listing a budget, however many members share the record', () => {
+    const lists = { count: 0 };
+    const fields: Fields = { a: S.string() };
+    for (let i = 0; i < 1000; i += 1) Object.defineProperty(fields, `hidden${i}`, { value: S.string() });
+    const record = counted(fields, lists);
+    const budget: S.PartsBudget = { left: 100_000 };
+    for (let i = 0; i < 500; i += 1) S.partsOf(S.object(record), budget);
+    expect(lists.count).toBe(1);
+  });
+
+  test('a new budget lists the record again, and sees a key added since', () => {
+    const fields: Fields = { a: S.string() };
+    const schema = S.object(fields);
+    expect(fieldsOf(S.partsOf(schema, { left: 100 }))).toEqual(['a']);
+    fields['b'] = S.number();
+    expect(fieldsOf(S.partsOf(schema, { left: 100 }))).toEqual(['a', 'b']);
+  });
+
+  test('a budget kept after its walk does not see a key added to a record it listed', () => {
+    const fields: Fields = { a: S.string() };
+    const schema = S.object(fields);
+    const kept: S.PartsBudget = { left: 100 };
+    expect(fieldsOf(S.partsOf(schema, kept))).toEqual(['a']);
+    fields['b'] = S.number();
+    expect(fieldsOf(S.partsOf(schema, kept))).toEqual(['a']);
+  });
+
+  test('with no budget, or one of Infinity, the keys are listed on every read, and a key added is seen', () => {
+    for (const budget of [undefined, { left: Infinity }]) {
+      const lists = { count: 0 };
+      const fields: Fields = { a: S.string() };
+      const schema = S.object(counted(fields, lists));
+      expect(fieldsOf(S.partsOf(schema, budget))).toEqual(['a']);
+      fields['b'] = S.number();
+      expect(fieldsOf(S.partsOf(schema, budget))).toEqual(['a', 'b']);
+      expect(lists.count).toBe(2);
+    }
+  });
+});

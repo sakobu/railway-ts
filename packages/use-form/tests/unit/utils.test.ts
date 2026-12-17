@@ -24,6 +24,7 @@ import {
   inputsAt,
   missesItem,
 } from '../../src/utils';
+import { descend, nest } from '../fixtures/deep';
 import { engineDomException, foreignDOMExceptions, lazyErrorClass } from '../fixtures/errors';
 
 import type { ParentKinds } from '../../src/types';
@@ -788,6 +789,52 @@ describe('collectFieldPaths', () => {
     expect(paths).toContain('user.contacts.1.type');
     expect(paths).toContain('user.contacts.1.value');
   });
+
+  test('walks a value 50,000 levels deep without running the stack out (#101)', () => {
+    const paths = collectFieldPaths(nest<unknown>(50_000, { leaf: 1 }, (inner) => ({ a: inner })));
+    expect(paths).toHaveLength(50_001);
+    expect(paths[0]).toBe('a');
+    expect(paths.at(-1)).toBe(`${'a.'.repeat(50_000)}leaf`);
+  });
+
+  test("reads a branch's entries as it meets it, before it goes into any of them", () => {
+    const reads: string[] = [];
+    const value = {
+      get x() {
+        reads.push('x');
+        return {
+          get y() {
+            reads.push('y');
+            return 1;
+          },
+        };
+      },
+      get z() {
+        reads.push('z');
+        return 2;
+      },
+    };
+    expect(collectFieldPaths(value)).toEqual(['x', 'x.y', 'z']);
+    expect(reads).toEqual(['x', 'z', 'y']);
+  });
+
+  test('lets the error of a getter that throws out, having read the entries before it', () => {
+    const reads: string[] = [];
+    const value = {
+      a: {
+        get b() {
+          reads.push('b');
+          throw new Error('getter');
+        },
+      },
+      get c() {
+        reads.push('c');
+        return 1;
+      },
+    };
+    expect(() => collectFieldPaths(value)).toThrow('getter');
+    expect(reads).toEqual(['c', 'b']);
+  });
 });
 
 describe('deepMerge', () => {
@@ -964,6 +1011,57 @@ describe('deepMerge', () => {
     const result: Record<string, unknown> = deepMerge({ tags: { a: 1 } }, { tags });
     expect(result.tags).toBe(tags);
   });
+
+  test('merges values 100,000 levels deep without running the stack out (#101)', () => {
+    const wrap = (inner: Record<string, unknown>) => ({ a: inner });
+    const merged = deepMerge(nest(100_000, { leaf: 1, kept: true }, wrap), nest(100_000, { leaf: 2 }, wrap));
+    expect(descend(merged, 100_000, 'a')).toEqual({ leaf: 2, kept: true });
+  });
+
+  test('a value that contains itself, merged into values that do, is written as given where its merge would begin again', () => {
+    const target: Record<string, unknown> = { v: 1 };
+    target['self'] = target;
+    const source: Record<string, unknown> = { v: 2 };
+    source['self'] = source;
+    const merged = deepMerge(target, source);
+    expect(merged['v']).toBe(2);
+    expect(merged['self']).toBe(source);
+  });
+
+  test('a source met again over a different value before it merges into each, as before', () => {
+    const source: Record<string, unknown> = { x: 9 };
+    source['a'] = source;
+    const target: Record<string, unknown> = { a: { a: { x: 1 } } };
+    const merged = deepMerge(target, source);
+    expect(merged).toEqual({ x: 9, a: { x: 9, a: { x: 9, a: source } } });
+  });
+
+  test('reads each key of source, then the value before it, and merges a plain object into it before the next key', () => {
+    const reads: string[] = [];
+    const source = {
+      get a() {
+        reads.push('source.a');
+        return {
+          get x() {
+            reads.push('source.a.x');
+            return 1;
+          },
+        };
+      },
+      get b() {
+        reads.push('source.b');
+        return 2;
+      },
+    };
+    const target: Record<string, unknown> = {
+      get a() {
+        reads.push('target.a');
+        return { x: 0, y: 0 };
+      },
+    };
+    expect(deepMerge(target, source)).toEqual({ a: { x: 1, y: 0 }, b: 2 });
+    expect(reads).toEqual(['target.a', 'source.a', 'target.a', 'source.a.x', 'source.b']);
+  });
 });
 
 describe('changedPaths', () => {
@@ -1035,6 +1133,20 @@ describe('changedPaths', () => {
 });
 
 describe('replacedPaths', () => {
+  test('replaces whole, at its own path, an error or a tagged instance whose causes or fields differ', () => {
+    class Tagged {
+      get [Symbol.toStringTag]() {
+        return 'Tagged';
+      }
+      constructor(readonly inner: unknown) {}
+    }
+    expect(replacedPaths({ at: new Tagged({ v: 1 }) }, { at: new Tagged({ v: 2 }) })).toEqual(['at']);
+    expect(replacedPaths({ at: new Tagged({ v: 1 }) }, { at: new Tagged({ v: 1 }) })).toEqual([]);
+    const failure = (cause: unknown) => new Error('m', { cause });
+    expect(replacedPaths({ e: failure({ code: 1 }) }, { e: failure({ code: 2 }) })).toEqual(['e']);
+    expect(replacedPaths({ e: failure({ code: 1 }) }, { e: failure({ code: 1 }) })).toEqual([]);
+  });
+
   test('lists each path where the two values part: the key itself where a value was replaced whole', () => {
     const before = { name: 'a', address: { city: 'x', zip: '1' }, tags: ['a'] };
     expect(replacedPaths(before, { ...before, address: { city: 'y', zip: '1' } })).toEqual(['address.city']);
@@ -1643,6 +1755,59 @@ describe('deepEqual', () => {
       const first = labelled(one);
       expect([one, deepEqual(first, labelled(other)), deepEqual(first, first)]).toEqual([one, false, true]);
     }
+  });
+
+  describe('two values nested deep, compared without running the stack out (#101)', () => {
+    /** A chain `levels` deep, built by `wrap`, around `leaf`: each call builds a new one. */
+    const chain = (levels: number, leaf: unknown, wrap: (inner: unknown) => unknown): unknown =>
+      nest(levels, leaf, wrap);
+
+    test('objects and lists 50,000 levels deep are equal, and differ at their deepest leaf', () => {
+      const wrap = (inner: unknown) => ({ a: [inner] });
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 1, wrap))).toBe(true);
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 2, wrap))).toBe(false);
+    });
+
+    test('errors whose causes chain 50,000 deep are equal, and differ at the last cause', () => {
+      const wrap = (inner: unknown) => new Error('m', { cause: inner });
+      expect(deepEqual(chain(50_000, 'end', wrap), chain(50_000, 'end', wrap))).toBe(true);
+      expect(deepEqual(chain(50_000, 'end', wrap), chain(50_000, 'other', wrap))).toBe(false);
+    });
+
+    test('class instances compared by their fields, chained 50,000 deep, are equal, and differ at the last', () => {
+      class Link {
+        constructor(readonly next: unknown) {}
+      }
+      const wrap = (inner: unknown) => new Link(inner);
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 1, wrap))).toBe(true);
+      expect(deepEqual(chain(50_000, 1, wrap), chain(50_000, 2, wrap))).toBe(false);
+    });
+
+    test('replacedPaths, changedPaths and outdatedBy find the deepest leaf of values 50,000 levels deep', () => {
+      const wrap = (inner: unknown) => ({ a: inner });
+      const deepest = `${'a.'.repeat(50_000)}leaf`;
+      const before = chain(50_000, { leaf: 1 }, wrap);
+      const after = chain(50_000, { leaf: 2 }, wrap);
+      expect(replacedPaths(before, after)).toEqual([deepest]);
+      expect(changedPaths(before, after)).toEqual([deepest]);
+      expect(outdatedBy(before, after)?.(deepest)).toBe(true);
+    });
+  });
+
+  test("reads each side's getter as it compares the field, again as it walks into it, and stops at the first difference", () => {
+    const reads: string[] = [];
+    const side = (name: string) => ({
+      get x() {
+        reads.push(`${name}.x`);
+        return { v: name };
+      },
+      get y() {
+        reads.push(`${name}.y`);
+        return 1;
+      },
+    });
+    expect(deepEqual(side('a'), side('b'))).toBe(false);
+    expect(reads).toEqual(['a.x', 'b.x', 'a.x', 'b.x']);
   });
 });
 

@@ -741,6 +741,8 @@ const category: Validator<unknown, Category> = object({
 });
 ```
 
+A value can be nested deeper than a schema can check it. `object`, `array`, `tuple` and `tupleOf` don't run at a path of 500 keys or more: called there, they fail at once with one error at that path, `Nested too deep: 500 keys or more`, before they read the value, whatever it is. A sync run takes call frames in proportion to a value's depth, so without this a value nested deep enough would run the stack out and throw a `RangeError`, as JSON a sender nests could make a server's check do: under Node, the `category` schema above ran out at about 1,700 levels, 3,400 keys, on a body of about 43 KB. The limit is the same on every engine, and leaves a margin: under Node, the densest shape measured, a `chain` at each level, ran out at 1,349 keys. After an `await` a run goes on from a fresh stack, but the path is what's counted, so the limit holds there too. A union runs its members at its own path, so the `object` or `array` inside counts. What it doesn't cover: a validator of your own that calls itself, or a schema with many more validators to a key than those measured, can still run the stack out first, and so can a caller already deep in it. The `RangeError` then comes out of the validator, and [`toStandardSchema`](#tostandardschema)'s `validate()` turns it into one issue, as it does any throw.
+
 #### `array`
 
 ```typescript
@@ -1868,7 +1870,7 @@ The parts `partsOf` finds are read by this rule whatever set them, this copy of 
 
 A value planted on `Object.prototype` is outside what a schema promises, with one exception: while `Object.prototype` holds a `length`, an array's parts say only a `length` they hold as their own, so a `length` planted there doesn't make every `array()` say one, and a getter planted there never runs. An answer holds what it says as its own. `length`, which an `array()` that takes any length doesn't say, is read through the answer's prototype like any member an object lacks, so code that must not see a planted one reads it with `Object.hasOwn(parts, 'length')`, as the form does.
 
-`budget` bounds what a call reads, for code that walks what a schema says (see the end of [`withParts`](#withparts)). Each call spends 1 for the validator it is given, 1 for each index of a list it reads, the one whose entry ends the read included, and 1 for each key `Object.keys` gives of a record, every key, before its first entry is read, whether an entry is kept, left out as falsy, or ends the read. A call that would spend more than `left` reads no further, sets `left` to 0 and returns `undefined`. So every call given a budget once it is spent says nothing, and so does a call under way whose getter spends it while the call has more of its own to pay for, such as an index of its list; one with nothing more to pay for reads on and says what it read, as a record does, whose keys are all paid for before its first entry is read. A record with more keys than are left isn't read at all, so no getter in it runs. All a budget doesn't bound is one `Object.keys` of a record, and what a getter's own code does. What a getter reads during a call, by `partsOf` with the same budget or by reading a validator's key, is spent from it too; a validator's key read once the call has returned spends nothing. Without a budget, or with a `left` of `Infinity`, `partsOf` reads all there is. An array method passes its index as a second argument, which `partsOf` would take as the budget, so hand it one through a function of one argument: `members.map((member) => partsOf(member))`. It writes what is left to `left`, so a budget it can't write, such as a frozen one, lets the `TypeError` out as the call starts, before anything is read. A validator built by another copy of the package reads its own list or record as that copy's code runs, which no budget of this copy reaches; what this copy reads of the answer it gives is spent.
+`budget` bounds what a call reads, for code that walks what a schema says (see the end of [`withParts`](#withparts)). Each call spends 1 for the validator it is given, 1 for each index of a list it reads, the one whose entry ends the read included, and 1 for each key `Object.keys` gives of a record, every key, before its first entry is read, whether an entry is kept, left out as falsy, or ends the read. A call that would spend more than `left` reads no further, sets `left` to 0 and returns `undefined`. So every call given a budget once it is spent says nothing, and so does a call under way whose getter spends it while the call has more of its own to pay for, such as an index of its list; one with nothing more to pay for reads on and says what it read, as a record does, whose keys are all paid for before its first entry is read. A record with more keys than are left isn't read at all, so no getter in it runs. A budget is for one walk, and lists each record's keys once: a later read of the record on the same budget takes the keys from the first, still spends 1 for each, and still reads every entry, so a getter in it runs on each read. So a walk costs its budget and one `Object.keys` for each record it reads, however many keys of its own the record holds that `Object.keys` steps over, such as ones set not enumerable and symbols; a record many members share is listed once. A key added to a record after a budget listed it isn't seen on that budget, so a budget kept after its walk doesn't see one: a new walk takes a new budget. All a budget doesn't bound is that one `Object.keys` of each record, and what a getter's own code does. What a getter reads during a call, by `partsOf` with the same budget or by reading a validator's key, is spent from it too; a validator's key read once the call has returned spends nothing. Without a budget, or with a `left` of `Infinity`, `partsOf` reads all there is, and lists a record's keys on every read. An array method passes its index as a second argument, which `partsOf` would take as the budget, so hand it one through a function of one argument: `members.map((member) => partsOf(member))`. It writes what is left to `left`, so a budget it can't write, such as a frozen one, lets the `TypeError` out as the call starts, before anything is read. A validator built by another copy of the package reads its own list or record as that copy's code runs, which no budget of this copy reaches; what this copy reads of the answer it gives is spent.
 
 ```typescript
 const budget: PartsBudget = { left: 100_000 };
@@ -2011,7 +2013,7 @@ function flow<A, B, C>(fn1: (a: A) => B, fn2: (b: B) => C): (a: A) => C;
 // ... up to 10 functions
 ```
 
-Compose functions left-to-right into a reusable pipeline. Like `pipe` but returns a function.
+Compose functions left-to-right into a reusable pipeline. Like `pipe` but returns a function. The function it returns has the first function's `length`, which `curry` reads.
 
 ```typescript
 const process = flow(
@@ -2042,17 +2044,17 @@ export declare namespace between {
 curry(between); // (min: number) => (max: number) => …
 ```
 
-A function made by `flow`, `uncurry` or `untupled` has a length of 0 whatever its types say, so `curry` calls it on the first call.
+A function made by `flow` or `flowAsync` has the first function's length, so `curry` curries it as its types say. A length the first function's type states doesn't pass to the type of the function they return, since a signature that took it would lose a generic function's type parameters: `curry(flow(uncurry(f), g))` is typed one argument per call, and calls it on the first. One made by `uncurry` or `untupled` of 2 to 5 parameters has a length of 0, since they can't tell how many parameters it takes as they run, and their types state it. `curry` calls a function of length 0 on its first call, so for one of these it gives a value that can't be called, whose type names the reason; the error shows where that value is called, since a signature that refused the call would lose a generic function's type parameters. To curry `untupled(sumPair)`, curry a function whose parameters are all required instead: `curry((a: number, b: number) => sumPair([a, b]))`.
 
 #### `uncurry`
 
 ```typescript
-function uncurry<A, B, R>(fn: (a: A) => (b: B) => R): (a: A, b: B) => R;
-function uncurry<A, B, C, R>(fn: (a: A) => (b: B) => (c: C) => R): (a: A, b: B, c: C) => R;
+function uncurry<A, B, R>(fn: (a: A) => (b: B) => R): ((a: A, b: B) => R) & { readonly length: 0 };
+function uncurry<A, B, C, R>(fn: (a: A) => (b: B) => (c: C) => R): ((a: A, b: B, c: C) => R) & { readonly length: 0 };
 // ... up to 5 parameters
 ```
 
-Reverse of `curry`. Convert a curried function back to multi-argument form.
+Reverse of `curry`. Convert a curried function back to multi-argument form. The function it returns takes its arguments however many there are, so its `length` is 0, and for 2 to 5 parameters its type says so (`& { readonly length: 0 }`): `curry` doesn't curry it (see [`curry`](#curry)).
 
 #### `tupled`
 
@@ -2074,13 +2076,17 @@ tupledAdd([1, 2]); // 3
 #### `untupled`
 
 ```typescript
-function untupled<A, B, R>(fn: (args: [A, B]) => R): (a: A, b: B) => R;
-function untupled<A, B, C, R>(fn: (args: [A, B, C]) => R): (a: A, b: B, c: C) => R;
-function untupled<A, B, C, D, R>(fn: (args: [A, B, C, D]) => R): (a: A, b: B, c: C, d: D) => R;
-function untupled<A, B, C, D, E, R>(fn: (args: [A, B, C, D, E]) => R): (a: A, b: B, c: C, d: D, e: E) => R;
+function untupled<A, B, R>(fn: (args: [A, B]) => R): ((a: A, b: B) => R) & { readonly length: 0 };
+function untupled<A, B, C, R>(fn: (args: [A, B, C]) => R): ((a: A, b: B, c: C) => R) & { readonly length: 0 };
+function untupled<A, B, C, D, R>(
+  fn: (args: [A, B, C, D]) => R,
+): ((a: A, b: B, c: C, d: D) => R) & { readonly length: 0 };
+function untupled<A, B, C, D, E, R>(
+  fn: (args: [A, B, C, D, E]) => R,
+): ((a: A, b: B, c: C, d: D, e: E) => R) & { readonly length: 0 };
 ```
 
-Reverse of `tupled`. Convert a tuple-argument function back to multi-argument form.
+Reverse of `tupled`. Convert a tuple-argument function back to multi-argument form. As with `uncurry`, the function it returns has a length of 0, and its type says so: `curry` doesn't curry it (see [`curry`](#curry)).
 
 ### Async
 
@@ -2105,7 +2111,7 @@ function flowAsync<A, B, C>(fn1: (a: A) => MaybeAsync<B>, fn2: (b: B) => MaybeAs
 // ... up to 10 functions
 ```
 
-Like `flow`, but returns an async pipeline. Accepts both sync and async functions.
+Like `flow`, but returns an async pipeline. Accepts both sync and async functions. As with `flow`, the function it returns has the first function's `length`, with one function too.
 
 ```typescript
 const processOrder = flowAsync(validateOrder, chargePayment, createShipment);

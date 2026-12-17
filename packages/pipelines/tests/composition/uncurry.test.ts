@@ -488,3 +488,9 @@ describe('uncurry', () => {
     });
   });
 });
+
+describe('the length curry() reads (#147)', () => {
+  test('the function uncurry() returns has a length of 0, as its types state', () => {
+    expect(uncurry((a: number) => (b: number) => a + b).length).toBe(0);
+  });
+});
