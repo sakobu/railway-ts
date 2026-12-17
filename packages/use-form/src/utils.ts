@@ -651,8 +651,28 @@ export const isMergeTarget = (value: unknown): value is Record<string, unknown> 
   isBranch(value) && !Array.isArray(value);
 
 /**
+ * How many pairs of values may be under way before a walk looks them up by pair: {@link walkDifferences}' pairs
+ * compared, and {@link deepMerge}'s merges. A few, as typical values give, are found fastest in a list; the many a value
+ * nested deep gives, by pair, so the walk takes no longer at each level the deeper it goes.
+ */
+const LISTED = 64;
+
+/** Adds a pair to an index of the pairs under way. */
+const indexPair = (index: Map<object, Set<object>>, x: object, y: object): void => {
+  const others = index.get(x);
+  if (others === undefined) index.set(x, new Set([y]));
+  else others.add(y);
+};
+
+/** Whether the merge of `source` into `target` is under way, by a search of the stack ({@link deepMerge}). */
+const isMerging = (merging: readonly Merging[], target: object, source: object): boolean => {
+  for (const merge of merging) if (merge.target === target && merge.source === source) return true;
+  return false;
+};
+
+/**
  * A merge {@link deepMerge} is making: what it merges into and from, the keys of `source` it applies, its result so
- * far, the next key to merge, and the merge and the key its result goes to, none for the outermost.
+ * far, and the next key to merge.
  */
 type Merging = {
   readonly target: Record<string, unknown>;
@@ -660,8 +680,6 @@ type Merging = {
   readonly applied: readonly string[];
   readonly result: Container;
   next: number;
-  readonly into: Merging | undefined;
-  readonly key: string;
 };
 
 /**
@@ -672,23 +690,17 @@ const startMerge = (
   target: Record<string, unknown>,
   source: Record<string, unknown>,
   merging: Merging[],
-  into: Merging | undefined,
-  key: string,
 ): Merging | undefined => {
   const intoList = Array.isArray(target);
   // A key that is no index names no item of a list, as a write with it names none
-  const applied = Object.keys(source).filter((at) => at !== '__proto__' && !namesNoItem(target, at));
+  const applied = Object.keys(source).filter((key) => key !== '__proto__' && !namesNoItem(target, key));
   if (applied.length === 0) return undefined;
   // What the form looks inside is merged into, a list kept a list: anything else is replaced, as below
   const result: Container = intoList ? Array.from<unknown>(target) : isBranch(target) ? { ...target } : {};
-  const merge: Merging = { target, source, applied, result, next: 0, into, key };
+  const merge: Merging = { target, source, applied, result, next: 0 };
   merging.push(merge);
   return merge;
 };
-
-/** Whether the merge of `source` into `target` is under way: one met again inside itself ({@link deepMerge}). */
-const isMerging = (merging: readonly Merging[], target: unknown, source: object): boolean =>
-  merging.some((merge) => merge.target === target && merge.source === source);
 
 /**
  * Merges `source` into `target` for `setValues`, returning a new object.
@@ -718,39 +730,41 @@ const isMerging = (merging: readonly Merging[], target: unknown, source: object)
 export const deepMerge = <T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T => {
   // The merges being made, outermost first: a stack of its own, so a merge takes no call frame for each level
   const merging: Merging[] = [];
-  const root = startMerge(target, source, merging, undefined, '');
+  const root = startMerge(target, source, merging);
   if (root === undefined) return target;
-  // How many merges of each source are under way, made as the first plain object is met, so a merge met again inside
-  // itself is told by a lookup, and a list search only where a source repeats
-  let sources: Map<object, number> | undefined;
-  while (merging.length > 0) {
-    const top = merging[merging.length - 1] ?? root;
-    let nested: Merging | undefined;
-    while (nested === undefined && top.next < top.applied.length) {
-      const key = top.applied[top.next] ?? '';
-      top.next += 1;
-      const value = top.source[key];
-      const before = readOwn(top.target, key);
-      const plain = isPlainObject(value);
-      if (plain) sources ??= new Map(merging.map((merge) => [merge.source, 1]));
-      // A merge met again inside itself, of a value that contains itself into values that do, would never end: the
-      // value is written as given, its cycle with it
-      const again = plain && sources?.has(value) === true && isMerging(merging, before, value);
-      if (again || !plain || !isMergeTarget(before)) define(top.result, key, value);
-      else {
-        nested = startMerge(before, value, merging, top, key);
-        // A plain object that applies no key to the value before it keeps that value
-        if (nested === undefined) define(top.result, key, before);
-        else sources?.set(value, (sources.get(value) ?? 0) + 1);
-      }
+  // The merges under way by target and source, made once more than LISTED are: below that the stack is searched
+  let index: Map<object, Set<object>> | undefined;
+  for (let top = merging[merging.length - 1]; top !== undefined; top = merging[merging.length - 1]) {
+    const key = top.applied[top.next];
+    if (key === undefined) {
+      merging.pop();
+      index?.get(top.target)?.delete(top.source);
+      continue;
     }
-    if (nested !== undefined) continue;
-    // Merged: its result goes to its key in the merge around it, before the merge there goes on to its next key
-    merging.pop();
-    const left = (sources?.get(top.source) ?? 0) - 1;
-    if (left > 0) sources?.set(top.source, left);
-    else sources?.delete(top.source);
-    if (top.into !== undefined) define(top.into.result, top.key, top.result);
+    top.next += 1;
+    const value = top.source[key];
+    const before = readOwn(top.target, key);
+    if (!isPlainObject(value) || !isMergeTarget(before)) {
+      define(top.result, key, value);
+      continue;
+    }
+    // A merge met again inside itself, of a value that contains itself into values that do, would never end: the value
+    // is written as given, its cycle with it
+    const again = index === undefined ? isMerging(merging, before, value) : index.get(before)?.has(value) === true;
+    if (again) {
+      define(top.result, key, value);
+      continue;
+    }
+    // The merge inside fills its result in place, so it goes to its key now. A plain object that applies no key to the
+    // value before it keeps that value
+    const nested = startMerge(before, value, merging);
+    define(top.result, key, nested === undefined ? before : nested.result);
+    if (nested === undefined) continue;
+    if (index !== undefined) indexPair(index, before, value);
+    else if (merging.length > LISTED) {
+      index = new Map();
+      for (const merge of merging) indexPair(index, merge.target, merge.source);
+    }
   }
   return root.result as T;
 };
@@ -1067,23 +1081,9 @@ type DifferencesWalk = {
   readonly stack: Walk[];
 };
 
-/**
- * How many pairs may be running before {@link walkDifferences} looks them up by pair: a few, as typical values give,
- * are found fastest in the list, and the many a value nested deep gives, by pair, so the walk takes no longer at each
- * level the deeper it goes.
- */
-const LISTED = 64;
-
 /** Whether the walk of a pair is running. */
 const isRunning = (walk: DifferencesWalk, x: object, y: object): boolean =>
   walk.index === undefined ? walk.running.some(([a, b]) => a === x && b === y) : walk.index.get(x)?.has(y) === true;
-
-/** Adds a pair to an index of the pairs running. */
-const indexPair = (index: Map<object, Set<object>>, x: object, y: object): void => {
-  const others = index.get(x);
-  if (others === undefined) index.set(x, new Set([y]));
-  else others.add(y);
-};
 
 /** Marks a pair's walk as running, past {@link LISTED} pairs in an index by pair too. */
 const run = (walk: DifferencesWalk, x: object, y: object): void => {
