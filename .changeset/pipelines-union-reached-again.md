@@ -10,14 +10,16 @@ The same fix is in 0.17.1, for 0.17.
 
 - In one run, a union that another union's members reach again for the same object at the same path doesn't call its members' predicates, transforms or getters again.
 - A failing union lists an error that two of its members report through the same part of the value once, where it listed it for each.
+- The answer a union gives again is the same `Result`, its output and errors the same objects. A validator of your own, a predicate, a transform or a getter that changes the value it is given, or an output it hands on, in place would see that: the union doesn't see a change made in place after it answered, and its output is shared by the members that reach it. None should change them in place, as `transform()` already asked.
+- An error listed once keeps the place it was first listed at. `formatErrors()`, `validateAndFormatResult()` and `@railway-ts/use-form` keep the last error listed for a path, so when a member between the two that listed it reports another error at that path, they show that member's error, where they showed the one listed twice.
 - A union built anew each time it is read, as by a getter that returns `union([...])`, is a new union each time, so it is tried again: build it once and name it. A validator of your own that calls a union after an `await` starts a new run.
 
 **Cost**, against 0.16.0 under Node 26 and Bun 1.4, two runs each:
 
-- Validating with no union: within noise (−3% to +10%).
-- A union of strings and numbers: 16% less under Node, −8% to +13% under Bun.
-- A union of three objects called on its own: 0–18% more under Node, 1–18% more under Bun, the most where no member passes.
-- A list of unions with no union above it, 10,000 to 100,000 rows: 1–3% more under Node, 2–6% under Bun.
-- Unions inside another union, whose answers are kept for the run: a list of 1,000 to 100,000 of them 11–33% more under Node and 10–77% under Bun; a tree of them that passes, 41 to 111,111 nodes, 12–64% more under Node and 9–67% under Bun, the most for large trees. While the run lasts its answers take memory, about 39 MB more for 100,000 rows; it goes when the run ends.
+- Validating with no union: within noise (−2% to +10%).
+- A union of strings and numbers: 16–53% less under Node, 6–21% less under Bun, the most where it fails.
+- A union of three objects called on its own: −12% to +7% under Node, 1–5% more under Bun.
+- A list of unions with no union above it, 10,000 to 100,000 rows: 2–6% more under Node, 0–15% under Bun.
+- Unions inside another union, whose answers are kept for the run: a list of 1,000 to 100,000 of them 14–32% more under Node and 12–78% under Bun; a tree of them that passes, 41 to 111,111 nodes, −3% to +78% under Node and 2–76% under Bun, the most for large trees. While the run lasts its answers take memory, about 30 MB more for 100,000 rows; it goes when the run ends.
 
-**Size:** `schema` 9.75 kB (from 9.37 kB); the two packages take 24.02 kB, and their limit goes from 24 to 25 kB.
+**Size:** `schema` 9.74 kB (from 9.37 kB); the two packages take 24.01 kB, and their limit goes from 24 to 25 kB.

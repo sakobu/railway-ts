@@ -25,11 +25,13 @@ export type UnionOptions = {
  * gives the answer it gave there, and doesn't try its members again: so members that reach the same part of a value,
  * as a tree's members reach its children, check it once, and the time no longer doubles with each level. A value that
  * passes then costs time in proportion to its size; one that fails, to its size times its depth, since each level
- * lists the errors below it. Its members' predicates, transforms and getters run
- * once for that object at that path in the run. Runs at the same time keep their answers apart, and a run's answers go
- * when it ends. A value that is no object or function is tried each time. A union built anew each time it is read, as
- * by a getter that returns `union([...])`, is a new union each time: build it once and name it. A validator of your
- * own that calls a union after an `await` starts a new run.
+ * lists the errors below it. Its members' predicates, transforms and getters run once for that object at that path in
+ * the run, and the answer is the same `Result` each time, its output and its errors the same objects: a validator that
+ * changes the value it is given, or an output it hands on, in place would see that, so none does. Each error keeps the
+ * place it was first listed at, in the order the union tried its members. Runs at the same time keep their answers
+ * apart, and a run's answers go when it ends. A value that is no object or function is tried each time. A union built
+ * anew each time it is read, as by a getter that returns `union([...])`, is a new union each time: build it once and
+ * name it. A validator of your own that calls a union after an `await` starts a new run.
  *
  * The list is read by its indexes, from 0 while the index is below its length, which is read again before each index:
  * no method of the list is called. It is read each time the union runs, and each time it is asked what it is made of
