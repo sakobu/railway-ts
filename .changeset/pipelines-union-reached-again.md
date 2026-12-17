@@ -14,10 +14,10 @@
 
 **Cost**, against 0.17.0 under Node 26 and Bun 1.4, two runs each:
 
-- Validating with no union: within noise (−4% to +5%).
-- A union of strings and numbers: 17–29% less under Node, −6% to +21% under Bun.
-- A union of three objects called on its own: 1–14% more under Node, 5–25% more under Bun, the most where no member passes.
-- A list of unions with no union above it, 10,000 to 100,000 rows: 0–4% more under Node, 3–11% under Bun.
-- Unions inside another union, whose answers are kept for the run: a list of 1,000 to 100,000 of them 17–35% more under Node and 12–96% under Bun; a tree of them that passes, 41 to 111,111 nodes, 11–70% more under Node and 25–97% under Bun, the most for large trees. While the run lasts its answers take memory, about 32 MB more for 100,000 rows; it goes when the run ends.
+- Validating with no union: within noise (−4% to +7%).
+- A union of strings and numbers: 15–52% less under Node, 5–27% less under Bun, the most where it fails.
+- A union of three objects called on its own: −12% to +8% under Node, 6–18% more under Bun.
+- A list of unions with no union above it, 10,000 to 100,000 rows: 1–8% more under Node, 2–30% under Bun.
+- Unions inside another union, whose answers are kept for the run: a list of 1,000 to 100,000 of them 12–48% more under Node and 18–96% under Bun; a tree of them that passes, 41 to 111,111 nodes, −1% to +69% under Node and 11–75% under Bun, the most for large trees. While the run lasts its answers take memory, about 34 MB more for 100,000 rows; it goes when the run ends.
 
-**Size:** `schema` 9.86 kB (from 9.5 kB); the two packages take 25.08 kB, and their limit goes from 25 to 26 kB.
+**Size:** `schema` 9.85 kB (from 9.5 kB); the two packages take 25.11 kB, and their limit goes from 25 to 26 kB.
