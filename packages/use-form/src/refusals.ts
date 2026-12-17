@@ -257,6 +257,36 @@ const isFiltering = (filtering: readonly Filtering[], value: object): boolean =>
 };
 
 /**
+ * Whether the schema names itself where a plain object being filtered already comes back, at `keys`: the field there
+ * resolves to an `object()` the field of an earlier place of the object on the stack resolves to too
+ * ({@link SchemaFields.objectsAt}), so the walk below would repeat with no end. Where the schema ends instead, the
+ * walk goes on, as far as the schema goes.
+ *
+ * @param fields - What the schema says
+ * @param filtering - The plain objects being filtered, outermost first, the first at `path`'s first `base` keys
+ * @param path - The keys of the plain objects being filtered
+ * @param base - How many keys of `path` lead to the first
+ * @param keys - Where the object comes back
+ * @param value - The object
+ */
+const namesItself = (
+  fields: SchemaFields,
+  filtering: readonly Filtering[],
+  path: readonly string[],
+  base: number,
+  keys: readonly string[],
+  value: object,
+): boolean => {
+  const now = fields.objectsAt(keys);
+  for (const [index, filtered] of filtering.entries()) {
+    if (filtered.given !== value) continue;
+    const before = fields.objectsAt(path.slice(0, base + index));
+    for (const object of now) if (before.has(object)) return true;
+  }
+  return false;
+};
+
+/**
  * What a plain object keeps once filtered: itself, when it lost no key and each value is the one given, a copy of what
  * it kept, or undefined when it was given keys and lost every one.
  */
@@ -340,15 +370,18 @@ export const createRefusals = (): Refusals => {
     const path = [...prefix];
     const filtering: Filtering[] = [{ given, entries: Object.entries(given), kept: [], next: 0, key: '' }];
     let answer: Record<string, unknown> | undefined;
-    // The plain objects being filtered, made once more than LISTED are: below that the stack is searched
-    let walked: Set<object> | undefined;
+    // How many times each plain object is being filtered, made once more than LISTED are: below that the stack is
+    // searched
+    let walked: Map<object, number> | undefined;
     for (let top = filtering.at(-1); top !== undefined; top = filtering.at(-1)) {
       const entry = top.entries[top.next];
       if (entry === undefined) {
         // Filtered: what it keeps goes to its key in the object below it, and an object that lost every key it was
         // given is dropped
         filtering.pop();
-        walked?.delete(top.given);
+        const count = walked?.get(top.given);
+        if (count === undefined || count <= 1) walked?.delete(top.given);
+        else walked?.set(top.given, count - 1);
         answer = keptOf(top);
         const around = filtering.at(-1);
         if (around === undefined) continue;
@@ -368,15 +401,19 @@ export const createRefusals = (): Refusals => {
         continue;
       }
       // One met again inside itself, given a value that contains itself under a schema that names itself, would never
-      // end: it is kept as given, its cycle with it
-      if (walked === undefined ? isFiltering(filtering, value) : walked.has(value)) {
+      // end: it is kept as given, its cycle with it. Under a schema that ends, it is walked again, as far as it goes
+      const again = walked === undefined ? isFiltering(filtering, value) : walked.has(value);
+      if (again && namesItself(fields, filtering, path, prefix.length, keys, value)) {
         top.kept.push([key, value]);
         continue;
       }
       path.push(key);
       filtering.push({ given: value, entries: Object.entries(value), kept: [], next: 0, key });
-      if (walked !== undefined) walked.add(value);
-      else if (filtering.length > LISTED) walked = new Set(filtering.map((filtered) => filtered.given));
+      if (walked !== undefined) walked.set(value, (walked.get(value) ?? 0) + 1);
+      else if (filtering.length > LISTED) {
+        walked = new Map();
+        for (const filtered of filtering) walked.set(filtered.given, (walked.get(filtered.given) ?? 0) + 1);
+      }
     }
     return answer;
   };

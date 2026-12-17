@@ -16,6 +16,14 @@ export type SchemaFields = {
    */
   knowsKeys: (keys: readonly string[]) => Known;
   /**
+   * The `object()` validators the field these keys lead to resolves to, through what takes no key there: a wrapper,
+   * a chain's first step, a union's members and a discriminated union's variants ({@link objectsFrom}). A getter that
+   * builds the wrapper each time it is read gives a new one, but the `object()` inside it is the one it names, so a
+   * schema that names itself resolves to the same `object()` at each turn. Empty where the keys lead to no field, or to
+   * none that is an `object()`.
+   */
+  objectsAt: (keys: readonly string[]) => ReadonlySet<unknown>;
+  /**
    * What the schema says of a write to the field these keys lead to, and of each parent on the way, from one walk of
    * the schema. No keys are a field with no parent, with every schema: the form doesn't ask, since it refuses a write
    * with no path segment before it asks.
@@ -359,6 +367,42 @@ const knownFrom = (schema: unknown, keys: readonly string[]): Known => {
 };
 
 /**
+ * The `object()` validators the field the keys lead to resolves to ({@link SchemaFields.objectsAt}): the walk of
+ * {@link knownFrom} to the end of the keys, taking every way a key leads there, then through what takes no key. It reads
+ * at most {@link MOST_READS}, and each validator once per depth.
+ */
+const objectsFrom = (schema: unknown, keys: readonly string[]): ReadonlySet<unknown> => {
+  const budget: PartsBudget = { left: MOST_READS };
+  const met: Set<unknown>[] = [];
+  const objects = new Set<unknown>();
+  const toTake: [validator: unknown, depth: number][] = [[schema, 0]];
+  for (let next = toTake.pop(); next !== undefined; next = toTake.pop()) {
+    const [validator, depth] = next;
+    let seen = met.at(depth);
+    if (seen === undefined) {
+      seen = new Set();
+      met.push(seen);
+    }
+    if (seen.has(validator)) continue;
+    seen.add(validator);
+    const parts = ask(validator, budget);
+    const key = keys.at(depth);
+    // At the end of the keys an object() is what reads a plain object's keys; anything else is looked through
+    if (key === undefined && parts?.kind === 'object') {
+      objects.add(validator);
+      continue;
+    }
+    const step = stepFrom(parts, key ?? '');
+    if (step.kind === 'within') {
+      for (const member of step.members) toTake.push([member, depth]);
+      continue;
+    }
+    if (key !== undefined && step.to !== undefined) toTake.push([step.to, depth + 1]);
+  }
+  return objects;
+};
+
+/**
  * Asks a schema about its fields.
  *
  * @param schema - What the form was given: a railway schema, a Standard Schema, or any validator
@@ -367,6 +411,7 @@ const knownFrom = (schema: unknown, keys: readonly string[]): Known => {
  */
 export const schemaFieldsOf = (schema: unknown): SchemaFields => ({
   knowsKeys: (keys) => knownFrom(schema, keys),
+  objectsAt: (keys) => objectsFrom(schema, keys),
   forWrite: (keys) => {
     const walk = walkFrom(schema, keys);
     return {
