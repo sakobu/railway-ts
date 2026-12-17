@@ -197,7 +197,8 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
 
 /**
  * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, in the run that step ran
- * in, with its `abortEarly` and the answers its unions keep. Outside {@link stepsFrom}'s loop, so a chain whose steps answer now makes no closure.
+ * in, with its `abortEarly` and the answers its unions keep. Outside {@link stepsFrom}'s loop, so a chain whose steps
+ * answer now makes no closure.
  */
 const stepsAfter = (
   validators: MaybeAsyncValidator<unknown, unknown>[],

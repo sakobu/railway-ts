@@ -22,13 +22,14 @@ export type UnionOptions = {
  *
  * In one run, a call of `validate()`, `validateAndFormatResult()`, `is()`, a Standard Schema's `validate`, or of the
  * union itself outside them, a union that another union's members reach again for the same object at the same path
- * gives the answer it gave there, and doesn't try its members again: so members that reach the same part of a value, as
- * a tree's members reach its children, check it once, and the time a value takes grows with its size, not with each
- * level. Its members' predicates, transforms and getters then run once for that object at that path in the run. Runs at
- * the same time keep their answers apart, and a run's answers go when it ends. A value that is no object or function is
- * tried each time. A union built anew each time it is read, as by a getter that returns `union([...])`,
- * is a new union each time: build it once and name it. A validator of your own that calls a union after an `await`
- * starts a new run.
+ * gives the answer it gave there, and doesn't try its members again: so members that reach the same part of a value,
+ * as a tree's members reach its children, check it once, and the time no longer doubles with each level. A value that
+ * passes then costs time in proportion to its size; one that fails, to its size times its depth, since each level
+ * lists the errors below it, and the depth is at most 500 keys. Its members' predicates, transforms and getters run
+ * once for that object at that path in the run. Runs at the same time keep their answers apart, and a run's answers go
+ * when it ends. A value that is no object or function is tried each time. A union built anew each time it is read, as
+ * by a getter that returns `union([...])`, is a new union each time: build it once and name it. A validator of your
+ * own that calls a union after an `await` starts a new run.
  *
  * The list is read by its indexes, from 0 while the index is below its length, which is read again before each index:
  * no method of the list is called. It is read each time the union runs, and each time it is asked what it is made of
@@ -212,6 +213,7 @@ const samePath = (a: readonly string[], b: readonly string[]): boolean => {
  * Keeps `answer` for `value` at `path`.
  *
  * @param answers - The run's answers, by value
+ * @param entry - What `answers` holds for `value` now, if anything
  * @param value - The value
  * @param path - Its path
  * @param answer - What the union answered
@@ -229,9 +231,9 @@ const keep = <A>(
 };
 
 /**
- * The answer kept in this run for `value` at `path`, or, when none is, what `answer` gives, kept there: at once, or for
- * an answer that settles later, once it settles, so that the union reached again for this value at this path from inside
- * that answer tries again rather than waiting for itself.
+ * The answer kept in this run for `value` at `path`, or, when none is, what `answer` gives, kept there: at once, or
+ * for an answer that settles later, once it settles, so that the union reached again for this value at this path from
+ * inside that answer tries again rather than waiting for itself.
  *
  * @param kept - The answers kept, by run
  * @param run - What the run keeps answers by
@@ -258,7 +260,8 @@ const answerIn = <V extends object, A>(
   const given = answer(value, path);
   // What tries the members gives a native promise when a member answers later
   if (!(given instanceof Promise)) {
-    keep(answers, entry, value, path, given);
+    // Looked up again: a union reached again for this value from inside its answer, at another path, may have kept one
+    keep(answers, answers.get(value), value, path, given);
     return given;
   }
   const inRun = answers;
@@ -269,8 +272,8 @@ const answerIn = <V extends object, A>(
 };
 
 /**
- * The errors of `lists`, each error once, in the order it first comes: an answer kept for a value at a path is one list,
- * reached through every member that reaches it.
+ * The errors of `lists`, each error once, in the order it first comes: an answer kept for a value at a path is one
+ * list, reached through every member that reaches it.
  *
  * @param lists - The errors of each member
  * @returns Each error once
