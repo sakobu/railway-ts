@@ -1,6 +1,6 @@
-/* eslint-disable unicorn/no-array-reduce */
-import { afterAnswer, callWithAbortEarly, getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike, mapAnswer } from '../internal/answers';
+/* eslint-disable unicorn/no-array-reduce */
+import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
 import { isErr, ok, err, type Result, match } from '../result';
 
 import { markAsked } from './parts';
@@ -317,11 +317,11 @@ export function chainAsync<A, B, C, D, E, F, G, H, I, J, K>(
 export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[]): AsyncValidator<unknown, unknown> {
   return markAsked(
     async (value, path = []) => {
-      // Each step after the first runs after an await, so abortEarly is set again for it, as it was when the chain ran
-      const abortEarly = getAbortEarly();
+      // Each step after the first runs after an await, so it is run again in the run the chain ran in
+      const run = currentRun();
       let current = value;
       for (const validator of validators) {
-        const result = await callWithAbortEarly(abortEarly, validator, current, path);
+        const result = await callInRun(run, validator, current, path);
         if (isErr(result)) return result;
         current = result.value;
       }
@@ -400,7 +400,7 @@ export function validate<T>(
       toFirstError,
     );
   }
-  const answer = validator(value, path);
+  const answer = inNewRun(() => validator(value, path));
   // A thenable, or a promise of another realm, is handed back as a native promise
   return isPromiseLike(answer) ? Promise.resolve(answer) : answer;
 }
@@ -497,7 +497,10 @@ export function validateAndFormatResult<T>(
       (result) => format(toFirstError(result)),
     );
   }
-  return mapAnswer(schema(input), format);
+  return mapAnswer(
+    inNewRun(() => schema(input)),
+    format,
+  );
 }
 
 /**
@@ -735,10 +738,10 @@ export function whenAsync<T>(
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): AsyncValidator<T, T> {
   return async (value, path = []) => {
-    // The branch runs after an await, so abortEarly is set again for it, as it was when this ran
-    const abortEarly = getAbortEarly();
+    // The branch runs after an await, so it is run again in the run this ran in
+    const run = currentRun();
     const holds = await predicate(value);
     const chosen = holds ? thenValidator : elseValidator;
-    return chosen ? callWithAbortEarly(abortEarly, chosen, value, path) : ok(value);
+    return chosen ? callInRun(run, chosen, value, path) : ok(value);
   };
 }
