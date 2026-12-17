@@ -24,7 +24,7 @@ export const NO_ANSWER: unique symbol = Symbol('no answer');
 export const DEEPEST = 500;
 
 /** The message of the error a combinator gives at a path of {@link DEEPEST} keys or more. */
-export const TOO_DEEP = `Nested too deep: ${DEEPEST} keys or more`;
+const TOO_DEEP = `Nested too deep: ${DEEPEST} keys or more`;
 
 /**
  * The error a combinator gives at a path of {@link DEEPEST} keys or more, without reading its value.
