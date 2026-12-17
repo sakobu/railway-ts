@@ -118,3 +118,34 @@ describe('a combinator that runs children at a longer path fails at a path of 50
     );
   });
 });
+
+describe('a combinator takes the errors of a child that gives very many without running the stack out', () => {
+  /** A list of a million numbers, each of which `string()` fails. */
+  const wide = (): number[] => Array.from({ length: 1_000_000 }, () => 1);
+
+  /** The errors and how many, for a check of the many a million failing items give. */
+  const counted = (answer: unknown): [number, unknown] => {
+    const error: unknown = Reflect.get(answer as object, 'error');
+    return Array.isArray(error) ? [error.length, error.at(-1)] : [0, undefined];
+  };
+
+  test.each([
+    ['object()', S.object({ items: S.array(S.string()) }), (items: number[]): unknown => ({ items }), ['items']],
+    ['array()', S.array(S.array(S.string())), (items: number[]): unknown => [items], ['0']],
+    ['tuple()', S.tuple([S.array(S.string())]), (items: number[]): unknown => [items], ['0']],
+    ['tupleOf()', S.tupleOf(S.array(S.string()), 1), (items: number[]): unknown => [items], ['0']],
+  ] as const)('%s', (_, validator, holding, at) => {
+    expect(counted(validator(holding(wide())))).toEqual([
+      1_000_000,
+      { path: [...at, '999999'], message: 'Must be a string' },
+    ]);
+  });
+
+  test('after a child that answers later', async () => {
+    const validator = S.object({ first: S.refine(async () => true, 'no'), items: S.array(S.string()) });
+    expect(counted(await validator({ first: 1, items: wide() }))).toEqual([
+      1_000_000,
+      { path: ['items', '999999'], message: 'Must be a string' },
+    ]);
+  });
+});

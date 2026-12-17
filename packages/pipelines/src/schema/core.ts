@@ -3,7 +3,7 @@ import { getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
-import { DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
+import { addErrors, DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
 import { mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
@@ -248,7 +248,7 @@ export function object<T extends Record<string, unknown>>(
         if (isOk(result)) {
           if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }

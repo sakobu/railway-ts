@@ -34,6 +34,19 @@ const TOO_DEEP = `Nested too deep: ${DEEPEST} keys or more`;
  */
 export const tooDeep = (path: string[]): Result<never, ValidationError[]> => err([{ path, message: TOO_DEEP }]);
 
+/**
+ * Adds a child's errors to a combinator's, one by one: spread into one call, a list of more than about 100,000, as a
+ * list of that many failing items gives, runs the stack out and throws a `RangeError`.
+ *
+ * Not part of the package's API.
+ *
+ * @param errors - The combinator's errors, added to
+ * @param more - The child's errors
+ */
+export const addErrors = (errors: ValidationError[], more: readonly ValidationError[]): void => {
+  for (const error of more) errors.push(error);
+};
+
 /** What one child of a combinator answers: now, later, or `NO_ANSWER` when it has no validator. */
 type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, ValidationError[]>> | typeof NO_ANSWER;
 
@@ -101,7 +114,7 @@ export const finishInOrder = <V, T>(
     for (const [k, result] of results.entries()) {
       if (result === NO_ANSWER) continue;
       if (result.ok) take(first + k, result.value);
-      else errors.push(...result.error);
+      else addErrors(errors, result.error);
     }
     return errors.length > 0 ? err(errors) : ok(output);
   });

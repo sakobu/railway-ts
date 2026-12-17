@@ -10,8 +10,9 @@
 - **Breaking:** a read budget (`PartsBudget`) is for one walk, and lists each record's keys once: a later read of the record on the same budget takes the keys from the first, still spends 1 for each and still reads every entry. A budget kept after its walk doesn't see a key added to a record it listed. One whose `left` is `Infinity` lists them on every read, as before. **Do:** take a new budget for each walk.
 - **Fixed (#102):** a union of members sharing one record, with keys `Object.keys` steps over (set not enumerable, or symbols), cost one `Object.keys` of it per member on each walk: a form write took 6.5 s under Node for 4,998 members and 100,000 such keys. It costs one per walk.
 - **Fixed:** `uncurry()`'s signature for five parameters was declared twice.
+- **Fixed:** `object()`, `array()`, `tuple()` and `tupleOf()` take the errors of a child that gives very many one by one, where they spread them into one call: under Node, `object({ items: array(string()) })` threw a `RangeError` for 150,000 items that fail, a body of 293 KB, and under Bun for 700,000. It gives an error for each.
 - **Cost**, measured against 0.16.0 under Node 26 and Bun 1.4 on one Mac, in two runs:
   - validating costs as before, within 5%, the depth check included;
   - a walk of what a schema says, as use-form makes on a write, keeps a table of the keys it listed for its budget: for a union of 20 members sharing one record, -1% to +14% under Node (up to 350 ns) and +44% under Bun (680 ns);
   - building a `flow()` takes about 135 ns more under Node and 60 ns more under Bun, for setting its length, once for each function it builds.
-- **Size:** the schema module takes 9.47 kB, where it took 9.37 kB, and `composition` 295 B, where it took 269 B. The two packages take 24.61 kB together, under a limit raised from 24 to 25 kB with use-form 0.25.
+- **Size:** the schema module takes 9.5 kB, where it took 9.37 kB, and `composition` 295 B, where it took 269 B. The two packages take 24.61 kB together, under a limit raised from 24 to 25 kB with use-form 0.25.

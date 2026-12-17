@@ -2,7 +2,7 @@ import { getAbortEarly } from '../internal/abort-early';
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
 import { err, isOk, ok, type Result } from '../result';
 
-import { DEEPEST, finishInOrder, tooDeep } from './children';
+import { addErrors, DEEPEST, finishInOrder, tooDeep } from './children';
 import { mark, markValue } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
@@ -63,7 +63,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
           validatedItems[i] = result.value;
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }

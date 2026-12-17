@@ -2,7 +2,7 @@ import { getAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
 import { err, isOk, ok } from '../result';
 
-import { DEEPEST, finishInOrder, tooDeep } from './children';
+import { addErrors, DEEPEST, finishInOrder, tooDeep } from './children';
 import { mark, markAsked } from './parts';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
@@ -109,7 +109,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
           // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
           validatedItems[i] = result.value;
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }
@@ -253,7 +253,7 @@ export function tupleOf<T>(
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
           validatedItems[i] = result.value;
         } else {
-          allErrors.push(...result.error);
+          addErrors(allErrors, result.error);
           if (abortEarly) break;
         }
       }
