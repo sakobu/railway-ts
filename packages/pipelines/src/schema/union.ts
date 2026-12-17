@@ -1,9 +1,9 @@
-import { callWithAbortEarly, getAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
+import { belowAUnion, callInRun, currentRun } from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
-import { isObjectRecord, isOwnField } from './plain';
+import { isObjectLike, isObjectRecord, isOwnField } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -18,7 +18,20 @@ export type UnionOptions = {
 /**
  * Create a validator that checks if a value matches any of the provided validators.
  * Returns the result of the first validator that accepts the value. If none does, returns every
- * validator's errors, or only the first validator's with `collectAllErrors: false`.
+ * validator's errors, or only the first validator's with `collectAllErrors: false`, each error once.
+ *
+ * In one run, a call of `validate()`, `validateAndFormatResult()`, `is()`, a Standard Schema's `validate`, or of the
+ * union itself outside them, a union that another union's members reach again for the same object at the same path
+ * gives the answer it gave there, and doesn't try its members again: so members that reach the same part of a value,
+ * as a tree's members reach its children, check it once, and the time no longer doubles with each level. A value that
+ * passes then costs time in proportion to its size; one that fails, to its size times its depth, since each level
+ * lists the errors below it. Its members' predicates, transforms and getters run once for that object at that path in
+ * the run, and the answer is the same `Result` each time, its output and its errors the same objects: a validator that
+ * changes the value it is given, or an output it hands on, in place would see that, so none does. Each error keeps the
+ * place it was first listed at, in the order the union tried its members. Runs at the same time keep their answers
+ * apart, and a run's answers go when it ends. A value that is no object or function is tried each time. A union built
+ * anew each time it is read, as by a getter that returns `union([...])`, is a new union each time: build it once and
+ * name it. A validator of your own that calls a union after an `await` starts a new run.
  *
  * The list is read by its indexes, from 0 while the index is below its length, which is read again before each index:
  * no method of the list is called. It is read each time the union runs, and each time it is asked what it is made of
@@ -102,57 +115,188 @@ export function union<I, O>(
   const { collectAllErrors = true, errorPrefix } = options || {};
 
   const buildError = (allErrors: ValidationError[][]) => {
-    const reported = (collectAllErrors ? allErrors : allErrors.slice(0, 1)).flat();
+    const reported = onceEach(collectAllErrors ? allErrors : allErrors.slice(0, 1));
     return err(
       errorPrefix ? reported.map((error) => ({ ...error, message: `${errorPrefix}: ${error.message}` })) : reported,
     );
   };
 
+  const tryEach = (
+    value: I,
+    parentPath: string[],
+  ): Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>> => {
+    if (validators.length === 0) {
+      return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
+    }
+
+    const allErrors: ValidationError[][] = [];
+
+    // Try each validator in order
+    for (let i = 0; i < validators.length; i++) {
+      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+      const result = validators[i]!(value, parentPath);
+
+      if (isPromiseLike(result)) {
+        // Switch to async path: await this result, then continue sequentially, each member after it run again in the
+        // run the union ran in
+        const run = currentRun();
+        return (async () => {
+          for (let j = i; j < validators.length; j++) {
+            const r = await (j === i
+              ? result
+              : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+                callInRun(run, validators[j]!, value, parentPath));
+            if (isOk(r)) return r;
+            allErrors.push(r.error);
+          }
+          return buildError(allErrors);
+        })();
+      }
+
+      if (isOk(result)) {
+        // Return the first successful result
+        return result;
+      }
+
+      // Collect errors for error reporting
+      allErrors.push(result.error);
+    }
+
+    // Every validator failed
+    return buildError(allErrors);
+  };
+
+  // The answers this union gave below another union, by run
+  const kept: Kept<Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>> = new WeakMap();
+
   return markAsked(
     (value, parentPath = []) => {
-      if (validators.length === 0) {
-        return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
-      }
-
-      const allErrors: ValidationError[][] = [];
-
-      // Try each validator in order
-      for (let i = 0; i < validators.length; i++) {
-        // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-        const result = validators[i]!(value, parentPath);
-
-        if (isPromiseLike(result)) {
-          // Switch to async path: await this result, then continue sequentially, each member after it run with
-          // abortEarly set again as it was when the union ran
-          const abortEarly = getAbortEarly();
-          return (async () => {
-            for (let j = i; j < validators.length; j++) {
-              const r = await (j === i
-                ? result
-                : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-                  callWithAbortEarly(abortEarly, validators[j]!, value, parentPath));
-              if (isOk(r)) return r;
-              allErrors.push(r.error);
-            }
-            return buildError(allErrors);
-          })();
-        }
-
-        if (isOk(result)) {
-          // Return the first successful result
-          return result;
-        }
-
-        // Collect errors for error reporting
-        allErrors.push(result.error);
-      }
-
-      // Every validator failed
-      return buildError(allErrors);
+      // A value with nothing below it is tried each time: no union can be reached again below it
+      if (!isObjectLike(value)) return tryEach(value, parentPath);
+      const run = currentRun();
+      // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
+      // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
+      // starts one
+      if (!run.belowAUnion) return callInRun(belowAUnion(), tryEach, value, parentPath);
+      return answerIn(kept, run.answers, value, parentPath, tryEach);
     },
     { kind: 'union', members: validators },
   );
 }
+
+/**
+ * What a union answered for one value in a run: the first path it was reached at and its answer, then any other path,
+ * by its segments, which only a value held at two places reaches.
+ */
+type Entry<A> = { readonly path: readonly string[]; answer: A; others: Map<string, A> | undefined };
+
+/** What a union answered below another union, by run (what the run keeps answers by), then by value. */
+type Kept<A> = WeakMap<object, Map<object, Entry<A>>>;
+
+/**
+ * Whether two paths name the same place: the same segments, in order.
+ *
+ * @param a - A path
+ * @param b - Another
+ * @returns Whether they are the same
+ */
+const samePath = (a: readonly string[], b: readonly string[]): boolean => {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+};
+
+/**
+ * Keeps `answer` for `value` at `path`, against what `answers` holds for `value` now: a union reached again for this
+ * value from inside its answer, at another path, may have kept one meanwhile.
+ *
+ * @param answers - The run's answers, by value
+ * @param value - The value
+ * @param path - Its path
+ * @param key - Its key among the value's other paths, when already made
+ * @param answer - What the union answered
+ */
+const keep = <A>(
+  answers: Map<object, Entry<A>>,
+  value: object,
+  path: readonly string[],
+  key: string | undefined,
+  answer: A,
+): void => {
+  const entry = answers.get(value);
+  if (entry === undefined) answers.set(value, { path, answer, others: undefined });
+  else if (samePath(entry.path, path)) entry.answer = answer;
+  else (entry.others ??= new Map()).set(key ?? JSON.stringify(path), answer);
+};
+
+/**
+ * The answer kept in this run for `value` at `path`, or, when none is, what `answer` gives, kept there: at once, or
+ * for an answer that settles later, once it settles, so that the union reached again for this value at this path from
+ * inside that answer tries again rather than waiting for itself.
+ *
+ * @param kept - The answers kept, by run
+ * @param run - What the run keeps answers by
+ * @param value - The value: an object or a function
+ * @param path - Its path, compared segment by segment
+ * @param answer - What gives the answer when none is kept
+ * @returns The answer kept, or the one given
+ */
+const answerIn = <V extends object, A>(
+  kept: Kept<A>,
+  run: object,
+  value: V,
+  path: string[],
+  answer: (value: V, path: string[]) => A,
+): A => {
+  let answers = kept.get(run);
+  if (answers === undefined) kept.set(run, (answers = new Map()));
+  const entry = answers.get(value);
+  let key: string | undefined;
+  if (entry !== undefined) {
+    if (samePath(entry.path, path)) return entry.answer;
+    key = JSON.stringify(path);
+    const other = entry.others?.get(key);
+    if (other !== undefined) return other;
+  }
+  const given = answer(value, path);
+  if (!isPromiseLike(given)) {
+    keep(answers, value, path, key, given);
+    return given;
+  }
+  // Kept once it settles: the union reached again for this value at this path from inside it tries again meanwhile
+  const settled = (): void => keep(answers, value, path, key, given);
+  given.then(settled, settled);
+  return given;
+};
+
+/** The most errors {@link onceEach} searches for one before it keeps them in a set. */
+const SEARCHED = 16;
+
+/**
+ * The errors of `lists`, each error once, in the order it first comes: an answer kept for a value at a path is one
+ * list, reached through every member that reaches it.
+ *
+ * @param lists - The errors of each member
+ * @returns Each error once
+ */
+const onceEach = (lists: ValidationError[][]): ValidationError[] => {
+  const errors: ValidationError[] = [];
+  // A short list is searched; a longer one, from SEARCHED errors on, looked up in a set
+  let seen: Set<ValidationError> | undefined;
+  for (const list of lists) {
+    for (const error of list) {
+      if (seen === undefined ? errors.includes(error) : seen.has(error)) continue;
+      errors.push(error);
+      if (seen !== undefined) seen.add(error);
+      else if (errors.length > SEARCHED) seen = new Set(errors);
+    }
+  }
+  return errors;
+};
 
 /**
  * Create a discriminated union validator that selects the validator based on
