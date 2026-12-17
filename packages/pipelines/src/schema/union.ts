@@ -1,5 +1,5 @@
 import { isPromiseLike } from '../internal/answers';
-import { callInRun, currentRun, newRun, type Run } from '../internal/run';
+import { belowAUnion, callInRun, currentRun } from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
@@ -21,11 +21,12 @@ export type UnionOptions = {
  * validator's errors, or only the first validator's with `collectAllErrors: false`, each error once.
  *
  * In one run, a call of `validate()`, `validateAndFormatResult()`, `is()`, a Standard Schema's `validate`, or of the
- * union itself outside them, a union reached again for the same object at the same path gives the answer it gave there,
- * and doesn't try its members again: so members that reach the same part of a value, as a tree's members reach its
- * children, check it once, and the time a value takes grows with its size, not with each level. Its members'
- * predicates, transforms and getters then run once for that object at that path in the run. A value that is no object
- * or function is tried each time. A union built anew each time it is read, as by a getter that returns `union([...])`,
+ * union itself outside them, a union that another union's members reach again for the same object at the same path
+ * gives the answer it gave there, and doesn't try its members again: so members that reach the same part of a value, as
+ * a tree's members reach its children, check it once, and the time a value takes grows with its size, not with each
+ * level. Its members' predicates, transforms and getters then run once for that object at that path in the run. Runs at
+ * the same time keep their answers apart, and a run's answers go when it ends. A value that is no object or function is
+ * tried each time. A union built anew each time it is read, as by a getter that returns `union([...])`,
  * is a new union each time: build it once and name it. A validator of your own that calls a union after an `await`
  * starts a new run.
  *
@@ -162,7 +163,7 @@ export function union<I, O>(
     return buildError(allErrors);
   };
 
-  // The answers this union gave to each value, in the run that last reached it
+  // The answers this union gave below another union, by run
   const kept: Kept<Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>> = new WeakMap();
 
   return markAsked(
@@ -171,23 +172,24 @@ export function union<I, O>(
       if ((typeof value !== 'object' || value === null) && typeof value !== 'function')
         return tryEach(value, parentPath);
       const run = currentRun();
-      // Called outside any run, the union starts one, which the unions below it share. It keeps no answer of its own: in
-      // the run it starts, nothing above it can reach it again
-      if (run === undefined) return callInRun(newRun(), tryEach, value, parentPath);
-      return answerIn(kept, run, value, parentPath, tryEach);
+      // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
+      // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
+      // starts one
+      if (run === undefined || !run.belowAUnion) return callInRun(belowAUnion(run), tryEach, value, parentPath);
+      return answerIn(kept, run.answers, value, parentPath, tryEach);
     },
     { kind: 'union', members: validators },
   );
 }
 
 /**
- * What a union answered for one value, in the run that last reached it: the first path it was reached at and its answer,
- * then any other path, which only a value held at two places reaches.
+ * What a union answered for one value in a run: the first path it was reached at and its answer, then any other path,
+ * by its segments, which only a value held at two places reaches.
  */
-type Entry<A> = { run: Run; path: readonly string[]; answer: A; others: Array<[readonly string[], A]> | undefined };
+type Entry<A> = { readonly path: readonly string[]; answer: A; others: Map<string, A> | undefined };
 
-/** What a union answered for each value, in the run that last reached it. */
-type Kept<A> = WeakMap<object, Entry<A>>;
+/** What a union answered below another union, by run (what the run keeps answers by), then by value. */
+type Kept<A> = WeakMap<object, Map<object, Entry<A>>>;
 
 /**
  * Whether two paths name the same place: the same segments, in order.
@@ -207,33 +209,62 @@ const samePath = (a: readonly string[], b: readonly string[]): boolean => {
 };
 
 /**
- * The answer kept in `run` for `value` at `path`, or, when none is, what `answer` gives, kept there. A value reached in
- * a later run forgets what earlier runs kept for it.
+ * Keeps `answer` for `value` at `path`.
  *
- * @param kept - The answers kept
- * @param run - The run they are kept in
+ * @param answers - The run's answers, by value
+ * @param value - The value
+ * @param path - Its path
+ * @param answer - What the union answered
+ */
+const keep = <A>(
+  answers: Map<object, Entry<A>>,
+  entry: Entry<A> | undefined,
+  value: object,
+  path: readonly string[],
+  answer: A,
+): void => {
+  if (entry === undefined) answers.set(value, { path, answer, others: undefined });
+  else if (samePath(entry.path, path)) entry.answer = answer;
+  else (entry.others ??= new Map()).set(JSON.stringify(path), answer);
+};
+
+/**
+ * The answer kept in this run for `value` at `path`, or, when none is, what `answer` gives, kept there: at once, or for
+ * an answer that settles later, once it settles, so that the union reached again for this value at this path from inside
+ * that answer tries again rather than waiting for itself.
+ *
+ * @param kept - The answers kept, by run
+ * @param run - What the run keeps answers by
  * @param value - The value: an object or a function
  * @param path - Its path, compared segment by segment
  * @param answer - What gives the answer when none is kept
- * @returns The answer kept, or the one given and now kept
+ * @returns The answer kept, or the one given
  */
 const answerIn = <V extends object, A>(
   kept: Kept<A>,
-  run: Run,
+  run: object,
   value: V,
   path: string[],
   answer: (value: V, path: string[]) => A,
 ): A => {
-  const entry = kept.get(value);
-  if (entry?.run !== run) {
-    const given = answer(value, path);
-    kept.set(value, { run, path, answer: given, others: undefined });
+  let answers = kept.get(run);
+  if (answers === undefined) kept.set(run, (answers = new Map()));
+  const entry = answers.get(value);
+  if (entry !== undefined) {
+    if (samePath(entry.path, path)) return entry.answer;
+    const other = entry.others?.get(JSON.stringify(path));
+    if (other !== undefined) return other;
+  }
+  const given = answer(value, path);
+  // What tries the members gives a native promise when a member answers later
+  if (!(given instanceof Promise)) {
+    keep(answers, entry, value, path, given);
     return given;
   }
-  if (samePath(entry.path, path)) return entry.answer;
-  for (const [other, otherAnswer] of entry.others ?? []) if (samePath(other, path)) return otherAnswer;
-  const given = answer(value, path);
-  (entry.others ??= []).push([path, given]);
+  const inRun = answers;
+  // Kept once it settles, looked up again then: the union reached again from inside it may have kept an answer first
+  const settled = (): void => keep(inRun, inRun.get(value), value, path, given);
+  given.then(settled, settled);
   return given;
 };
 

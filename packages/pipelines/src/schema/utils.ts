@@ -1,5 +1,5 @@
-import { isPromiseLike, mapAnswer } from '../internal/answers';
 /* eslint-disable unicorn/no-array-reduce */
+import { isPromiseLike, mapAnswer } from '../internal/answers';
 import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
 import { isErr, ok, err, type Result, match } from '../result';
 
@@ -196,8 +196,8 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
 }
 
 /**
- * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, with `abortEarly` as it
- * was when that step ran. Outside {@link stepsFrom}'s loop, so a chain whose steps answer now makes no closure.
+ * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, in the run that step ran
+ * in, with its `abortEarly` and the answers its unions keep. Outside {@link stepsFrom}'s loop, so a chain whose steps answer now makes no closure.
  */
 const stepsAfter = (
   validators: MaybeAsyncValidator<unknown, unknown>[],
@@ -209,7 +209,7 @@ const stepsAfter = (
 
 /**
  * Runs a chain's steps from `from` on, given `current`: now while each answers now, and once a step that answers later
- * settles, on from the step after it, with `abortEarly` set again as it was when that step ran.
+ * settles, on from the step after it, in the run that step ran in.
  */
 const stepsFrom = (
   validators: MaybeAsyncValidator<unknown, unknown>[],
@@ -711,7 +711,7 @@ export function when<T>(
   return (value, path = []) => {
     const holds = predicate(value);
     if (!isPromiseLike(holds)) return runBranch(holds, value, path, thenValidator, elseValidator);
-    // A predicate that answers later picks the branch once it settles, with abortEarly as it was when this ran
+    // A predicate that answers later picks the branch once it settles, in the run this ran in
     return afterAnswer(holds, (held) => runBranch(held, value, path, thenValidator, elseValidator));
   };
 }

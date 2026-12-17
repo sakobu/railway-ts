@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
+import { costRatio } from '@tests/fixtures/cost';
+
 import { err, ok } from '@/result';
 import {
+  array,
+  chain,
   chainAsync,
   literal,
   object,
@@ -10,6 +14,8 @@ import {
   string,
   union,
   validate,
+  when,
+  whenAsync,
   type MaybeAsyncValidator,
 } from '@/schema';
 
@@ -85,6 +91,22 @@ const untagged = (wrap: ReturnType<typeof counter>['wrap'], node: () => MaybeAsy
       }),
     ),
   ]);
+
+/** A step that answers later, with the value as it is. */
+const later: MaybeAsyncValidator<unknown, unknown> = (value) => Promise.resolve(ok(value));
+
+/** `untagged`'s shape, each child reached through `step(ref)`, a combinator that goes on after an await. */
+const laterKinds = (
+  wrap: ReturnType<typeof counter>['wrap'],
+  step: (ref: MaybeAsyncValidator<unknown, unknown>) => MaybeAsyncValidator<unknown, unknown>,
+) => {
+  const ref: MaybeAsyncValidator<unknown, unknown> = (value, path) => node(value, path);
+  const node: MaybeAsyncValidator<unknown, unknown> = union([
+    wrap(object({ kind: literal('a'), child: optional(step(ref)) })),
+    wrap(object({ kind: optional(string()), child: optional(step(ref)) })),
+  ]);
+  return node;
+};
 
 describe('a union reached again in one run for the same value at the same path gives the answer it gave', () => {
   test('a tree that fails at its bottom: each object is tried by each member once, and each error is listed once', async () => {
@@ -220,19 +242,74 @@ describe('a union reached again in one run for the same value at the same path g
     expect(laterField).toBe(0);
   });
 
-  test('after an await in the run, a union below gives the answer it gave', async () => {
+  const steps: Array<[string, (ref: MaybeAsyncValidator<unknown, unknown>) => MaybeAsyncValidator<unknown, unknown>]> =
+    [
+      ['chainAsync()', (ref) => chainAsync(later, ref)],
+      ['chain() with a step that answers later', (ref) => chain(later, ref)],
+      ['when() with a predicate that answers later', (ref) => when(() => Promise.resolve(true), ref)],
+      ['whenAsync()', (ref) => whenAsync(() => true, ref)],
+    ];
+  for (const [name, step] of steps) {
+    test(`after an await in ${name}, a union below gives the answer it gave`, async () => {
+      const { counted, wrap } = counter();
+      const result = await validate(kinds(12), laterKinds(wrap, step));
+      expect(result.ok).toBe(false);
+      // 13 objects, 2 members each
+      expect(counted.calls).toBe(26);
+    });
+  }
+
+  test('two runs at once on the same value keep their answers apart: each tries each object once', async () => {
     const { counted, wrap } = counter();
-    const later: MaybeAsyncValidator<unknown, unknown> = (value) => Promise.resolve(ok(value));
+    const node = laterKinds(wrap, (ref) => chainAsync(later, ref));
+    const value = kinds(12);
+    const results = await Promise.all([validate(value, node), validate(value, node)]);
+    expect(results.map((result) => result.ok)).toEqual([false, false]);
+    // 13 objects, 2 members each, in each run
+    expect(counted.calls).toBe(52);
+  });
+
+  test('a union no other union is trying members above keeps nothing: called twice for one value at one path, it runs twice', () => {
+    const { ran, validator } = failing();
+    const twice: MaybeAsyncValidator<unknown, unknown> = (value, path) => {
+      validator(value, path);
+      return validator(value, path);
+    };
+    validate({}, twice);
+    expect(ran.calls).toBe(2);
+  });
+
+  test('one object held at many places costs about what as many objects do', () => {
+    const items = union([object({ kind: literal('a') }), object({ kind: literal('b') })]);
+    // Below a union, so each item's union keeps its answers
+    const schema = union([array(items)]);
+    const shared = { kind: 'b' };
+    const many = Array.from({ length: 10_000 }, () => shared);
+    const distinct = Array.from({ length: 10_000 }, () => ({ kind: 'b' }));
+    const ratio = costRatio(
+      () => validate(many, schema),
+      () => validate(distinct, schema),
+      1,
+      5,
+    );
+    // Each new place looked up by its path: 1.0 to 1.3, under Bun and Node; scanned, 50 and more
+    expect(ratio < 3).toBe(true);
+  });
+
+  test('reached again for the same value at the same path from inside its own answer that is still to come, it tries again rather than waiting for itself', async () => {
+    const upgrade: MaybeAsyncValidator<unknown, unknown> = (value) => {
+      if (typeof value === 'object' && value !== null) Reflect.set(value, 'version', 2);
+      return Promise.resolve(ok(value));
+    };
     const ref: MaybeAsyncValidator<unknown, unknown> = (value, path) => node(value, path);
     const node: MaybeAsyncValidator<unknown, unknown> = union([
-      wrap(object({ kind: literal('a'), child: optional(chainAsync(later, ref)) })),
-      wrap(object({ kind: optional(string()), child: optional(chainAsync(later, ref)) })),
+      object({ version: literal(2) }),
+      chainAsync(upgrade, ref),
     ]);
-    const result = await validate(kinds(12), node);
-    expect(result.ok).toBe(false);
-    // 13 objects, 2 members each
-    expect(counted.calls).toBe(26);
-  });
+    // Below a union, so node keeps its answers
+    const result = await validate({ version: 1 }, union([node]));
+    expect(result.ok).toBe(true);
+  }, 2000);
 
   test('errorPrefix is put before each error once', () => {
     const { validator } = failing();
