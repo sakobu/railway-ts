@@ -25,7 +25,7 @@ export type UnionOptions = {
  * gives the answer it gave there, and doesn't try its members again: so members that reach the same part of a value,
  * as a tree's members reach its children, check it once, and the time no longer doubles with each level. A value that
  * passes then costs time in proportion to its size; one that fails, to its size times its depth, since each level
- * lists the errors below it, and the depth is at most 500 keys. Its members' predicates, transforms and getters run
+ * lists the errors below it. Its members' predicates, transforms and getters run
  * once for that object at that path in the run. Runs at the same time keep their answers apart, and a run's answers go
  * when it ends. A value that is no object or function is tried each time. A union built anew each time it is read, as
  * by a getter that returns `union([...])`, is a new union each time: build it once and name it. A validator of your
