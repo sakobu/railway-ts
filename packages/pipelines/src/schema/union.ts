@@ -3,7 +3,7 @@ import { belowAUnion, callInRun, currentRun } from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
-import { isObjectRecord, isOwnField } from './plain';
+import { isObjectLike, isObjectRecord, isOwnField } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -170,13 +170,12 @@ export function union<I, O>(
   return markAsked(
     (value, parentPath = []) => {
       // A value with nothing below it is tried each time: no union can be reached again below it
-      if ((typeof value !== 'object' || value === null) && typeof value !== 'function')
-        return tryEach(value, parentPath);
+      if (!isObjectLike(value)) return tryEach(value, parentPath);
       const run = currentRun();
       // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
       // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
       // starts one
-      if (run === undefined || !run.belowAUnion) return callInRun(belowAUnion(run), tryEach, value, parentPath);
+      if (!run.belowAUnion) return callInRun(belowAUnion(), tryEach, value, parentPath);
       return answerIn(kept, run.answers, value, parentPath, tryEach);
     },
     { kind: 'union', members: validators },
@@ -210,24 +209,26 @@ const samePath = (a: readonly string[], b: readonly string[]): boolean => {
 };
 
 /**
- * Keeps `answer` for `value` at `path`.
+ * Keeps `answer` for `value` at `path`, against what `answers` holds for `value` now: a union reached again for this
+ * value from inside its answer, at another path, may have kept one meanwhile.
  *
  * @param answers - The run's answers, by value
- * @param entry - What `answers` holds for `value` now, if anything
  * @param value - The value
  * @param path - Its path
+ * @param key - Its key among the value's other paths, when already made
  * @param answer - What the union answered
  */
 const keep = <A>(
   answers: Map<object, Entry<A>>,
-  entry: Entry<A> | undefined,
   value: object,
   path: readonly string[],
+  key: string | undefined,
   answer: A,
 ): void => {
+  const entry = answers.get(value);
   if (entry === undefined) answers.set(value, { path, answer, others: undefined });
   else if (samePath(entry.path, path)) entry.answer = answer;
-  else (entry.others ??= new Map()).set(JSON.stringify(path), answer);
+  else (entry.others ??= new Map()).set(key ?? JSON.stringify(path), answer);
 };
 
 /**
@@ -252,24 +253,26 @@ const answerIn = <V extends object, A>(
   let answers = kept.get(run);
   if (answers === undefined) kept.set(run, (answers = new Map()));
   const entry = answers.get(value);
+  let key: string | undefined;
   if (entry !== undefined) {
     if (samePath(entry.path, path)) return entry.answer;
-    const other = entry.others?.get(JSON.stringify(path));
+    key = JSON.stringify(path);
+    const other = entry.others?.get(key);
     if (other !== undefined) return other;
   }
   const given = answer(value, path);
-  // What tries the members gives a native promise when a member answers later
-  if (!(given instanceof Promise)) {
-    // Looked up again: a union reached again for this value from inside its answer, at another path, may have kept one
-    keep(answers, answers.get(value), value, path, given);
+  if (!isPromiseLike(given)) {
+    keep(answers, value, path, key, given);
     return given;
   }
-  const inRun = answers;
-  // Kept once it settles, looked up again then: the union reached again from inside it may have kept an answer first
-  const settled = (): void => keep(inRun, inRun.get(value), value, path, given);
+  // Kept once it settles: the union reached again for this value at this path from inside it tries again meanwhile
+  const settled = (): void => keep(answers, value, path, key, given);
   given.then(settled, settled);
   return given;
 };
+
+/** The most errors {@link onceEach} searches for one before it keeps them in a set. */
+const SEARCHED = 16;
 
 /**
  * The errors of `lists`, each error once, in the order it first comes: an answer kept for a value at a path is one
@@ -279,13 +282,15 @@ const answerIn = <V extends object, A>(
  * @returns Each error once
  */
 const onceEach = (lists: ValidationError[][]): ValidationError[] => {
-  const seen = new Set<ValidationError>();
   const errors: ValidationError[] = [];
+  // A short list is searched; a longer one, from SEARCHED errors on, looked up in a set
+  let seen: Set<ValidationError> | undefined;
   for (const list of lists) {
     for (const error of list) {
-      if (seen.has(error)) continue;
-      seen.add(error);
+      if (seen === undefined ? errors.includes(error) : seen.has(error)) continue;
       errors.push(error);
+      if (seen !== undefined) seen.add(error);
+      else if (errors.length > SEARCHED) seen = new Set(errors);
     }
   }
   return errors;

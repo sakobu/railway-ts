@@ -14,7 +14,7 @@
  */
 export type Run = { readonly abortEarly: boolean; readonly answers: object; readonly belowAUnion: boolean };
 
-/** No run: what holds while no entry and no union runs. */
+/** No run: what holds while no entry and no union runs. Nothing is ever kept by its answers. */
 const OUTSIDE: Run = { abortEarly: false, answers: {}, belowAUnion: false };
 
 let current: Run = OUTSIDE;
@@ -23,45 +23,28 @@ let current: Run = OUTSIDE;
 export const getAbortEarly = (): boolean => current.abortEarly;
 
 /**
- * The run validators share now, or `undefined` when none holds: a combinator that goes on after an `await` keeps it to
- * enter it again, and a union keeps its answers by it.
+ * The run validators share now, no run included: a combinator that goes on after an `await` keeps it to enter it
+ * again, and a union keeps its answers by it.
  *
- * @returns The run that holds now, or `undefined`
+ * @returns The run that holds now
  */
-export const currentRun = (): Run | undefined => (current === OUTSIDE ? undefined : current);
+export const currentRun = (): Run => current;
 
 /**
  * Calls `validator(value, path)` in `run`, and puts back the run that held when it returns or throws: for a combinator
- * that goes on after an `await` and calls one validator at a time, or a union that starts a run.
+ * that goes on after an `await` and calls one validator at a time, and for whatever starts a run.
  *
- * @param run - The run while the validator runs; `undefined` for none
+ * @param run - The run while the validator runs
  * @param validator - The validator to call
  * @param value - Its value
  * @param path - Its path
  * @returns What the validator answers
  */
-export const callInRun = <V, P, A>(run: Run | undefined, validator: (value: V, path: P) => A, value: V, path: P): A => {
+export const callInRun = <V, P, A>(run: Run, validator: (value: V, path: P) => A, value: V, path: P): A => {
   const before = current;
-  current = run ?? OUTSIDE;
+  current = run;
   try {
     return validator(value, path);
-  } finally {
-    current = before;
-  }
-};
-
-/**
- * Runs `fn` in `run`, and puts back the run that held when `fn` returns or throws.
- *
- * @param run - The run while `fn` runs; `undefined` for none
- * @param fn - What runs in it
- * @returns What `fn` returns
- */
-const inRun = <T>(run: Run | undefined, fn: () => T): T => {
-  const before = current;
-  current = run ?? OUTSIDE;
-  try {
-    return fn();
   } finally {
     current = before;
   }
@@ -75,34 +58,27 @@ const inRun = <T>(run: Run | undefined, fn: () => T): T => {
  * @returns What `fn` returns
  */
 export const withAbortEarly = <T>(enabled: boolean, fn: () => T): T =>
-  inRun({ abortEarly: enabled, answers: {}, belowAUnion: false }, fn);
+  callInRun({ abortEarly: enabled, answers: {}, belowAUnion: false }, fn, undefined, undefined);
 
 /**
- * A new run with the setting as it is now: what an entry starts when its options don't set it.
- *
- * @returns A run no union has answered in yet
- */
-const newRun = (): Run => ({ abortEarly: current.abortEarly, answers: {}, belowAUnion: false });
-
-/**
- * `run` as its unions' members see it: below a union, where a union reached again gives the answer it gave. Outside any
- * run, a new one.
- *
- * @param run - The run a union was called in, or `undefined` for none
- * @returns The same run, below a union
- */
-export const belowAUnion = (run: Run | undefined): Run =>
-  run === undefined
-    ? { abortEarly: current.abortEarly, answers: {}, belowAUnion: true }
-    : { abortEarly: run.abortEarly, answers: run.answers, belowAUnion: true };
-
-/**
- * Runs `fn` in a {@link newRun}.
+ * Runs `fn` in a new run with the setting as it is now: what an entry does when its options don't set it.
  *
  * @param fn - What runs in it
  * @returns What `fn` returns
  */
-export const inNewRun = <T>(fn: () => T): T => inRun(newRun(), fn);
+export const inNewRun = <T>(fn: () => T): T => withAbortEarly(current.abortEarly, fn);
+
+/**
+ * The run that holds now as a union's members see it: below a union, where a union reached again gives the answer it
+ * gave. Outside any run, a new one.
+ *
+ * @returns The run below a union
+ */
+export const belowAUnion = (): Run => ({
+  abortEarly: current.abortEarly,
+  answers: current === OUTSIDE ? {} : current.answers,
+  belowAUnion: true,
+});
 
 /**
  * Runs `then` once `answer` settles, in the run that holds now: for a combinator that goes on after a step or a
@@ -113,6 +89,6 @@ export const inNewRun = <T>(fn: () => T): T => inRun(newRun(), fn);
  * @returns A native promise of what `then` answers
  */
 export const afterAnswer = <S, R>(answer: PromiseLike<S>, then: (settled: S) => R | PromiseLike<R>): Promise<R> => {
-  const run = currentRun();
-  return Promise.resolve(answer).then((settled) => inRun(run, () => then(settled)));
+  const run = current;
+  return Promise.resolve(answer).then((settled) => callInRun(run, then, settled, undefined));
 };
