@@ -101,10 +101,7 @@ const laterKinds = (
   step: (ref: MaybeAsyncValidator<unknown, unknown>) => MaybeAsyncValidator<unknown, unknown>,
 ) => {
   const ref: MaybeAsyncValidator<unknown, unknown> = (value, path) => node(value, path);
-  const node: MaybeAsyncValidator<unknown, unknown> = union([
-    wrap(object({ kind: literal('a'), child: optional(step(ref)) })),
-    wrap(object({ kind: optional(string()), child: optional(step(ref)) })),
-  ]);
+  const node = untagged(wrap, () => step(ref));
   return node;
 };
 
