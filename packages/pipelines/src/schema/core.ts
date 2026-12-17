@@ -1,6 +1,6 @@
-/* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
-import { getAbortEarly, withAbortEarly } from '../internal/abort-early';
 import { isPromiseLike } from '../internal/answers';
+/* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
+import { getAbortEarly, withAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
 import { addErrors, DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
@@ -99,7 +99,7 @@ export type Schema<T = Record<string, unknown>> = {
 export type ValidationResult<T> = { valid: true; data: T } | { valid: false; errors: Record<string, string> };
 
 // --- Abort-early context (internal) ---
-// The setting lives in internal/abort-early.ts; these two read and set it, as they did before it moved there.
+// The setting lives in internal/run.ts; these two read it and start a run with it, as they did before it moved there.
 
 /** @internal */
 export function _getAbortEarly(): boolean {
