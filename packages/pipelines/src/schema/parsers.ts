@@ -1,3 +1,5 @@
+import { own } from '../internal/own';
+import { pathOf, type At } from '../internal/paths';
 import { err, fromTry, mapErr, ok } from '../result';
 
 import { dayTimeOfText, isDate, makeDate, readDateText, timeOf, timeOfDateTimeText } from './dates';
@@ -24,13 +26,15 @@ import type { EnumMember } from './enum-members';
  * @returns A validator that parses and validates numbers
  */
 export function parseNumber(message: string = 'Must be a valid number'): Validator<unknown, number> {
-  return markValue((value, path = []) => {
-    // The number the input is, or NaN: a blank string is no number, though Number() reads it as 0
-    let num = Number.NaN;
-    if (typeof value === 'number') num = value;
-    else if (typeof value === 'string' && value.trim() !== '') num = Number(value);
-    return Number.isNaN(num) ? err([{ path, message }]) : ok(num);
-  });
+  return markValue(
+    own((value, at: At = []) => {
+      // The number the input is, or NaN: a blank string is no number, though Number() reads it as 0
+      let num = Number.NaN;
+      if (typeof value === 'number') num = value;
+      else if (typeof value === 'string' && value.trim() !== '') num = Number(value);
+      return Number.isNaN(num) ? err([{ path: pathOf(at), message }]) : ok(num);
+    }),
+  );
 }
 
 /**
@@ -54,21 +58,23 @@ export function parseBigInt(
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, bigint> {
-  return markValue((value, path = []) => {
-    if (typeof value === 'bigint') return ok(value);
-    if (typeof value === 'number' && !Number.isInteger(value)) {
-      return err([{ path, message: message ?? 'Cannot convert non-integer number to BigInt' }]);
-    }
-    // A blank string is no number, though BigInt() reads it as 0n
-    if (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) {
-      try {
-        return ok(BigInt(value));
-      } catch {
-        // Text that BigInt() can't read fails below, as anything else does
+  return markValue(
+    own((value, at: At = []) => {
+      if (typeof value === 'bigint') return ok(value);
+      if (typeof value === 'number' && !Number.isInteger(value)) {
+        return err([{ path: pathOf(at), message: message ?? 'Cannot convert non-integer number to BigInt' }]);
       }
-    }
-    return err([{ path, message: message ?? 'Must be a valid BigInt' }]);
-  });
+      // A blank string is no number, though BigInt() reads it as 0n
+      if (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) {
+        try {
+          return ok(BigInt(value));
+        } catch {
+          // Text that BigInt() can't read fails below, as anything else does
+        }
+      }
+      return err([{ path: pathOf(at), message: message ?? 'Must be a valid BigInt' }]);
+    }),
+  );
 }
 export declare namespace parseBigInt {
   export const length: 0;
@@ -126,12 +132,14 @@ export function parseEnum<T extends Record<string, string | number>>(
   enumObject: T,
   message: string = `Must be a valid enum value`,
 ): Validator<unknown, T[keyof T]> {
-  return markValue((value, path = []) => {
-    // A text's four readings share one list of the members; any other value is found without listing them
-    const member =
-      typeof value === 'string' ? memberOfText(enumMembers(enumObject), value) : memberOfValue(enumObject, value);
-    return member === undefined ? err([{ path, message }]) : ok(member[1]);
-  });
+  return markValue(
+    own((value, at: At = []) => {
+      // A text's four readings share one list of the members; any other value is found without listing them
+      const member =
+        typeof value === 'string' ? memberOfText(enumMembers(enumObject), value) : memberOfValue(enumObject, value);
+      return member === undefined ? err([{ path: pathOf(at), message }]) : ok(member[1]);
+    }),
+  );
 }
 
 /**
@@ -165,18 +173,22 @@ export function parseEnum<T extends Record<string, string | number>>(
  * @returns A validator that parses and validates dates
  */
 export function parseDate(message: string = 'Must be a valid date'): Validator<unknown, Date> {
-  return markValue((value, path = []) => {
-    // The date the input is or names; an invalid one fails, given as a Date or made of the input
-    let dateValue: Date | undefined;
-    if (isDate(value)) dateValue = value;
-    else if (typeof value === 'number') dateValue = makeDate(value);
-    else if (typeof value === 'string') {
-      // A moment's date is made from its time; a local datetime's text is read by the Date in effect
-      const read = readDateText(value);
-      if (read !== undefined) dateValue = makeDate(read);
-    }
-    return dateValue === undefined || Number.isNaN(timeOf(dateValue)) ? err([{ path, message }]) : ok(dateValue);
-  });
+  return markValue(
+    own((value, at: At = []) => {
+      // The date the input is or names; an invalid one fails, given as a Date or made of the input
+      let dateValue: Date | undefined;
+      if (isDate(value)) dateValue = value;
+      else if (typeof value === 'number') dateValue = makeDate(value);
+      else if (typeof value === 'string') {
+        // A moment's date is made from its time; a local datetime's text is read by the Date in effect
+        const read = readDateText(value);
+        if (read !== undefined) dateValue = makeDate(read);
+      }
+      return dateValue === undefined || Number.isNaN(timeOf(dateValue))
+        ? err([{ path: pathOf(at), message }])
+        : ok(dateValue);
+    }),
+  );
 }
 
 /**
@@ -194,28 +206,30 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
  * @returns A validator that parses and validates booleans
  */
 export function parseBool(message: string = 'Must be a valid boolean value'): Validator<unknown, boolean> {
-  return markValue((value, path = []) => {
-    if (typeof value === 'boolean') {
-      return ok(value);
-    }
-
-    if (typeof value === 'string') {
-      const normalized = value.toLowerCase().trim();
-      if (['true', '1', 'yes'].includes(normalized)) {
-        return ok(true);
+  return markValue(
+    own((value, at: At = []) => {
+      if (typeof value === 'boolean') {
+        return ok(value);
       }
-      if (['false', '0', 'no'].includes(normalized)) {
-        return ok(false);
+
+      if (typeof value === 'string') {
+        const normalized = value.toLowerCase().trim();
+        if (['true', '1', 'yes'].includes(normalized)) {
+          return ok(true);
+        }
+        if (['false', '0', 'no'].includes(normalized)) {
+          return ok(false);
+        }
       }
-    }
 
-    if (typeof value === 'number') {
-      if (value === 1) return ok(true);
-      if (value === 0) return ok(false);
-    }
+      if (typeof value === 'number') {
+        if (value === 1) return ok(true);
+        if (value === 0) return ok(false);
+      }
 
-    return err([{ path, message }]);
-  });
+      return err([{ path: pathOf(at), message }]);
+    }),
+  );
 }
 
 /**
@@ -235,22 +249,22 @@ export function parseBool(message: string = 'Must be a valid boolean value'): Va
  * @returns A validator that parses and validates strings
  */
 export function parseString(message: string = 'Must be convertible to string'): Validator<unknown, string> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (typeof value === 'string') {
       return ok(value);
     }
 
     if (value === null || value === undefined) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
 
     // String() runs the value's own conversion, which can throw: that fails the value, as null does
     try {
       return ok(String(value));
     } catch {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
-  };
+  });
 }
 
 /**
@@ -267,11 +281,11 @@ export function parseString(message: string = 'Must be convertible to string'): 
  * @returns A validator that parses and validates JSON
  */
 export function parseJSON(message: string = 'Must be valid JSON'): Validator<unknown, unknown> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (typeof value === 'string') {
       return mapErr(
         fromTry(() => JSON.parse(value)),
-        () => [{ path, message }],
+        () => [{ path: pathOf(at), message }],
       );
     }
 
@@ -279,8 +293,8 @@ export function parseJSON(message: string = 'Must be valid JSON'): Validator<unk
       return ok(value);
     }
 
-    return err([{ path, message }]);
-  };
+    return err([{ path: pathOf(at), message }]);
+  });
 }
 
 /**
@@ -319,10 +333,12 @@ const dateOfTime = (time: number | undefined): Date | undefined => {
  * @returns A validator that parses and validates ISO date strings
  */
 export function parseISODate(message: string = 'Must be a valid ISO date string'): Validator<unknown, Date> {
-  return markValue((value, path = []) => {
-    const date = dateOfTime(typeof value === 'string' ? dayTimeOfText(value) : undefined);
-    return date === undefined ? err([{ path, message }]) : ok(date);
-  });
+  return markValue(
+    own((value, at: At = []) => {
+      const date = dateOfTime(typeof value === 'string' ? dayTimeOfText(value) : undefined);
+      return date === undefined ? err([{ path: pathOf(at), message }]) : ok(date);
+    }),
+  );
 }
 
 /**
@@ -347,11 +363,13 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
  * @returns A validator that parses and validates ISO datetime strings
  */
 export function parseISODateTime(message: string = 'Must be a valid ISO datetime string'): Validator<unknown, Date> {
-  return markValue((value, path = []) => {
-    // A datetime that names no zone has no one moment (NaN), so it makes no date
-    const date = dateOfTime(typeof value === 'string' ? timeOfDateTimeText(value) : undefined);
-    return date === undefined ? err([{ path, message }]) : ok(date);
-  });
+  return markValue(
+    own((value, at: At = []) => {
+      // A datetime that names no zone has no one moment (NaN), so it makes no date
+      const date = dateOfTime(typeof value === 'string' ? timeOfDateTimeText(value) : undefined);
+      return date === undefined ? err([{ path: pathOf(at), message }]) : ok(date);
+    }),
+  );
 }
 
 /**
@@ -366,15 +384,17 @@ export function parseISODateTime(message: string = 'Must be a valid ISO datetime
  * @returns A validator that parses and validates URLs
  */
 export function parseURL(message: string = 'Must be a valid URL'): Validator<unknown, URL> {
-  return markValue((value, path = []) => {
-    if (typeof value !== 'string') {
-      return err([{ path, message }]);
-    }
+  return markValue(
+    own((value, at: At = []) => {
+      if (typeof value !== 'string') {
+        return err([{ path: pathOf(at), message }]);
+      }
 
-    try {
-      return ok(new URL(value));
-    } catch {
-      return err([{ path, message }]);
-    }
-  });
+      try {
+        return ok(new URL(value));
+      } catch {
+        return err([{ path: pathOf(at), message }]);
+      }
+    }),
+  );
 }

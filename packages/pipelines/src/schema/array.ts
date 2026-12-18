@@ -1,4 +1,6 @@
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
+import { own, toInner } from '../internal/own';
+import { below, depthOf, pathOf, type At } from '../internal/paths';
 import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
@@ -28,11 +30,13 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 export function array<I, O>(itemValidator: Validator<I, O>): Validator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]> {
+  // The item's validator is the same at each run, so how it is called is chosen once
+  const inner = toInner(itemValidator);
   return mark(
-    (value, parentPath = []) => {
-      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
+    own((value, at: At = []) => {
+      if (depthOf(at) >= DEEPEST) return tooDeep(at);
       if (!Array.isArray(value)) {
-        return err([{ path: parentPath, message: 'Expected an array' }]);
+        return err([{ path: pathOf(at), message: 'Expected an array' }]);
       }
 
       const abortEarly = getAbortEarly();
@@ -41,7 +45,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
 
       for (let i = 0; i < value.length; i += 1) {
         // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const result = itemValidator(value[i] as I, [...parentPath, i.toString()]);
+        const result = inner(value[i] as I, below(at, i.toString()));
         if (isPromiseLike(result)) {
           // From here on, each item's answer is kept in its place, so errors come in index order
           return finishInOrder(
@@ -49,7 +53,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
             result,
             value.length,
             // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-            (j) => itemValidator(value[j] as I, [...parentPath, j.toString()]),
+            (j) => inner(value[j] as I, below(at, j.toString())),
             (j, item) => {
               // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
               validatedItems[j] = item;
@@ -70,7 +74,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
 
       if (allErrors.length > 0) return err(allErrors);
       return ok(validatedItems);
-    },
+    }),
     { kind: 'array', item: itemValidator },
   );
 }
@@ -91,12 +95,12 @@ export function minItems<T>(
   min: number,
   message: string = `Array must have at least ${min} items`,
 ): Validator<T[], T[]> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value.length < min) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -115,12 +119,12 @@ export function maxItems<T>(
   max: number,
   message: string = `Array must have at most ${max} items`,
 ): Validator<T[], T[]> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value.length > max) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -149,7 +153,7 @@ const uniqueLater = <T>(
   key: PromiseLike<unknown>,
   keyExtractor: (item: T) => unknown,
   seen: Set<unknown>,
-  path: string[],
+  at: At,
   message: string,
 ): Promise<Result<T[], ValidationError[]>> => {
   const rest: unknown[] = [key];
@@ -165,7 +169,7 @@ const uniqueLater = <T>(
   }
   return Promise.all(rest).then((keys) => {
     for (const [k, settled] of keys.entries()) {
-      if (seen.has(settled)) return err([{ path: [...path, (first + k).toString()], message }]);
+      if (seen.has(settled)) return err([{ path: pathOf(below(at, (first + k).toString())), message }]);
       seen.add(settled);
     }
     return ok(value);
@@ -216,7 +220,7 @@ export function unique<T>(
   message: string = 'Array must contain unique values',
   keyExtractor?: (item: T) => unknown,
 ): MaybeAsyncValidator<T[], T[]> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     const seen = new Set<unknown>();
 
     for (let i = 0; i < value.length; i += 1) {
@@ -224,14 +228,14 @@ export function unique<T>(
       const item = value[i]!;
       const key = keyExtractor ? keyExtractor(item) : item;
 
-      if (keyExtractor && isPromiseLike(key)) return uniqueLater(value, i, key, keyExtractor, seen, path, message);
+      if (keyExtractor && isPromiseLike(key)) return uniqueLater(value, i, key, keyExtractor, seen, at, message);
 
-      if (seen.has(key)) return err([{ path: [...path, i.toString()], message }]);
+      if (seen.has(key)) return err([{ path: pathOf(below(at, i.toString())), message }]);
       seen.add(key);
     }
 
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -265,14 +269,25 @@ const checkList = (values: unknown, name: string): void => {
  */
 export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
   checkList(allowedValues, 'oneOf');
+  return oneOfCheck(allowedValues, message);
+}
+
+/**
+ * The validator `oneOf()` builds, made apart so that `stringEnum()` calls it at its own path, a link. The function is
+ * returned where it is written, so it takes no name.
+ */
+const oneOfCheck = <T>(
+  allowedValues: T[],
+  message: string | undefined,
+): ((value: T, at?: At) => Result<T, ValidationError[]>) => {
   const messageOf = rememberedMessage(oneOfMessage);
-  return (value, path = []) => {
+  return own((value: T, at: At = []) => {
     if (!allowedValues.includes(value)) {
-      return err([{ path, message: message ?? messageOf(allowedValues) }]);
+      return err([{ path: pathOf(at), message: message ?? messageOf(allowedValues) }]);
     }
     return ok(value);
-  };
-}
+  });
+};
 
 /**
  * Create a validator that ensures a value is a string and one of the allowed enum values.
@@ -302,11 +317,13 @@ export function stringEnum<T extends string>(
 ): Validator<unknown, T> {
   checkList(allowedValues, 'stringEnum');
   // A string is checked as oneOf() checks a value, with the same message
-  const isAllowed = oneOf(allowedValues, message);
-  return markValue((value, path = []) =>
-    typeof value === 'string'
-      ? isAllowed(value as T, path)
-      : err([{ path, message: message ?? 'Value must be a string' }]),
+  const isAllowed = oneOfCheck(allowedValues, message);
+  return markValue(
+    own((value, at: At = []) =>
+      typeof value === 'string'
+        ? isAllowed(value as T, at)
+        : err([{ path: pathOf(at), message: message ?? 'Value must be a string' }]),
+    ),
   );
 }
 export declare namespace stringEnum {

@@ -1,4 +1,6 @@
 import { isPromiseLike } from '../internal/answers';
+import { innerOf, own, toInner } from '../internal/own';
+import { below, depthOf, pathOf, type At } from '../internal/paths';
 import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok } from '../result';
 
@@ -61,10 +63,10 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
   validators: V,
 ): MaybeAsyncValidator<unknown, TupleType<V>> {
   return markAsked(
-    (value, parentPath = []) => {
-      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
+    own((value, at: At = []) => {
+      if (depthOf(at) >= DEEPEST) return tooDeep(at);
       if (!Array.isArray(value)) {
-        return err([{ path: parentPath, message: 'Expected an array' }]);
+        return err([{ path: pathOf(at), message: 'Expected an array' }]);
       }
 
       // The list's length is read once as the run starts, and the length check, the output and the loop all go by it,
@@ -73,7 +75,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
       if (value.length !== length) {
         return err([
           {
-            path: parentPath,
+            path: pathOf(at),
             message: `Expected tuple of length ${length}, got ${value.length}`,
           },
         ]);
@@ -87,15 +89,29 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
       // run started is undefined here, and calling it throws, as a hole does
       for (let i = 0; i < length; i += 1) {
         // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
-        const result = validators[i]!(value[i], [...parentPath, i.toString()]);
+        const validator = validators[i]!;
+        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+        const item = value[i];
+        const inner = innerOf(validator);
+        // Called here, and not through a helper, so each level of a value takes the frames it took with a path
+        const result =
+          inner === undefined ? validator(item, pathOf(below(at, i.toString()))) : inner(item, below(at, i.toString()));
         if (isPromiseLike(result)) {
           // From here on, each item's answer is kept in its place, so errors come in index order
           return finishInOrder(
             i,
             result,
             length,
-            // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
-            (j) => validators[j]!(value[j], [...parentPath, j.toString()]),
+            (j) => {
+              // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
+              const next = validators[j]!;
+              // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+              const nextItem = value[j];
+              const nextInner = innerOf(next);
+              return nextInner === undefined
+                ? next(nextItem, pathOf(below(at, j.toString())))
+                : nextInner(nextItem, below(at, j.toString()));
+            },
             (j, item) => {
               // eslint-disable-next-line security/detect-object-injection -- an index below the length the run read
               validatedItems[j] = item;
@@ -116,7 +132,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 
       if (allErrors.length > 0) return err(allErrors);
       return ok(validatedItems as TupleType<V>);
-    },
+    }),
     { kind: 'tuple', items: validators },
   );
 }
@@ -209,17 +225,19 @@ export function tupleOf<T>(
   elementValidator: MaybeAsyncValidator<unknown, T>,
   length: number,
 ): MaybeAsyncValidator<unknown, T[]> {
+  // The element's validator is the same at each run, so how it is called is chosen once
+  const inner = toInner(elementValidator);
   return mark(
-    (value, parentPath = []) => {
-      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
+    own((value, at: At = []) => {
+      if (depthOf(at) >= DEEPEST) return tooDeep(at);
       if (!Array.isArray(value)) {
-        return err([{ path: parentPath, message: 'Expected an array' }]);
+        return err([{ path: pathOf(at), message: 'Expected an array' }]);
       }
 
       if (value.length !== length) {
         return err([
           {
-            path: parentPath,
+            path: pathOf(at),
             message: `Expected tuple of length ${length}, got ${value.length}`,
           },
         ]);
@@ -231,7 +249,7 @@ export function tupleOf<T>(
 
       for (let i = 0; i < value.length; i += 1) {
         // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const result = elementValidator(value[i], [...parentPath, i.toString()]);
+        const result = inner(value[i], below(at, i.toString()));
         if (isPromiseLike(result)) {
           // From here on, each item's answer is kept in its place, so errors come in index order
           return finishInOrder(
@@ -239,7 +257,7 @@ export function tupleOf<T>(
             result,
             value.length,
             // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-            (j) => elementValidator(value[j], [...parentPath, j.toString()]),
+            (j) => inner(value[j], below(at, j.toString())),
             (j, item) => {
               // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
               validatedItems[j] = item;
@@ -260,7 +278,7 @@ export function tupleOf<T>(
 
       if (allErrors.length > 0) return err(allErrors);
       return ok(validatedItems as T[] & { length: typeof length });
-    },
+    }),
     { kind: 'array', item: elementValidator, length: isArrayLength(length) ? length : 0 },
   );
 }

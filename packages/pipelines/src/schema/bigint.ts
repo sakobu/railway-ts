@@ -1,3 +1,5 @@
+import { own } from '../internal/own';
+import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
 import { markValue } from './parts';
@@ -16,10 +18,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if the value is a bigint
  */
 export function bigint(message: string = 'Must be a bigint'): Validator<unknown, bigint> {
-  return markValue((value, path = []) => {
-    if (typeof value !== 'bigint') {
-      return err([{ path, message }]);
-    }
-    return ok(value);
-  });
+  return markValue(
+    own((value, at: At = []) => {
+      if (typeof value !== 'bigint') {
+        return err([{ path: pathOf(at), message }]);
+      }
+      return ok(value);
+    }),
+  );
 }

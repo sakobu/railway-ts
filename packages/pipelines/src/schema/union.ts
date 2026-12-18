@@ -1,4 +1,6 @@
 import { isPromiseLike } from '../internal/answers';
+import { callAtIn, innerOf, own } from '../internal/own';
+import { below, depthOf, pathOf, type At } from '../internal/paths';
 import { belowAUnion, callInRun, currentRun } from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
@@ -122,12 +124,9 @@ export function union<I, O>(
     );
   };
 
-  const tryEach = (
-    value: I,
-    parentPath: string[],
-  ): Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>> => {
+  const tryEach = (value: I, at: At): Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>> => {
     if (validators.length === 0) {
-      return buildError([[{ path: parentPath, message: 'No validators provided to union' }]]);
+      return buildError([[{ path: pathOf(at), message: 'No validators provided to union' }]]);
     }
 
     const allErrors: ValidationError[][] = [];
@@ -135,7 +134,10 @@ export function union<I, O>(
     // Try each validator in order
     for (let i = 0; i < validators.length; i++) {
       // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-      const result = validators[i]!(value, parentPath);
+      const validator = validators[i]!;
+      const inner = innerOf(validator);
+      // Called here, and not through a helper, so each level of a value takes the frames it took with a path
+      const result = inner === undefined ? validator(value, pathOf(at)) : inner(value, at);
 
       if (isPromiseLike(result)) {
         // Switch to async path: await this result, then continue sequentially, each member after it run again in the
@@ -146,7 +148,7 @@ export function union<I, O>(
             const r = await (j === i
               ? result
               : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-                callInRun(run, validators[j]!, value, parentPath));
+                callAtIn(run, validators[j]!, value, at));
             if (isOk(r)) return r;
             allErrors.push(r.error);
           }
@@ -171,16 +173,16 @@ export function union<I, O>(
   const kept: Kept<Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>> = new WeakMap();
 
   return markAsked(
-    (value, parentPath = []) => {
+    own((value, at: At = []) => {
       // A value with nothing below it is tried each time: no union can be reached again below it
-      if (!isObjectLike(value)) return tryEach(value, parentPath);
+      if (!isObjectLike(value)) return tryEach(value, at);
       const run = currentRun();
       // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
       // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
       // starts one
-      if (!run.belowAUnion) return callInRun(belowAUnion(), tryEach, value, parentPath);
-      return answerIn(kept, run.answers, value, parentPath, tryEach);
-    },
+      if (!run.belowAUnion) return callInRun(belowAUnion(), tryEach, value, at);
+      return answerIn(kept, run.answers, value, at, tryEach);
+    }),
     { kind: 'union', members: validators },
   );
 }
@@ -189,7 +191,7 @@ export function union<I, O>(
  * What a union answered for one value in a run: the first path it was reached at and its answer, then any other path,
  * by its segments, which only a value held at two places reaches.
  */
-type Entry<A> = { readonly path: readonly string[]; answer: A; others: Map<string, A> | undefined };
+type Entry<A> = { readonly at: At; answer: A; others: Map<string, A> | undefined };
 
 /** What a union answered below another union, by run (what the run keeps answers by), then by value. */
 type Kept<A> = WeakMap<object, Map<object, Entry<A>>>;
@@ -212,37 +214,55 @@ const samePath = (a: readonly string[], b: readonly string[]): boolean => {
 };
 
 /**
- * Keeps `answer` for `value` at `path`, against what `answers` holds for `value` now: a union reached again for this
+ * Whether two paths name the same place: the same link, or links with the same key whose paths above name the same
+ * place, walked up in a loop; once either is a root, the same segments, as the path a validator of your own passed on
+ * names the place a link does.
+ *
+ * @param a - A path
+ * @param b - Another
+ * @returns Whether they are the same
+ */
+const samePlace = (a: At, b: At): boolean => {
+  if (depthOf(a) !== depthOf(b)) return false;
+  let left = a;
+  let right = b;
+  while (left !== right && !Array.isArray(left) && !Array.isArray(right)) {
+    if (left.key !== right.key) return false;
+    left = left.above;
+    right = right.above;
+  }
+  return left === right || samePath(pathOf(left), pathOf(right));
+};
+
+/** A path's key among a value's other paths: its segments. */
+const keyOf = (at: At): string => JSON.stringify(pathOf(at));
+
+/**
+ * Keeps `answer` for `value` at `at`, against what `answers` holds for `value` now: a union reached again for this
  * value from inside its answer, at another path, may have kept one meanwhile.
  *
  * @param answers - The run's answers, by value
  * @param value - The value
- * @param path - Its path
+ * @param at - Its path
  * @param key - Its key among the value's other paths, when already made
  * @param answer - What the union answered
  */
-const keep = <A>(
-  answers: Map<object, Entry<A>>,
-  value: object,
-  path: readonly string[],
-  key: string | undefined,
-  answer: A,
-): void => {
+const keep = <A>(answers: Map<object, Entry<A>>, value: object, at: At, key: string | undefined, answer: A): void => {
   const entry = answers.get(value);
-  if (entry === undefined) answers.set(value, { path, answer, others: undefined });
-  else if (samePath(entry.path, path)) entry.answer = answer;
-  else (entry.others ??= new Map()).set(key ?? JSON.stringify(path), answer);
+  if (entry === undefined) answers.set(value, { at, answer, others: undefined });
+  else if (samePlace(entry.at, at)) entry.answer = answer;
+  else (entry.others ??= new Map()).set(key ?? keyOf(at), answer);
 };
 
 /**
- * The answer kept in this run for `value` at `path`, or, when none is, what `answer` gives, kept there: at once, or
- * for an answer that settles later, once it settles, so that the union reached again for this value at this path from
+ * The answer kept in this run for `value` at `at`, or, when none is, what `answer` gives, kept there: at once, or for
+ * an answer that settles later, once it settles, so that the union reached again for this value at this path from
  * inside that answer tries again rather than waiting for itself.
  *
  * @param kept - The answers kept, by run
  * @param run - What the run keeps answers by
  * @param value - The value: an object or a function
- * @param path - Its path, compared segment by segment
+ * @param at - Its path, compared by link ({@link samePlace})
  * @param answer - What gives the answer when none is kept
  * @returns The answer kept, or the one given
  */
@@ -250,26 +270,26 @@ const answerIn = <V extends object, A>(
   kept: Kept<A>,
   run: object,
   value: V,
-  path: string[],
-  answer: (value: V, path: string[]) => A,
+  at: At,
+  answer: (value: V, at: At) => A,
 ): A => {
   let answers = kept.get(run);
   if (answers === undefined) kept.set(run, (answers = new Map()));
   const entry = answers.get(value);
   let key: string | undefined;
   if (entry !== undefined) {
-    if (samePath(entry.path, path)) return entry.answer;
-    key = JSON.stringify(path);
+    if (samePlace(entry.at, at)) return entry.answer;
+    key = keyOf(at);
     const other = entry.others?.get(key);
     if (other !== undefined) return other;
   }
-  const given = answer(value, path);
+  const given = answer(value, at);
   if (!isPromiseLike(given)) {
-    keep(answers, value, path, key, given);
+    keep(answers, value, at, key, given);
     return given;
   }
   // Kept once it settles: the union reached again for this value at this path from inside it tries again meanwhile
-  const settled = (): void => keep(answers, value, path, key, given);
+  const settled = (): void => keep(answers, value, at, key, given);
   given.then(settled, settled);
   return given;
 };
@@ -341,10 +361,10 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   fallbackMessage: string = `Invalid discriminant value for '${discriminantField}'`,
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
   return markAsked(
-    (value, parentPath = []) => {
+    own((value, at: At = []) => {
       // Ensure value is a record, as object() does
       if (!isObjectRecord(value)) {
-        return err([{ path: parentPath, message: 'Expected an object' }]);
+        return err([{ path: pathOf(at), message: 'Expected an object' }]);
       }
 
       // Extract the discriminant value from the input's own properties, as object() reads its fields
@@ -355,7 +375,7 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
       if (typeof discriminantValue !== 'string') {
         return err([
           {
-            path: [...parentPath, discriminantField],
+            path: pathOf(below(at, discriminantField)),
             message: `Missing or invalid discriminant field '${discriminantField}'`,
           },
         ]);
@@ -370,19 +390,21 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
       if (!validator) {
         return err([
           {
-            path: [...parentPath, discriminantField],
+            path: pathOf(below(at, discriminantField)),
             message: `${fallbackMessage}: '${discriminantValue}'`,
           },
         ]);
       }
 
+      // Called here, and not through a helper, so each level of a value takes the frames it took with a path
+      const inner = innerOf(validator);
       // SAFETY: ValidatorMapOutput<M> is derived from the validators in M, so the
       // cast is sound — the runtime result is always one of the branch output types.
       // The variant's answer is handed on as it is, settled or not: what reads it turns a thenable into a promise.
-      return validator(value, parentPath) as
+      return (inner === undefined ? validator(value, pathOf(at)) : inner(value, at)) as
         | Result<ValidatorMapOutput<M>, ValidationError[]>
         | Promise<Result<ValidatorMapOutput<M>, ValidationError[]>>;
-    },
+    }),
     { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap },
   );
 }

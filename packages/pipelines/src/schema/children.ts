@@ -1,4 +1,5 @@
 import { ignoreRejections, isPromiseLike } from '../internal/answers';
+import { pathOf, type At } from '../internal/paths';
 import { err, ok, type Result } from '../result';
 
 import type { ValidationError } from './core';
@@ -14,10 +15,11 @@ export const NO_ANSWER: unique symbol = Symbol('no answer');
 
 /**
  * How deep, in path keys, a combinator that runs children at a longer path runs: `object()`, `array()`, `tuple()` and
- * `tupleOf()` called at a path of this many keys or more fail at once with one error there ({@link TOO_DEEP}), before
- * they read the value. A sync run takes call frames in proportion to depth, so without it a value nested deep enough
- * runs the stack out and throws, as a sender could make a server's check do. Under Node, the densest shape measured, a
- * `chain()` at each level, runs the stack out at 1,349 keys, and the docs' tree schema at 3,414.
+ * `tupleOf()` called at a path of this many keys or more (`depthOf`: the root's keys and the links' below it) fail at
+ * once with one error there ({@link TOO_DEEP}), before they read the value. A sync run takes call frames in proportion
+ * to depth, so without it a value nested deep enough runs the stack out and throws, as a sender could make a server's
+ * check do. Under Node, the densest shape measured, a `chain()` at each level, runs the stack out at 1,349 keys, and the
+ * docs' tree schema at 3,414.
  *
  * Not part of the package's API.
  */
@@ -29,10 +31,10 @@ const TOO_DEEP = `Nested too deep: ${DEEPEST} keys or more`;
 /**
  * The error a combinator gives at a path of {@link DEEPEST} keys or more, without reading its value.
  *
- * @param path - The combinator's path, {@link DEEPEST} keys or more
+ * @param at - The combinator's path, {@link DEEPEST} keys or more
  * @returns One error at that path
  */
-export const tooDeep = (path: string[]): Result<never, ValidationError[]> => err([{ path, message: TOO_DEEP }]);
+export const tooDeep = (at: At): Result<never, ValidationError[]> => err([{ path: pathOf(at), message: TOO_DEEP }]);
 
 /**
  * Adds a child's errors to a combinator's, one by one: spread into one call, a list of more than about 100,000, as a

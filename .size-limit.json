@@ -17,13 +17,13 @@
   {
     "name": "@railway-ts/pipelines/schema",
     "path": "packages/pipelines/dist/schema/index.mjs",
-    "limit": "10 kB"
+    "limit": "11 kB"
   },
   {
     "name": "@railway-ts/pipelines/schema, one validator",
     "path": "packages/pipelines/dist/schema/index.mjs",
     "import": "{ string }",
-    "limit": "300 B"
+    "limit": "400 B"
   },
   {
     "name": "@railway-ts/use-form",
