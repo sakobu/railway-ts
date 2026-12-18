@@ -2,7 +2,7 @@ import { own } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
-import { markValue } from './parts';
+import { markValue, TAKES_BIGINT } from './parts';
 
 import type { Validator } from './core';
 
@@ -25,5 +25,6 @@ export function bigint(message: string = 'Must be a bigint'): Validator<unknown,
       }
       return ok(value);
     }),
+    TAKES_BIGINT,
   );
 }

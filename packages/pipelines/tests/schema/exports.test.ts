@@ -64,19 +64,27 @@ const SAYS: Record<keyof typeof S, Says> = {
   parseISODate: 'value',
   parseISODateTime: 'value',
   parseURL: 'value',
+  // A rule that every value of another kind fails: it says the kind it takes
+  integer: 'value',
+  finite: 'value',
+  isoDate: 'value',
+  dateRange: 'value',
+  pastDate: 'value',
+  futureDate: 'value',
+  todayOrFuture: 'value',
+  todayOrPast: 'value',
+  beforeToday: 'value',
+  afterToday: 'value',
+  // A rule that takes fixed values: it says them, of primitives
+  matches: 'value',
+  oneOf: 'value',
   // A rule: a step of a chain
   between: 'nothing',
-  dateRange: 'nothing',
   divisibleBy: 'nothing',
   email: 'nothing',
-  finite: 'nothing',
-  futureDate: 'nothing',
-  integer: 'nothing',
-  isoDate: 'nothing',
   isoDateTime: 'nothing',
   isoDuration: 'nothing',
   isoTime: 'nothing',
-  matches: 'nothing',
   max: 'nothing',
   maxItems: 'nothing',
   maxLength: 'nothing',
@@ -87,8 +95,6 @@ const SAYS: Record<keyof typeof S, Says> = {
   nonEmpty: 'nothing',
   nonZero: 'nothing',
   notEmpty: 'nothing',
-  oneOf: 'nothing',
-  pastDate: 'nothing',
   pattern: 'nothing',
   phoneNumber: 'nothing',
   positive: 'nothing',
@@ -97,10 +103,6 @@ const SAYS: Record<keyof typeof S, Says> = {
   refineAsync: 'nothing',
   refineAt: 'nothing',
   refineAtAsync: 'nothing',
-  todayOrFuture: 'nothing',
-  todayOrPast: 'nothing',
-  beforeToday: 'nothing',
-  afterToday: 'nothing',
   transform: 'nothing',
   unique: 'nothing',
   url: 'nothing',
@@ -254,7 +256,13 @@ describe('what each export of the schema entry says', () => {
 
   const valueCases = cases.filter(([, said]) => said === 'value');
 
-  test.each(valueCases)('%s says the one shared value object', (_name, _said, build) => {
-    expect(S.partsOf(build())).toBe(S.partsOf(S.string()));
-  });
+  test.each(valueCases)(
+    '%s says a frozen object, the one its kind says at each ask when it says no fixed values',
+    (_name, _said, build) => {
+      const said = S.partsOf(build());
+
+      expect(Object.isFrozen(said)).toBe(true);
+      expect(S.partsOf(build()) === said).toBe(said?.kind === 'value' && said.values === undefined);
+    },
+  );
 });

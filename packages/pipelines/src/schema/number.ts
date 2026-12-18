@@ -2,7 +2,7 @@ import { own } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
-import { markValue } from './parts';
+import { markValue, TAKES_NUMBER } from './parts';
 
 import type { Validator } from './core';
 
@@ -25,6 +25,7 @@ export function number(message: string = 'Must be a number'): Validator<unknown,
       }
       return ok(value);
     }),
+    TAKES_NUMBER,
   );
 }
 
@@ -108,12 +109,16 @@ export function between(
  * @returns A validator that checks if a number is an integer
  */
 export function integer(message: string = 'Must be an integer'): Validator<number> {
-  return own((value, at: At = []) => {
-    if (!Number.isInteger(value)) {
-      return err([{ path: pathOf(at), message }]);
-    }
-    return ok(value);
-  });
+  // Number.isInteger converts nothing: every value that is no number fails it, whatever its type says it is given
+  return markValue(
+    own((value, at: At = []) => {
+      if (!Number.isInteger(value)) {
+        return err([{ path: pathOf(at), message }]);
+      }
+      return ok(value);
+    }),
+    TAKES_NUMBER,
+  );
 }
 
 /**
@@ -236,10 +241,14 @@ export function precision(
  * @returns A validator that checks if a number is finite
  */
 export function finite(message: string = 'Must be a finite number'): Validator<number> {
-  return own((value, at: At = []) => {
-    if (!Number.isFinite(value)) {
-      return err([{ path: pathOf(at), message }]);
-    }
-    return ok(value);
-  });
+  // Number.isFinite converts nothing: every value that is no number fails it, whatever its type says it is given
+  return markValue(
+    own((value, at: At = []) => {
+      if (!Number.isFinite(value)) {
+        return err([{ path: pathOf(at), message }]);
+      }
+      return ok(value);
+    }),
+    TAKES_NUMBER,
+  );
 }

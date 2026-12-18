@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { describedBy } from '@/internal/own';
 import { err, ok } from '@/result';
 import * as S from '@/schema';
 
@@ -367,26 +368,14 @@ describe('partsOf', () => {
     },
   );
 
-  test('every validator that checks one value says one shared frozen object, and literal() of a reference says nothing', () => {
-    const value = S.partsOf(S.string());
+  test('every validator that checks one value and says no kind or values says one shared frozen object, and literal() of a reference says nothing', () => {
+    const value = S.partsOf(S.parseNumber());
     const checksOne: ReadonlyArray<readonly [string, unknown]> = [
-      ['number', S.number()],
-      ['boolean', S.boolean()],
-      ['bigint', S.bigint()],
-      ['date', S.date()],
-      ['nullable', S.nullable()],
       ['enumValue', S.enumValue({ A: 'a' })],
-      ['stringEnum', S.stringEnum(['a'])],
-      ['parseNumber', S.parseNumber()],
       ['parseBigInt', S.parseBigInt()],
       ['parseEnum', S.parseEnum({ A: 'a' })],
       ['parseDate', S.parseDate()],
       ['parseBool', S.parseBool()],
-      ['parseISODate', S.parseISODate()],
-      ['parseISODateTime', S.parseISODateTime()],
-      ['parseURL', S.parseURL()],
-      ['literal of a string', S.literal('a')],
-      ['literal of NaN', S.literal(Number.NaN)],
       ['withParts of a value part', S.withParts(S.string(), { kind: 'value' })],
     ];
 
@@ -645,7 +634,7 @@ describe('partsOf reads the parts only when the key is the function’s own', ()
       expect(S.partsOf(S.parseString())).toBeUndefined();
       // a validator a combinator built says its own parts
       expect(S.partsOf(user)).toEqual({ kind: 'object', fields: { name: text }, strict: true });
-      expect(S.partsOf(text)).toEqual({ kind: 'value' });
+      expect(S.partsOf(text)).toEqual({ kind: 'value', takes: 'string' });
       expect(S.partsOf(S.array(text))).toEqual({ kind: 'array', item: text });
     } finally {
       Reflect.deleteProperty(Function.prototype, PARTS);
@@ -806,8 +795,21 @@ describe('partsOf checks the body of what it reads', () => {
 });
 
 describe('literal says value only for a primitive', () => {
-  test.each([['a'], [1], [true], [null], [undefined], [10n]])('literal(%p) says value', (expected) => {
-    expect(S.partsOf(S.literal(expected))).toEqual({ kind: 'value' });
+  test.each<[string, unknown, S.SchemaParts]>([
+    ['a string', 'a', { kind: 'value', takes: 'string', values: ['a'] }],
+    ['a number', 1, { kind: 'value', takes: 'number', values: [1] }],
+    ['NaN', Number.NaN, { kind: 'value', takes: 'number', values: [Number.NaN] }],
+    ['a boolean', true, { kind: 'value', takes: 'boolean', values: [true] }],
+    ['a bigint', 10n, { kind: 'value', takes: 'bigint', values: [10n] }],
+    ['null', null, { kind: 'value', takes: 'null', values: [null] }],
+    ['undefined', undefined, { kind: 'value', values: [undefined] }],
+  ])('literal of %s says the kind it takes, and its value', (_name, expected, said) => {
+    expect(S.partsOf(S.literal(expected))).toEqual(said);
+  });
+
+  test('literal of a symbol says its value, and no kind', () => {
+    const symbol = Symbol('a');
+    expect(S.partsOf(S.literal(symbol))).toEqual({ kind: 'value', values: [symbol] });
   });
 
   test('a literal that is an object, an array or a function says nothing, and still checks by reference', () => {
@@ -819,6 +821,263 @@ describe('literal says value only for a primitive', () => {
     expect(S.partsOf(S.literal(fn))).toBeUndefined();
     expect(S.literal(same)(same)).toEqual(ok(same));
     expect(S.literal(same)({ a: 1 }).ok).toBe(false);
+  });
+});
+
+describe('what a check of one value says it takes', () => {
+  /** A check of one value, called here with any value. */
+  type Check = S.Validator<never, unknown>;
+  const day = new Date(Date.UTC(2024, 0, 15));
+  // Each kind, and every check that says it, read from the code: each fails every value of another kind
+  const checksByKind: ReadonlyArray<readonly [S.ValueKind, ReadonlyArray<readonly [string, Check]>]> = [
+    [
+      'string',
+      [
+        ['string()', S.string()],
+        ['isoDate()', S.isoDate()],
+        ['parseISODate()', S.parseISODate()],
+        ['parseISODateTime()', S.parseISODateTime()],
+        ['parseURL()', S.parseURL()],
+      ],
+    ],
+    [
+      'number',
+      [
+        ['number()', S.number()],
+        ['integer()', S.integer()],
+        ['finite()', S.finite()],
+      ],
+    ],
+    ['boolean', [['boolean()', S.boolean()]]],
+    ['bigint', [['bigint()', S.bigint()]]],
+    ['null', [['nullable()', S.nullable()]]],
+    [
+      'date',
+      [
+        ['date()', S.date()],
+        ['dateRange()', S.dateRange(new Date(0), day)],
+        ['pastDate()', S.pastDate()],
+        ['futureDate()', S.futureDate()],
+        ['todayOrFuture()', S.todayOrFuture()],
+        ['todayOrPast()', S.todayOrPast()],
+        ['beforeToday()', S.beforeToday()],
+        ['afterToday()', S.afterToday()],
+        ['dateRange() in a time zone', S.dateRange(new Date(0), day, undefined, { timeZone: 'America/Chicago' })],
+        ['todayOrPast() in a time zone', S.todayOrPast(undefined, { timeZone: 'America/Chicago' })],
+      ],
+    ],
+  ];
+  // A value of each kind, and of none: one of a kind's own test, and ones that only look like it
+  const samples: ReadonlyArray<readonly [S.ValueKind | 'no kind', string, unknown]> = [
+    ['string', "'2024-01-15'", '2024-01-15'],
+    ['string', "'https://a.example'", 'https://a.example'],
+    ['string', "''", ''],
+    ['number', '1', 1],
+    ['number', 'NaN', Number.NaN],
+    ['boolean', 'true', true],
+    ['bigint', '1n', 1n],
+    ['null', 'null', null],
+    ['date', 'a Date', new Date(0)],
+    ['date', 'an invalid Date', new Date('nope')],
+    ['no kind', 'undefined', undefined],
+    ['no kind', 'a symbol', Symbol('a')],
+    ['no kind', 'an object', {}],
+    ['no kind', 'a list', ['2024-01-15']],
+    ['no kind', 'a function', () => 1],
+    // A String and a Number object, as new Object() wraps a primitive
+    ['no kind', 'a String', new Object('2024-01-15')],
+    ['no kind', 'a Number', new Object(1)],
+    ['no kind', 'a URL', new URL('https://a.example')],
+    ['no kind', 'an object made from Date.prototype', Object.create(Date.prototype)],
+    ['no kind', 'an object whose valueOf gives a time', { valueOf: () => 0 }],
+    ['no kind', 'an object that writes a day', { toString: () => '2024-01-15' }],
+  ];
+
+  test.each(checksByKind)('the checks that take %s say it, each the one frozen object of that kind', (kind, checks) => {
+    const said = checks.map(([, check]) => S.partsOf(check));
+
+    expect(said[0]).toEqual({ kind: 'value', takes: kind });
+    expect(Object.isFrozen(said[0])).toBe(true);
+    expect(checks.map(([name], index) => [name, said[index] === said[0]])).toEqual(
+      checks.map(([name]) => [name, true]),
+    );
+  });
+
+  test.each(checksByKind)(
+    'a value of a kind other than %s fails each check that says it, and none throws',
+    (kind, checks) => {
+      const passed = checks.flatMap(([name, check]) =>
+        samples.flatMap(([sampleKind, sample, value]) =>
+          sampleKind !== kind && check(value as never).ok ? [`${name} passes ${sample}`] : [],
+        ),
+      );
+      expect(passed).toEqual([]);
+    },
+  );
+
+  test('matches() of a boolean says the kind it takes and its value, as literal() of it does', () => {
+    expect(S.partsOf(S.matches(true))).toEqual({ kind: 'value', takes: 'boolean', values: [true] });
+    expect(S.partsOf(S.matches(false))).toEqual(S.partsOf(S.literal(false)));
+  });
+
+  test('oneOf() of primitives says its values, read from its list at each ask as it reads it, and no kind', () => {
+    const list: unknown[] = ['a', 1];
+    const check = S.oneOf(list);
+
+    expect(S.partsOf(check)).toEqual({ kind: 'value', values: ['a', 1] });
+    list.push(null, undefined, 2n, Number.NaN);
+    expect(S.partsOf(check)).toEqual({ kind: 'value', values: ['a', 1, null, undefined, 2n, Number.NaN] });
+    // A hole is read as undefined, as includes reads it
+    list.length = 8;
+    expect(S.partsOf(check)).toEqual({
+      kind: 'value',
+      values: ['a', 1, null, undefined, 2n, Number.NaN, undefined, undefined],
+    });
+    expect(S.partsOf(S.oneOf([]))).toEqual({ kind: 'value', values: [] });
+  });
+
+  test('oneOf() whose list holds an object, a list or a function says nothing while it does, as literal() of one does', () => {
+    const list: unknown[] = ['a'];
+    const check = S.oneOf(list);
+
+    for (const reference of [{}, [], () => 1]) {
+      list.push(reference);
+      expect(S.partsOf(check)).toBeUndefined();
+      list.pop();
+    }
+    expect(S.partsOf(check)).toEqual({ kind: 'value', values: ['a'] });
+  });
+
+  test('stringEnum() says it takes strings, and its values, read from its list at each ask', () => {
+    const list = ['admin', 'user'];
+    const check = S.stringEnum(list);
+
+    expect(S.partsOf(check)).toEqual({ kind: 'value', takes: 'string', values: ['admin', 'user'] });
+    list.push('guest');
+    expect(S.partsOf(check)).toEqual({ kind: 'value', takes: 'string', values: ['admin', 'user', 'guest'] });
+  });
+
+  test('the values said are a frozen copy, the one the last ask said while the list holds the same values', () => {
+    const list: unknown[] = ['a', Number.NaN];
+    const check = S.oneOf(list);
+    const first = S.partsOf(check);
+    const values = first?.kind === 'value' ? first.values : undefined;
+
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(values)).toBe(true);
+    expect(values).not.toBe(list);
+    const again = S.partsOf(check);
+    expect(again?.kind === 'value' ? again.values : undefined).toBe(values);
+    list[1] = -0;
+    const changed = S.partsOf(check);
+    expect(changed?.kind === 'value' ? changed.values : undefined).toEqual(['a', -0]);
+    expect(values).toEqual(['a', Number.NaN]);
+  });
+
+  test('a check whose first test is no kind says it checks one value, as before, or nothing', () => {
+    const value = S.partsOf(S.parseNumber());
+
+    expect(value).toEqual({ kind: 'value' });
+    for (const check of [
+      S.parseBigInt(),
+      S.parseEnum({ A: 'a' }),
+      S.parseDate(),
+      S.parseBool(),
+      S.enumValue({ A: 'a' }),
+    ]) {
+      expect(S.partsOf(check)).toBe(value);
+    }
+    for (const rule of [S.minLength(2), S.pattern(/a/), S.email(), S.url(), S.isoTime(), S.isoDateTime(), S.min(1)]) {
+      expect(S.partsOf(rule)).toBeUndefined();
+    }
+  });
+
+  test('the library keeps what each check it made says it takes, and nothing for any other validator', () => {
+    const list: unknown[] = ['a', 1];
+    const pick = S.oneOf(list);
+
+    expect<unknown>(describedBy(S.string())).toBe(S.partsOf(S.string()));
+    expect<unknown>(describedBy(S.integer())).toBe(S.partsOf(S.number()));
+    expect(describedBy(S.parseNumber())).toEqual({ kind: 'value' });
+    expect(describedBy(S.literal('a'))).toEqual({ kind: 'value', takes: 'string', values: ['a'] });
+    expect(describedBy(pick)).toEqual({ kind: 'value', values: ['a', 1] });
+    // Read from the list at each call, as the check reads it
+    list.push('b');
+    expect(describedBy(pick)).toEqual({ kind: 'value', values: ['a', 1, 'b'] });
+    list.push({});
+    expect(describedBy(pick)).toBeUndefined();
+    expect(describedBy(S.stringEnum(['a']))).toEqual({ kind: 'value', takes: 'string', values: ['a'] });
+    for (const other of [
+      S.object({ a: S.string() }),
+      S.minLength(1),
+      S.literal({}),
+      (value: unknown) => ok(value),
+      new Proxy(S.string(), {}),
+      S.string().bind(undefined),
+    ]) {
+      expect(describedBy(other)).toBeUndefined();
+    }
+  });
+
+  test('withParts says what it is given of the kind and values taken, and the library keeps nothing for it', () => {
+    const mine: S.Validator<unknown, unknown> = (value) => ok(value);
+    const taking = S.withParts(mine, { kind: 'value', takes: 'string' });
+    const values = ['a', 1];
+    const fixed = S.withParts(mine, { kind: 'value', values });
+    const listed = S.withParts(mine, { kind: 'value', takes: 'number', values: [1, 2] });
+
+    // A kind alone is said as the library's checks of that kind say it
+    expect(S.partsOf(taking)).toBe(S.partsOf(S.string()));
+    expect(S.partsOf(fixed)).toEqual({ kind: 'value', values });
+    expect(S.partsOf(listed)).toEqual({ kind: 'value', takes: 'number', values: [1, 2] });
+    expect([describedBy(taking), describedBy(fixed), describedBy(listed)]).toEqual([undefined, undefined, undefined]);
+  });
+
+  test('withParts reads the values it is given at each ask', () => {
+    const values: (string | number)[] = ['a'];
+    const fixed = S.withParts((value: unknown) => ok(value), { kind: 'value', values });
+
+    expect(S.partsOf(fixed)).toEqual({ kind: 'value', values: ['a'] });
+    values.push(1);
+    expect(S.partsOf(fixed)).toEqual({ kind: 'value', values: ['a', 1] });
+  });
+
+  test.each<[string, unknown]>([
+    ['a kind this copy doesn’t know', { kind: 'value', takes: 'symbol' }],
+    ['a kind that is no string', { kind: 'value', takes: 1 }],
+    ['a kind written in capitals', { kind: 'value', takes: 'String' }],
+    ['values that are no list', { kind: 'value', values: 'ab' }],
+    ['values that are null', { kind: 'value', values: null }],
+    ['values holding an object', { kind: 'value', values: ['a', {}] }],
+    ['values holding a function', { kind: 'value', values: [() => 1] }],
+  ])('parts of a check of one value with %s say nothing', (_name, parts) => {
+    const said = S.withParts((value: unknown) => ok(value), parts as S.SchemaParts);
+    const carried = Object.defineProperty((value: unknown) => ok(value), PARTS, { value: parts });
+
+    expect([S.partsOf(said), S.partsOf(carried)]).toEqual([undefined, undefined]);
+  });
+
+  test('a kind or values planted on Object.prototype are said by no check that doesn’t hold them as its own', () => {
+    const plain = S.withParts((value: unknown) => ok(value), { kind: 'value' });
+    try {
+      Reflect.defineProperty(Object.prototype, 'takes', { value: 'string', configurable: true, writable: true });
+      Reflect.defineProperty(Object.prototype, 'values', { value: ['a'], configurable: true, writable: true });
+      expect([S.partsOf(plain), S.partsOf(S.parseNumber())]).toEqual([{ kind: 'value' }, { kind: 'value' }]);
+      expect(S.partsOf(S.string())).toEqual({ kind: 'value', takes: 'string' });
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'takes');
+      Reflect.deleteProperty(Object.prototype, 'values');
+    }
+  });
+
+  test('values cost one each from a budget, as a list’s entries do', () => {
+    const budget: S.PartsBudget = { left: 10 };
+
+    expect(S.partsOf(S.oneOf(['a', 'b', 'c']), budget)).toEqual({ kind: 'value', values: ['a', 'b', 'c'] });
+    expect(budget.left).toBe(6);
+    const short: S.PartsBudget = { left: 3 };
+    expect(S.partsOf(S.oneOf(['a', 'b', 'c']), short)).toBeUndefined();
+    expect(short.left).toBe(0);
   });
 });
 

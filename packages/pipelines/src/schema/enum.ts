@@ -3,7 +3,7 @@ import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
 import { entriesOf, enumMembers, holdsEntries, memberOfValue } from './enum-members';
-import { markValue } from './parts';
+import { markValue, VALUE } from './parts';
 import { holdsSame, oneOfMessage } from './plain';
 
 import type { Validator } from './core';
@@ -78,5 +78,6 @@ export function enumValue<T extends Record<string, string | number>>(
 
       return ok(member[1]);
     }),
+    VALUE,
   );
 }

@@ -3,7 +3,7 @@ import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
 import { timeOfDateTimeText, timeOfDayText } from './dates';
-import { markValue } from './parts';
+import { markValue, TAKES_STRING } from './parts';
 
 import type { Validator } from './core';
 
@@ -26,6 +26,7 @@ export function string(message: string = 'Must be a string'): Validator<unknown,
       }
       return ok(value);
     }),
+    TAKES_STRING,
   );
 }
 
@@ -209,8 +210,12 @@ export function uuid(message: string = 'Invalid UUID format'): Validator<string>
  * @returns A validator that checks if a string is a valid ISO date
  */
 export function isoDate(message: string = 'Invalid ISO date format'): Validator<string> {
-  return own((value, at: At = []) =>
-    timeOfDayText(value) === undefined ? err([{ path: pathOf(at), message }]) : ok(value),
+  // Every value that is no string fails it, whatever its type says it is given
+  return markValue(
+    own((value, at: At = []) =>
+      timeOfDayText(value) === undefined ? err([{ path: pathOf(at), message }]) : ok(value),
+    ),
+    TAKES_STRING,
   );
 }
 

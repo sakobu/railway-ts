@@ -1,3 +1,7 @@
+import { describeAs } from '../internal/own';
+
+import { isPrimitive } from './plain';
+
 import type { AsyncValidator, MaybeAsyncValidator, Validator } from './core';
 
 /** A validator another one is made of, whatever it takes and returns. */
@@ -12,9 +16,14 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * says a `chain`.
  *
  * A validator that checks one value says `value`: `string()`, `parseNumber()`, `literal()` of a primitive and the like.
- * They all say the same frozen object. A validator that {@link withParts} built around a function of your own, such as
- * one that debounces a schema, says what you gave it: `wrapper` for a function that runs another validator. `lazy()`
- * says `wrapper` too, with what its `get` gives when it is asked.
+ * One that every value of another kind fails says the kind it takes, `takes` ({@link ValueKind}), and one that takes
+ * only fixed values says them, `values`: `literal()` and `matches()` of a primitive, and `oneOf()` and `stringEnum()`
+ * of primitives, whose list is read each time they are asked, as they read it each time they run (a list that holds an
+ * object, a list or a function makes `oneOf()` say nothing, as `literal()` of one says nothing). Each kind is said by one
+ * frozen object, and so is a check of one value that says neither, such as `parseNumber()`, which takes a string or a
+ * number. A validator that {@link withParts} built around a function of your own, such as one that debounces a schema,
+ * says what you gave it: `wrapper` for a function that runs another validator. `lazy()` says `wrapper` too, with what
+ * its `get` gives when it is asked.
  *
  * What `object()`, `discriminatedUnion()`, `union()`, `tuple()`, `chain()` and `chainAsync()` say is read from the
  * record or the list they were given each time they are asked, as they read it each time they run, so it is what they
@@ -27,7 +36,8 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * `lazy()` or a getter says parts that lead back to it: a walk over everything it says needs a bound of its own.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
- * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
+ * chain, but for one that every value of another kind fails, such as `integer()`, which says the kind it takes;
+ * `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
  * types reject in place of the list, the record or the one validator it takes, such as `union(5)`, or as an entry of
  * that list or record, such as `union([5])` or `object({ a: 5 })`, since parts name validators only (but for an entry
  * `object()` and `discriminatedUnion()` skip, which is left out); a combinator whose list or record throws as it is
@@ -50,18 +60,68 @@ export type SchemaParts =
   | { readonly kind: 'discriminatedUnion'; readonly field: string; readonly variants: Readonly<Record<string, Part>> }
   | { readonly kind: 'required' | 'optional' | 'emptyAsOptional' | 'wrapper'; readonly inner: Part }
   | { readonly kind: 'chain'; readonly steps: readonly Part[] }
-  | { readonly kind: 'value' };
+  | {
+      readonly kind: 'value';
+      /** The kind every value it takes is: every value of another kind fails it ({@link ValueKind}). */
+      readonly takes?: ValueKind;
+      /** The only values it takes, compared as `includes` compares them: `NaN` matches `NaN`, and `0` matches `-0`. */
+      readonly values?: readonly ValuePrimitive[];
+    };
+
+/**
+ * A kind of value a check of one value can say it takes, each told as the checks that say it tell it: `typeof` for
+ * `'string'`, `'number'`, `'boolean'` and `'bigint'`, `=== null` for `'null'`, and `isDate` for `'date'`. A check says
+ * one when every value of another kind fails it, a value of no kind included, such as `undefined` or a plain object; a
+ * value of its kind can still fail it, as `NaN` fails `number()` and an invalid `Date` fails `date()`.
+ *
+ * - `'string'`: `string()`, `stringEnum()`, `isoDate()`, `parseISODate()`, `parseISODateTime()`, `parseURL()`
+ * - `'number'`: `number()`, `integer()`, `finite()`
+ * - `'boolean'`: `boolean()`
+ * - `'bigint'`: `bigint()`
+ * - `'null'`: `nullable()`
+ * - `'date'`: `date()`, `dateRange()`, `pastDate()`, `futureDate()`, `todayOrFuture()`, `todayOrPast()`,
+ *   `beforeToday()`, `afterToday()`
+ *
+ * and `literal()` and `matches()` of a value of one of these kinds.
+ */
+export type ValueKind = 'string' | 'number' | 'boolean' | 'bigint' | 'null' | 'date';
+
+/** A value a check of one value can say it takes alone ({@link SchemaParts}): a primitive. */
+export type ValuePrimitive = string | number | boolean | bigint | null | undefined | symbol;
+
+/** What a check of one value says. */
+type ValueParts = Extract<SchemaParts, { kind: 'value' }>;
 
 /** From the global registry, so a second copy of the package still reads the parts another copy set. */
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');
 
-/** What every validator that checks one value says: this one frozen object. */
-export const VALUE: Extract<SchemaParts, { kind: 'value' }> = /* @__PURE__ */ Object.freeze({ kind: 'value' });
+/** What a validator that checks one value and says no kind or values says, `parseNumber()` and the like: one object. */
+export const VALUE: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'value' });
+
+/** What every check of one value that takes strings only says, and no values: this one frozen object. */
+export const TAKES_STRING: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'value', takes: 'string' });
+
+/** What every check of one value that takes numbers only says, and no values: this one frozen object. */
+export const TAKES_NUMBER: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'value', takes: 'number' });
+
+/** What every check of one value that takes booleans only says, and no values: this one frozen object. */
+export const TAKES_BOOLEAN: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'value', takes: 'boolean' });
+
+/** What every check of one value that takes bigints only says, and no values: this one frozen object. */
+export const TAKES_BIGINT: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'value', takes: 'bigint' });
+
+/** What every check of one value that takes `null` only says, and no values: this one frozen object. */
+export const TAKES_NULL: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'value', takes: 'null' });
+
+/** What every check of one value that takes `Date`s only says, and no values: this one frozen object. */
+export const TAKES_DATE: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'value', takes: 'date' });
 
 /**
- * Records on a validator that checks one value, as it is built, that it says {@link VALUE}. It reaches nothing else of
- * this module, so a bundle that imports only such validators leaves out what reads parts. Other parts are recorded by
- * {@link mark} and {@link markAsked}; a validator that says nothing, such as `literal()` of an object, isn't marked.
+ * Records on a validator that checks one value, as it is built, what it says, {@link VALUE} or the object of the kind it
+ * takes, such as {@link TAKES_STRING}, and keeps it for the library's own ({@link describeAs}). It reaches nothing else
+ * of this module, so a bundle that imports only such validators leaves out what reads parts. Other parts are recorded
+ * by {@link mark}, {@link markAsked}, {@link markFixed} and {@link markValuesAsked}; a validator that says nothing, such
+ * as `literal()` of an object, isn't marked.
  *
  * The function is never written as the value of a `const`: a function written so takes the `const`'s name, and a
  * validator has none.
@@ -69,15 +129,53 @@ export const VALUE: Extract<SchemaParts, { kind: 'value' }> = /* @__PURE__ */ Ob
  * Not part of the package's API: {@link withParts} is.
  *
  * @param validator - The function the combinator just built
+ * @param said - What it says: {@link VALUE}, or one of the objects above for the kind it takes. Given at each call, and
+ * not by default, so a bundle of a check of one kind holds that kind's object alone
  * @returns The same function
  */
-export const markValue = <V extends object>(validator: V): V =>
-  Object.defineProperty(validator, PARTS, { value: VALUE });
+export const markValue = <V extends object>(validator: V, said: ValueParts): V => {
+  describeAs(validator, said);
+  return Object.defineProperty(validator, PARTS, { value: said });
+};
+
+/**
+ * The kind a primitive is, as a check of one value says it ({@link ValueKind}), or undefined for `undefined` and a
+ * symbol, which are of none.
+ */
+const kindOf = (value: ValuePrimitive): ValueKind | undefined => {
+  if (value === null) return 'null';
+  const type = typeof value;
+  return type === 'string' || type === 'number' || type === 'boolean' || type === 'bigint' ? type : undefined;
+};
+
+/**
+ * Records on a check that takes one fixed value, as `literal()` and `matches()` do, that it says that value and the kind
+ * it is, when it is a primitive: a new frozen object, made once. A check of an object, a list or a function, which
+ * matches by reference, says nothing, and is returned unmarked.
+ *
+ * Not part of the package's API.
+ *
+ * @param validator - The function the combinator just built
+ * @param value - The one value it takes
+ * @returns The same function
+ */
+export const markFixed = <V extends object>(validator: V, value: unknown): V => {
+  if (!isPrimitive(value)) return validator;
+  const takes = kindOf(value);
+  const values = Object.freeze([value]);
+  return markValue(
+    validator,
+    Object.freeze(takes === undefined ? { kind: 'value', values } : { kind: 'value', takes, values }),
+  );
+};
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
 /** Whether a member is a validator. What it returns is checked where it is called. */
 const isPart = (value: unknown): value is Part => typeof value === 'function';
+
+/** Whether an entry of a list of validators is one: what {@link listOf} reads such a list by. */
+const isPartOf = <T>(entry: T | undefined): entry is T => isPart(entry);
 
 /** Whether a member is a list. Its entries are read by {@link listOf}. */
 const isListOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
@@ -169,18 +267,20 @@ type LengthRead = 'each' | 'once';
  * once, and the length as `lengthRead` says. No method of the list is called, so a list with an iterator or an
  * `entries` of its own is read by its indexes. A frozen copy, or `false` when an entry is no validator, a hole
  * included: no index after it is read, and such a list says nothing, however long it is. So it is `false` when the
- * budget can't pay for the next index ({@link PartsBudget}).
+ * budget can't pay for the next index ({@link PartsBudget}). A check's list of values is read the same way, `isEntry`
+ * being what an entry must be, a primitive, so that a hole is read as `undefined`, as `includes` reads it.
  *
- * When every entry read is the one the last ask read at its index, and the list is as long as it was, the copy that
- * ask made is returned: freezing a list costs more than reading it on some engines. Otherwise the copy is a new one,
- * and the entries that matched are taken from the last copy, so no entry is read twice. The copy is kept where `keep`
- * says ({@link Keep}).
+ * When every entry read is the one the last ask read at its index (`Object.is`, so `NaN` is `NaN`), and the list is as
+ * long as it was, the copy that ask made is returned: freezing a list costs more than reading it on some engines.
+ * Otherwise the copy is a new one, and the entries that matched are taken from the last copy, so no entry is read
+ * twice. The copy is kept where `keep` says ({@link Keep}).
  */
 const listOf = <T>(
   list: readonly T[],
   lengthRead: LengthRead,
   keep: Keep,
   budget: PartsBudget | undefined,
+  isEntry: (entry: T | undefined) => entry is T = isPartOf,
 ): readonly T[] | false => {
   let said: unknown;
   if (keep === true) said = listsSaid.get(list);
@@ -192,13 +292,14 @@ const listOf = <T>(
   let index = 0;
   for (; index < (lengthAtStart ?? list.length); index += 1) {
     if (!spend(budget, 1)) return false;
-    // An entry taken out of a list read once is undefined here, and no validator
+    // An entry taken out of a list read once is undefined here: no validator, and, in a list of values, the value
+    // `undefined`, as `includes` reads a hole
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
     const entry = list[index];
-    if (!isPart(entry)) return false;
+    if (!isEntry(entry)) return false;
     if (copy === undefined) {
       // eslint-disable-next-line security/detect-object-injection -- an index the last copy holds: no prototype is read
-      if (last !== undefined && index < last.length && last[index] === entry) continue;
+      if (last !== undefined && index < last.length && Object.is(last[index], entry)) continue;
       copy = last?.slice(0, index) ?? [];
     }
     copy.push(entry);
@@ -332,6 +433,22 @@ const KINDS: Readonly<Record<SchemaParts['kind'], true>> = {
 
 const isKind = (kind: string): kind is SchemaParts['kind'] => Object.hasOwn(KINDS, kind);
 
+/**
+ * What a check of one value that takes each kind, and says no values, says: one frozen object a kind. A kind added to
+ * or taken from {@link ValueKind} fails to compile here.
+ */
+const VALUES_TAKING: Readonly<Record<ValueKind, ValueParts>> = {
+  string: TAKES_STRING,
+  number: TAKES_NUMBER,
+  boolean: TAKES_BOOLEAN,
+  bigint: TAKES_BIGINT,
+  null: TAKES_NULL,
+  date: TAKES_DATE,
+};
+
+const isValueKind = (kind: unknown): kind is ValueKind =>
+  typeof kind === 'string' && Object.hasOwn(VALUES_TAKING, kind);
+
 /** What is under a key of a body. The parts sit under a global key, so a body can hold anything. */
 const read = (body: object, key: string): unknown => Reflect.get(body, key);
 
@@ -390,7 +507,16 @@ const bodyOf = (kind: SchemaParts['kind'], body: object): SchemaParts | false =>
       return isListOf<Part>(steps) && { kind, steps };
     }
     case 'value': {
-      return VALUE;
+      // A kind this copy knows, and a list, whose entries answerOf reads. With no values, the one object the library's
+      // checks of that kind say, or of no kind
+      const takes = readOptional(body, 'takes');
+      const values = readOptional(body, 'values');
+      if ((takes !== undefined && !isValueKind(takes)) || (values !== undefined && !isListOf<ValuePrimitive>(values))) {
+        return false;
+      }
+      if (values !== undefined) return takes === undefined ? { kind, values } : { kind, takes, values };
+      // eslint-disable-next-line security/detect-object-injection -- a kind VALUES_TAKING holds as its own
+      return takes === undefined ? VALUE : VALUES_TAKING[takes];
     }
   }
 };
@@ -408,9 +534,10 @@ const readParts = (value: unknown): SchemaParts | undefined => {
 
 /**
  * The answer a validator gives for the parts {@link bodyOf} read: frozen, with each list in them read by {@link listOf}
- * and each record by {@link recordOf}, their copies kept where `keep` says, each entry spent from `budget`. `value` is
- * always {@link VALUE}. `false` when a list or a record in them has an entry that is no validator. A kind added to or
- * taken from {@link SchemaParts} fails to compile here until it is covered.
+ * and each record by {@link recordOf}, their copies kept where `keep` says, each entry spent from `budget`. `value`
+ * with no values is the one object of its kind ({@link VALUE}, {@link TAKES_STRING} and the like). `false` when a list
+ * or a record in them has an entry that is no validator, or a list of values one that is no primitive. A kind added to
+ * or taken from {@link SchemaParts} fails to compile here until it is covered.
  */
 const answerOf = (parts: SchemaParts, keep: Keep, budget: PartsBudget | undefined): SchemaParts | false => {
   switch (parts.kind) {
@@ -443,7 +570,16 @@ const answerOf = (parts: SchemaParts, keep: Keep, budget: PartsBudget | undefine
       return Object.freeze(parts);
     }
     case 'value': {
-      return VALUE;
+      // Read as the body's own, as bodyOf gave them: a kind or values planted on Object.prototype are none
+      const takes = Object.hasOwn(parts, 'takes') ? parts.takes : undefined;
+      const given = Object.hasOwn(parts, 'values') ? parts.values : undefined;
+      if (given === undefined) return parts;
+      // Its length read once, as `includes` reads it
+      const values = listOf(given, 'once', keep, budget, isPrimitive);
+      return (
+        values &&
+        Object.freeze(takes === undefined ? { kind: parts.kind, values } : { kind: parts.kind, takes, values })
+      );
     }
   }
 };
@@ -533,6 +669,32 @@ export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V
   return Object.defineProperty(validator, PARTS, {
     get: () => (lastAnswer = answerNow(parts, (memo ??= { list: undefined, record: undefined }), budgetNow)),
   });
+};
+
+/**
+ * Records on a check of fixed values read from a list, as `oneOf()` and `stringEnum()` are, that it says them, read
+ * from the list each time it is asked, as the check reads it each time it runs ({@link markAsked}), and keeps that
+ * for the library's own, read at each call ({@link describeAs}). With `takes`, it says that kind too. While the list
+ * holds something that is no primitive, it says nothing.
+ *
+ * Not part of the package's API.
+ *
+ * @param validator - The function the combinator just built
+ * @param values - The list the check reads
+ * @param takes - The kind every value it takes is, when its first test is that kind's
+ * @returns The same function
+ */
+export const markValuesAsked = <V extends object>(validator: V, values: readonly unknown[], takes?: ValueKind): V => {
+  const parts = { kind: 'value', takes, values };
+  // Made at the first ask, so a validator never asked keeps nothing
+  let memo: Memo | undefined;
+  const ask = (budget: PartsBudget | undefined): SchemaParts | undefined =>
+    answerNow(parts, (memo ??= { list: undefined, record: undefined }), budget);
+  describeAs(validator, () => {
+    const said = ask(undefined);
+    return said?.kind === 'value' ? said : undefined;
+  });
+  return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = ask(budgetNow)) });
 };
 
 /**

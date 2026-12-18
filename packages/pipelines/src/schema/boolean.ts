@@ -2,7 +2,7 @@ import { own } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
-import { markValue } from './parts';
+import { markFixed, markValue, TAKES_BOOLEAN } from './parts';
 
 import type { Validator } from './core';
 
@@ -25,6 +25,7 @@ export function boolean(message: string = 'Must be a boolean'): Validator<unknow
       }
       return ok(value);
     }),
+    TAKES_BOOLEAN,
   );
 }
 
@@ -41,10 +42,14 @@ export function boolean(message: string = 'Must be a boolean'): Validator<unknow
  * @returns A validator that confirms the value matches the expected boolean
  */
 export function matches(expected: boolean, message: string = `Value must be ${expected}`): Validator<boolean> {
-  return own((value, at: At = []) => {
-    if (value !== expected) {
-      return err([{ path: pathOf(at), message }]);
-    }
-    return ok(value);
-  });
+  // It takes the one value, as literal() of it does
+  return markFixed(
+    own((value, at: At = []) => {
+      if (value !== expected) {
+        return err([{ path: pathOf(at), message }]);
+      }
+      return ok(value);
+    }),
+    expected,
+  );
 }

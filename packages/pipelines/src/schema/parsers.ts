@@ -4,7 +4,7 @@ import { err, fromTry, mapErr, ok } from '../result';
 
 import { dayTimeOfText, isDate, makeDate, readDateText, timeOf, timeOfDateTimeText } from './dates';
 import { enumMembers, memberOfValue } from './enum-members';
-import { markValue } from './parts';
+import { markValue, TAKES_STRING, VALUE } from './parts';
 
 import type { Validator } from './core';
 import type { EnumMember } from './enum-members';
@@ -34,6 +34,7 @@ export function parseNumber(message: string = 'Must be a valid number'): Validat
       else if (typeof value === 'string' && value.trim() !== '') num = Number(value);
       return Number.isNaN(num) ? err([{ path: pathOf(at), message }]) : ok(num);
     }),
+    VALUE,
   );
 }
 
@@ -74,6 +75,7 @@ export function parseBigInt(
       }
       return err([{ path: pathOf(at), message: message ?? 'Must be a valid BigInt' }]);
     }),
+    VALUE,
   );
 }
 export declare namespace parseBigInt {
@@ -139,6 +141,7 @@ export function parseEnum<T extends Record<string, string | number>>(
         typeof value === 'string' ? memberOfText(enumMembers(enumObject), value) : memberOfValue(enumObject, value);
       return member === undefined ? err([{ path: pathOf(at), message }]) : ok(member[1]);
     }),
+    VALUE,
   );
 }
 
@@ -188,6 +191,7 @@ export function parseDate(message: string = 'Must be a valid date'): Validator<u
         ? err([{ path: pathOf(at), message }])
         : ok(dateValue);
     }),
+    VALUE,
   );
 }
 
@@ -229,6 +233,7 @@ export function parseBool(message: string = 'Must be a valid boolean value'): Va
 
       return err([{ path: pathOf(at), message }]);
     }),
+    VALUE,
   );
 }
 
@@ -338,6 +343,7 @@ export function parseISODate(message: string = 'Must be a valid ISO date string'
       const date = dateOfTime(typeof value === 'string' ? dayTimeOfText(value) : undefined);
       return date === undefined ? err([{ path: pathOf(at), message }]) : ok(date);
     }),
+    TAKES_STRING,
   );
 }
 
@@ -369,6 +375,7 @@ export function parseISODateTime(message: string = 'Must be a valid ISO datetime
       const date = dateOfTime(typeof value === 'string' ? timeOfDateTimeText(value) : undefined);
       return date === undefined ? err([{ path: pathOf(at), message }]) : ok(date);
     }),
+    TAKES_STRING,
   );
 }
 
@@ -396,5 +403,6 @@ export function parseURL(message: string = 'Must be a valid URL'): Validator<unk
         return err([{ path: pathOf(at), message }]);
       }
     }),
+    TAKES_STRING,
   );
 }

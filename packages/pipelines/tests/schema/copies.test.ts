@@ -84,7 +84,8 @@ describe('the published 0.8.1 reads what this copy says, as it is when asked', (
 
   test('what a leaf and a wrapper say', () => {
     const text = S.string();
-    expect(Old.partsOf(text)).toEqual({ kind: 'value' });
+    // A check of one value, and what it says it takes, which 0.8.1 gives as it finds it
+    expect(seen(Old.partsOf(text))).toEqual({ kind: 'value', takes: 'string' });
     expect(seen(Old.partsOf(S.optional(text)))).toEqual({ kind: 'optional', inner: text });
   });
 

@@ -6,7 +6,7 @@ import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
 import { DEEPEST, finishInOrder, tooDeep } from './children';
-import { mark, markValue } from './parts';
+import { mark, markValuesAsked } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
@@ -257,6 +257,9 @@ const checkList = (values: unknown, name: string): void => {
  * list as `undefined`: `Value must be one of: pending, approved`. For an empty list it is `No value is allowed`.
  * Naming the values never throws, so a failing value always gets its message.
  *
+ * Asked what it is made of (`partsOf`), it reads the list again and says its values, `{ kind: 'value', values }`, while
+ * the list holds primitives only, and nothing while it holds an object, a list or a function.
+ *
  * @example
  * const validate = oneOf(['pending', 'approved', 'rejected']);
  * validate('approved'); // ok("approved")
@@ -269,7 +272,7 @@ const checkList = (values: unknown, name: string): void => {
  */
 export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
   checkList(allowedValues, 'oneOf');
-  return oneOfCheck(allowedValues, message);
+  return markValuesAsked(oneOfCheck(allowedValues, message), allowedValues);
 }
 
 /**
@@ -293,7 +296,9 @@ const oneOfCheck = <T>(
  * Create a validator that ensures a value is a string and one of the allowed enum values.
  *
  * The list is read each time the validator runs, and the default message is made when a value fails, from the list as
- * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list.
+ * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list. Asked what it is made
+ * of (`partsOf`), it reads the list again and says it takes strings and those values,
+ * `{ kind: 'value', takes: 'string', values }`.
  *
  * @example
  * const validate = stringEnum(['admin', 'user']);
@@ -318,12 +323,14 @@ export function stringEnum<T extends string>(
   checkList(allowedValues, 'stringEnum');
   // A string is checked as oneOf() checks a value, with the same message
   const isAllowed = oneOfCheck(allowedValues, message);
-  return markValue(
+  return markValuesAsked(
     own((value, at: At = []) =>
       typeof value === 'string'
         ? isAllowed(value as T, at)
         : err([{ path: pathOf(at), message: message ?? 'Value must be a string' }]),
     ),
+    allowedValues,
+    'string',
   );
 }
 export declare namespace stringEnum {

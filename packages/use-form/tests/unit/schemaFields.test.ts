@@ -131,6 +131,31 @@ describe('what a schema says of a path', () => {
     expect(knows(fields, 'role.x')).toBe('none');
   });
 
+  test('a field of a check that says the kind it takes, or its values, is read as one that says only that it holds one value', () => {
+    /** A strict object of one field, set by hand, so any check can be its field. */
+    const around = (check: unknown) =>
+      schemaFieldsOf(
+        Object.defineProperty(() => undefined, PARTS, {
+          value: { kind: 'object', fields: { a: check }, strict: true },
+        }),
+      );
+    const plain = around(S.withParts((value: unknown) => S.string()(value), { kind: 'value' }));
+    const checks = [S.string(), S.integer(), S.literal('a'), S.oneOf(['a', 1]), S.stringEnum(['a']), S.matches(true)];
+
+    for (const check of checks) {
+      const said = around(check);
+      for (const path of ['a', 'a.b', 'a.0', 'b']) {
+        const keys = pathSegments(path);
+        expect([path, said.forWrite(keys), said.knowsKeys(keys)]).toEqual([
+          path,
+          plain.forWrite(keys),
+          plain.knowsKeys(keys),
+        ]);
+      }
+    }
+    expect(knows(around(S.string()), 'a.b')).toBe('none');
+  });
+
   test('a path with no segment ends at the schema itself, a field there with every schema: the form doesn’t ask', () => {
     // The form refuses a write with no path segment before it asks the schema, so no answer here decides a write
     expect(knows(fields, '')).toBe('field');

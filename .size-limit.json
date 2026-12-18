@@ -17,7 +17,7 @@
   {
     "name": "@railway-ts/pipelines/schema",
     "path": "packages/pipelines/dist/schema/index.mjs",
-    "limit": "11 kB"
+    "limit": "12 kB"
   },
   {
     "name": "@railway-ts/pipelines/schema, one validator",

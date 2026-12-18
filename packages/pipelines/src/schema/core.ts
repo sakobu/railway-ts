@@ -7,7 +7,7 @@ import { getAbortEarly, withAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
 import { DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
-import { mark, markAsked, markValue } from './parts';
+import { mark, markAsked, markFixed, markValue, TAKES_NULL } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
@@ -356,6 +356,7 @@ export function nullable(message: string = 'Must be null'): Validator<unknown, n
       // eslint-disable-next-line unicorn/no-null
       return ok(null);
     }),
+    TAKES_NULL,
   );
 }
 
@@ -454,8 +455,7 @@ export function literal<T>(
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
-  const check = literalCheck(expectedValue, message);
-  return isPrimitive(expectedValue) ? markValue(check) : check;
+  return markFixed(literalCheck(expectedValue, message), expectedValue);
 }
 export declare namespace literal {
   export const length: 1;

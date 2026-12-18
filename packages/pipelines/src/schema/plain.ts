@@ -1,3 +1,5 @@
+import type { ValuePrimitive } from './parts';
+
 /**
  * The type tag of an object, as `Object.prototype.toString` gives it, such as `[object Date]`. Reading it reads the
  * object's `Symbol.toStringTag`, which runs a getter or a Proxy's `get` trap: where that throws, the tag is
@@ -189,7 +191,7 @@ export const sameValueZero = (a: unknown, b: unknown): boolean => a === b || (Nu
  * @param value - The value
  * @returns Whether it is a primitive
  */
-export const isPrimitive = (value: unknown): boolean => !isObjectLike(value);
+export const isPrimitive = (value: unknown): value is ValuePrimitive => !isObjectLike(value);
 
 /**
  * Whether a value is an object or a function, `null` left out: a value with an identity, and keys of its own.
