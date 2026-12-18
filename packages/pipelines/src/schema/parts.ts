@@ -13,7 +13,8 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  *
  * A validator that checks one value says `value`: `string()`, `parseNumber()`, `literal()` of a primitive and the like.
  * They all say the same frozen object. A validator that {@link withParts} built around a function of your own, such as
- * one that debounces a schema, says what you gave it: `wrapper` for a function that runs another validator.
+ * one that debounces a schema, says what you gave it: `wrapper` for a function that runs another validator. `lazy()`
+ * says `wrapper` too, with what its `get` gives when it is asked.
  *
  * What `object()`, `discriminatedUnion()`, `union()`, `tuple()`, `chain()` and `chainAsync()` say is read from the
  * record or the list they were given each time they are asked, as they read it each time they run, so it is what they
@@ -22,8 +23,8 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * answer for the schema's own fields only: `fields['constructor']` is undefined unless the schema has a field named so.
  * They hold the keys `Object.keys` gives of the record, each entry read once as it is asked, so a getter runs then, as
  * it does each time the schema runs. An entry that is `undefined`, `null` or otherwise falsy, which the schema skips
- * when it runs, is left out, and so is the key of a getter while it gives one. A schema that names itself through a
- * getter says parts that lead back to it: a walk over everything it says needs a bound of its own.
+ * when it runs, is left out, and so is the key of a getter while it gives one. A schema that names itself through
+ * `lazy()` or a getter says parts that lead back to it: a walk over everything it says needs a bound of its own.
  *
  * A validator that says nothing has no parts. These say nothing: a rule such as `minLength()`, which is a step of a
  * chain; `parseJSON()`; a `literal()` of an object, an array or a function; `parseString()`; a combinator given what the
@@ -513,7 +514,8 @@ export const mark = <V extends object>(validator: V, parts: PartsWithNoList): V 
  * Records where a validator reads what it says, on the validator, and reads nothing as it is built. For a combinator
  * whose parts hold a list or a record: `object()`, `discriminatedUnion()`, `union()` and `tuple()`, which read the
  * record or the list their caller holds again each time they run, `chain()` and `chainAsync()`, whose list of steps
- * is their own, so it is copied once, at the first ask, and never as they are built, and {@link withParts}. Each time
+ * is their own, so it is copied once, at the first ask, and never as they are built, and {@link withParts}; and for
+ * `lazy()`, whose parts read the validator its `get` gives through a getter, as it reads it each time it runs. Each time
  * the validator is asked ({@link partsOf}), the parts are read again, as {@link answerNow} reads them, so what it says
  * is what it runs then: a list or a record changed afterwards is said as it is then, a getter in it runs then, and
  * while reading throws, the validator says nothing. The validator keeps what its last ask said of its list or its

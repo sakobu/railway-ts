@@ -78,7 +78,8 @@ export const asAnswer = <O>(answer: Listed<O> | Promise<Listed<O>>): Answer<O> |
 /**
  * A validator as the library's own call it: its inner form, or, for any other, a function that calls it with the path
  * as an array made for it. For a combinator whose child is the same at each run, chosen once as it is built, so that
- * each run makes one call, and each level of a value takes the frames it took with a path.
+ * each run makes one call, and each level of a value takes the frames it took with a path; `lazy()`, whose child is
+ * read at each run, chooses at each run, and calls what this returns.
  *
  * @param validator - The combinator's child
  * @returns What the combinator calls with a link

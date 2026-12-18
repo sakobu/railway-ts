@@ -98,6 +98,23 @@ const shapes = {};
   });
   shapes.tuple = [tuple, { name: 'a' }, (below) => ({ child: [below] }), 2];
 }
+{
+  // The docs' category schema, its list of itself named through lazy()
+  const lazyCategory = S.object({
+    name: S.required(S.string()),
+    children: S.required(S.array(S.lazy(() => lazyCategory))),
+  });
+  shapes.lazyCategory = [lazyCategory, { name: 'a', children: [] }, (below) => ({ name: 'a', children: [below] }), 2];
+}
+{
+  // A union of null and the object at each level, named through lazy()
+  const lazyUnion = S.object({
+    name: S.optional(S.string()),
+    child: S.optional(S.lazy(() => either)),
+  });
+  const either = S.union([S.nullable(), lazyUnion]);
+  shapes.lazyUnion = [lazyUnion, { name: 'a' }, (below) => ({ child: below }), 1];
+}
 
 const [shape] = process.argv.slice(2);
 if (shape === undefined) {

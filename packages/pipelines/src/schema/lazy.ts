@@ -1,0 +1,54 @@
+import { own, toInner } from '../internal/own';
+
+import { markAsked } from './parts';
+
+import type { MaybeAsyncValidator, Validator } from './core';
+
+/**
+ * Create a validator that runs the validator `get` gives: the library's way for a schema to name itself, as a list of
+ * itself, a member of a union of itself, or any part below it.
+ *
+ * `get` is never called as the validator is built. It is called each time the validator runs, which runs what it gives
+ * with the value and the path given and hands on its answer, and each time the validator is asked what it is made of
+ * (`partsOf`), which says it wraps what `get` gives then (`{ kind: 'wrapper', inner }`), as `object()` reads a getter in
+ * its record. So `get` may name a schema built after it, and should give the same validator each time: a union built
+ * anew at each call is a new union each time. A `get` that throws as the validator is asked makes it say nothing, and
+ * one that throws as it runs throws out of it.
+ *
+ * A schema that names itself still needs its type written, as TypeScript asks of any value that names itself.
+ *
+ * @example
+ * type Category = { name: string; children: Category[] };
+ * const category: Validator<unknown, Category> = object({
+ *   name: required(string()),
+ *   children: required(array(lazy(() => category))),
+ * });
+ *
+ * @example
+ * type Nested = string | number | boolean | null | Nested[];
+ * const nested: Validator<unknown, Nested> = union([string(), number(), boolean(), nullable(), array(lazy(() => nested))]);
+ * nested([1, ['a', [true]]]); // ok([1, ['a', [true]]])
+ *
+ * @param get - Gives the validator to run, each time it is needed
+ * @returns A validator that runs what `get` gives, async when that one is
+ */
+export function lazy<I, O>(get: () => Validator<I, O>): Validator<I, O>;
+export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncValidator<I, O>;
+export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncValidator<I, O> {
+  return markAsked(
+    own(
+      // The function users call hands on what the validator gives, as it is
+      (value, path = []) => get()(value, path),
+      // The validator's inner form, or a function that calls a validator of your own with an array, called here: each
+      // level of a value takes one frame of lazy()'s, a smaller one than with the choice written out in it
+      (value, at) => toInner(get())(value, at),
+    ),
+    {
+      kind: 'wrapper',
+      // Read at each ask, so what it says is what it runs then
+      get inner() {
+        return get();
+      },
+    },
+  );
+}

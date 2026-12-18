@@ -4,8 +4,10 @@ import { pipe } from '@railway-ts/pipelines/composition';
 import { mapToResult, some, type Option } from '@railway-ts/pipelines/option';
 import { mapToOption, ok, type Result } from '@railway-ts/pipelines/result';
 import {
+  array,
   isObjectRecord,
   isPlainObject,
+  lazy,
   minLength,
   number,
   object,
@@ -116,6 +118,18 @@ export const badBudget: SchemaParts | undefined = partsOf(user, 100_000);
 export const pointFree = [user].map(partsOf);
 // Through a function of one argument, it compiles
 export const mapped: (SchemaParts | undefined)[] = [user].map((member) => partsOf(member));
+
+// lazy() gives a Validator from a function that gives one, and a MaybeAsyncValidator from one that may answer later,
+// so a schema that names itself through it, its type written, compiles
+const named = lazy(() => user);
+export const lazyIsSync: Equal<typeof named, Validator<unknown, OutputOf<typeof user>>> = true;
+const namedLater = lazy(() => fetchName);
+export const lazyMayAnswerLater: Equal<typeof namedLater, MaybeAsyncValidator<unknown, string>> = true;
+type Category = { name: string; children: Category[] };
+export const category: Validator<unknown, Category> = object({
+  name: required(string()),
+  children: required(array(lazy(() => category))),
+});
 
 // isObjectRecord and isPlainObject are in the published declarations, and narrow a value to a record read by key.
 declare const parsed: unknown;

@@ -44,6 +44,8 @@ const SAYS: Record<keyof typeof S, Says> = {
   emptyAsOptional: 'emptyAsOptional',
   chain: 'chain',
   chainAsync: 'chain',
+  // Says it wraps what its get gives
+  lazy: 'wrapper',
   // Checks one value (literal, of a primitive)
   string: 'value',
   number: 'value',
@@ -145,6 +147,7 @@ const BUILD: Record<Exclude<keyof typeof S, OtherExports>, () => unknown> = {
   emptyAsOptional: () => S.emptyAsOptional(S.string()),
   chain: () => S.chain(S.string()),
   chainAsync: () => S.chainAsync(S.string()),
+  lazy: () => S.lazy(() => S.string()),
   string: () => S.string(),
   number: () => S.number(),
   boolean: () => S.boolean(),
