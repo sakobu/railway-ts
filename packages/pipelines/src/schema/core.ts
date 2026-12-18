@@ -151,10 +151,12 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  *
  * The record is never read as the schema is built. The schema reads it each time it runs, and each time it is asked
  * what it is made of (`partsOf`), by the same rule, so a field added to the record afterwards is both checked and said.
- * A getter in the record is read then too, so a schema can name itself through a getter, or through a field that is a
- * function of your own. Either way the schema says it has that field. Through a getter it says what the getter gives
- * when it is asked; below a function of your own, nothing. A getter that keeps what it built builds it once, so the
- * schema checks faster than with one that builds it each time it is read.
+ * A schema names itself through `lazy()`, whose function is called then too, never as the schema is built. A getter in
+ * the record does the same, and costs the same: it is read then too. Either way the schema says it has that field, and
+ * what `lazy()`'s function or the getter gives when it is asked. A getter that keeps what it built builds it once, so
+ * the schema checks faster than with one that builds it each time it is read. A field that is a function of your own
+ * works too, but the schema says nothing below it, and the library calls it with a path array made for it and takes
+ * the list of errors it gives, at each level, so a value that fails costs its size times its depth.
  *
  * Called at a path of 500 keys or more, it fails at once with one error there, `Nested too deep: 500 keys or more`,
  * before it reads the value, so no value nested deep can run the stack out.
@@ -167,12 +169,10 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * userSchema({ name: 'John', age: 25 }); // ok({ name: "John", age: 25 })
  *
  * @example
- * // A schema that names itself: the field is a getter, which is read only when the schema is used
+ * // A schema that names itself through lazy(), whose function is called only when the schema is used
  * const category: Validator<unknown, Category> = object({
  *   name: required(string()),
- *   get children(): Validator<unknown, Category[]> {
- *     return required(array(category));
- *   },
+ *   children: required(array(lazy(() => category))),
  * });
  *
  * @example

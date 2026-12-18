@@ -20,8 +20,8 @@ export type ValidateOptions = {
    * where they can, and so do the ones that `chain()`, `chainAsync()`, `union()`, `when()` and `whenAsync()` call after
    * an `await`. That holds for the error, not for which validators run: a validator that throws or rejects can still
    * reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an
-   * earlier one is still waiting for its answer; a union tries every member; and a validator of your own that calls
-   * another after an `await` does its full work.
+   * earlier one is still waiting for its answer; a union tries each member the value fits until one passes; and a
+   * validator of your own that calls another after an `await` does its full work.
    */
   abortEarly?: boolean | undefined;
 };

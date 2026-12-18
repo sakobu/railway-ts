@@ -579,7 +579,7 @@ import { ... } from '@railway-ts/pipelines/schema';
 
 Parse untrusted data into typed values. Accumulates all validation errors.
 
-A validator of your own, a predicate, a transform and a getter don't change the value they are given, or an output they hand on, in place. A union that another union's members reach again gives the answer it gave (see [`union`](#union)), so a change made in place is not seen by that union, and an output it gave is shared by the members that reach it.
+A validator of your own, a predicate, a transform and a getter don't change the value they are given, or an output they hand on, in place. A union may skip checking again a part of a value that another of its members already checked, and give the answer it gave there (see [`union`](#union)), so a change made in place may not be seen, and an output may be shared by the members that reach it.
 
 ### Core Types
 
@@ -608,7 +608,7 @@ type MaybeAsyncValidator<I, O = I> = (
 ) => Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>;
 ```
 
-A validator that may return either sync or async. Used when mixing sync and async field validators. An answer is async when its `then` is a function: a `Promise` of any realm, such as an iframe's or `node:vm`'s, or any other thenable, as `@railway-ts/use-form` reads one. What reads the answer, a combinator such as `object()` or `union()`, or [`validate`](#validate), [`is`](#is), [`validateAndFormatResult`](#validateandformatresult) and [`toStandardSchema`](#tostandardschema), awaits it and gives a native promise. A wrapper such as `required()`, `optional()`, `emptyAsOptional()`, `withParts()` or `discriminatedUnion()` hands on its validator's answer as it is.
+A validator that may return either sync or async. Used when mixing sync and async field validators. An answer is async when its `then` is a function: a `Promise` of any realm, such as an iframe's or `node:vm`'s, or any other thenable, as `@railway-ts/use-form` reads one. What reads the answer, a combinator such as `object()` or `union()`, or [`validate`](#validate), [`is`](#is), [`validateAndFormatResult`](#validateandformatresult) and [`toStandardSchema`](#tostandardschema), awaits it and gives a native promise. A wrapper such as `required()`, `optional()`, `emptyAsOptional()`, `withParts()`, `lazy()` or `discriminatedUnion()` hands on its validator's answer as it is.
 
 `object()`, `array()`, `tuple()` and `tupleOf()` start each child in order and give the same answer whether a child answers now or later: their errors come in schema order (an object's unexpected keys, then its fields in the schema's order; a list's or a tuple's items by index), and an object's output has its keys in the schema's order.
 
@@ -650,15 +650,19 @@ The result of a validation-and-format operation.
 type ValidateOptions = { abortEarly?: boolean | undefined };
 ```
 
-Options for controlling validation behavior. When `abortEarly` is `true`, a failing validation gives one error: the first a full validation lists, in schema order (an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a chain's first failing step). The error is the same whether a validator is sync or async. Validators stop at the first failure where they can, and so do the ones that `chain`, `chainAsync`, `union`, `when` and `whenAsync` call after an `await`. That holds for the error, not for which validators run: a validator that throws or rejects can still reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an earlier one is still waiting for its answer; a union tries every member; and a validator of your own that calls another after an `await` does its full work.
+Options for controlling validation behavior. When `abortEarly` is `true`, a failing validation gives one error: the first a full validation lists, in schema order (an object's unexpected keys, then its fields in the schema's order; a list's items by index; a union's members in order; a chain's first failing step). The error is the same whether a validator is sync or async. Validators stop at the first failure where they can, and so do the ones that `chain`, `chainAsync`, `union`, `when` and `whenAsync` call after an `await`. That holds for the error, not for which validators run: a validator that throws or rejects can still reach you once it has started. An object's, a list's or a tuple's children start in order, so one starts while an earlier one is still waiting for its answer; a union tries each member the value fits until one passes; and a validator of your own that calls another after an `await` does its full work.
 
 #### `UnionOptions`
 
 ```typescript
-type UnionOptions = { collectAllErrors?: boolean | undefined; errorPrefix?: string | undefined };
+type UnionOptions = {
+  collectAllErrors?: boolean | undefined;
+  errorPrefix?: string | undefined;
+  message?: string | undefined;
+};
 ```
 
-Options for [`union`](#union). When `collectAllErrors` is `true` (the default), a union that fails reports every validator's errors; when `false`, only the first validator's. `errorPrefix` is put before each error message, as `${errorPrefix}: ${message}`.
+Options for [`union`](#union). When `collectAllErrors` is `true` (the default), a union whose members the value fits all fail reports the errors of each; when `false`, only the first's. `errorPrefix` is put before each error message the union reports, as `${errorPrefix}: ${message}`. `message` is what each place says when the value fits no member, in place of what the members set aside there expected: the places stay, one error for each. It has no effect when some member fits.
 
 #### `DayOptions`
 
@@ -715,22 +719,20 @@ const userSchema = object({
 });
 ```
 
-The record is never read as the schema is built. The schema reads it each time it runs, and each time it is asked what it is made of (see [What a Schema Says](#what-a-schema-says)), by the same rule, so a field added to the record afterwards is both checked and said. A getter in the record is read then too, never as the schema is built, so a schema can name itself through one:
+The record is never read as the schema is built. The schema reads it each time it runs, and each time it is asked what it is made of (see [What a Schema Says](#what-a-schema-says)), by the same rule, so a field added to the record afterwards is both checked and said.
+
+A schema names itself through [`lazy`](#lazy), whose function is called when the schema runs or is asked, never as it is built:
 
 ```typescript
 type Category = { name: string; children: Category[] };
 
 const category: Validator<unknown, Category> = object({
   name: required(string()),
-  get children(): Validator<unknown, Category[]> {
-    return required(array(category));
-  },
+  children: required(array(lazy(() => category))),
 });
 ```
 
-A field that is a function of your own does the same: `children: (value: unknown, path?: string[]) => required(array(category))(value, path)`. Either way the schema says it has the field `children`. Through a getter it says what the getter gives when it is asked, so here an array of `category` itself; below a function of your own it says nothing. A record whose keys are getters that each give a validator, as a bundler makes of `import * as fields from './fields'`, says what the plain record says.
-
-The getter above builds `required(array(category))` each time it is read: once for each object the schema checks, and once each time the schema is asked. A getter that keeps what it built builds it once, so the schema checks faster. For a tree written with [`union`](#union), it does more: a union built anew each time it is read is a new union each time, so it keeps no answer for another union's members to reach again, and each level doubles the time:
+A getter in the record does the same, and costs the same: it is read when the schema runs or is asked, never as it is built.
 
 ```typescript
 let children: Validator<unknown, Category[]> | undefined;
@@ -743,7 +745,13 @@ const category: Validator<unknown, Category> = object({
 });
 ```
 
-A value can be nested deeper than a schema can check it. `object`, `array`, `tuple` and `tupleOf` don't run at a path of 500 keys or more: called there, they fail at once with one error at that path, `Nested too deep: 500 keys or more`, before they read the value, whatever it is. A sync run takes call frames in proportion to a value's depth, so without this a value nested deep enough would run the stack out and throw a `RangeError`, as JSON a sender nests could make a server's check do: under Node, the `category` schema above ran out at about 1,550 levels, 3,100 keys, on a body of about 39 KB. The limit is the same on every engine, and leaves a margin: under Node, the densest shape measured, a `chain` at each level, ran out at 1,236 keys. After an `await` a run goes on from a fresh stack, but the path is what's counted, so the limit holds there too. A union runs its members at its own path, so the `object` or `array` inside counts. What it doesn't cover: a validator of your own that calls itself, or a schema with many more validators to a key than those measured, can still run the stack out first, and so can a caller already deep in it. The `RangeError` then comes out of the validator, and [`toStandardSchema`](#tostandardschema)'s `validate()` turns it into one issue, as it does any throw.
+Either way the schema says it has the field `children`, and what it holds: what `lazy()`'s function or the getter gives when the schema is asked, here an array of `category` itself. A record whose keys are getters that each give a validator, as a bundler makes of `import * as fields from './fields'`, says what the plain record says. A getter reaches a schema only from an object's field; `lazy()` names one anywhere, such as a list's item or a union's member.
+
+The getter above keeps what it built, so it builds `required(array(category))` once. One that builds it each time it is read (`return required(array(category));`) builds it once for each object the schema checks, and once each time the schema is asked, so the schema checks slower. A union built so is a new union each time it is read, so it keeps no answer for another union's members to reach again: for a tree written with [`union`](#union) whose members overlap, each level doubles the time. For the same reason, `lazy()`'s function should give the same validator each time.
+
+A field that is a function of your own, `children: (value: unknown, path?: string[]) => required(array(category))(value, path)`, works too, but the schema says nothing below it, and it costs more: the library calls it with a path array made for it, and takes the list of errors it gives, at each level, so a value that fails costs time in proportion to its size times its depth. Through `lazy()` or a getter, a value costs time in proportion to its size at any depth, and one that fails also to the size of its list of errors.
+
+A value can be nested deeper than a schema can check it. `object`, `array`, `tuple` and `tupleOf` don't run at a path of 500 keys or more: called there, they fail at once with one error at that path, `Nested too deep: 500 keys or more`, before they read the value, whatever it is. A sync run takes call frames in proportion to a value's depth, so without this a value nested deep enough would run the stack out and throw a `RangeError`, as JSON a sender nests could make a server's check do: under Node, the `category` schema above ran out at about 1,200 levels, 2,400 keys, on a body of about 31 KB, through `lazy()`, and at about 1,530 levels, 39 KB, through the getter. The limit is the same on every engine, and leaves a margin: under Node, the densest shape measured, an object whose optional field names a union of `null` and that object through `lazy()`, ran out at about 1,140 keys. After an `await` a run goes on from a fresh stack, but the path is what's counted, so the limit holds there too. A union runs its members at its own path, so the `object` or `array` inside counts. What it doesn't cover: a validator of your own that calls itself, or a schema with many more validators to a key than those measured, can still run the stack out first, and so can a caller already deep in it. The `RangeError` then comes out of the validator, and [`toStandardSchema`](#tostandardschema)'s `validate()` turns it into one issue, as it does any throw.
 
 #### `array`
 
@@ -791,6 +799,34 @@ Validate a homogeneous tuple with a fixed length. All elements share the same ty
 ```typescript
 const point3D = tupleOf(number(), 3); // [number, number, number]
 ```
+
+#### `lazy`
+
+```typescript
+function lazy<I, O>(get: () => Validator<I, O>): Validator<I, O>;
+function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncValidator<I, O>;
+```
+
+A validator that runs the validator `get` gives, with the value and the path it is given, and hands on its answer as it is: the library's way for a schema to name itself, as a list of itself, a member of a union of itself, or any part below it. A schema that names itself still needs its type written, as TypeScript asks of any value that names itself.
+
+```typescript
+type Nested = string | number | boolean | null | Nested[];
+
+const nested: Validator<unknown, Nested> = union([
+  string(),
+  number(),
+  boolean(),
+  nullable(),
+  array(lazy(() => nested)),
+]);
+
+nested([1, ['a', [true]]]); // ok([1, ['a', [true]]])
+nested([1, ['a', [{}]]]); // err([{ path: ['1', '1', '0'], message: 'Expected a string, a number, a boolean, null or an array' }])
+```
+
+`get` is never called as the validator is built, so it may name a schema built after it. It is called each time the validator runs, and each time it is asked what it is made of, which says `{ kind: 'wrapper', inner }` with what `get` gives then ([`partsOf`](#partsof)), as `object()` reads a getter in its record. A [`union`](#union) that has it as a member, or reaches it through `required()`, `optional()` or `chain()`, calls `get` to tell whether the value fits what it gives, so `get` can be called more than once in a run. `get` should give the same validator each time: a union built anew at each call is a new union each time, which keeps no answer for another union's members to reach again. A `get` that throws as the validator is asked makes it say nothing; one that throws as it runs throws out of the validator.
+
+Through `lazy()`, a value costs time in proportion to its size at any depth, and one that fails also to the size of its list of errors, as through a getter in an object's record; through a function of your own, one that fails costs its size times its depth (see [`object`](#object)).
 
 #### `isObjectRecord`
 
@@ -1459,15 +1495,46 @@ function union<I, O1, O2>(
 ): Validator<I, O1 | O2>;
 ```
 
-Try validators in order. Returns the first success. If none match, returns every validator's errors, or only the first validator's with `collectAllErrors: false`, each error once. Supports up to 5 typed variants, plus a generic fallback. Async-aware. Its options are a [`UnionOptions`](#unionoptions). The list is read by its indexes, from 0 while the index is below its length, which is read again before each index: no method of the list is called. It is read each time the union runs, and each time it is asked what it is made of ([`partsOf`](#partsof)), never as it is built.
-
-In one run, a call of [`validate`](#validate), [`validateAndFormatResult`](#validateandformatresult), [`is`](#is), a Standard Schema's `validate`, or of the union itself outside them, a union that another union's members reach again for the same object at the same path gives the answer it gave there, and doesn't try its members again: so members that reach the same part of a value, as a tree's members reach its children, check it once, and the time no longer doubles with each level. A value that passes then costs time in proportion to its size; one that fails, to its size times its depth, since each level lists the errors below it, and the depth is at most 500 keys. Its members' predicates, transforms and getters run once for that object at that path in the run, and the answer is the same `Result` each time, its output and its errors the same objects: a validator that changes the value it is given, or an output it hands on, in place would see that, so none does ([Schema](#schema)). Each error keeps the place it was first listed at, in the order the union tried its members, so `abortEarly` gives the error a full validation lists first. Runs at the same time keep their answers apart, and a run's answers go when it ends. A value that is no object or function is tried each time. A union built anew each time it is read, as by a getter that returns `union([...])`, is a new union each time: build it once and name it. A validator of your own that calls a union after an `await` starts a new run. Where every member has a tag of its own, [`discriminatedUnion`](#discriminatedunion) picks one and tries no other.
+Try validators in order, and return the first success. Supports up to 5 typed variants, plus a generic fallback. Async-aware. Its options are a [`UnionOptions`](#unionoptions).
 
 ```typescript
-const validate = union([string(), number()]);
-validate('hello'); // ok("hello")
-validate(42); // ok(42)
+const shape = union([
+  object({ kind: literal('circle'), radius: number() }),
+  object({ kind: literal('square'), side: number() }),
+]);
+shape({ kind: 'square', side: 2 }); // ok({ kind: 'square', side: 2 })
+shape({ kind: 'circle', radius: 'big' }); // err([{ path: ['radius'], message: 'Must be a number' }])
+shape({ kind: 'triangle' }); // err([{ path: ['kind'], message: 'Value must be one of: circle, square' }])
+shape('circle'); // err([{ path: [], message: 'Expected an object' }])
+
+const id = union([string(), number()]);
+id('hello'); // ok("hello")
+id(42); // ok(42)
+id(true); // err([{ path: [], message: 'Expected a string or a number' }])
 ```
+
+**Which members a value fits.** A union comes to its members in order, and sets aside each that the value certainly fails, by what the member says it takes ([`partsOf`](#partsof)):
+
+- a check of one value that takes another kind, such as `string()` for a number, or `number()` for `NaN`, or that takes only some values the value isn't, such as `literal('a')` for `'b'`;
+- an `object()` or a `discriminatedUnion()` for a value that is no record ([`isObjectRecord`](#isobjectrecord)), and an `array()`, `tuple()` or `tupleOf()` for a value that is no array;
+- an `object()` whose field takes only some values (a `literal()`, `oneOf()` or `stringEnum()`, or `required()` of one) that the value's own property there, `undefined` when it has none, isn't one of: the first such field in the schema's order;
+- a `union()` whose members are all set aside, which it tries to tell, and which runs none of them then;
+- `lazy()`, `chain()` and `chainAsync()` as what they run first is set aside; `required()` and `optional()`, for a value that is neither `null` nor `undefined`, as their validator is.
+
+Any other member is tried: `emptyAsOptional()`, `when()`, `whenAsync()`, a check that says no kind, such as `parseNumber()`, or nothing, such as `minLength()` or `refine()`, a validator of your own, one [`withParts`](#withparts) gave, whatever its parts say, a validator of another copy of the package, and a `Proxy` around one. A member set aside would fail, so the union passes the values it passed before, with the same output. The first member tried that passes is the answer, and no member after it is read.
+
+A member set aside doesn't run for that value: its predicates, transforms and getters don't run, and a union whose async members are all set aside answers at once. To tell, the union runs no getter of a member's record: a field held through a getter is passed over unread. It reads which fields of an `object()`'s record hold their validator as data again only when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter under the same keys has its getter run by that check. It reads the value's own property under a field that takes only some values, and the member it tries reads it again: a getter there runs once more. A member whose record or property throws as it is read is tried, and throws as it does.
+
+**What a failure reports.**
+
+- **Some members fit, and all fail:** their errors, each once, in the order the union tried them, or only the first's with `collectAllErrors: false`. Members set aside add nothing.
+- **No member fits:** one error for each place, so a form shows it whole. The places are the fields members were set aside at, in member order, when there is one, and members set aside by kind or by value add nothing then; else the union's own path. A member that is a union whose members are all set aside counts as its members. Where one check set members aside at a place, or several that expected the same, the place says that check's message, its own or its default. Where they expected different things: when each expected fixed values, the message [`oneOf`](#oneof) gives for them (`Value must be one of: circle, square`); else `Expected ` and what each takes, in member order, each once, a kind by its noun (`a string`, `a number`, `a boolean`, `a bigint`, `null`, `a Date`, `an object`, `an array`) and a value as [`literal`](#literal) names it, joined by commas and a last `or` (`Expected 'auto' or a number`). Members' own messages are not joined. `message`, when given, is what each place says. `collectAllErrors` has no effect here.
+
+`errorPrefix` goes before every error the union reports. With `abortEarly`, the first error of the list.
+
+**What it costs, and what it may skip.** In one run, a call of [`validate`](#validate), [`validateAndFormatResult`](#validateandformatresult), [`is`](#is), a Standard Schema's `validate`, or of the union itself outside them, while a union tries a member that could reach a part of the value (any member but a check of one value), and a later member fits the value too, the unions below keep their answers: one reached again there for the same object at the same path gives the answer it gave, and doesn't try its members again. So a union may skip checking again a part of a value that another of its members already checked, and members that overlap check each part once. A union whose members take different fixed values, as a tree's tagged nodes do, keeps nothing. A value then costs time in proportion to its size, and one that fails also to the size of its list of errors, each error with its whole path, which is at most 500 keys: at any depth, for a schema of the library's validators, one that names itself through [`lazy`](#lazy) or a getter included (see [`object`](#object)). Validators, predicates, transforms and getters don't change what they are given or what they hand on ([Schema](#schema)), so a part checked once gives the answer it would give again. Each error keeps the place it was first listed at, in the order the union tried its members, so `abortEarly` gives the error a full validation lists first. Runs at the same time keep their answers apart, and a run's answers go when it ends. A value that is no object or function is tried each time. A union built anew each time it is read, as by a getter that returns `union([...])`, is a new union each time: build it once and name it. A validator of your own that calls a union after an `await` starts a new run.
+
+The list is read by its indexes, from 0 while the index is below its length, which is read again before each index: no method of the list is called. It is read each time the union runs, as the union comes to each member, and each time it is asked what it is made of ([`partsOf`](#partsof)), never as it is built. A union above that tells whether the value fits this one without trying it, as it looks ahead or through `chain()`, reads it then too, up to the first member the value fits. Where every member has a tag of its own in one field, [`discriminatedUnion`](#discriminatedunion) picks one by that field and tries no other, which is faster for many variants.
 
 #### `discriminatedUnion`
 
@@ -1484,16 +1551,18 @@ function discriminatedUnion<const M extends Record<string, MaybeAsyncValidator<u
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>>;
 ```
 
-Select a validator based on a discriminant field's value. More efficient than `union` for tagged objects. The value must be a record, as for [`object`](#object). The discriminant is read from the input's own properties, as `object` reads its fields, and its value must be one of the map's own keys: any other value, including an `Object.prototype` name like `'toString'`, fails with `fallbackMessage`.
+Select a validator based on a discriminant field's value. More efficient than `union` for tagged objects. The value must be a record, as for [`object`](#object): any other fails with `Expected an object`. The discriminant is read from the input's own properties, as `object` reads its fields, and its value must be one of the map's own keys.
 
 ```typescript
-const validate = discriminatedUnion('type', {
+const content = discriminatedUnion('type', {
   text: object({ type: required(literal('text')), content: required(string()) }),
   image: object({ type: required(literal('image')), url: required(string()) }),
 });
+content({ type: 'text', content: 'hello' }); // ok({ type: 'text', content: 'hello' })
+content({ type: 'video' }); // err([{ path: ['type'], message: 'Value must be one of: text, image' }])
 ```
 
-Its variants are the keys `Object.keys` gives of the map, as an object's fields are: a value whose discriminant is any other key fails with `fallbackMessage`. The map is read as [`object`](#object) reads its record: each time the union runs, and each time it is asked what it is made of, never as it is built, so a variant can name the union through a getter. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails with `fallbackMessage`, and it is not among the variants the union says it has.
+Its variants are the keys `Object.keys` gives of the map, as an object's fields are. A record whose discriminant field holds any other value, an `Object.prototype` name like `'toString'` included, or no string, or that has no such field of its own, fails at that field with the message [`union`](#union) gives where its members take only some values there: the variants as [`oneOf`](#oneof) names its values, `Value must be one of: text, image`, made when a value fails, from the map as it is then. `fallbackMessage`, when given, is the message in its place, as given. The map is read as [`object`](#object) reads its record: each time the union runs, and each time it is asked what it is made of, never as it is built, so a variant can name the union through a getter. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value fails as any other key's does, and it is neither among the variants the union says it has nor in the message. The message names a variant held through a getter without running the getter, so a value that fails runs no getter of the map but the one its discriminant names.
 
 ### Combinators
 
@@ -1847,7 +1916,7 @@ const parts = partsOf(user);
 if (parts?.kind === 'object') parts.fields['name']?.('Ada'); // ok('Ada'): a field is a validator of its own
 
 partsOf(name); // { kind: 'required', inner: <string()> }
-partsOf(string()); // { kind: 'value' }
+partsOf(string()); // { kind: 'value', takes: 'string' }
 partsOf(minLength(3)); // undefined
 ```
 
@@ -1861,14 +1930,15 @@ partsOf(minLength(3)); // undefined
 | `discriminatedUnion(field, variants)`                          | `{ kind: 'discriminatedUnion', field, variants }`                |
 | `required(inner)`, `optional(inner)`, `emptyAsOptional(inner)` | `{ kind: 'required' \| 'optional' \| 'emptyAsOptional', inner }` |
 | `chain(...steps)`, `chainAsync(...steps)`                      | `{ kind: 'chain', steps }`                                       |
-| a validator that checks one value                              | `{ kind: 'value' }`                                              |
+| `lazy(get)`                                                    | `{ kind: 'wrapper', inner }`, `inner` what `get` gives then      |
+| a validator that checks one value                              | `{ kind: 'value' }`, with `takes` or `values` when it says them  |
 | `withParts(validator, parts)`                                  | the `parts` you gave it, such as `{ kind: 'wrapper', inner }`    |
 
 `tupleOf` says a length of 0 when `n` is no whole number from 0 to the largest array length (`2 ** 32 - 1`), because its validator accepts no array then.
 
 The `fields` record of an `object` and the `variants` record of a `discriminatedUnion` are frozen records with no prototype, so `parts.fields[key]` and `key in parts.fields` answer for the schema's own fields only: `parts.fields['constructor']` is `undefined` unless the schema has a field named so. A field named `__proto__` is an own key of the record, like any other. The two records hold the validators the schema runs: an entry that is `undefined`, `null` or otherwise falsy, which `object()` and `discriminatedUnion()` skip when they run, is left out, so `object({ name, nickname: undefined })` says the one field `name`.
 
-What a validator says is read when it is asked, by the rule it runs by. A combinator doesn't read the list or the record it is given as it is built: `partsOf` reads it each time it is asked, as the validator reads it each time it runs. So what a validator says is what it would run at that moment: a field added to the record after the schema is built is checked and said, and one replaced is run and said as it is then. Each ask returns a new answer, frozen, but for a validator that checks one value, which says the one frozen `{ kind: 'value' }`. A list or a record in the answer is one an earlier ask said, while what it holds is the same: `partsOf(user).fields` is the same record at each ask until a field of `user` changes. A validator keeps that copy no longer than it lives itself. When its key is read other than by the `partsOf` of the copy of the package that built it, such as by another copy's `partsOf`, the answer it built there, and the list or the record in it, is also held until the `partsOf` of the copy that built it is next called. Parts that `partsOf` finds some other way, such as parts another copy of the package set, keep theirs no longer than the list or the record they hold.
+What a validator says is read when it is asked, by the rule it runs by. A combinator doesn't read the list or the record it is given as it is built: `partsOf` reads it each time it is asked, as the validator reads it each time it runs. So what a validator says is what it would run at that moment: a field added to the record after the schema is built is checked and said, and one replaced is run and said as it is then. Each ask returns a new answer, frozen, but for a check of one value that doesn't read its values from a list: every check that says the same kind and no values says one frozen object, such as `{ kind: 'value', takes: 'string' }`, and a `literal()` or a `matches()` says the one frozen object it made as it was built. A list or a record in the answer is one an earlier ask said, while what it holds is the same: `partsOf(user).fields` is the same record at each ask until a field of `user` changes. A validator keeps that copy no longer than it lives itself. When its key is read other than by the `partsOf` of the copy of the package that built it, such as by another copy's `partsOf`, the answer it built there, and the list or the record in it, is also held until the `partsOf` of the copy that built it is next called. Parts that `partsOf` finds some other way, such as parts another copy of the package set, keep theirs no longer than the list or the record they hold.
 
 The parts `partsOf` finds are read by this rule whatever set them, this copy of the package or another one in the same program: a falsy entry is left out of a record, a key that is a symbol is dropped, and while looking for them or reading them throws, the validator says nothing. So does a validator that is a revoked Proxy, or a Proxy whose traps throw.
 
@@ -1893,9 +1963,15 @@ A list or a record that is a Proxy is read through its traps. One whose traps di
 
 When reading the list or the record throws (a getter that throws, a Proxy whose trap throws, a module namespace read in a cycle of modules before its bindings are there), the validator says nothing at that moment, and asking throws nothing. It says what it is made of once reading no longer throws. Run, it lets the error out.
 
-The validators that check one value are `string`, `number`, `boolean`, `date`, `bigint`, `literal` (of a primitive), `nullable`, `enumValue`, `stringEnum`, `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool`, `parseISODate`, `parseISODateTime` and `parseURL`. They all say the same frozen object. `nullable()` is one of them because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members.
+A validator that checks one value says `{ kind: 'value' }`, and with it what it takes, which a [`union`](#union) reads to tell which members a value fits ([`SchemaParts`](#schemaparts)):
 
-Every other validator says nothing: a rule that is a step of a chain (`minLength`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a `literal()` of an object, an array or a function (it matches by reference, so it can hold more than one value), `parseString()` (it accepts a list or an object too), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`), and a key the function only inherits: `partsOf` returns `undefined` for it. A combinator given what the types reject in place of the list, the record or the one validator it takes, such as `union(5)`, `object(null)` or `required(5)`, or given a `strict` that is no boolean, builds and says nothing too. Parts name validators only, so a list or a record that holds something that is no validator says nothing as well: `union([5])` and `object({ a: 5 })` build and say nothing, and `partsOf` returns `undefined` for such parts under the key. The one exception is above: an entry that `object()` and `discriminatedUnion()` skip when they run is left out, and the rest is said. A list is looked at from index 0 up to its first entry that is no validator, a hole included; a record key by key, in the order `Object.keys` gives, up to its first entry that is no validator and isn't falsy, and a getter after that entry isn't run.
+- `takes`, the kind every value it takes is, when every value of another kind fails it, a value of no kind such as `undefined` or a plain object included: `'string'` for `string`, `stringEnum`, `isoDate`, `parseISODate`, `parseISODateTime` and `parseURL`; `'number'` for `number`, `integer` and `finite`; `'boolean'` for `boolean`; `'bigint'` for `bigint`; `'null'` for `nullable`; `'date'` for `date`, `dateRange`, `pastDate`, `futureDate`, `todayOrFuture`, `todayOrPast`, `beforeToday` and `afterToday`. A value of that kind can still fail it, as `NaN` fails `number()` and an invalid `Date` fails `date()`.
+- `values`, the only values it takes, compared as `includes` compares them: `literal` and `matches` of a primitive, with the kind of their value when it has one (`undefined` and a symbol have none), and `oneOf` and `stringEnum` of primitives, whose list is read each time they are asked, as they read it each time they run. A `oneOf` whose list holds an object, a list or a function says nothing while it does, as a `literal` of one says nothing.
+- Neither, for one that takes several kinds: `parseNumber`, `parseBigInt`, `parseEnum`, `parseDate`, `parseBool` and `enumValue`.
+
+`nullable()` is a check of one value because it accepts `null` alone: an object that may be null is `union([object({ … }), nullable()])`, and the union says both members. A union reads what the library's own checks say, and nothing [`withParts`](#withparts) says: a validator it gave sets no member aside, whatever its parts.
+
+Every other validator says nothing: a rule that is a step of a chain and says no kind above (`minLength`, `pattern`, `min`, `refineAt`, `when`, …), `parseJSON()` (its result can be an object), a `literal()` of an object, an array or a function (it matches by reference, so it can hold more than one value), `parseString()` (it accepts a list or an object too), a validator of your own, and a schema from another library. So does anything under the key that isn't parts of a kind this copy of the package knows, such as one set by a newer version, or whose body isn't the shape that kind has (an `object` without `fields`, a `chain` without `steps`), and a key the function only inherits: `partsOf` returns `undefined` for it. A combinator given what the types reject in place of the list, the record or the one validator it takes, such as `union(5)`, `object(null)` or `required(5)`, or given a `strict` that is no boolean, builds and says nothing too. Parts name validators only, so a list or a record that holds something that is no validator says nothing as well: `union([5])` and `object({ a: 5 })` build and say nothing, and `partsOf` returns `undefined` for such parts under the key. The one exception is above: an entry that `object()` and `discriminatedUnion()` skip when they run is left out, and the rest is said. A list is looked at from index 0 up to its first entry that is no validator, a hole included; a record key by key, in the order `Object.keys` gives, up to its first entry that is no validator and isn't falsy, and a getter after that entry isn't run.
 
 #### `withParts`
 
@@ -1907,7 +1983,7 @@ function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaPart
 
 A new validator that runs `validator` and says `parts`. As every combinator does, it returns a new function and leaves the one it was given as it was, so it takes any validator, any number of times, and throws nothing. It reads `parts` when it is asked, as the combinators read what they are given ([`partsOf`](#partsof)), and never as it is called: a change to the parts later is said, and a getter of them that throws makes the validator say nothing while it throws. A `Validator` gives a `Validator`, and an `AsyncValidator` an `AsyncValidator`.
 
-It says the kind of `parts` and that kind's members, each read once at each ask, wherever it lives on the object you gave it: a member a class instance has through a getter, or one an object inherits, is said, but for an array's `length` while `Object.prototype` holds one, which is said only when the parts hold it as their own. Only a kind's own members are said, for every kind: `withParts(v, { kind: 'wrapper', inner, note: 1 })` says `{ kind: 'wrapper', inner }`. A list or a record in the parts is read as the combinators read theirs, so an entry of `fields` or `variants` that is `undefined`, `null` or otherwise falsy is left out. Given parts that `partsOf` can't read, which the types reject (`null`, a kind it doesn't know, a kind without its body, such as `{ kind: 'object' }`, or a list or a record that holds something that is no validator, such as `{ kind: 'union', members: [5] }`), the validator it returns still runs `validator`, and says nothing.
+It says the kind of `parts` and that kind's members, each read once at each ask, wherever it lives on the object you gave it: a member a class instance has through a getter, or one an object inherits, is said, but for an array's `length` while `Object.prototype` holds one, which is said only when the parts hold it as their own. Only a kind's own members are said, for every kind: `withParts(v, { kind: 'wrapper', inner, note: 1 })` says `{ kind: 'wrapper', inner }`. Of a `value`, it says `takes` and `values` too, read at each ask, and says nothing for a kind the package doesn't know, or values that are no list of primitives. A [`union`](#union) reads neither, so the validator it returns sets no member aside. A list or a record in the parts is read as the combinators read theirs, so an entry of `fields` or `variants` that is `undefined`, `null` or otherwise falsy is left out. Given parts that `partsOf` can't read, which the types reject (`null`, a kind it doesn't know, a kind without its body, such as `{ kind: 'object' }`, or a list or a record that holds something that is no validator, such as `{ kind: 'union', members: [5] }`), the validator it returns still runs `validator`, and says nothing.
 
 A function of your own around a schema says nothing. A debounced schema says what the schema holds like this:
 
@@ -1953,10 +2029,15 @@ type SchemaParts =
       readonly inner: MaybeAsyncValidator<never, unknown>;
     }
   | { readonly kind: 'chain'; readonly steps: readonly MaybeAsyncValidator<never, unknown>[] }
-  | { readonly kind: 'value' };
+  | { readonly kind: 'value'; readonly takes?: ValueKind; readonly values?: readonly ValuePrimitive[] };
+
+type ValueKind = 'string' | 'number' | 'boolean' | 'bigint' | 'null' | 'date';
+type ValuePrimitive = string | number | boolean | bigint | null | undefined | symbol;
 ```
 
 `length` is set only by `tupleOf(item, n)`, and is the exact length of the array: `n`, or 0 when `n` is no valid array length, which no array has. `array(item)` says no length. `fields` and `variants` are records with no prototype. `MaybeAsyncValidator<never, unknown>` is a validator whatever it takes and returns. An object's fields and a tuple's items take anything, so they can be called directly.
+
+`takes` and `values` are said by a check of one value ([`partsOf`](#partsof) lists which say what). `takes` is the kind every value the check takes is (`ValueKind`), each told as the checks that say it tell it: `typeof` for `'string'`, `'number'`, `'boolean'` and `'bigint'`, `=== null` for `'null'`, and [`isDate`](#isdate) for `'date'`. `values` are the only values it takes (`ValuePrimitive`), compared as `includes` compares them: `NaN` matches `NaN`, and `0` matches `-0`.
 
 ---
 

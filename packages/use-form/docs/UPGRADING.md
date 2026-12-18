@@ -2,6 +2,15 @@
 
 What changes for an app written for an earlier version, and what to do, newest first. Each version's full notes are in the [CHANGELOG](https://github.com/sakobu/railway-ts/blob/main/packages/use-form/CHANGELOG.md). Before 1.0 a minor version can change behaviour, so read every section between your version and the one you install. Each use-form minor needs the `@railway-ts/pipelines` minor its peer range names: install the two together.
 
+## To 0.26
+
+- **Requires pipelines 0.18.**
+  - **What a form shows for a union:** a `union()` that fails reports the errors of the members the values fit, where it reported every member's, and the form showed the last listed at each path. Under `union([object({ kind: literal('circle'), radius: number() }), object({ kind: literal('square'), side: number() })])`, `{ kind: 'circle', radius: 'big' }` shows `radius: Must be a number`, where it showed `radius: Unexpected field: 'radius'`, `kind: Value must be 'square'` and `side: Must be a number`. Values no member fits show one error for each place, saying what was expected there: `kind: Value must be one of: circle, square` for `{ kind: 'triangle' }`, or `Expected a string or a number` for `true` at a field of `union([string(), number()])`. **Do:** nothing, unless a test of yours expects every member's errors. Give `union()` a `message` to word what each place says.
+  - **`discriminatedUnion()`'s message:** a tag that names no variant, a missing tag or one that is no string shows `Value must be one of: text, image` at the tag's field, where it showed `Invalid discriminant value for 'type': 'video'` or `Missing or invalid discriminant field 'type'`. A `fallbackMessage` shows as given, where `: 'video'` was added to it.
+  - **A write below more checks of one value is refused:** `integer()`, `finite()`, `isoDate()`, `dateRange()`, `pastDate()`, `futureDate()`, `todayOrFuture()`, `todayOrPast()`, `beforeToday()`, `afterToday()`, `matches()` and `oneOf()` of primitives now say what they take, as `string()` does, so the form knows nothing is below such a field. A write below one, such as `setFieldValue('startDate.x', 1)` for `startDate: required(dateRange(from, to))`, is refused and logged, where 0.25 stored it. **Do:** nothing, unless your code writes below such a field.
+  - **Members set aside don't run:** a union doesn't run a member the values certainly fail, by its kind or by a field that takes only some values, so that member's predicates, transforms and getters don't run for them, and a union whose async members are all set aside answers at once.
+  - **New: `lazy()`,** for a schema that names itself. The form reads through it as it reads a getter: `children: required(array(lazy(() => category)))` is asked at every depth.
+
 ## To 0.25
 
 - **Requires pipelines 0.17.**

@@ -19,9 +19,10 @@ export const NO_ANSWER: unique symbol = Symbol('no answer');
  * `tupleOf()` called at a path of this many keys or more (`depthOf`: the root's keys and the links' below it) fail at
  * once with one error there ({@link TOO_DEEP}), before they read the value. A sync run takes call frames in proportion
  * to depth, so without it a value nested deep enough runs the stack out and throws, as a sender could make a server's
- * check do. Under Node, the densest shape measured, a `chain()` at each level, runs the stack out at 1,236 keys, and the
- * docs' tree schema at about 3,100. `tests/package/margin.mjs` checks that each shape measured runs twice as far as this
- * limit takes it.
+ * check do. Under Node, the densest shape measured, an object whose optional field names a union of `null` and that
+ * object through `lazy()`, runs the stack out at about 1,140 keys, and the docs' tree schema at about 2,400 through
+ * `lazy()` and 3,050 through a getter. `tests/package/margin.mjs` checks that each shape measured runs twice as far as
+ * this limit takes it.
  *
  * Not part of the package's API.
  */

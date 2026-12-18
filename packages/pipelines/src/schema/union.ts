@@ -95,22 +95,23 @@ export type UnionOptions = {
  * In one run, a call of `validate()`, `validateAndFormatResult()`, `is()`, a Standard Schema's `validate`, or of the
  * union itself outside them, while a union is trying a member that could follow into the parts of the value (any member
  * but a check of one value), and a later member fits the value too, the unions below keep their answers: one reached
- * again there for the same object at the same path gives the answer it gave, and doesn't try its members again, so
- * members that overlap check each part once, and the time doesn't double with each level. The union reads the members
- * after the one it tries, up to the first the value fits, only when a union below would keep its answer, and tries that
- * member next, as it read it. A union whose members take different fixed values, as a tree's tagged nodes do, keeps
- * nothing. A value that passes then costs time in proportion to its
- * size; one that fails, to its size times its depth, since each level lists the errors below it, and the depth is at
- * most 500 keys. A union reached again gives the same `Result`, its output and its errors the same objects: a validator
- * that changes the value it is given, or an output it hands on, in place would see that, so none does. Each error
- * keeps the place it was first listed at, in the order the union tried its members. Runs at the same time keep their
- * answers apart, and a run's answers go when it ends. A value that is no object or function is tried each time. A union
- * built anew each time it is read, as by a getter that returns `union([...])`, is a new union each time: build it once
- * and name it. A validator of your own that calls a union after an `await` starts a new run.
+ * again there for the same object at the same path gives the answer it gave, and doesn't try its members again. So a
+ * union may skip checking again a part of a value that another of its members already checked, members that overlap
+ * check each part once, and the time doesn't double with each level. The union reads the members after the one it
+ * tries, up to the first the value fits, only when a union below would keep its answer, and tries that member next, as
+ * it read it. A union whose members take different fixed values, as a tree's tagged nodes do, keeps nothing. A value
+ * then costs time in proportion to its size, and one that fails also to the size of its list of errors, each error with
+ * its whole path, which is at most 500 keys: at any depth, for a schema of the library's validators, one that names
+ * itself through `lazy()` or a getter included. Validators, predicates, transforms and getters don't change what they
+ * are given or what they hand on, so a part checked once gives the answer it would give again. Each error keeps the
+ * place it was first listed at, in the order the union tried its members. Runs at the same time keep their answers
+ * apart, and a run's answers go when it ends. A value that is no object or function is tried each time. A union built
+ * anew each time it is read, as by a getter that returns `union([...])`, is a new union each time: build it once and
+ * name it. A validator of your own that calls a union after an `await` starts a new run.
  *
- * The list is read each time the union runs, as it comes to each member, as 0.17.1 read it, and each time it is asked
- * what it is made of (`partsOf`), never as it is built: by its indexes, from 0 while the index is below its length,
- * which is read again before each index. A union above that tells whether the value fits this one without trying it,
+ * The list is read each time the union runs, as it comes to each member, and each time it is asked what it is made of
+ * (`partsOf`), never as it is built: by its indexes, from 0 while the index is below its length, which is read again
+ * before each index. A union above that tells whether the value fits this one without trying it,
  * as it looks ahead or through `chain()`, reads it then too, up to the first member the value fits. No method of the
  * list is called.
  *
@@ -485,7 +486,7 @@ export function union<I, O>(
     return answer;
   };
 
-  // What the function users call gave for each answer kept in a run, so that one reached again gives the same Result
+  // What the function users call gave for each answer kept in a run, so that the list of one reached again is made once
   const given = new WeakMap<object, Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>>();
 
   return markAsked(
