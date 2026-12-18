@@ -31,6 +31,12 @@ const counter = () => {
   return { counted, wrap };
 };
 
+/**
+ * A check of the tag that says nothing of what it takes, so no union sets a member aside by it: the value fits both
+ * members that check it, and the second reaches what the first kept. Its message is `literal()`'s.
+ */
+const tag = (kind: string) => refine((value: unknown) => value === kind, `Value must be '${kind}'`);
+
 /** A union over one refine() that always fails with `no`, and how many times its predicate ran. */
 const failing = () => {
   const ran = { calls: 0 };
@@ -147,7 +153,7 @@ describe('a union reached again in one run for the same value at the same path g
   test('a predicate below a union reached again runs once, and the error it gives is listed once', () => {
     const { ran, validator } = failing();
     const outer = union([
-      object({ kind: literal('a'), child: validator }),
+      object({ kind: tag('a'), child: validator }),
       object({ kind: literal('b'), child: validator }),
     ]);
     expect(validate({ kind: 'b', child: {} }, outer)).toEqual(
@@ -174,7 +180,7 @@ describe('a union reached again in one run for the same value at the same path g
 
   test('a value held at two places is kept at each: reached again at either, it gives that place’s answer', () => {
     const { ran, validator } = failing();
-    const member = (kind: string) => object({ kind: literal(kind), a: validator, b: object({ c: validator }) });
+    const member = (kind: string) => object({ kind: tag(kind), a: validator, b: object({ c: validator }) });
     const shared = {};
     expect(validate({ kind: 'q', a: shared, b: { c: shared } }, union([member('p'), member('q')]))).toEqual(
       err([
@@ -194,7 +200,7 @@ describe('a union reached again in one run for the same value at the same path g
 
   test('a value with nothing below it is tried each time; a function reached again is not', () => {
     const { ran, validator } = failing();
-    const outer = union([object({ kind: literal('a'), s: validator }), object({ kind: literal('b'), s: validator })]);
+    const outer = union([object({ kind: tag('a'), s: validator }), object({ kind: literal('b'), s: validator })]);
     validate({ kind: 'b', s: 'text' }, outer);
     expect(ran.calls).toBe(2);
     ran.calls = 0;
@@ -278,8 +284,8 @@ describe('a union reached again in one run for the same value at the same path g
 
   test('one object held at many places costs about what as many objects do', () => {
     const items = union([object({ kind: literal('a') }), object({ kind: literal('b') })]);
-    // Below a union, so each item's union keeps its answers
-    const schema = union([array(items)]);
+    // Below a union whose members both reach the list, so each item's union keeps its answers
+    const schema = union([array(items), array(items)]);
     const shared = { kind: 'b' };
     const many = Array.from({ length: 10_000 }, () => shared);
     const distinct = Array.from({ length: 10_000 }, () => ({ kind: 'b' }));
@@ -303,8 +309,8 @@ describe('a union reached again in one run for the same value at the same path g
       object({ version: literal(2) }),
       chainAsync(upgrade, ref),
     ]);
-    // Below a union, so node keeps its answers
-    const result = await validate({ version: 1 }, union([node]));
+    // Below a union whose members both reach it, so node keeps its answers
+    const result = await validate({ version: 1 }, union([node, node]));
     expect(result.ok).toBe(true);
   }, 2000);
 

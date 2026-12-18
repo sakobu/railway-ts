@@ -1,6 +1,18 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
 import { isPromiseLike } from '../internal/answers';
-import { asAnswer, innerOf, outer, own, toInner, type Inner } from '../internal/own';
+import {
+  asAnswer,
+  innerOf,
+  isRecord,
+  misfitAt,
+  misfitOf,
+  NO_RECORD,
+  outer,
+  own,
+  toInner,
+  type Inner,
+  type Misfit,
+} from '../internal/own';
 import { below, depthOf, pathOf, type At } from '../internal/paths';
 import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly, withAbortEarly } from '../internal/run';
@@ -269,7 +281,39 @@ export function object<T extends Record<string, unknown>>(
     if (pieces.length > 0) return err(gathered(pieces));
     return ok(validatedObj as T);
   };
-  return markAsked(own(outer(inner), inner), { kind: 'object', fields: schema, strict });
+  // What a union's check of which members a value fits read of the record when its keys were last new: those keys,
+  // and the fields among them that hold their validator as data, in the schema's order
+  let scannedKeys: readonly string[] = [];
+  let dataFields: readonly string[] = [];
+  return markAsked(
+    own(outer(inner), inner, (value, facts) => {
+      // A union sets it aside for a value that is no record, and at the first field, in the schema's order, that takes
+      // only some values and fails the value's own property. A field the record holds through a getter is passed over
+      // without being read, so the check runs no code of the record. Which fields hold data is read again only when
+      // the keys Object.keys gives change, so a field added or removed is seen, and a field redefined from data to a
+      // getter under the same keys is not: its getter runs here. Each data field's validator is read at each check
+      if (!isRecord(facts, value)) return NO_RECORD;
+      const fields = Object.keys(schema);
+      // Compared here, and not through a helper, which made a union of 3 tagged objects on 100,000 rows 1 to 2% slower
+      let same = fields.length === scannedKeys.length;
+      for (let i = 0; same && i < fields.length; i += 1) same = fields[i] === scannedKeys[i];
+      if (!same) {
+        dataFields = fields.filter((key) => {
+          const field = Object.getOwnPropertyDescriptor(schema, key);
+          return field !== undefined && Object.hasOwn(field, 'value');
+        });
+        scannedKeys = fields;
+      }
+      let misfit: Misfit | undefined;
+      for (let i = 0; misfit === undefined && i < dataFields.length; i += 1) {
+        const key = dataFields[i]!;
+        const validator = schema[key];
+        if (validator) misfit = misfitAt(validator, value, key);
+      }
+      return misfit;
+    }),
+    { kind: 'object', fields: schema, strict },
+  );
 }
 
 /**
@@ -300,6 +344,9 @@ export function required<I, O>(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) => (value === undefined || value === null ? err([{ path, message }]) : validator(value, path)),
       (value, at) => (value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at)),
+      // Set aside as its validator is, for a value it runs it for
+      (value, facts) => (value === undefined || value === null ? undefined : misfitOf(validator, value, facts)),
+      validator,
     ),
     { kind: 'required', inner: validator },
   );
@@ -331,6 +378,8 @@ export function optional<I, O>(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, path)),
       (value, at) => (value === undefined || value === null ? ok(undefined) : inner(value, at)),
+      // Set aside as its validator is, for a value it runs it for
+      (value, facts) => (value === undefined || value === null ? undefined : misfitOf(validator, value, facts)),
     ),
     { kind: 'optional', inner: validator },
   );

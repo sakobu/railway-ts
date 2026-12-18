@@ -77,6 +77,15 @@ export const settled = (piece: Piece | Given): Piece =>
 export const asGiven = <O>(result: Result<O, ValidationError[]>): Answer<O> =>
   result.ok ? result : err({ kind: 'given', list: result.error });
 
+/**
+ * The first error of a check's failing answer, which is a list: what a union reads of a check that set a member aside.
+ * Undefined for any other piece.
+ *
+ * @param piece - What the check's failing answer holds
+ * @returns Its first error, or undefined
+ */
+export const firstOf = (piece: Piece | Given): ValidationError | undefined => (isList(piece) ? piece[0] : undefined);
+
 /** Where the walk lists errors: the list, and, below a union's node, the errors listed and the unions' nodes met there. */
 type Into = { readonly list: ValidationError[]; readonly seen: Set<object> | undefined };
 

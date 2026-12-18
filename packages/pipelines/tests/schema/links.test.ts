@@ -181,7 +181,10 @@ describe('a union below another keeps each answer at its place', () => {
   /** A union over a record whose `n` must be a number, and an outer union whose members both reach it at `a` and `b`. */
   const outer = (through: (inner: S.Validator<unknown, unknown>) => S.Validator<unknown, unknown>) => {
     const inner: S.Validator<unknown, unknown> = S.union([S.object({ n: S.number() })]);
-    const member = (kind: string) => S.object({ kind: S.literal(kind), a: through(inner), b: through(inner) });
+    // The tag checked by a refine(), which says nothing of what it takes, so the value fits both members, and the
+    // second reaches what the first kept
+    const tag = (kind: string) => S.refine((value: unknown) => value === kind, `Value must be '${kind}'`);
+    const member = (kind: string) => S.object({ kind: tag(kind), a: through(inner), b: through(inner) });
     return S.union([member('p'), member('q')]);
   };
 

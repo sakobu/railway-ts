@@ -1,0 +1,633 @@
+import { describe, expect, test } from 'bun:test';
+
+import * as Old from 'pipelines-0.8.1/schema';
+
+import * as own from '@/internal/own';
+import { currentRun, type Run } from '@/internal/run';
+import { err, ok } from '@/result';
+import * as S from '@/schema';
+
+import { fitCases, outcomeOf, type Outcome } from './fixtures/fit-cases';
+import main from './fixtures/fit-main.json';
+
+// A union tries the members a value fits, in order, and gives the first that passes; when all of them fail, it reports
+// their errors. A member is set aside only where the value certainly fails it, read before it runs from what it says it
+// takes, so what passes and the output stay 0.17.1's. Answers are kept only where two members the value fits could
+// both reach a part of it.
+
+const circle = S.object({ kind: S.literal('circle'), radius: S.number() });
+const square = S.object({ kind: S.literal('square'), side: S.number() });
+const shape = S.union([circle, square]);
+
+/** Why a member is set aside, read with any validator: another copy's has another type. */
+const misfitOf = (validator: unknown, value: unknown): own.Misfit | undefined =>
+  own.misfitOf(validator as S.MaybeAsyncValidator<unknown, unknown>, value);
+
+/** A misfit by kind, its message made when asked. */
+const byKind = (expected: own.Expected) => ({ by: 'kind', expected, messageOf: expect.any(Function) });
+
+describe('a union tries the members a value fits', () => {
+  test('a value with one member’s tag gets that member’s errors only', () => {
+    expect(S.validate({ kind: 'circle', radius: 'big' }, shape)).toEqual(
+      err([{ path: ['radius'], message: 'Must be a number' }]),
+    );
+    expect(S.validate({ kind: 'square', side: 'big' }, shape)).toEqual(
+      err([{ path: ['side'], message: 'Must be a number' }]),
+    );
+  });
+
+  test('a member set aside doesn’t run: its predicates and transforms don’t run for the value', () => {
+    let ran = 0;
+    const counted = S.union([
+      circle,
+      S.object({
+        kind: S.literal('square'),
+        side: S.refine((_value: unknown) => {
+          ran += 1;
+          return true;
+        }),
+      }),
+      S.chain(
+        S.object({ kind: S.literal('triangle') }),
+        S.transform((value) => {
+          ran += 1;
+          return value;
+        }),
+      ),
+    ]);
+    expect(S.validate({ kind: 'circle', radius: 'big' }, counted)).toEqual(
+      err([{ path: ['radius'], message: 'Must be a number' }]),
+    );
+    // 0.17.1 ran the square's predicate, and listed its errors
+    expect(ran).toBe(0);
+  });
+
+  test('a member the value fits that passes is the answer, whatever members are set aside before it', () => {
+    expect(shape({ kind: 'square', side: 2 })).toEqual(ok({ kind: 'square', side: 2 }));
+    expect(S.union([S.number(), S.string()])('x')).toEqual(ok('x'));
+  });
+
+  test('a check that says fixed values decides by running itself: an Array whose includes says yes to all passes all', () => {
+    class Every<T> extends Array<T> {
+      override includes(): boolean {
+        return true;
+      }
+    }
+    // Its list says 'a' alone, but oneOf() reads it with includes, as it does when it runs: 'b' passes
+    const lenient = S.object({ kind: S.oneOf(Every.of<unknown>('a')) });
+    const strict = S.object({ kind: S.string(), count: S.number() });
+    expect(S.union([lenient, strict])({ kind: 'b' })).toEqual(ok({ kind: 'b' }));
+    expect(misfitOf(lenient, { kind: 'b' })).toBeUndefined();
+  });
+
+  test('collectAllErrors: false gives the errors of the first member the value fits', () => {
+    const members: S.Validator<unknown, unknown>[] = [
+      S.object({ kind: S.literal('x'), a: S.number() }),
+      S.object({ kind: S.literal('y'), b: S.number() }),
+      S.object({ kind: S.literal('y'), c: S.number() }),
+    ];
+    expect(S.union(members, { collectAllErrors: false })({ kind: 'y' })).toEqual(
+      err([{ path: ['b'], message: 'Must be a number' }]),
+    );
+    expect(S.union(members)({ kind: 'y' })).toEqual(
+      err([
+        { path: ['b'], message: 'Must be a number' },
+        { path: ['c'], message: 'Must be a number' },
+      ]),
+    );
+  });
+
+  test('a value no member fits gets every member’s errors, as on 0.17.1', () => {
+    expect(S.validate({ kind: 'triangle' }, shape)).toEqual(
+      err([
+        { path: ['kind'], message: "Value must be 'circle'" },
+        { path: ['radius'], message: 'Must be a number' },
+        { path: ['kind'], message: "Value must be 'square'" },
+        { path: ['side'], message: 'Must be a number' },
+      ]),
+    );
+  });
+
+  test('a union whose async members are all set aside answers at once; one with an async member that fits, later', async () => {
+    const later = S.union([
+      S.object({ k: S.literal('a'), x: S.refineAsync(async () => true) }),
+      S.object({ k: S.literal('b') }),
+    ]);
+    const now = later({ k: 'b' });
+    expect(now).not.toBeInstanceOf(Promise);
+    expect(now).toEqual(ok({ k: 'b' }));
+    const fits = later({ k: 'a', x: 1 });
+    expect(fits).toBeInstanceOf(Promise);
+    expect(await fits).toEqual(ok({ k: 'a', x: 1 }));
+  });
+});
+
+describe('which members a value fits', () => {
+  // chain() given no steps, which its types reject: it passes any value
+  const noSteps: unknown = Reflect.apply(S.chain, undefined, []);
+  // Each row: a member, a value, and why the value certainly fails it, or undefined when it fits
+  const rows: [string, unknown, unknown, unknown][] = [
+    // A check of one value, by the kind it says it takes
+    ['string() given a number', S.string(), 1, byKind('string')],
+    ['number() given a string', S.number(), '1', byKind('number')],
+    ['integer() given a string', S.integer(), '1', byKind('number')],
+    ['boolean() given 0', S.boolean(), 0, byKind('boolean')],
+    ['bigint() given a number', S.bigint(), 1, byKind('bigint')],
+    ['nullable() given undefined', S.nullable(), undefined, byKind('null')],
+    ['date() given a string', S.date(), '2020-01-01', byKind('date')],
+    ['literal() given a value of another kind', S.literal('auto'), true, byKind(['auto'])],
+    ['stringEnum() given a number', S.stringEnum(['a', 'b']), 1, byKind(['a', 'b'])],
+    // By its values, its own test deciding
+    [
+      'literal() given another value',
+      S.literal('a'),
+      'b',
+      { by: 'value', expected: ['a'], message: "Value must be 'a'" },
+    ],
+    [
+      'literal() with a message of its own',
+      S.literal('a', 'Pick a'),
+      'b',
+      { by: 'value', expected: ['a'], message: 'Pick a' },
+    ],
+    [
+      'oneOf() given a value not in its list',
+      S.oneOf(['a', 'b']),
+      'c',
+      { by: 'value', expected: ['a', 'b'], message: 'Value must be one of: a, b' },
+    ],
+    [
+      'stringEnum() given a string not in its list',
+      S.stringEnum(['a']),
+      'b',
+      { by: 'value', expected: ['a'], message: 'Value must be one of: a' },
+    ],
+    [
+      'literal(undefined), which says no kind, given null',
+      S.literal(undefined),
+      null,
+      { by: 'value', expected: [undefined], message: "Value must be 'undefined'" },
+    ],
+    ['literal(NaN) given NaN', S.literal(Number.NaN), Number.NaN, undefined],
+    ['literal(0) given -0', S.literal(0), -0, undefined],
+    ['number() given NaN, of its kind', S.number(), Number.NaN, undefined],
+    ['date() given an invalid Date, of its kind', S.date(), new Date(Number.NaN), undefined],
+    ['parseNumber(), which says no kind, given an object', S.parseNumber(), {}, undefined],
+    ['minLength(), which says nothing, given a number', S.minLength(2), 1, undefined],
+    ['refine() given anything', S.refine(() => false), 1, undefined],
+    // object(): by kind, then at its first field that takes only some values and fails the value's own property
+    ['object() given a string', circle, 'circle', byKind('object')],
+    ['object() given a list', circle, [], byKind('object')],
+    ['object() given a Date', circle, new Date(0), byKind('object')],
+    [
+      'object() at a literal() field',
+      circle,
+      { kind: 'square' },
+      { by: 'field', key: 'kind', expected: ['circle'], message: "Value must be 'circle'" },
+    ],
+    [
+      'object() at a required(literal()) field the value lacks',
+      S.object({ kind: S.required(S.literal('a')) }),
+      {},
+      { by: 'field', key: 'kind', expected: ['a'], message: 'Field is required' },
+    ],
+    [
+      'object() at a required(literal()) field',
+      S.object({ kind: S.required(S.literal('a')) }),
+      { kind: 'b' },
+      { by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" },
+    ],
+    [
+      'object() at a oneOf() field',
+      S.object({ kind: S.oneOf<unknown>(['a', 'b']) }),
+      { kind: 'c' },
+      { by: 'field', key: 'kind', expected: ['a', 'b'], message: 'Value must be one of: a, b' },
+    ],
+    [
+      'object() at a stringEnum() field given a number',
+      S.object({ kind: S.stringEnum(['a', 'b']) }),
+      { kind: 1 },
+      { by: 'field', key: 'kind', expected: ['a', 'b'], message: 'Value must be a string' },
+    ],
+    [
+      'object() at its first such field that fails, in the schema’s order',
+      S.object({ a: S.literal('x'), b: S.literal('y') }),
+      { a: 'q', b: 'z' },
+      { by: 'field', key: 'a', expected: ['x'], message: "Value must be 'x'" },
+    ],
+    [
+      'object() at a later such field, when the first passes',
+      S.object({ a: S.literal('x'), b: S.literal('y') }),
+      { a: 'x', b: 'z' },
+      { by: 'field', key: 'b', expected: ['y'], message: "Value must be 'y'" },
+    ],
+    [
+      'object() at a field the value only inherits',
+      S.object({ kind: S.literal('a') }),
+      Object.create({ kind: 'a' }),
+      { by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" },
+    ],
+    ['object() whose fields all pass, though it fails elsewhere', circle, { kind: 'circle', x: 1 }, undefined],
+    [
+      'object() at an optional(literal()) field, which takes undefined too',
+      S.object({ k: S.optional(S.literal('a')) }),
+      { k: 'b' },
+      undefined,
+    ],
+    // A list, and a record for discriminatedUnion(): by kind only
+    ['array() given an object', S.array(S.string()), {}, byKind('array')],
+    ['tuple() given a string', S.tuple([S.string()]), 'x', byKind('array')],
+    ['tupleOf() given an object', S.tupleOf(S.string(), 2), {}, byKind('array')],
+    ['tuple() given a list of another length', S.tuple([S.string()]), [1, 2], undefined],
+    ['discriminatedUnion() given a list', S.discriminatedUnion('type', { a: circle }), [], byKind('object')],
+    [
+      'discriminatedUnion() given a record of no variant',
+      S.discriminatedUnion('type', { a: circle }),
+      { type: 'b' },
+      undefined,
+    ],
+    // union(): when the value fits none of its members
+    [
+      'union() of two literals given neither',
+      S.union([S.literal('a'), S.literal('b')]),
+      'c',
+      {
+        by: 'members',
+        misfits: [
+          { by: 'value', expected: ['a'], message: "Value must be 'a'" },
+          { by: 'value', expected: ['b'], message: "Value must be 'b'" },
+        ],
+      },
+    ],
+    ['union() with a member that fits', S.union([S.literal('a'), S.string()]), 'c', undefined],
+    ['union() of no members, which runs and says so', S.union([]), 'c', undefined],
+    // Looked through: lazy(), a chain's first step, and required() and optional() for a value that is defined
+    ['lazy()', S.lazy(() => S.string()), 1, byKind('string')],
+    ['chain(), by its first step', S.chain(S.string(), S.minLength(2)), 1, byKind('string')],
+    ['chainAsync(), by its first step', S.chainAsync(S.string()), 1, byKind('string')],
+    ['chain() of no steps', noSteps, 1, undefined],
+    ['required()', S.required(S.string()), 1, byKind('string')],
+    ['required() given null', S.required(S.string()), null, undefined],
+    ['optional()', S.optional(S.string()), 1, byKind('string')],
+    ['optional() given undefined', S.optional(S.string()), undefined, undefined],
+    [
+      'required() of an object() at its field',
+      S.required(circle),
+      { kind: 'square' },
+      { by: 'field', key: 'kind', expected: ['circle'], message: "Value must be 'circle'" },
+    ],
+    // Every other member fits
+    ['emptyAsOptional()', S.emptyAsOptional(S.string()), 1, undefined],
+    ['when()', S.when(() => true, S.string()), 1, undefined],
+    ['whenAsync()', S.whenAsync(() => true, S.string()), 1, undefined],
+    ['withParts(), whatever it says', S.withParts(S.string(), { kind: 'value', takes: 'string' }), 1, undefined],
+    ['a validator of your own', (value: unknown) => ok(value), 1, undefined],
+    ['a Proxy around a check', new Proxy(S.string(), {}), 1, undefined],
+    ['a bound check', S.string().bind(undefined), 1, undefined],
+    ['another copy’s check', Old.string(), 1, undefined],
+  ];
+
+  test.each(rows)('%s', (_name, validator, value, expected) => {
+    expect(misfitOf(validator, value)).toEqual(expected as never);
+  });
+
+  test('a misfit by kind gives the message of the check that set it aside, made when asked', () => {
+    const text = misfitOf(S.string('Pick text'), 1);
+    const record = misfitOf(circle, 'x');
+    const list = misfitOf(S.array(S.string()), 'x');
+    expect([text, record, list].map((misfit) => (misfit?.by === 'kind' ? misfit.messageOf() : undefined))).toEqual([
+      'Pick text',
+      'Expected an object',
+      'Expected an array',
+    ]);
+  });
+
+  test('a member whose record throws as it is read fits, and runs and throws as it does', () => {
+    const throwing = S.object(
+      new Proxy(
+        { kind: S.literal('a') },
+        {
+          ownKeys() {
+            throw new Error('read');
+          },
+        },
+      ),
+    );
+    expect(misfitOf(throwing, { kind: 'b' })).toBeUndefined();
+    expect(() => S.union([S.string(), throwing])({ kind: 'b' })).toThrow('read');
+  });
+
+  test('a value whose property throws as the fit check reads it fits, and the member runs as it does', () => {
+    const value = {
+      get kind(): string {
+        throw new Error('kind');
+      },
+    };
+    expect(misfitOf(circle, value)).toBeUndefined();
+    // An earlier member passes, as on 0.17.1, before any reads the property
+    expect(S.union([S.object({}, { strict: false }), circle])(value)).toEqual(ok({}));
+  });
+});
+
+describe('the fit check runs no code of a member', () => {
+  test('a getter in a member’s record is not read for a value it is set aside for, and the fields before it either', () => {
+    let reads = 0;
+    const counted = S.object({
+      get note(): S.Validator<unknown, string | undefined> {
+        reads += 1;
+        return S.optional(S.string());
+      },
+      kind: S.literal('square'),
+      side: S.number(),
+    });
+    const union = S.union([circle, counted]);
+    expect(S.validate({ kind: 'circle', radius: 'big' }, union)).toEqual(
+      err([{ path: ['radius'], message: 'Must be a number' }]),
+    );
+    expect(reads).toBe(0);
+    // A member the value fits runs as it does, its getter read as it runs
+    expect(S.validate({ kind: 'square', side: 1 }, union)).toEqual(ok({ kind: 'square', side: 1 }));
+    expect(reads).toBe(1);
+  });
+
+  test('a field held through a getter is passed over: the member fits, and runs', () => {
+    let reads = 0;
+    const counted = S.object({
+      get kind(): S.Validator<unknown, string> {
+        reads += 1;
+        return S.literal('square');
+      },
+    });
+    expect(misfitOf(counted, { kind: 'circle' })).toBeUndefined();
+    expect(reads).toBe(0);
+    expect(S.union([counted])({ kind: 'circle' })).toEqual(
+      err([{ path: ['kind'], message: "Value must be 'square'" }]),
+    );
+    expect(reads).toBe(1);
+  });
+
+  test('a getter on the value’s tag runs once for the fit and once for the member', () => {
+    let reads = 0;
+    const value = {
+      get kind(): string {
+        reads += 1;
+        return 'square';
+      },
+      side: 1,
+    };
+    expect(S.validate(value, S.union([square]))).toEqual(ok({ kind: 'square', side: 1 }));
+    // 0.17.1: 1, as the member ran
+    expect(reads).toBe(2);
+    reads = 0;
+    expect(S.validate(value, shape)).toEqual(ok({ kind: 'square', side: 1 }));
+    // The circle's fit check, the square's, and the square as it runs. 0.17.1: 2, the circle and the square as they ran
+    expect(reads).toBe(3);
+  });
+});
+
+describe('the fit check reads which fields of a record hold data again only when its keys change', () => {
+  /** Why a member whose field `kind` takes only `'a'` is set aside for `{ kind: 'b' }`. */
+  const atKind: own.Misfit = { by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" };
+
+  test('a record’s descriptors are read once for many values, counted through a Proxy', () => {
+    let keys = 0;
+    let descriptors = 0;
+    const record = new Proxy(
+      { kind: S.literal('a'), x: S.number() },
+      {
+        ownKeys(target) {
+          keys += 1;
+          return Reflect.ownKeys(target);
+        },
+        getOwnPropertyDescriptor(target, key) {
+          descriptors += 1;
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    const union = S.union([S.object(record), S.object({ kind: S.literal('b') })]);
+    for (let i = 0; i < 5; i += 1) expect(union({ kind: 'b' })).toEqual(ok({ kind: 'b' }));
+    // The first member is set aside at kind for each value, so only the fit check reads its record: Object.keys once a
+    // value, which reads each key's descriptor to tell whether it is enumerable, and the fit check's own reads, one for
+    // each field, for the first value only
+    expect(keys).toBe(5);
+    expect(descriptors - 2 * keys).toBe(2);
+  });
+
+  test('a field added, renamed or removed after a check is seen', () => {
+    const record: Record<string, S.Validator<unknown, unknown>> = { x: S.number() };
+    const member = S.object(record, { strict: false });
+    expect(misfitOf(member, { kind: 'b', tag: 'u', x: 1 })).toBeUndefined();
+    record['kind'] = S.literal('a');
+    expect(misfitOf(member, { kind: 'b', tag: 'u', x: 1 })).toEqual(atKind);
+    // As many keys as before, one of them new
+    Reflect.deleteProperty(record, 'kind');
+    record['tag'] = S.literal('t');
+    expect(misfitOf(member, { kind: 'b', tag: 'u', x: 1 })).toEqual({
+      by: 'field',
+      key: 'tag',
+      expected: ['t'],
+      message: "Value must be 't'",
+    });
+    Reflect.deleteProperty(record, 'tag');
+    expect(misfitOf(member, { kind: 'b', tag: 'u', x: 1 })).toBeUndefined();
+  });
+
+  test('a field redefined from data to a getter under the same keys has its getter run by the fit check', () => {
+    const record: Record<string, S.Validator<unknown, unknown>> = { kind: S.literal('a'), x: S.number() };
+    const member = S.object(record);
+    expect(misfitOf(member, { kind: 'b' })).toEqual(atKind);
+    let reads = 0;
+    Object.defineProperty(record, 'kind', {
+      get: () => {
+        reads += 1;
+        return S.literal('a');
+      },
+      enumerable: true,
+      configurable: true,
+    });
+    // The keys are the same, so the field is read as the data it held: the getter runs, and what it gives sets the
+    // member aside
+    expect(misfitOf(member, { kind: 'b' })).toEqual(atKind);
+    expect(reads).toBe(1);
+    // Once the keys change, the record is read again, and the getter is passed over: the member fits
+    record['note'] = S.optional(S.string());
+    expect(misfitOf(member, { kind: 'b' })).toBeUndefined();
+    expect(reads).toBe(1);
+  });
+
+  test('a data field’s validator is read at each check', () => {
+    const record: Record<string, S.Validator<unknown, unknown>> = { kind: S.literal('a') };
+    const member = S.object(record);
+    expect(misfitOf(member, { kind: 'b' })).toEqual(atKind);
+    record['kind'] = S.literal('b');
+    expect(misfitOf(member, { kind: 'b' })).toBeUndefined();
+    record['kind'] = S.string();
+    expect(misfitOf(member, { kind: 1 })).toBeUndefined();
+  });
+});
+
+describe('a union keeps its answers only where two members the value fits could both reach a part of it', () => {
+  /** A tree `levels` deep: each level an `op` node holding the level below on the left and a leaf on the right. */
+  const tree = (levels: number, op: (level: number) => string, bottom: unknown): unknown => {
+    let value: unknown = { op: 'leaf', value: bottom };
+    for (let level = 0; level < levels; level += 1) {
+      value = { op: op(level), left: value, right: { op: 'leaf', value: 'y' } };
+    }
+    return value;
+  };
+
+  /** Each run a leaf of the tree checked its value in: a validator of your own that reads the run. */
+  const runsSeen = () => {
+    const runs: Run[] = [];
+    const seen: S.Validator<unknown, unknown> = (value, path) => {
+      runs.push(currentRun());
+      return S.string()(value, path);
+    };
+    return { runs, seen };
+  };
+
+  test('a tagged tree keeps no answers: one member fits each node', () => {
+    const { runs, seen } = runsSeen();
+    const expr: S.Validator<unknown, unknown> = S.union([
+      S.object({ op: S.literal('and'), left: S.lazy(() => expr), right: S.lazy(() => expr) }),
+      S.object({ op: S.literal('or'), left: S.lazy(() => expr), right: S.lazy(() => expr) }),
+      S.object({ op: S.literal('leaf'), value: seen }),
+    ]);
+    expect(
+      S.validate(
+        tree(16, (level) => (level % 2 ? 'and' : 'or'), 'x'),
+        expr,
+      ).ok,
+    ).toBe(true);
+    const failing = S.validate(
+      tree(16, (level) => (level % 2 ? 'and' : 'or'), 1),
+      expr,
+    );
+    expect(failing.ok ? [] : failing.error).toEqual([
+      { path: [...Array.from({ length: 16 }, () => 'left'), 'value'], message: 'Must be a string' },
+    ]);
+    // 17 leaves in each run, each checked once, in runs whose unions kept nothing
+    expect(runs).toHaveLength(34);
+    expect(runs.map((run) => run.answers.count)).toEqual(runs.map(() => 0));
+  });
+
+  /** Kinds nested `levels` deep, `{ kind: 'a', child: … }`, with `{ kind: 'a', child: 5 }` at the bottom. */
+  const kinds = (levels: number): unknown => {
+    let value: unknown = { kind: 'a', child: 5 };
+    for (let level = 0; level < levels; level += 1) value = { kind: 'a', child: value };
+    return value;
+  };
+
+  /** Two members that both take kind `a`, each trying the child through a getter that counts each try. */
+  const overlapping = () => {
+    const counted = { tries: 0 };
+    const node: S.Validator<unknown, unknown> = S.union([
+      S.object({
+        kind: S.literal('a'),
+        get child(): S.Validator<unknown, unknown> {
+          counted.tries += 1;
+          return S.optional(node);
+        },
+      }),
+      S.object({
+        kind: S.optional(S.string()),
+        get child(): S.Validator<unknown, unknown> {
+          counted.tries += 1;
+          return S.optional(node);
+        },
+      }),
+    ]);
+    return { counted, node };
+  };
+
+  test('overlapping members keep answers, and each object is tried by each member once', () => {
+    const { counted, node } = overlapping();
+    expect(S.validate(kinds(16), node).ok).toBe(false);
+    // 17 objects, 2 members each, as 0.17.1's kinds(16)
+    expect(counted.tries).toBe(34);
+    counted.tries = 0;
+    expect(S.validate(kinds(32), node).ok).toBe(false);
+    expect(counted.tries).toBe(66);
+  });
+
+  test('a union called outside any run keeps nothing once it returns, though a union above handed it what it read', () => {
+    let passes = false;
+    const leaf = S.union([S.refine((_value: unknown) => passes, 'no')]);
+    // Members that overlap, so leaf keeps its answer while the first is tried; the union above hands over what it read
+    const overlap = S.union([S.object({ c: leaf }), S.object({ c: leaf, d: S.optional(S.string()) })]);
+    const above = S.union([overlap]);
+    const value = { c: {} };
+    expect(above(value)).toEqual(err([{ path: ['c'], message: 'no' }]));
+    expect(currentRun().answers.count).toBe(0);
+    passes = true;
+    // A second call tries the value again: what the first kept went with it
+    expect(above(value)).toEqual(ok({ c: {} }));
+  });
+
+  test('a later member of your own could reach any part: the members before it keep answers', () => {
+    const { runs, seen } = runsSeen();
+    const leaf = S.union([S.object({ v: seen })]);
+    const mine: S.Validator<unknown, unknown> = (value, path) => leaf(value, path);
+    // The value fits both members, and the first fails
+    const union = S.union([S.object({ v: S.number() }, { strict: false }), S.union([leaf]), mine]);
+    expect(S.validate({ v: 'x' }, union)).toEqual(ok({ v: 'x' }));
+    // leaf ran in the second member's run, where the union keeps: the third member is a validator of your own
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.keeping).toBe(true);
+  });
+});
+
+describe('what passes and the output are 0.17.1’s', () => {
+  /** main's outcome for each value of each case, decoded. */
+  const recorded: Outcome[] = main.outcomes.map(([passed, said]) =>
+    passed === 1
+      ? { ok: true, output: main.strings[said as number]!, errors: [] }
+      : { ok: false, output: '', errors: (said as number[]).map((at) => main.strings[at]!) },
+  );
+
+  /** Whether each of `some` is among `all`, as many times as it is listed. */
+  const within = (some: readonly string[], all: readonly string[]): boolean => {
+    const left = [...all];
+    return some.every((one) => {
+      const at = left.indexOf(one);
+      if (at === -1) return false;
+      left.splice(at, 1);
+      return true;
+    });
+  };
+
+  test(`${main.count} generated schemas, four values each: as on main, and the errors too where no member was set aside`, async () => {
+    const plain = fitCases(S, main.count, main.seed, false);
+    const wrapped = fitCases(S, main.count, main.seed, true);
+    const wrong: string[] = [];
+    let setAside = 0;
+    let k = 0;
+    for (let i = 0; i < main.count; i += 1) {
+      for (let j = 0; j < plain[i]!.values.length; j += 1) {
+        const expected = recorded[k]!;
+        k += 1;
+        const got = await outcomeOf(S, plain[i]!, plain[i]!.values[j], false);
+        const first = await outcomeOf(S, plain[i]!, plain[i]!.values[j], true);
+        // Each member wrapped in a validator of your own, which no union sets aside: every member runs, as on 0.17.1
+        const every = await outcomeOf(S, wrapped[i]!, wrapped[i]!.values[j], false);
+        const at = `case ${i} value ${j}`;
+        if (JSON.stringify(every) !== JSON.stringify(expected)) wrong.push(`${at}: every member tried`);
+        if (got.ok !== expected.ok || got.output !== expected.output) wrong.push(`${at}: pass or output`);
+        if (JSON.stringify(first) !== JSON.stringify({ ...got, errors: got.errors.slice(0, 1) })) {
+          wrong.push(`${at}: abortEarly`);
+        }
+        if (JSON.stringify(got.errors) === JSON.stringify(expected.errors)) continue;
+        // Members set aside add nothing: the errors are some of 0.17.1's, one at least; but a union that reports its
+        // first member alone reports the first the value fits
+        setAside += 1;
+        if (got.errors.length === 0 || !(plain[i]!.firstOnly || within(got.errors, expected.errors))) {
+          wrong.push(`${at}: errors`);
+        }
+      }
+    }
+    expect(k).toBe(recorded.length);
+    expect(wrong).toEqual([]);
+    expect(setAside).toBeGreaterThan(100);
+  });
+});

@@ -1,5 +1,5 @@
 import { isPromiseLike } from '../internal/answers';
-import { asAnswer, innerOf, outer, own, toInner, type Inner } from '../internal/own';
+import { asAnswer, innerOf, NO_ARRAY, outer, own, toInner, type Inner } from '../internal/own';
 import { below, depthOf, pathOf } from '../internal/paths';
 import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly } from '../internal/run';
@@ -136,7 +136,11 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
     if (pieces.length > 0) return err(gathered(pieces));
     return ok(validatedItems as TupleType<V>);
   };
-  return markAsked(own(outer(inner), inner), { kind: 'tuple', items: validators });
+  return markAsked(
+    // A union sets it aside for a value that is no array
+    own(outer(inner), inner, (value) => (Array.isArray(value) ? undefined : NO_ARRAY)),
+    { kind: 'tuple', items: validators },
+  );
 }
 
 /**
@@ -281,9 +285,13 @@ export function tupleOf<T>(
     if (pieces.length > 0) return err(gathered(pieces));
     return ok(validatedItems as T[] & { length: typeof length });
   };
-  return mark(own(outer(inner), inner), {
-    kind: 'array',
-    item: elementValidator,
-    length: isArrayLength(length) ? length : 0,
-  });
+  // A union sets it aside for a value that is no array
+  return mark(
+    own(outer(inner), inner, (value) => (Array.isArray(value) ? undefined : NO_ARRAY)),
+    {
+      kind: 'array',
+      item: elementValidator,
+      length: isArrayLength(length) ? length : 0,
+    },
+  );
 }

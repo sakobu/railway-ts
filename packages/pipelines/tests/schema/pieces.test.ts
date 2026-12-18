@@ -21,6 +21,12 @@ const digest = (errors: readonly S.ValidationError[]) => ({
 const countOf = (answer: Result<unknown, S.ValidationError[]>): number => (answer.ok ? 0 : answer.error.length);
 
 describe('a failing tree lists what it lists on 0.17.1', () => {
+  /**
+   * A check of the tag that says nothing of what it takes, so the value fits every member, as it did each on 0.17.1,
+   * and each member's errors are listed: `literal()`'s message, and the list 0.17.1 gives with `literal()`.
+   */
+  const tag = (op: string) => S.refine((value: unknown) => value === op, `Value must be '${op}'`);
+
   /** 0.17.1's spine.mjs value: a spine `depth` levels deep, each level `width` leaves that fail and the next level. */
   const spine = (depth: number, width: number): unknown => {
     let value: unknown;
@@ -31,7 +37,8 @@ describe('a failing tree lists what it lists on 0.17.1', () => {
     return value;
   };
 
-  // Taken from main at 1e3acd4 (0.17.1): 569 errors, each union's listed once in the order it first came
+  // Taken from main at 1e3acd4 (0.17.1), with tag() and with literal() alike: 569 errors, each union's listed once in
+  // the order it first came
   const listed = { count: 569, sha256: '2ab9aca0d8db4533b27d79d01001f7f96e90a6f76e75a62a3d651b4644cbba8a' };
 
   test('named through getters, its unions reached again by both tags that take a list', () => {
@@ -39,7 +46,7 @@ describe('a failing tree lists what it lists on 0.17.1', () => {
     let next: S.Validator<unknown, unknown> | undefined;
     const expr: S.Validator<unknown, unknown> = S.union([
       S.object({
-        op: S.literal('and'),
+        op: tag('and'),
         get items(): S.Validator<unknown, unknown> {
           return (items ??= S.array(expr));
         },
@@ -48,7 +55,7 @@ describe('a failing tree lists what it lists on 0.17.1', () => {
         },
       }),
       S.object({
-        op: S.literal('or'),
+        op: tag('or'),
         get items(): S.Validator<unknown, unknown> {
           return (items ??= S.array(expr));
         },
@@ -56,7 +63,7 @@ describe('a failing tree lists what it lists on 0.17.1', () => {
           return (next ??= S.optional(expr));
         },
       }),
-      S.object({ op: S.literal('leaf'), value: S.string() }),
+      S.object({ op: tag('leaf'), value: S.string() }),
     ]);
     const answer = S.validate(spine(30, 2), expr);
     expect(answer.ok ? undefined : digest(answer.error)).toEqual(listed);
@@ -65,9 +72,9 @@ describe('a failing tree lists what it lists on 0.17.1', () => {
   test('named through a function of your own, whose list each level copies as it arrives', () => {
     const ref: S.Validator<unknown, unknown> = (value, path) => expr(value, path);
     const expr: S.Validator<unknown, unknown> = S.union([
-      S.object({ op: S.literal('and'), items: S.array(ref), next: S.optional(ref) }),
-      S.object({ op: S.literal('or'), items: S.array(ref), next: S.optional(ref) }),
-      S.object({ op: S.literal('leaf'), value: S.string() }),
+      S.object({ op: tag('and'), items: S.array(ref), next: S.optional(ref) }),
+      S.object({ op: tag('or'), items: S.array(ref), next: S.optional(ref) }),
+      S.object({ op: tag('leaf'), value: S.string() }),
     ]);
     const answer = S.validate(spine(30, 2), expr);
     expect(answer.ok ? undefined : digest(answer.error)).toEqual(listed);
@@ -236,8 +243,8 @@ describe('a validator of another copy of the package', () => {
         { path: ['root', 'a', '0', 'n'], message: 'Must be a number' },
         { path: ['root', 'a', '0', 's'], message: 'Must be a string' },
         { path: ['root', 'b', 't'], message: "Unexpected field: 't'" },
+        // string() is set aside for a list
         { path: ['root', 'c'], message: 'Expected an object' },
-        { path: ['root', 'c'], message: 'Must be a string' },
       ]),
     );
   });
