@@ -1,8 +1,8 @@
 import { isPromiseLike } from '../internal/answers';
-import { asAnswer, callAtIn, innerOf, listedNowOrLater, own, type Inner } from '../internal/own';
+import { asAnswer, callAtIn, innerOf, listedNowOrLater, own } from '../internal/own';
 import { below, depthOf, pathOf, type At } from '../internal/paths';
 import { settled, type Answer, type Given, type Piece } from '../internal/pieces';
-import { belowAUnion, callInRun, currentRun } from '../internal/run';
+import { belowAUnion, callInRun, currentRun, type Run } from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
@@ -127,65 +127,94 @@ export function union<I, O>(
       prefix: errorPrefix,
     });
 
-  const tryEach = (value: I, at: At): Answer<O> | Promise<Answer<O>> => {
-    if (validators.length === 0) {
-      return failed([[{ path: pathOf(at), message: 'No validators provided to union' }]]);
+  // From the first member that answers later: awaits it, then runs each member after it in order, in the run the union
+  // ran in. Apart from the inner form: written in it as a closure, it took more of the stack at each level of a value
+  const finishLater = async (
+    first: number,
+    answer: PromiseLike<Answer<O>>,
+    pieces: (Piece | Given)[],
+    value: I,
+    at: At,
+    run: Run,
+  ): Promise<Answer<O>> => {
+    for (let j = first; j < validators.length; j++) {
+      const r = await (j === first
+        ? answer
+        : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+          callAtIn(run, validators[j]!, value, at));
+      if (isOk(r)) return r;
+      pieces.push(r.error);
     }
-
-    const pieces: (Piece | Given)[] = [];
-
-    // Try each validator in order
-    for (let i = 0; i < validators.length; i++) {
-      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-      const validator = validators[i]!;
-      const inner = innerOf(validator);
-      // Called here, and not through a helper, so each level of a value takes the frames it took with a path
-      const result = inner === undefined ? asAnswer(validator(value, pathOf(at))) : inner(value, at);
-
-      if (isPromiseLike(result)) {
-        // Switch to async path: await this result, then continue sequentially, each member after it run again in the
-        // run the union ran in
-        const run = currentRun();
-        return (async () => {
-          for (let j = i; j < validators.length; j++) {
-            const r = await (j === i
-              ? result
-              : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-                callAtIn(run, validators[j]!, value, at));
-            if (isOk(r)) return r;
-            pieces.push(r.error);
-          }
-          return failed(pieces);
-        })();
-      }
-
-      if (isOk(result)) {
-        // Return the first successful result
-        return result;
-      }
-
-      // Collect errors for error reporting
-      pieces.push(result.error);
-    }
-
-    // Every validator failed
     return failed(pieces);
   };
 
   // The answers this union gave below another union, by run
   const kept: Kept<Answer<O> | Promise<Answer<O>>> = new WeakMap();
 
-  // What the library's own call
-  const inner: Inner<I, O> = (value, at) => {
+  // What the library's own call: the first member's answer that passes, or every member's piece. Below a union, for an
+  // object, the answer it kept in this run for that object at this path, or the one it gives, kept there. It calls its
+  // members itself, and not through a helper, so each level of a value takes one frame of the union's. With
+  // `outermost`, it was called by itself, in the run it started for its members, and keeps nothing
+  const inner = (value: I, at: At, outermost?: true): Answer<O> | Promise<Answer<O>> => {
+    let answers: Map<object, Entry<Answer<O> | Promise<Answer<O>>>> | undefined;
+    let key: string | undefined;
     // A value with nothing below it is tried each time: no union can be reached again below it
-    if (!isObjectLike(value)) return tryEach(value, at);
-    const run = currentRun();
-    // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
-    // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
-    // starts one
-    if (!run.belowAUnion) return callInRun(belowAUnion(), tryEach, value, at);
-    return answerIn(kept, run.answers, value, at, tryEach);
+    if (!outermost && isObjectLike(value)) {
+      const run = currentRun();
+      // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
+      // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
+      // starts one
+      if (!run.belowAUnion) return callInRun(belowAUnion(), tryOutermost, value, at);
+      answers = kept.get(run.answers);
+      if (answers === undefined) kept.set(run.answers, (answers = new Map()));
+      const entry = answers.get(value);
+      if (entry !== undefined) {
+        if (samePlace(entry.at, at)) return entry.answer;
+        key = keyOf(at);
+        const other = entry.others?.get(key);
+        if (other !== undefined) return other;
+      }
+    }
+
+    let answer: Answer<O> | Promise<Answer<O>> | undefined;
+    if (validators.length === 0) {
+      answer = failed([[{ path: pathOf(at), message: 'No validators provided to union' }]]);
+    } else {
+      const pieces: (Piece | Given)[] = [];
+      // Try each validator in order
+      for (let i = 0; i < validators.length; i++) {
+        // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+        const validator = validators[i]!;
+        const memberInner = innerOf(validator);
+        const result = memberInner === undefined ? asAnswer(validator(value, pathOf(at))) : memberInner(value, at);
+        if (isPromiseLike(result)) {
+          // Switch to async path: await this result, then continue sequentially, each member after it run again in the
+          // run the union ran in
+          answer = finishLater(i, result, pieces, value, at, currentRun());
+          break;
+        }
+        if (isOk(result)) {
+          // The first successful result
+          answer = result;
+          break;
+        }
+        // Collect errors for error reporting
+        pieces.push(result.error);
+      }
+      // Every validator failed
+      answer ??= failed(pieces);
+    }
+
+    // Kept for an object below a union: what `answers` is set for
+    if (answers !== undefined && isObjectLike(value)) {
+      if (isPromiseLike(answer)) keepOnceSettled(answers, value, at, key, answer);
+      else keep(answers, value, at, key, answer);
+    }
+    return answer;
   };
+
+  // The outermost union, in the run it started for its members: it tries them, and keeps nothing
+  const tryOutermost = (value: I, at: At): Answer<O> | Promise<Answer<O>> => inner(value, at, true);
 
   // What the function users call gave for each answer kept in a run, so that one reached again gives the same Result
   const given = new WeakMap<object, Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>>();
@@ -272,43 +301,24 @@ const keep = <A>(answers: Map<object, Entry<A>>, value: object, at: At, key: str
 };
 
 /**
- * The answer kept in this run for `value` at `at`, or, when none is, what `answer` gives, kept there: at once, or for
- * an answer that settles later, once it settles, so that the union reached again for this value at this path from
- * inside that answer tries again rather than waiting for itself.
+ * Keeps an answer that settles later once it settles ({@link keep}), so that the union reached again for this value at
+ * this path from inside that answer tries again meanwhile, rather than waiting for itself.
  *
- * @param kept - The answers kept, by run
- * @param run - What the run keeps answers by
- * @param value - The value: an object or a function
- * @param at - Its path, compared by link ({@link samePlace})
- * @param answer - What gives the answer when none is kept
- * @returns The answer kept, or the one given
+ * @param answers - The run's answers, by value
+ * @param value - The value
+ * @param at - Its path
+ * @param key - Its key among the value's other paths, when already made
+ * @param answer - What the union answered, later
  */
-const answerIn = <V extends object, A>(
-  kept: Kept<A>,
-  run: object,
-  value: V,
+const keepOnceSettled = <A>(
+  answers: Map<object, Entry<A>>,
+  value: object,
   at: At,
-  answer: (value: V, at: At) => A,
-): A => {
-  let answers = kept.get(run);
-  if (answers === undefined) kept.set(run, (answers = new Map()));
-  const entry = answers.get(value);
-  let key: string | undefined;
-  if (entry !== undefined) {
-    if (samePlace(entry.at, at)) return entry.answer;
-    key = keyOf(at);
-    const other = entry.others?.get(key);
-    if (other !== undefined) return other;
-  }
-  const given = answer(value, at);
-  if (!isPromiseLike(given)) {
-    keep(answers, value, at, key, given);
-    return given;
-  }
-  // Kept once it settles: the union reached again for this value at this path from inside it tries again meanwhile
-  const settled = (): void => keep(answers, value, at, key, given);
-  given.then(settled, settled);
-  return given;
+  key: string | undefined,
+  answer: A & PromiseLike<unknown>,
+): void => {
+  const settled = (): void => keep(answers, value, at, key, answer);
+  answer.then(settled, settled);
 };
 
 /**
