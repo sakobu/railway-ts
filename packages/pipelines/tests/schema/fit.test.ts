@@ -155,6 +155,28 @@ describe('a union tries the members a value fits', () => {
     expect(reads).toBe(1);
   });
 
+  test('a member pushed onto the list during a run is tried in that run, with or without a look-ahead before it', () => {
+    // A value that is no record: the member that fails pushes a number() the same run reaches
+    const plain: S.Validator<unknown, unknown>[] = [];
+    plain.push((_value, path) => {
+      plain.push(S.number());
+      return err([{ path: path ?? [], message: 'mine' }]);
+    });
+    expect(S.union(plain)(1)).toEqual(ok(1));
+
+    // A record: a union below the first member's first field looks ahead, then a later field pushes a member
+    const members: S.Validator<unknown, unknown>[] = [];
+    const pusher: S.Validator<unknown, unknown> = (_value, path) => {
+      members.push(S.object({ k: S.number() }, { strict: false }));
+      return err([{ path: path ?? [], message: 'mine' }]);
+    };
+    members.push(
+      S.object({ a: S.union([S.object({ n: S.number() })]), b: pusher }, { strict: false }),
+      S.object({ k: S.string() }, { strict: false }),
+    );
+    expect(S.union(members)({ a: { n: 1 }, k: 1 })).toEqual(ok({ k: 1 }));
+  });
+
   test('a union member, there or below lazy(), required() or optional(), is tried, and set aside when the value fits none of its members', () => {
     const a = S.union([S.literal('a')]);
     const b = S.union([S.literal('b')]);
