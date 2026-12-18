@@ -57,6 +57,7 @@ export const syncObject: Validator<unknown, { a: string }> = object({ a: string(
 export const either: Validator<unknown, string | number> = union([string(), number()], {
   collectAllErrors: maybe,
   errorPrefix: maybeText,
+  message: maybeText,
 });
 export const error: ValidationError = { path: [], message: 'Invalid', cause: maybeCause };
 export const today: Validator<Date> = todayOrFuture(undefined, { timeZone: maybeText });

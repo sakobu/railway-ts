@@ -171,12 +171,18 @@ describe('lazy() hands on the answer of what get gives', () => {
 });
 
 describe('a failing tree named through lazy() costs what its list holds', () => {
+  /**
+   * A check of a tag that says nothing of what it takes, so the value fits every member, as it did each on 0.17.1, and
+   * each member's errors are listed: `literal()`'s message.
+   */
+  const tag = (expected: number) => S.refine((value: unknown) => value === expected, `Value must be '${expected}'`);
+
   /** `levels` unions nested at one place, each naming the one below through lazy() and with a member that fails. */
   const nested = (levels: number): S.Validator<unknown, unknown> => {
-    let schema: S.Validator<unknown, unknown> = S.literal(-1);
+    let schema: S.Validator<unknown, unknown> = tag(-1);
     for (let level = 0; level < levels; level += 1) {
       const below = schema;
-      schema = S.union([S.literal(level), S.lazy(() => below)]);
+      schema = S.union([tag(level), S.lazy(() => below)]);
     }
     return schema;
   };

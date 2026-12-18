@@ -97,17 +97,6 @@ describe('a union tries the members a value fits', () => {
     );
   });
 
-  test('a value no member fits gets every member’s errors, as on 0.17.1', () => {
-    expect(S.validate({ kind: 'triangle' }, shape)).toEqual(
-      err([
-        { path: ['kind'], message: "Value must be 'circle'" },
-        { path: ['radius'], message: 'Must be a number' },
-        { path: ['kind'], message: "Value must be 'square'" },
-        { path: ['side'], message: 'Must be a number' },
-      ]),
-    );
-  });
-
   test('a union whose async members are all set aside answers at once; one with an async member that fits, later', async () => {
     const later = S.union([
       S.object({ k: S.literal('a'), x: S.refineAsync(async () => true) }),
@@ -119,6 +108,273 @@ describe('a union tries the members a value fits', () => {
     const fits = later({ k: 'a', x: 1 });
     expect(fits).toBeInstanceOf(Promise);
     expect(await fits).toEqual(ok({ k: 'a', x: 1 }));
+  });
+});
+
+describe('a value no member fits gets one error a place', () => {
+  const kindA = S.object({ kind: S.literal('a') });
+  const kindB = S.object({ kind: S.literal('b') });
+
+  /** A union of members of any type. */
+  const anyOf = (members: S.MaybeAsyncValidator<unknown, unknown>[]) => S.union(members);
+
+  test('at a field: one error there, with the message oneOf() gives for the values the members take', () => {
+    expect(S.validate({ kind: 'triangle' }, shape)).toEqual(
+      err([{ path: ['kind'], message: 'Value must be one of: circle, square' }]),
+    );
+    // Below the union's own path
+    expect(shape({ kind: 'triangle' }, ['shapes', '0'])).toEqual(
+      err([{ path: ['shapes', '0', 'kind'], message: 'Value must be one of: circle, square' }]),
+    );
+    expect(S.validate({ shape: {} }, S.object({ shape }))).toEqual(
+      err([{ path: ['shape', 'kind'], message: 'Value must be one of: circle, square' }]),
+    );
+  });
+
+  test('by kind: one error at the union’s path, the check’s message where the members expect one kind', () => {
+    expect(S.validate('circle', shape)).toEqual(err([{ path: [], message: 'Expected an object' }]));
+    expect(S.validate({}, S.union([S.array(S.string()), S.tuple([S.number()])]))).toEqual(
+      err([{ path: [], message: 'Expected an array' }]),
+    );
+  });
+
+  test.each<[string, S.MaybeAsyncValidator<unknown, unknown>, unknown, string[]]>([
+    [
+      'members set aside by kind add nothing where one is set aside at a field',
+      anyOf([S.nullable(), kindA, kindB]),
+      { kind: 'c' },
+      ['kind|Value must be one of: a, b'],
+    ],
+    ['kinds', anyOf([S.string(), S.number()]), true, ['|Expected a string or a number']],
+    ['fixed values', anyOf([S.literal('a'), S.literal('b')]), 'c', ['|Value must be one of: a, b']],
+    ['a value and a kind', anyOf([S.literal('auto'), S.number()]), true, ["|Expected 'auto' or a number"]],
+    [
+      'every kind, by its noun',
+      anyOf([
+        S.string(),
+        S.number(),
+        S.boolean(),
+        S.bigint(),
+        S.nullable(),
+        S.date(),
+        S.object({}),
+        S.array(S.string()),
+      ]),
+      undefined,
+      ['|Expected a string, a number, a boolean, a bigint, null, a Date, an object or an array'],
+    ],
+    [
+      'each value and each kind once, in member order',
+      anyOf([S.literal('a'), S.oneOf<unknown>(['a', 'b']), S.number(), S.chain(S.number(), S.integer()), S.literal(1)]),
+      true,
+      ["|Expected 'a', 'b', a number or '1'"],
+    ],
+    ['a value list that is empty, and a kind', anyOf([S.oneOf<unknown>([]), S.string()]), 1, ['|Expected a string']],
+    [
+      'values of several kinds, by kind or by value',
+      anyOf([S.literal('a'), S.literal(1), S.oneOf<unknown>([null, Number.NaN])]),
+      true,
+      ['|Value must be one of: a, 1, null, NaN'],
+    ],
+    [
+      'one place for each field a member is set aside at, in member order',
+      anyOf([kindA, S.object({ type: S.literal('t') }), S.string(), kindB]),
+      { kind: 'c', type: 'u' },
+      ['kind|Value must be one of: a, b', "type|Value must be 't'"],
+    ],
+    [
+      'a field the value lacks, under required()',
+      anyOf([S.object({ kind: S.required(S.literal('a')) }), S.object({ kind: S.required(S.literal('b')) })]),
+      {},
+      ['kind|Value must be one of: a, b'],
+    ],
+  ])('%s', async (_name, union, value, expected) => {
+    const answer = union(value);
+    expect(answer).not.toBeInstanceOf(Promise);
+    const result = await answer;
+    const errors = result.ok ? [] : result.error;
+    expect(errors.map((error) => `${error.path.join('/')}|${error.message}`)).toEqual(expected);
+  });
+
+  test('where one check set members aside, its own message: of its own, or its default', () => {
+    expect(S.union([S.object({ kind: S.literal('a', 'Pick a') })])({ kind: 'b' })).toEqual(
+      err([{ path: ['kind'], message: 'Pick a' }]),
+    );
+    expect(S.union([S.string('Pick text')])(1)).toEqual(err([{ path: [], message: 'Pick text' }]));
+    expect(S.union([S.object({ kind: S.required(S.literal('a')) })])({})).toEqual(
+      err([{ path: ['kind'], message: 'Field is required' }]),
+    );
+    expect(S.union([S.stringEnum(['a', 'b'])])(1)).toEqual(err([{ path: [], message: 'Value must be a string' }]));
+    // Two members that expect the same: one expectation, the first one's message
+    expect(S.union([S.string('Pick text'), S.string(), S.chain(S.string(), S.minLength(2))])(1)).toEqual(
+      err([{ path: [], message: 'Pick text' }]),
+    );
+    expect(S.union([kindA, S.object({ kind: S.literal('a', 'Pick a') })])({ kind: 'b' })).toEqual(
+      err([{ path: ['kind'], message: "Value must be 'a'" }]),
+    );
+  });
+
+  test('members’ own messages are not joined', () => {
+    expect(S.union([S.object({ kind: S.literal('a', 'Pick a') }), kindB])({ kind: 'c' })).toEqual(
+      err([{ path: ['kind'], message: 'Value must be one of: a, b' }]),
+    );
+    expect(S.union([S.string('Pick text'), S.number('Pick a number')])(true)).toEqual(
+      err([{ path: [], message: 'Expected a string or a number' }]),
+    );
+  });
+
+  test('a union whose members are all set aside counts as its members, however deep', () => {
+    expect(S.union([S.union([kindA, kindB]), S.object({ kind: S.literal('c') })])({ kind: 'd' })).toEqual(
+      err([{ path: ['kind'], message: 'Value must be one of: a, b, c' }]),
+    );
+    expect(S.union([S.union([S.union([S.literal('a')]), S.number()]), S.string()])(true)).toEqual(
+      err([{ path: [], message: "Expected 'a', a number or a string" }]),
+    );
+    // It reports nothing of its own, so its options say nothing: the union that reports its members' places does
+    expect(
+      S.union([S.union([kindA], { errorPrefix: 'Inner', message: 'Inner message' }), kindB], { errorPrefix: 'Outer' })({
+        kind: 'c',
+      }),
+    ).toEqual(err([{ path: ['kind'], message: 'Outer: Value must be one of: a, b' }]));
+  });
+
+  test('message replaces what each place says, keeping the places; members that fit and fail report their own', () => {
+    const named = S.union([circle, square, S.object({ type: S.literal('t') })], { message: 'Pick a shape' });
+    expect(named({ kind: 'triangle', type: 'u' })).toEqual(
+      err([
+        { path: ['kind'], message: 'Pick a shape' },
+        { path: ['type'], message: 'Pick a shape' },
+      ]),
+    );
+    expect(named('circle', ['shapes', '0'])).toEqual(err([{ path: ['shapes', '0'], message: 'Pick a shape' }]));
+    expect(named({ kind: 'circle', radius: 'big' })).toEqual(err([{ path: ['radius'], message: 'Must be a number' }]));
+  });
+
+  test('errorPrefix goes before each place’s message', () => {
+    expect(S.union([circle, square], { errorPrefix: 'Shape' })({ kind: 'triangle' })).toEqual(
+      err([{ path: ['kind'], message: 'Shape: Value must be one of: circle, square' }]),
+    );
+    expect(S.union([circle, square], { errorPrefix: 'Shape', message: 'Pick one' })(1)).toEqual(
+      err([{ path: [], message: 'Shape: Pick one' }]),
+    );
+  });
+
+  test('abortEarly gives the first error of the list', () => {
+    const twoPlaces = S.union([kindA, S.object({ type: S.literal('t') })]);
+    expect(S.validate({ kind: 'c', type: 'u' }, twoPlaces)).toEqual(
+      err([
+        { path: ['kind'], message: "Value must be 'a'" },
+        { path: ['type'], message: "Value must be 't'" },
+      ]),
+    );
+    expect(S.validate({ kind: 'c', type: 'u' }, twoPlaces, { abortEarly: true })).toEqual(
+      err([{ path: ['kind'], message: "Value must be 'a'" }]),
+    );
+  });
+
+  test('collectAllErrors: false has no effect', () => {
+    const twoPlaces = S.union([kindA, S.object({ type: S.literal('t') }), kindB], { collectAllErrors: false });
+    expect(twoPlaces({ kind: 'c', type: 'u' })).toEqual(
+      err([
+        { path: ['kind'], message: 'Value must be one of: a, b' },
+        { path: ['type'], message: "Value must be 't'" },
+      ]),
+    );
+  });
+
+  test('no member runs, and a union whose async members are all set aside answers at once', () => {
+    let ran = 0;
+    const counted = S.refine((_value: unknown) => {
+      ran += 1;
+      return true;
+    });
+    const later = S.union([
+      S.object({ k: S.literal('a'), x: S.refineAsync(async () => true), y: counted }),
+      S.object({ k: S.literal('b'), x: S.refineAsync(async () => true), y: counted }),
+    ]);
+    const now = later({ k: 'c', y: 1 });
+    expect(now).not.toBeInstanceOf(Promise);
+    expect(now).toEqual(err([{ path: ['k'], message: 'Value must be one of: a, b' }]));
+    expect(ran).toBe(0);
+  });
+});
+
+describe('discriminatedUnion() says what union() says at its field', () => {
+  const text = S.object({ type: S.literal('text'), content: S.string() });
+  const image = S.object({ type: S.literal('image'), url: S.string() });
+  const post = S.discriminatedUnion('type', { text, image });
+
+  test.each<[string, unknown]>([
+    ['a field that holds no variant’s key', { type: 'video' }],
+    ['a field that holds no string', { type: 1 }],
+    ['a missing field', {}],
+    ['a field the value only inherits', Object.create({ type: 'text' })],
+    ['a key of Object.prototype', { type: 'constructor' }],
+  ])('%s: the variants, as oneOf() names them', (_name, value) => {
+    expect(post(value)).toEqual(err([{ path: ['type'], message: 'Value must be one of: text, image' }]));
+    expect(post(value, ['posts', '0'])).toEqual(
+      err([{ path: ['posts', '0', 'type'], message: 'Value must be one of: text, image' }]),
+    );
+  });
+
+  test('its variants are the keys Object.keys gives of its map whose entries are validators', () => {
+    const map: Record<string, S.Validator<unknown, unknown>> = Object.create({ inherited: text });
+    map['text'] = text;
+    // An entry that is undefined, which its types reject: no variant
+    Object.defineProperty(map, 'none', { value: undefined, enumerable: true });
+    Object.defineProperty(map, 'hidden', { value: image, enumerable: false });
+    map['image'] = image;
+    const validator = S.discriminatedUnion('type', map);
+    for (const type of ['none', 'hidden', 'inherited', 'other']) {
+      expect(validator({ type })).toEqual(err([{ path: ['type'], message: 'Value must be one of: text, image' }]));
+    }
+    expect(S.discriminatedUnion('type', {})({ type: 'text' })).toEqual(
+      err([{ path: ['type'], message: 'No value is allowed' }]),
+    );
+  });
+
+  test('a variant held through a getter is named without running it; the value whose tag names it runs it', () => {
+    let reads = 0;
+    const validator = S.discriminatedUnion('type', {
+      text,
+      get image() {
+        reads += 1;
+        return image;
+      },
+    });
+    for (const value of [{ type: 'video' }, { type: 1 }, {}]) {
+      expect(validator(value)).toEqual(err([{ path: ['type'], message: 'Value must be one of: text, image' }]));
+    }
+    expect(reads).toBe(0);
+    expect(validator({ type: 'image', url: 'u' })).toEqual(ok({ type: 'image', url: 'u' }));
+    expect(reads).toBe(1);
+  });
+
+  test('a variant held through a getter that throws doesn’t throw for a value whose tag names another', () => {
+    const validator = S.discriminatedUnion('type', {
+      text,
+      get image(): typeof image {
+        throw new Error('image');
+      },
+    });
+    expect(validator({ type: 'video' })).toEqual(
+      err([{ path: ['type'], message: 'Value must be one of: text, image' }]),
+    );
+    expect(validator({ type: 'text', content: 'c' })).toEqual(ok({ type: 'text', content: 'c' }));
+    expect(() => validator({ type: 'image', url: 'u' })).toThrow('image');
+  });
+
+  test('fallbackMessage replaces that message as given; a value that is no record still gets Expected an object', () => {
+    const named = S.discriminatedUnion('type', { text, image }, 'Pick a post type');
+    for (const value of [{ type: 'video' }, { type: 1 }, {}]) {
+      expect(named(value)).toEqual(err([{ path: ['type'], message: 'Pick a post type' }]));
+    }
+    expect(named('text')).toEqual(err([{ path: [], message: 'Expected an object' }]));
+    expect(post([])).toEqual(err([{ path: [], message: 'Expected an object' }]));
+  });
+
+  test('a variant that fails reports its own errors', () => {
+    expect(post({ type: 'image', url: 1 })).toEqual(err([{ path: ['url'], message: 'Must be a string' }]));
   });
 });
 
@@ -579,29 +835,52 @@ describe('a union keeps its answers only where two members the value fits could 
 });
 
 describe('what passes and the output are 0.17.1’s', () => {
-  /** main's outcome for each value of each case, decoded. */
+  /**
+   * main's error, as discriminatedUnion() says it now: the fixture's are all `discriminatedUnion('kind', { a, b })`,
+   * which gives oneOf()'s message for its variants at its field, after any union's prefix.
+   */
+  const reworded = (error: string): string =>
+    error.replace(
+      /\|((?:P: )*)(?:Invalid discriminant value for 'kind': '.*'|Missing or invalid discriminant field 'kind')$/,
+      '|$1Value must be one of: a, b',
+    );
+
+  /** main's outcome for each value of each case, decoded, discriminatedUnion()'s messages as it says them now. */
   const recorded: Outcome[] = main.outcomes.map(([passed, said]) =>
     passed === 1
       ? { ok: true, output: main.strings[said as number]!, errors: [] }
-      : { ok: false, output: '', errors: (said as number[]).map((at) => main.strings[at]!) },
+      : { ok: false, output: '', errors: (said as number[]).map((at) => reworded(main.strings[at]!)) },
   );
 
-  /** Whether each of `some` is among `all`, as many times as it is listed. */
-  const within = (some: readonly string[], all: readonly string[]): boolean => {
+  /** The errors of `some` that `all` doesn't list, each of `all` matched once. */
+  const beyond = (some: readonly string[], all: readonly string[]): string[] => {
     const left = [...all];
-    return some.every((one) => {
+    return some.filter((one) => {
       const at = left.indexOf(one);
-      if (at === -1) return false;
+      if (at === -1) return true;
       left.splice(at, 1);
-      return true;
+      return false;
     });
   };
+
+  /** An error's path. */
+  const pathOf = (error: string): string => error.slice(0, error.indexOf('|'));
+
+  /**
+   * Whether an error main didn't list is one a union that no member fits reports at a place where members set aside
+   * expected different things: at a path main listed an error at, after any union's prefix, `Value must be one of: `
+   * the values they took, or `Expected ` what each took, joined with a last `or`.
+   */
+  const isPlace = (error: string, all: readonly string[]): boolean =>
+    /^[^|]*\|(?:P: )*(?:Value must be one of: |Expected .+ or )/.test(error) &&
+    all.some((one) => pathOf(one) === pathOf(error));
 
   test(`${main.count} generated schemas, four values each: as on main, and the errors too where no member was set aside`, async () => {
     const plain = fitCases(S, main.count, main.seed, false);
     const wrapped = fitCases(S, main.count, main.seed, true);
     const wrong: string[] = [];
     let setAside = 0;
+    let placed = 0;
     let k = 0;
     for (let i = 0; i < main.count; i += 1) {
       for (let j = 0; j < plain[i]!.values.length; j += 1) {
@@ -618,10 +897,12 @@ describe('what passes and the output are 0.17.1’s', () => {
           wrong.push(`${at}: abortEarly`);
         }
         if (JSON.stringify(got.errors) === JSON.stringify(expected.errors)) continue;
-        // Members set aside add nothing: the errors are some of 0.17.1's, one at least; but a union that reports its
-        // first member alone reports the first the value fits
+        // Members set aside add nothing: the errors are some of 0.17.1's, one at least, but for what a union that no
+        // member fits says at a place; and a union that reports its first member alone reports the first the value fits
         setAside += 1;
-        if (got.errors.length === 0 || !(plain[i]!.firstOnly || within(got.errors, expected.errors))) {
+        const unlisted = plain[i]!.firstOnly ? [] : beyond(got.errors, expected.errors);
+        if (unlisted.length > 0) placed += 1;
+        if (got.errors.length === 0 || !unlisted.every((error) => isPlace(error, expected.errors))) {
           wrong.push(`${at}: errors`);
         }
       }
@@ -629,5 +910,7 @@ describe('what passes and the output are 0.17.1’s', () => {
     expect(k).toBe(recorded.length);
     expect(wrong).toEqual([]);
     expect(setAside).toBeGreaterThan(100);
+    // 78 values here have a place where members set aside expected different things
+    expect(placed).toBeGreaterThan(50);
   });
 });

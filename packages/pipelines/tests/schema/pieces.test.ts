@@ -20,13 +20,14 @@ const digest = (errors: readonly S.ValidationError[]) => ({
 /** How many errors an answer gives. */
 const countOf = (answer: Result<unknown, S.ValidationError[]>): number => (answer.ok ? 0 : answer.error.length);
 
-describe('a failing tree lists what it lists on 0.17.1', () => {
-  /**
-   * A check of the tag that says nothing of what it takes, so the value fits every member, as it did each on 0.17.1,
-   * and each member's errors are listed: `literal()`'s message, and the list 0.17.1 gives with `literal()`.
-   */
-  const tag = (op: string) => S.refine((value: unknown) => value === op, `Value must be '${op}'`);
+/**
+ * A check of a tag that says nothing of what it takes, so the value fits every member, as it did each on 0.17.1, and
+ * each member's errors are listed: `literal()`'s message, and the list 0.17.1 gives with `literal()`.
+ */
+const tag = (expected: string | number) =>
+  S.refine((value: unknown) => value === expected, `Value must be '${expected}'`);
 
+describe('a failing tree lists what it lists on 0.17.1', () => {
   /** 0.17.1's spine.mjs value: a spine `depth` levels deep, each level `width` leaves that fail and the next level. */
   const spine = (depth: number, width: number): unknown => {
     let value: unknown;
@@ -112,16 +113,10 @@ describe('errorPrefix', () => {
     ]);
     const value = { k: 'c', c: { n: 'x' } };
     expect(
-      S.validate(
-        value,
-        S.union([S.object({ k: S.literal('a'), c: prefixed }), S.object({ k: S.literal('b'), c: mine })]),
-      ),
+      S.validate(value, S.union([S.object({ k: tag('a'), c: prefixed }), S.object({ k: tag('b'), c: mine })])),
     ).toEqual(listed);
     expect(
-      S.validate(
-        value,
-        S.union([S.object({ k: S.literal('a'), c: mine }), S.object({ k: S.literal('b'), c: prefixed })]),
-      ),
+      S.validate(value, S.union([S.object({ k: tag('a'), c: mine }), S.object({ k: tag('b'), c: prefixed })])),
     ).toEqual(listed);
   });
 });
@@ -176,10 +171,7 @@ describe('a list a validator of your own gives is read and copied once, where 0.
     // Its union's answer is kept and reached by both members: the list is read once, and listed once
     const once = S.union([mine]);
     expect(
-      S.validate(
-        { k: 'c', c: {} },
-        S.union([S.object({ k: S.literal('a'), c: once }), S.object({ k: S.literal('b'), c: once })]),
-      ),
+      S.validate({ k: 'c', c: {} }, S.union([S.object({ k: tag('a'), c: once }), S.object({ k: tag('b'), c: once })])),
     ).toEqual(
       err([
         { path: ['k'], message: "Value must be 'a'" },
@@ -259,7 +251,7 @@ describe('a union’s answer kept in a run, reached again by the function users 
       answers.push(answer);
       return answer;
     };
-    const outer = S.union([S.object({ k: S.literal('a'), c: mine }), S.object({ k: S.literal('b'), c: mine })]);
+    const outer = S.union([S.object({ k: tag('a'), c: mine }), S.object({ k: tag('b'), c: mine })]);
     expect(S.validate({ k: 'c', c: { n: 'x' } }, outer)).toEqual(
       err([
         { path: ['k'], message: "Value must be 'a'" },
@@ -281,7 +273,7 @@ describe('a union’s answer kept in a run, reached again by the function users 
       answers.push(answer);
       return answer;
     };
-    const outer = S.union([S.object({ k: S.literal('a'), c: mine }), S.object({ k: S.literal('b'), c: mine })]);
+    const outer = S.union([S.object({ k: tag('a'), c: mine }), S.object({ k: tag('b'), c: mine })]);
     expect(await S.validate({ k: 'c', c: { n: 'x' } }, outer)).toEqual(
       err([
         { path: ['k'], message: "Value must be 'a'" },
@@ -298,8 +290,8 @@ describe('a union’s answer kept in a run, reached again by the function users 
 describe('a union reached through many unions costs what its list holds', () => {
   /** `levels` unions nested at one place, each with a member of its own that fails, so each lists every error below it. */
   const nested = (levels: number): S.Validator<unknown, unknown> => {
-    let schema: S.Validator<unknown, unknown> = S.literal(-1);
-    for (let level = 0; level < levels; level += 1) schema = S.union([S.literal(level), schema]);
+    let schema: S.Validator<unknown, unknown> = tag(-1);
+    for (let level = 0; level < levels; level += 1) schema = S.union([tag(level), schema]);
     return schema;
   };
 

@@ -342,7 +342,7 @@ describe('discriminatedUnion validator', () => {
 
     expect(isErr(result)).toBe(true);
     if (isErr(result)) {
-      expect(result.error[0]?.message || '').toContain('Invalid discriminant value');
+      expect(result.error).toEqual([{ path: ['type'], message: 'Value must be one of: text, image' }]);
     }
   });
 
@@ -356,7 +356,7 @@ describe('discriminatedUnion validator', () => {
 
     expect(isErr(result)).toBe(true);
     if (isErr(result)) {
-      expect(result.error[0]?.message || '').toContain('Missing or invalid discriminant field');
+      expect(result.error).toEqual([{ path: ['type'], message: 'Value must be one of: text, image' }]);
     }
   });
 
@@ -370,7 +370,7 @@ describe('discriminatedUnion validator', () => {
 
     expect(isErr(result)).toBe(true);
     if (isErr(result)) {
-      expect(result.error[0]?.message || '').toContain('Missing or invalid discriminant field');
+      expect(result.error).toEqual([{ path: ['type'], message: 'Value must be one of: text, image' }]);
     }
   });
 
@@ -381,10 +381,10 @@ describe('discriminatedUnion validator', () => {
     const validator = discriminatedUnion('type', map);
     expect(validator({ type: 'text', content: 'Hello' })).toEqual(ok({ type: 'text', content: 'Hello' }));
     expect(validator({ type: 'hidden', url: 'x' })).toEqual(
-      err([{ path: ['type'], message: "Invalid discriminant value for 'type': 'hidden'" }]),
+      err([{ path: ['type'], message: 'Value must be one of: text' }]),
     );
     expect(validator({ type: 'inherited', content: 'Hello' })).toEqual(
-      err([{ path: ['type'], message: "Invalid discriminant value for 'type': 'inherited'" }]),
+      err([{ path: ['type'], message: 'Value must be one of: text' }]),
     );
   });
 
@@ -454,7 +454,7 @@ describe('discriminatedUnion validator', () => {
 
       expect(isErr(result)).toBe(true);
       if (isErr(result)) {
-        expect(result.error).toEqual([{ path: ['type'], message: `Invalid discriminant value for 'type': '${name}'` }]);
+        expect(result.error).toEqual([{ path: ['type'], message: 'Value must be one of: text, image' }]);
       }
     },
   );

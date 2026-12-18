@@ -1213,9 +1213,8 @@ describe('an entry that object() and discriminatedUnion() skip when they run is 
       expect(variants === undefined || 'square' in variants).toBe(false);
 
       expect(shape({ kind: 'circle' })).toEqual(ok({ kind: 'circle' }));
-      expect(shape({ kind: 'square' })).toEqual(
-        err([{ path: ['kind'], message: "Invalid discriminant value for 'kind': 'square'" }]),
-      );
+      // Its message names the variants it says
+      expect(shape({ kind: 'square' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: circle' }]));
     },
   );
 

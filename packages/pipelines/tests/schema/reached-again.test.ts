@@ -316,10 +316,9 @@ describe('a union reached again in one run for the same value at the same path g
 
   test('errorPrefix is put before each error once', () => {
     const { validator } = failing();
-    const outer = union(
-      [object({ kind: literal('a'), child: validator }), object({ kind: literal('b'), child: validator })],
-      { errorPrefix: 'P' },
-    );
+    const outer = union([object({ kind: tag('a'), child: validator }), object({ kind: tag('b'), child: validator })], {
+      errorPrefix: 'P',
+    });
     expect(validate({ kind: 'c', child: {} }, outer)).toEqual(
       err([
         { path: ['kind'], message: "P: Value must be 'a'" },

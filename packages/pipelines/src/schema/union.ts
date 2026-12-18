@@ -8,6 +8,7 @@ import {
   misfitOf,
   NO_RECORD,
   own,
+  type Expected,
   type Facts,
   type Misfit,
 } from '../internal/own';
@@ -17,7 +18,15 @@ import { afterKeeping, currentRun, handing, keepingIn, type Answers, type Run } 
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
-import { isObjectLike, isObjectRecord, isOwnField } from './plain';
+import {
+  holdsSame,
+  isObjectLike,
+  isObjectRecord,
+  isOwnField,
+  nameInMessage,
+  oneOfMessage,
+  rememberedMessage,
+} from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -30,6 +39,11 @@ export type UnionOptions = {
   collectAllErrors?: boolean | undefined;
   /** Put before each error message, as `${errorPrefix}: ${message}`. */
   errorPrefix?: string | undefined;
+  /**
+   * What each place says when the value fits no member, in place of what the members set aside there expected. The
+   * places stay: one error for each. A union with members the value fits, which all fail, reports their errors.
+   */
+  message?: string | undefined;
 };
 
 /**
@@ -51,8 +65,15 @@ export type UnionOptions = {
  * at once.
  *
  * When every member tried fails, it reports their errors, each error once, in the order it tried them, or only the
- * first's with `collectAllErrors: false`. When the value fits no member, it tries every member, and reports every
- * member's errors.
+ * first's with `collectAllErrors: false`. When the value fits no member, no member runs, and it reports one error for
+ * each place: each field a member was set aside at, when there is one, in member order, members set aside by kind or
+ * by value adding nothing then; else its own path. A member that is a union whose members are all set aside counts as
+ * its members. Where one check set members aside at a place, or several that expected the same, the place says that
+ * check's message, its own or its default; where they expected different things, only fixed values, the message
+ * `oneOf()` gives for them (`Value must be one of: circle, square`), else `Expected ` and what each takes, in member
+ * order, each once, a kind by its noun and a value as `literal()` names it (`Expected 'auto' or a number`). Members'
+ * own messages are not joined. Its `message`, when given, is what each place says. `collectAllErrors` has no effect
+ * there; `errorPrefix` goes before every error a union reports.
  *
  * In one run, a call of `validate()`, `validateAndFormatResult()`, `is()`, a Standard Schema's `validate`, or of the
  * union itself outside them, while a union is trying a member that a later member the value fits could follow into the
@@ -76,7 +97,7 @@ export type UnionOptions = {
  * const validate = union([string(), number()]);
  * validate('hello'); // ok("hello")
  * validate(42);      // ok(42)
- * validate(true);    // err([...all errors...])
+ * validate(true);    // err([{ path: [], message: 'Expected a string or a number' }])
  *
  * @param validators - Array of validators to try in order
  * @param options - Configuration options
@@ -147,7 +168,7 @@ export function union<I, O>(
   validators: Array<MaybeAsyncValidator<I, O>>,
   options?: UnionOptions,
 ): MaybeAsyncValidator<I, O> {
-  const { collectAllErrors = true, errorPrefix } = options || {};
+  const { collectAllErrors = true, errorPrefix, message } = options || {};
 
   // A failing union's piece holds its members' pieces, a list a validator not in the registry gave read and copied here,
   // once every member has run, as 0.17.1 read it; the list is made where the answer leaves the library, each error once
@@ -256,9 +277,12 @@ export function union<I, O>(
     let answer: Answer<O> | Promise<Answer<O>> | undefined;
     if (fit.empty) {
       answer = failed([[{ path: pathOf(at), message: 'No validators provided to union' }]]);
+    } else if (fitsNone(fit)) {
+      // One error for each place, and no member runs
+      answer = failed([placesOf(setAside(fit), at, message)]);
     } else {
       const pieces: (Piece | Given)[] = [];
-      // Try each member the value fits in order, or every member, when it fits none
+      // Try each member the value fits, in order
       for (let i = 0; i < fit.members.length; i++) {
         if (!tries(fit, i)) continue;
         // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
@@ -321,9 +345,7 @@ export function union<I, O>(
         const fit = fitOf(value, facts);
         read = fit;
         lastMade = fit;
-        return fit.fitting > 0 || fit.members.length === 0
-          ? undefined
-          : { by: 'members', misfits: fit.misfits.filter((misfit) => misfit !== undefined) };
+        return fitsNone(fit) ? { by: 'members', misfits: setAside(fit) } : undefined;
       },
     ),
     { kind: 'union', members: validators },
@@ -361,14 +383,147 @@ type Fit<I, O> = Facts & {
 let lastMade: object | undefined;
 
 /**
- * Whether a union tries member `i`: one the value fits, or any, when it fits none.
+ * Whether a union tries member `i`: one the value fits.
  *
  * @param fit - What the union read of its members
  * @param i - The member's index
  * @returns Whether it tries it
  */
 // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-const tries = <I, O>(fit: Fit<I, O>, i: number): boolean => fit.fitting === 0 || fit.misfits[i] === undefined;
+const tries = <I, O>(fit: Fit<I, O>, i: number): boolean => fit.misfits[i] === undefined;
+
+/**
+ * Whether the value fits none of a union's members: it has one at least, and sets each aside. A union whose list held
+ * no member as it read it, though it said a length first, has none to set aside, and fails with no error, as before.
+ *
+ * @param fit - What the union read of its members
+ * @returns Whether it fits none
+ */
+const fitsNone = <I, O>(fit: Fit<I, O>): boolean => fit.fitting === 0 && fit.members.length > 0;
+
+/**
+ * Why each member a union sets aside is set aside, in member order: every member, when the value fits none.
+ *
+ * @param fit - What the union read of its members
+ * @returns Each misfit
+ */
+const setAside = <I, O>(fit: Fit<I, O>): Misfit[] => fit.misfits.filter((misfit) => misfit !== undefined);
+
+/** A check that set a member aside at a place: by kind, by value, or at a field. */
+type Check = Exclude<Misfit, { readonly by: 'members' }>;
+
+/**
+ * The checks that set members aside, in member order: a member that is a union whose members are all set aside counts
+ * as its members, however deep, read with a stack of its own.
+ *
+ * @param misfits - Why each member is set aside
+ * @returns Each check
+ */
+const checksOf = (misfits: readonly Misfit[]): Check[] => {
+  const checks: Check[] = [];
+  // The next misfit is the last on the stack: a list goes on it from its end
+  const stack: Misfit[] = [];
+  const pushAll = (list: readonly Misfit[]): void => {
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+    for (let i = list.length - 1; i >= 0; i -= 1) stack.push(list[i]!);
+  };
+  pushAll(misfits);
+  for (let misfit = stack.pop(); misfit !== undefined; misfit = stack.pop()) {
+    if (misfit.by === 'members') pushAll(misfit.misfits);
+    else checks.push(misfit);
+  }
+  return checks;
+};
+
+/**
+ * What a union that no member fits reports: one error for each place. The places are the fields members were set aside
+ * at, in member order, when the value is a record some member was set aside at a field of, and members set aside by
+ * kind or by value add nothing then; else the union's own path. Each place says `message`, when the union has one, or
+ * what the checks that set members aside there expected ({@link saidAt}).
+ *
+ * @param misfits - Why each member is set aside, in member order
+ * @param at - The union's path
+ * @param message - The union's own message, or undefined
+ * @returns The errors, one for each place
+ */
+const placesOf = (misfits: readonly Misfit[], at: At, message: string | undefined): ValidationError[] => {
+  const checks = checksOf(misfits);
+  const fields = new Map<string, Check[]>();
+  for (const check of checks) {
+    if (check.by !== 'field') continue;
+    const there = fields.get(check.key);
+    if (there === undefined) fields.set(check.key, [check]);
+    else there.push(check);
+  }
+  if (fields.size === 0) return [{ path: pathOf(at), message: message ?? saidAt(checks) }];
+  return Array.from(fields, ([key, there]) => ({ path: pathOf(below(at, key)), message: message ?? saidAt(there) }));
+};
+
+/**
+ * What one place says: where the checks that set members aside there all expected the same, the message of the first,
+ * its own or its default; else what each expected ({@link expectedMessage}). Their own messages are never joined.
+ *
+ * @param checks - The checks that set members aside there, in member order: one at least
+ * @returns The message
+ */
+const saidAt = (checks: readonly Check[]): string => {
+  const expected: Expected[] = [];
+  for (const check of checks) {
+    if (!expected.some((one) => sameExpected(one, check.expected))) expected.push(check.expected);
+  }
+  if (expected.length > 1) return expectedMessage(expected);
+  const first = checks[0]!;
+  return first.by === 'kind' ? first.messageOf() : first.message;
+};
+
+/**
+ * Whether two checks expected the same: the same kind, or the same values in the same order, as `oneOf()` compares the
+ * values it named.
+ */
+const sameExpected = (a: Expected, b: Expected): boolean =>
+  typeof a === 'string' || typeof b === 'string' ? a === b : holdsSame(a, b);
+
+/** How a message names a kind a check expected. */
+const NOUNS: Readonly<Record<Exclude<Expected, readonly unknown[]>, string>> = {
+  string: 'a string',
+  number: 'a number',
+  boolean: 'a boolean',
+  bigint: 'a bigint',
+  null: 'null',
+  date: 'a Date',
+  object: 'an object',
+  array: 'an array',
+};
+
+/**
+ * The message of a place where checks expected different things: where they all expected fixed values, the message
+ * `oneOf()` gives for those values (`Value must be one of: circle, square`); else `Expected ` and what each takes, in
+ * order, each once, a kind by its noun and a value as `literal()` names it, joined by commas and a last `or`
+ * (`Expected 'auto' or a number`).
+ *
+ * @param expected - What the checks expected, each once, in member order: two at least
+ * @returns The message
+ */
+const expectedMessage = (expected: readonly Expected[]): string => {
+  if (expected.every((one) => typeof one !== 'string')) return oneOfMessage(expected.flat());
+  const names: string[] = [];
+  // Each value once, as a Set matches them: NaN once, and 0 and -0 as one
+  const named = new Set<unknown>();
+  for (const one of expected) {
+    if (typeof one === 'string') {
+      // eslint-disable-next-line security/detect-object-injection -- a kind, one of NOUNS' keys
+      names.push(NOUNS[one]);
+      continue;
+    }
+    for (const value of one) {
+      if (named.has(value)) continue;
+      named.add(value);
+      names.push(nameInMessage(value, "'"));
+    }
+  }
+  const last = names.pop()!;
+  return `Expected ${names.length === 0 ? last : `${names.join(', ')} or ${last}`}`;
+};
 
 /**
  * The index of the last member a union tries that can reach a part of the value: any but a check of one value the
@@ -506,17 +661,31 @@ const keepOnceSettled = <A>(
 };
 
 /**
+ * The error of a `discriminatedUnion()` for a value that is no record, at `at`, as `object()` gives it.
+ *
+ * @param at - The union's path
+ * @returns The error
+ */
+const noRecord = (at: At): Result<never, ValidationError[]> =>
+  err([{ path: pathOf(at), message: 'Expected an object' }]);
+
+/**
  * Create a discriminated union validator that selects the validator based on
  * a discriminant field's value.
  *
  * The value must be a record ({@link isObjectRecord}), as for `object`: a list, a `Date`, a `Map` and every other value
  * with a type tag of its own fail with `Expected an object`.
  *
- * Its variants are the keys `Object.keys` gives of the map, as an object's fields are: a value whose discriminant is
- * any other key fails with `fallbackMessage`. The map is read as `object` reads its record: each time the union runs,
+ * Its variants are the keys `Object.keys` gives of the map, as an object's fields are. A record whose discriminant field
+ * holds any other key, or no string, or that has no such field of its own, fails at that field with the message
+ * `union()` gives where its members take only some values there: the variants as `oneOf()` names its values,
+ * `Value must be one of: text, image`, made when a value fails, from the map as it is then. `fallbackMessage`, when
+ * given, is the message in its place, as it is. The map is read as `object` reads its record: each time the union runs,
  * and each time it is asked what it is made of (`partsOf`), never as it is built, so a variant can name the union
  * through a getter. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value
- * fails with `fallbackMessage`, and it is not among the variants the union says it has.
+ * fails as any other key's does, and it is not among the variants the union says it has, nor in the message. The
+ * message names a variant held through a getter without running it, so a value that fails runs no getter of the map
+ * but the one its discriminant names.
  *
  * @example
  * const validate = discriminatedUnion('type', {
@@ -524,11 +693,11 @@ const keepOnceSettled = <A>(
  *   image: object({ type: required(literal('image')), url: required(string()) }),
  * });
  * validate({ type: 'text', content: 'hello' }); // ok(...)
- * validate({ type: 'unknown' });                 // err(...)
+ * validate({ type: 'unknown' });                 // err([{ path: ['type'], message: 'Value must be one of: text, image' }])
  *
  * @param discriminantField - The name of the field to use as discriminant
  * @param validatorMap - Map of discriminant values to validators
- * @param fallbackMessage - Message when the discriminant value is not found
+ * @param fallbackMessage - The message, as given, at the discriminant field of a record no variant takes
  * @returns A validator that selects the appropriate schema based on the discriminant
  */
 export function discriminatedUnion<const M extends Record<string, Validator<unknown, unknown>>>(
@@ -544,62 +713,68 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
 export function discriminatedUnion<const M extends Record<string, MaybeAsyncValidator<unknown, unknown>>>(
   discriminantField: string,
   validatorMap: M,
-  fallbackMessage: string = `Invalid discriminant value for '${discriminantField}'`,
+  // A default, not an optional parameter, so that discriminatedUnion.length stays 2
+  // eslint-disable-next-line unicorn/no-useless-undefined
+  fallbackMessage: string | undefined = undefined,
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
-  /** The discriminant a value holds, or, when it holds none, its error at `at`. */
-  const discriminantOf = (value: unknown, at: At): string | Result<never, ValidationError[]> => {
-    // Ensure value is a record, as object() does
-    if (!isObjectRecord(value)) {
-      return err([{ path: pathOf(at), message: 'Expected an object' }]);
-    }
-
-    // Extract the discriminant value from the input's own properties, as object() reads its fields
-    // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
-    const discriminantValue = Object.hasOwn(value, discriminantField) ? value[discriminantField] : undefined;
-
-    // Ensure discriminant value exists and is a string
-    if (typeof discriminantValue !== 'string') {
-      return err([
-        {
-          path: pathOf(below(at, discriminantField)),
-          message: `Missing or invalid discriminant field '${discriminantField}'`,
-        },
-      ]);
-    }
-    return discriminantValue;
-  };
-
   /**
-   * The validator for a discriminant value, from the map's fields, the keys Object.keys gives (isOwnField), so a value
-   * like 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator.
+   * The validator for a record's discriminant, from the map's fields, the keys Object.keys gives (isOwnField), so a
+   * value like 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator. Undefined
+   * when the record's own discriminant field holds no variant's key, or no string, or it has none.
    */
-  const variantOf = (discriminantValue: string): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> | undefined =>
+  const variantOf = (
+    record: Readonly<Record<string, unknown>>,
+  ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> | undefined => {
+    // Read from the record's own properties, as object() reads its fields
+    // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
+    const discriminantValue = Object.hasOwn(record, discriminantField) ? record[discriminantField] : undefined;
+    if (typeof discriminantValue !== 'string') return undefined;
     // SAFETY: ValidatorMapOutput<M> is derived from the validators in M, so the
     // cast is sound — the variant's output is always one of the branch output types.
     // eslint-disable-next-line security/detect-object-injection -- discriminantValue is one of validatorMap's fields
-    (isOwnField(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined) as
+    return (isOwnField(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined) as
       | MaybeAsyncValidator<unknown, ValidatorMapOutput<M>>
       | undefined;
+  };
 
-  /** The error for a discriminant value no variant has. */
-  const noVariant = (at: At, discriminantValue: string): Result<never, ValidationError[]> =>
-    err([{ path: pathOf(below(at, discriminantField)), message: `${fallbackMessage}: '${discriminantValue}'` }]);
+  // The message names the variants as oneOf() names its values, and is given again while the variants are the same
+  const variantsMessage = rememberedMessage(oneOfMessage);
+
+  /**
+   * The error at the discriminant field for a record no variant takes: `fallbackMessage` as it is, or the variants as
+   * oneOf() names them, the keys Object.keys gives of the map whose entries the union runs, read now: an entry held as
+   * data when it isn't falsy, and an entry held through a getter, named without running it.
+   */
+  const noVariant = (at: At): Result<never, ValidationError[]> =>
+    err([
+      {
+        path: pathOf(below(at, discriminantField)),
+        message:
+          fallbackMessage ??
+          variantsMessage(
+            Object.keys(validatorMap).filter((key) => {
+              const entry = Object.getOwnPropertyDescriptor(validatorMap, key);
+              // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives of the map
+              return entry !== undefined && (!Object.hasOwn(entry, 'value') || validatorMap[key]);
+            }),
+          ),
+      },
+    ]);
 
   return markAsked(
     own(
       (value, path = []) => {
-        const discriminantValue = discriminantOf(value, path);
-        if (typeof discriminantValue !== 'string') return discriminantValue;
-        const variant = variantOf(discriminantValue);
+        // A record, as object() takes
+        if (!isObjectRecord(value)) return noRecord(path);
+        const variant = variantOf(value);
         // The function users call hands on what the variant gives, as it is, settled or not: what reads it turns a
         // thenable into a promise
-        return variant ? variant(value, path) : noVariant(path, discriminantValue);
+        return variant ? variant(value, path) : noVariant(path);
       },
       (value, at) => {
-        const discriminantValue = discriminantOf(value, at);
-        if (typeof discriminantValue !== 'string') return discriminantValue;
-        const variant = variantOf(discriminantValue);
-        if (!variant) return noVariant(at, discriminantValue);
+        if (!isObjectRecord(value)) return noRecord(at);
+        const variant = variantOf(value);
+        if (!variant) return noVariant(at);
         // Called here, and not through a helper, so each level of a value takes the frames it took with a path
         const inner = innerOf(variant);
         return inner === undefined ? asAnswer(variant(value, pathOf(at))) : inner(value, at);
