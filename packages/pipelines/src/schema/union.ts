@@ -2,19 +2,35 @@ import { isPromiseLike } from '../internal/answers';
 import {
   asAnswer,
   callAtIn,
+  decided,
   innerOf,
   isRecord,
+  knownOf,
   listedNowOrLater,
-  misfitOf,
   NO_RECORD,
   own,
+  SET_ASIDE,
+  TRYING,
+  type CheckMisfit,
   type Expected,
   type Facts,
+  type Known,
   type Misfit,
 } from '../internal/own';
 import { below, depthOf, pathOf, type At } from '../internal/paths';
-import { settled, type Answer, type Given, type Piece } from '../internal/pieces';
-import { afterKeeping, currentRun, handing, keepingIn, type Answers, type Run } from '../internal/run';
+import { settled, type Answer, type Given, type Piece, type UnionPieces } from '../internal/pieces';
+import {
+  askingWhy,
+  askWhy,
+  currentRun,
+  enter,
+  keepingNow,
+  leave,
+  tableIn,
+  type Answers,
+  type Ask,
+  type Run,
+} from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
@@ -50,19 +66,20 @@ export type UnionOptions = {
  * Create a validator that checks if a value matches any of the provided validators.
  * Returns the result of the first validator that accepts the value.
  *
- * Before it tries them, it sets aside each member the value certainly fails, by what the member says it takes, and
- * tries the rest in order: a check of one value that takes another kind, such as `string()` for a number, or that
- * takes only some values the value isn't, such as `literal('a')` for `'b'`; an `object()` or a `discriminatedUnion()`
- * for a value that is no record; an `object()` whose field takes only some values (a `literal()`, `oneOf()` or
- * `stringEnum()`, or `required()` of one) that the value's own property there isn't, the first such field in the
- * schema's order; an `array()`, `tuple()` or `tupleOf()` for a value that is no array; a `union()` whose members are all
- * set aside; and `lazy()`, `chain()`, `chainAsync()`, `required()` and `optional()` as what they run first is, the last
- * two for a value that is neither `null` nor `undefined`. Any other member is tried, a validator of your own among them.
- * A member set aside doesn't run for that value: its predicates, transforms and getters don't run, and the fit check
- * reads no getter of a member's record. It reads which fields of an `object()`'s record hold their validator as data
- * again only when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter under
- * the same keys has its getter run by the fit check. A member whose async validators are all set aside gives its answer
- * at once.
+ * It comes to its members in order, and sets aside each that the value certainly fails, by what the member says it
+ * takes: a check of one value that takes another kind, such as `string()` for a number, or `number()` for `NaN`, or
+ * that takes only some values the value isn't, such as `literal('a')` for `'b'`; an `object()` or a
+ * `discriminatedUnion()` for a value that is no record; an `object()` whose field takes only some values (a `literal()`,
+ * `oneOf()` or `stringEnum()`, or `required()` of one) that the value's own property there isn't, the first such field
+ * in the schema's order; an `array()`, `tuple()` or `tupleOf()` for a value that is no array; a `union()` whose members
+ * are all set aside, which it tries to tell, and which runs none of them then; and `lazy()`, `chain()`, `chainAsync()`,
+ * `required()` and `optional()` as what they run first is, the last two for a value that is neither `null` nor
+ * `undefined`. Any other member is tried, a validator of your own among them. The first member tried that passes is
+ * the answer, and no member after it is read. A member set aside doesn't run for that value: its predicates,
+ * transforms and getters don't run, and the fit check reads no getter of a member's record. It reads which fields of an
+ * `object()`'s record hold their validator as data again only when the keys `Object.keys` gives of the record change,
+ * so a field redefined from data to a getter under the same keys has its getter run by the fit check. A member whose
+ * async validators are all set aside gives its answer at once.
  *
  * When every member tried fails, it reports their errors, each error once, in the order it tried them, or only the
  * first's with `collectAllErrors: false`. When the value fits no member, no member runs, and it reports one error for
@@ -76,11 +93,13 @@ export type UnionOptions = {
  * there; `errorPrefix` goes before every error a union reports.
  *
  * In one run, a call of `validate()`, `validateAndFormatResult()`, `is()`, a Standard Schema's `validate`, or of the
- * union itself outside them, while a union is trying a member that a later member the value fits could follow into the
- * same parts of the value (any member but a check of one value), the unions below keep their answers: one reached again
- * there for the same object at the same path gives the answer it gave, and doesn't try its members again, so members
- * that overlap check each part once, and the time doesn't double with each level. A union whose members take different
- * fixed values, as a tree's tagged nodes do, keeps nothing. A value that passes then costs time in proportion to its
+ * union itself outside them, while a union is trying a member that could follow into the parts of the value (any member
+ * but a check of one value), and a later member fits the value too, the unions below keep their answers: one reached
+ * again there for the same object at the same path gives the answer it gave, and doesn't try its members again, so
+ * members that overlap check each part once, and the time doesn't double with each level. The union reads the members
+ * after the one it tries, up to the first the value fits, only when a union below would keep its answer, and tries that
+ * member next, as it read it. A union whose members take different fixed values, as a tree's tagged nodes do, keeps
+ * nothing. A value that passes then costs time in proportion to its
  * size; one that fails, to its size times its depth, since each level lists the errors below it, and the depth is at
  * most 500 keys. A union reached again gives the same `Result`, its output and its errors the same objects: a validator
  * that changes the value it is given, or an output it hands on, in place would see that, so none does. Each error
@@ -89,9 +108,11 @@ export type UnionOptions = {
  * built anew each time it is read, as by a getter that returns `union([...])`, is a new union each time: build it once
  * and name it. A validator of your own that calls a union after an `await` starts a new run.
  *
- * The list is read once each time the union runs, before any member is tried, and each time it is asked what it is
- * made of (`partsOf`), never as it is built: by its indexes, from 0 while the index is below its length, which is read
- * again before each index. No method of the list is called.
+ * The list is read each time the union runs, as it comes to each member, as 0.17.1 read it, and each time it is asked
+ * what it is made of (`partsOf`), never as it is built: by its indexes, from 0 while the index is below its length,
+ * which is read again before each index. A union above that tells whether the value fits this one without trying it,
+ * as it looks ahead or through `chain()`, reads it then too, up to the first member the value fits. No method of the
+ * list is called.
  *
  * @example
  * const validate = union([string(), number()]);
@@ -179,126 +200,265 @@ export function union<I, O>(
       prefix: errorPrefix,
     });
 
-  // Which members a value fits: the list read by its indexes, its length read once as it starts, whether it is empty,
-  // and again before each index, as 0.17.1 read it; each member's misfit, the value read once for all of them, and what
-  // a union a member runs read of the value as this one read its members
-  const fitOf = (value: I, facts: Facts | undefined): Fit<I, O> => {
-    // The runs are the run that holds now until the union runs ({@link trialOf})
-    const run = currentRun();
-    const fit: Fit<I, O> = {
-      record: undefined,
-      value,
-      empty: validators.length === 0,
-      members: [],
-      misfits: [],
-      made: undefined,
-      fitting: 0,
-      run,
-      last: 0,
-      keeping: run,
-      after: run,
+  // What the places say where members expected different things, given again while they expect the same
+  const said: Said = { expected: undefined, message: '' };
+
+  // The member last read at each index, and what the registry holds of it, which is the same for a validator always:
+  // read from the registry again only for another member
+  const readAt: unknown[] = [];
+  const knownAt: (Known<I, O> | undefined)[] = [];
+  const entryAt = (i: number, member: MaybeAsyncValidator<I, O>): Known<I, O> | undefined => {
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
+    if (readAt[i] === member) return knownAt[i];
+    const known = knownOf(member);
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
+    readAt[i] = member;
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
+    knownAt[i] = known;
+    return known;
+  };
+
+  // When the value fits no member: one error for each place, handed on as that list, which lists as a node holding it
+  // does. With `why`, or a prefix, in a node that also holds why each member was set aside, which a union above that
+  // tried this one reads, to set it aside as its members: `why` is for an answer a union above asks why of
+  // ({@link askingWhy}), one kept, which such a union may reach again, and one given later, where what asks is no
+  // longer known. In a node always, a failing union([string(), number()]) called on its own took 82-84 ns under Node
+  // and 68-69 under Bun, where it takes 69-70 and 59-60
+  const fitsNone = (misfits: readonly Misfit[], at: At, why: boolean): Answer<never> => {
+    const places = placesOf(misfits, at, message, said);
+    return why || errorPrefix !== undefined
+      ? err({ kind: 'union', pieces: [places], prefix: errorPrefix, misfits })
+      : err(places);
+  };
+
+  // The answer once each member read is tried or set aside: the errors of those the value fits, or, when it fits none,
+  // one a place ({@link fitsNone}). A union whose list held no member as it read it, though it said a length first,
+  // fails with no error
+  const ended = (
+    fitted: boolean,
+    pieces: (Piece | Given)[] | undefined,
+    misfits: Misfits,
+    at: At,
+    why: boolean,
+  ): Answer<O> => {
+    if (fitted) return failed(pieces ?? []);
+    return misfits === undefined ? failed([]) : fitsNone(asList(misfits), at, why);
+  };
+  const ending = (trial: Trial<I, O>, why: boolean): Answer<O> =>
+    ended(trial.fitted, trial.pieces, trial.misfits, trial.at, why);
+
+  // Whether the union tries member i, read now, or as the union looked ahead to it, and kept as the trial's member:
+  // not when the value certainly fails it, which is kept while the value fits no member yet, for the union to report.
+  // A union, there or below lazy(), required() or optional(), is tried to tell
+  const pick = (trial: Trial<I, O>, i: number): boolean => {
+    trial.trying = false;
+    if (trial.found && i === trial.next) {
+      trial.member = trial.ahead!;
+      trial.entry = trial.aheadEntry;
+      trial.fitted = true;
+      return true;
+    }
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+    const member = validators[i]!;
+    const entry = entryAt(i, member);
+    trial.member = member;
+    // Why it is set aside is kept only while the value fits no member yet
+    const misfit = decided(entry, trial.value, trial, true, !trial.fitted);
+    if (misfit === undefined || misfit === TRYING) {
+      trial.entry = entry;
+      if (misfit === TRYING) trial.trying = true;
+      else trial.fitted = true;
+      return true;
+    }
+    if (!trial.fitted) trial.misfits = add(trial.misfits, misfit);
+    return false;
+  };
+
+  // From member `from` on, the first the value fits, read and decided now: the member a union tries after the one it is
+  // trying, when that fails. While a union tried to tell runs and no member fits yet, why each it passes over is set
+  // aside, for the union to report when none after it fits either
+  const lookAhead = (trial: Trial<I, O>, from: number): void => {
+    const keeping = trial.trying && !trial.fitted;
+    let passed: Misfits;
+    let j = from;
+    for (; j < validators.length; j += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+      const member = validators[j]!;
+      const entry = entryAt(j, member);
+      const misfit = decided(entry, trial.value, trial, false, keeping);
+      if (misfit === undefined || misfit === TRYING) {
+        trial.found = true;
+        trial.next = j;
+        trial.ahead = member;
+        trial.aheadEntry = entry;
+        return;
+      }
+      if (keeping) passed = add(passed, misfit);
+    }
+    trial.next = j;
+    trial.passed = passed;
+  };
+
+  // The run member i runs in. A member that can reach a part of an object, in a run no union above keeps answers in,
+  // runs in one of its own, which looks up what the members before it kept, and asks the union, the first time a union
+  // below would keep its answer, whether a member after it fits the value too ({@link keepingNow})
+  const runFor = (trial: Trial<I, O>, i: number, member: MaybeAsyncValidator<I, O>): Run => {
+    const { run } = trial;
+    trial.found = false;
+    trial.next = i + 1;
+    trial.passed = undefined;
+    // A check of one value the library made, whose inner form is itself, reaches no part of the value
+    if (!trial.looking || trial.entry?.inner === member) return run;
+    return {
+      abortEarly: run.abortEarly,
+      answers: trial.answers ?? run.answers,
+      keeping: false,
+      ask: trial,
+      from: i + 1,
     };
+  };
+
+  // A member's failing answer: a union tried to tell that the value fits none of its members is set aside as its
+  // members, and the members the union passed over looking ahead after it; any other is a member the value fits, whose
+  // errors the union reports
+  const settle = (trial: Trial<I, O>, piece: Piece | Given): void => {
+    if (trial.trying && fitsNoMember(piece)) {
+      if (!trial.fitted)
+        trial.misfits = addAll(add(trial.misfits, { by: 'members', misfits: piece.misfits }), trial.passed);
+      return;
+    }
+    trial.fitted = true;
+    (trial.pieces ??= []).push(piece);
+  };
+
+  // From the first member that answers later: awaits it, then tries each member after it as the union does, in order,
+  // in the run it ran in. Apart from the inner form: written in it as a closure, it took more of the stack at each level
+  // of a value
+  const finishLater = async (trial: Trial<I, O>, answer: PromiseLike<Answer<O>>): Promise<Answer<O>> => {
+    const first = await answer;
+    if (isOk(first)) return first;
+    settle(trial, first.error);
+    for (let i = trial.next; i < validators.length; i += 1) {
+      if (!pick(trial, i)) continue;
+      // A hole in the list is no validator, and throws as it is called, as on 0.17.1
+      const member = trial.member!;
+      // It asks why of a member it tries to tell, and of no other
+      const asked = askWhy(trial.trying);
+      let answer: Answer<O> | Promise<Answer<O>>;
+      try {
+        answer = callAtIn(runFor(trial, i, member), member, trial.value, trial.at);
+      } finally {
+        askWhy(asked);
+      }
+      const result = await answer;
+      if (isOk(result)) return result;
+      settle(trial, result.error);
+      i = trial.next - 1;
+    }
+    return ending(trial, true);
+  };
+
+  // A value with nothing below it, tried here, apart from the inner form: no union below keeps or looks up an answer,
+  // so no member looks ahead, and each runs in the run that holds. Its loop in the inner form took more of the stack at
+  // each level of an object
+  const tryEach = (value: I, at: At, run: Run): Answer<O> | Promise<Answer<O>> => {
+    // What the union knows of the value is kept here, until a member answers later
+    let fitted = false;
+    let misfits: Misfits;
+    let pieces: (Piece | Given)[] | undefined;
     for (let i = 0; i < validators.length; i += 1) {
       // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
       const member = validators[i]!;
-      lastMade = undefined;
-      // What the union above read of the value, or this union's own read: the value is read once for all members
-      const misfit = misfitOf(member, value, facts ?? fit);
-      fit.members.push(member);
-      fit.misfits.push(misfit);
-      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-      if (lastMade !== undefined) (fit.made ??= [])[i] = lastMade;
-      if (misfit === undefined) fit.fitting += 1;
+      const entry = entryAt(i, member);
+      // Why it is set aside is kept only while the value fits no member yet
+      const misfit = decided(entry, value, NO_RECORD_HERE, true, !fitted);
+      const trying = misfit === TRYING;
+      if (!trying && misfit !== undefined) {
+        if (!fitted) misfits = add(misfits, misfit);
+        continue;
+      }
+      if (!trying) fitted = true;
+      // It asks why of a member it tries to tell, and of no other
+      const asked = askWhy(trying);
+      let result: Answer<O> | Promise<Answer<O>>;
+      try {
+        result = entry === undefined ? asAnswer(member(value, pathOf(at))) : entry.inner(value, at);
+      } finally {
+        askWhy(asked);
+      }
+      if (isPromiseLike(result)) {
+        const trial = trialOf(value, at, run, false);
+        trial.trying = trying;
+        trial.fitted = fitted;
+        trial.misfits = misfits;
+        trial.pieces = pieces;
+        trial.next = i + 1;
+        return finishLater(trial, result);
+      }
+      if (isOk(result)) return result;
+      // A union tried to tell that the value fits none of its members is set aside as its members
+      if (trying && fitsNoMember(result.error)) {
+        if (!fitted) misfits = add(misfits, { by: 'members', misfits: result.error.misfits });
+      } else {
+        fitted = true;
+        (pieces ??= []).push(result.error);
+      }
     }
-    return fit;
-  };
-
-  // What this union read of its members for a value as a union above checked it: taken by this union's next run, and
-  // only when that union hands it over in the run, for the same value
-  let read: Fit<I, O> | undefined;
-
-  // From the first member that answers later: awaits it, then runs each member after it that the union tries, in order,
-  // in the run it ran in. Apart from the inner form: written in it as a closure, it took more of the stack at each level
-  // of a value
-  const finishLater = async (
-    first: number,
-    answer: PromiseLike<Answer<O>>,
-    pieces: (Piece | Given)[],
-    value: I,
-    at: At,
-    fit: Fit<I, O>,
-  ): Promise<Answer<O>> => {
-    for (let j = first; j < fit.members.length; j++) {
-      if (j > first && !tries(fit, j)) continue;
-      const r = await (j === first
-        ? answer
-        : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-          callAtIn(runOf(fit, j), fit.members[j]!, value, at));
-      if (isOk(r)) return r;
-      pieces.push(r.error);
-    }
-    return failed(pieces);
-  };
-
-  // What this union tries for a value in `run`: what it read of its members, or what it read as the union above checked
-  // it, when that one hands it over now for this value; with the runs its members run in, when a member after the first
-  // could follow an earlier one into the same parts and no union above keeps
-  const trialOf = (value: I, run: Run): Fit<I, O> => {
-    const handed = read;
-    read = undefined;
-    const fit =
-      handed !== undefined && run.handed === handed && Object.is(handed.value, value)
-        ? handed
-        : fitOf(value, undefined);
-    fit.run = run;
-    fit.last = isObjectLike(value) && !run.keeping ? lastReaching(fit) : 0;
-    fit.keeping = fit.last > 0 ? keepingIn(run) : run;
-    fit.after = fit.last > 0 ? afterKeeping(run, fit.keeping) : run;
-    return fit;
+    return ended(fitted, pieces, misfits, at, askingWhy());
   };
 
   // The answers this union kept, by the run's answers
   const kept: Kept<Answer<O> | Promise<Answer<O>>> = new WeakMap();
 
+  // What the union knows of the value it tries, as it starts
+  const trialOf = (value: I, at: At, run: Run, looking: boolean): Trial<I, O> =>
+    new Trial(lookAhead, value, at, run, looking, askingWhy());
+
   // What the library's own call: the answer of the first member the value fits that passes, or the pieces of the members
-  // it fits, which all fail; of every member, when it fits none. For a value with something below it, the answer this
+  // it fits, which all fail; one error a place, when it fits none. For a value with something below it, the answer this
   // union kept in the run for that value at this path, when it kept one; and it keeps the one it gives while a union
   // above is trying a member that a later member could follow into the same parts. It calls its members itself, and
   // not through a helper, so each level of a value takes one frame of the union's
   const inner = (value: I, at: At): Answer<O> | Promise<Answer<O>> => {
     const run = currentRun();
+    const objectLike = isObjectLike(value);
+    // Whether it keeps its answer: a union above, about to try a member, asks it then, for a value with something below
+    const keeping = objectLike && keepingNow(run);
     // A value with nothing below it is tried each time: no union can be reached again below it
-    if (run.answers.count > 0 && isObjectLike(value)) {
+    if (objectLike && run.answers.count > 0) {
       const answer = keptOf(kept.get(run.answers), value, at);
       if (answer !== undefined) return answer;
     }
 
-    const fit = trialOf(value, run);
     let answer: Answer<O> | Promise<Answer<O>> | undefined;
-    if (fit.empty) {
+    // The list read by its indexes, as each member is reached, its length read first, whether it is empty, and again
+    // before each index, as 0.17.1 read it
+    if (validators.length === 0) {
       answer = failed([[{ path: pathOf(at), message: 'No validators provided to union' }]]);
-    } else if (fitsNone(fit)) {
-      // One error for each place, and no member runs
-      answer = failed([placesOf(setAside(fit), at, message)]);
-    } else {
-      const pieces: (Piece | Given)[] = [];
-      // Try each member the value fits, in order
-      for (let i = 0; i < fit.members.length; i++) {
-        if (!tries(fit, i)) continue;
-        // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-        const member = fit.members[i]!;
-        const memberRun = runOf(fit, i);
+    } else if (objectLike) {
+      const trial = trialOf(value, at, run, !keeping);
+      for (let i = 0; i < validators.length; i += 1) {
+        if (!pick(trial, i)) continue;
+        const { entry } = trial;
+        // A hole in the list is no validator, and throws as it is called, as on 0.17.1
+        const member = trial.member!;
+        // Called here, in the run made for it, and not through a helper, so each level of a value takes one frame of
+        // the union's
+        const before = enter(runFor(trial, i, member));
+        // It asks why of a member it tries to tell, and of no other, and puts back what held as it started, which the
+        // trial holds: a local of its own here took more of the stack at each level of a value
+        askWhy(trial.trying);
         let result: Answer<O> | Promise<Answer<O>>;
-        if (memberRun === run) {
-          const memberInner = innerOf(member);
-          result = memberInner === undefined ? asAnswer(member(value, pathOf(at))) : memberInner(value, at);
-        } else {
-          result = callAtIn(memberRun, member, value, at);
+        try {
+          result = entry === undefined ? asAnswer(member(value, pathOf(at))) : entry.inner(value, at);
+        } finally {
+          askWhy(trial.asked);
+          leave(before);
         }
         if (isPromiseLike(result)) {
-          // Switch to async path: await this result, then continue sequentially, each member after it run again in the
-          // run the union ran in
-          answer = finishLater(i, result, pieces, value, at, fit);
+          // Switch to async path: await this result, then go on in order, each member after it run again in the run the
+          // union ran in
+          answer = finishLater(trial, result);
           break;
         }
         if (isOk(result)) {
@@ -306,15 +466,17 @@ export function union<I, O>(
           answer = result;
           break;
         }
-        // Collect errors for error reporting
-        pieces.push(result.error);
+        settle(trial, result.error);
+        // The members up to the one the union looked ahead to are set aside
+        i = trial.next - 1;
       }
-      // Every member tried failed
-      answer ??= failed(pieces);
+      answer ??= ending(trial, keeping || trial.asked);
+    } else {
+      answer = tryEach(value, at, run);
     }
 
     // Kept for a value with something below it, while a union above is trying a member a later one could follow
-    if (run.keeping && isObjectLike(value)) {
+    if (keeping) {
       let answers = kept.get(run.answers);
       if (answers === undefined) kept.set(run.answers, (answers = new Map()));
       if (isPromiseLike(answer)) keepOnceSettled(answers, run.answers, value, at, answer);
@@ -339,78 +501,161 @@ export function union<I, O>(
         return result;
       },
       inner,
-      // Set aside when the value fits none of its members. A union with no member fits, so that it runs and fails as it
-      // does
-      (value, facts) => {
-        const fit = fitOf(value, facts);
-        read = fit;
-        lastMade = fit;
-        return fitsNone(fit) ? { by: 'members', misfits: setAside(fit) } : undefined;
+      // Set aside when the value fits none of its members, read in order until one fits; about to be tried, it tells by
+      // its answer. A union with no member read fits, so that it runs and fails as it does
+      (value, facts, trying, why) => {
+        if (trying) return TRYING;
+        let misfits: Misfits;
+        let fits = false;
+        for (let i = 0; !fits && i < validators.length; i += 1) {
+          // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+          const misfit = decided(entryAt(i, validators[i]!), value, facts, false, why);
+          if (misfit === undefined || misfit === TRYING) fits = true;
+          else misfits = add(misfits, misfit);
+        }
+        // A union with no member read fits, so that it runs and fails as it does
+        if (fits || misfits === undefined) return;
+        return why ? { by: 'members', misfits: asList(misfits) } : SET_ASIDE;
       },
     ),
     { kind: 'union', members: validators },
   );
 }
 
+/** How a union looks ahead from member `from` for the first the value fits ({@link union}'s `lookAhead`). */
+type LookAhead<I, O> = (trial: Trial<I, O>, from: number) => void;
+
 /**
- * What a union read of its members for a value, as it starts to run or as a union above checks whether the value fits
- * it: what it read of the value ({@link Facts}); whether its list is empty, as its length said first; each member, in
- * order; why each is set aside, or undefined
- * for one the value fits ({@link misfitOf}); for each member that leads to a union, what that union read of the value
- * as this one read its members, for it to take when this one runs it (handed over in the run); and how many members
- * the value fits. As the union runs, its run, and the runs its members run in: before `last`, below a member that a later
- * member the union tries could follow into the same parts of the value, where the unions keep their answers
- * (`keeping`); from `last` on, where they look them up (`after`). With `last` 0, every member runs in the union's own
- * run.
+ * What a union knows of the value it tries as it runs: whether it is a record ({@link Facts}), read once for all its
+ * members; the value, its path, the run; whether a member that can reach a part of it looks ahead ({@link runFor}): an
+ * object, in a run no union above keeps answers in; whether a union above asked it why the value fits none of its
+ * members, as it started ({@link askingWhy}). Of the member it tries: the member, whether it is a union tried to tell,
+ * and what the registry holds of it. Whether the value fits a member yet; why each member was set aside, while it fits
+ * none; the pieces of the members it fits, which failed. Where it looked ahead: the index it goes on from, whether it
+ * found a member the value fits there, that member and what the registry holds of it, and why the members it passed
+ * over were set aside, when it kept them. The table the unions below its members keep their answers in, once one keeps.
+ *
+ * The runs its members run in ask the trial itself ({@link answersFrom}). A class: its method is one for every trial,
+ * where a function was made for each call of the union, which the trial held; 2 to 4 ns a call of a union of 3 tagged
+ * objects whose first passes, under Node and Bun.
  */
-type Fit<I, O> = Facts & {
+class Trial<I, O> implements Facts, Ask {
+  record: boolean | undefined = undefined;
+  member: MaybeAsyncValidator<I, O> | undefined = undefined;
+  trying = false;
+  entry: Known<I, O> | undefined = undefined;
+  fitted = false;
+  misfits: Misfits = undefined;
+  pieces: (Piece | Given)[] | undefined = undefined;
+  next = 0;
+  found = false;
+  ahead: MaybeAsyncValidator<I, O> | undefined = undefined;
+  aheadEntry: Known<I, O> | undefined = undefined;
+  passed: Misfits = undefined;
+  answers: Answers | undefined = undefined;
   readonly value: I;
-  readonly empty: boolean;
-  readonly members: MaybeAsyncValidator<I, O>[];
-  readonly misfits: (Misfit | undefined)[];
-  made: (object | undefined)[] | undefined;
-  fitting: number;
-  run: Run;
-  last: number;
-  keeping: Run;
-  after: Run;
+  readonly at: At;
+  readonly run: Run;
+  readonly looking: boolean;
+  readonly asked: boolean;
+  private readonly lookAhead: LookAhead<I, O>;
+
+  constructor(lookAhead: LookAhead<I, O>, value: I, at: At, run: Run, looking: boolean, asked: boolean) {
+    this.lookAhead = lookAhead;
+    this.value = value;
+    this.at = at;
+    this.run = run;
+    this.looking = looking;
+    this.asked = asked;
+  }
+
+  /**
+   * What the run a member runs in asks, once, the first time a union below it would keep its answer: whether a member
+   * from `from` on fits the value too. Then the unions below keep their answers in the table of the union's members.
+   *
+   * @param from - The member after the one the run is for
+   * @returns The table, or undefined when no member after it fits
+   */
+  answersFrom(from: number): Answers | undefined {
+    this.lookAhead(this, from);
+    return this.found ? (this.answers ??= tableIn(this.run)) : undefined;
+  }
+}
+
+/** What a union knows of a value that is no object: no record, which the members that ask read nothing of. */
+const NO_RECORD_HERE: Facts = /* @__PURE__ */ Object.freeze({ record: false });
+
+/** Why members were set aside, in order: none, one, or a list of them, so that one takes no list. */
+type Misfits = Misfit | Misfit[] | undefined;
+
+/**
+ * Why members were set aside, with one more.
+ *
+ * @param misfits - Why members were set aside
+ * @param misfit - Why the next was
+ * @returns Why each was
+ */
+const add = (misfits: Misfits, misfit: Misfit): Misfits => {
+  if (misfits === undefined) return misfit;
+  if (!Array.isArray(misfits)) return [misfits, misfit];
+  misfits.push(misfit);
+  return misfits;
 };
 
 /**
- * What the union checked last read of its members for a value: set as a union above checks it, and read by that one
- * right after, for the member it checked.
+ * Why members were set aside, with those of more after them.
+ *
+ * @param misfits - Why members were set aside
+ * @param more - Why the next were
+ * @returns Why each was
  */
-let lastMade: object | undefined;
+const addAll = (misfits: Misfits, more: Misfits): Misfits => {
+  if (more === undefined) return misfits;
+  if (!Array.isArray(more)) return add(misfits, more);
+  let all = misfits;
+  for (const misfit of more) all = add(all, misfit);
+  return all;
+};
 
 /**
- * Whether a union tries member `i`: one the value fits.
+ * Why members were set aside, as a list.
  *
- * @param fit - What the union read of its members
- * @param i - The member's index
- * @returns Whether it tries it
+ * @param misfits - Why members were set aside
+ * @returns The list
  */
-// eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-const tries = <I, O>(fit: Fit<I, O>, i: number): boolean => fit.misfits[i] === undefined;
+const asList = (misfits: Misfits): Misfit[] => {
+  if (misfits === undefined) return [];
+  return Array.isArray(misfits) ? misfits : [misfits];
+};
 
 /**
- * Whether the value fits none of a union's members: it has one at least, and sets each aside. A union whose list held
- * no member as it read it, though it said a length first, has none to set aside, and fails with no error, as before.
- *
- * @param fit - What the union read of its members
- * @returns Whether it fits none
+ * A failing union's piece when the value fits none of its members, and a union above asks why, the answer is kept, or
+ * given later, or the union has a prefix: with why each member was set aside.
  */
-const fitsNone = <I, O>(fit: Fit<I, O>): boolean => fit.fitting === 0 && fit.members.length > 0;
+type FitsNoMember = UnionPieces & { readonly misfits: readonly Misfit[] };
 
 /**
- * Why each member a union sets aside is set aside, in member order: every member, when the value fits none.
+ * Whether a member's failing answer is a union's that the value fits none of its members of: what a union tried to tell
+ * answers then, through `lazy()`, `required()` and `optional()`, which hand its answer on.
  *
- * @param fit - What the union read of its members
- * @returns Each misfit
+ * @param piece - What the member's failing answer holds
+ * @returns Whether it is
  */
-const setAside = <I, O>(fit: Fit<I, O>): Misfit[] => fit.misfits.filter((misfit) => misfit !== undefined);
+const fitsNoMember = (piece: Piece | Given): piece is FitsNoMember => Object.hasOwn(piece, 'misfits');
 
 /** A check that set a member aside at a place: by kind, by value, or at a field. */
-type Check = Exclude<Misfit, { readonly by: 'members' }>;
+type Check = CheckMisfit;
+
+/**
+ * Whether no member set aside is a union: then each is a check.
+ *
+ * @param misfits - Why each member is set aside
+ * @returns Whether each is a check
+ */
+const allChecks = (misfits: readonly Misfit[]): misfits is readonly Check[] => {
+  for (const misfit of misfits) if (misfit.by === 'members') return false;
+  return true;
+};
 
 /**
  * The checks that set members aside, in member order: a member that is a union whose members are all set aside counts
@@ -419,7 +664,8 @@ type Check = Exclude<Misfit, { readonly by: 'members' }>;
  * @param misfits - Why each member is set aside
  * @returns Each check
  */
-const checksOf = (misfits: readonly Misfit[]): Check[] => {
+const checksOf = (misfits: readonly Misfit[]): readonly Check[] => {
+  if (allChecks(misfits)) return misfits;
   const checks: Check[] = [];
   // The next misfit is the last on the stack: a list goes on it from its end
   const stack: Misfit[] = [];
@@ -444,19 +690,37 @@ const checksOf = (misfits: readonly Misfit[]): Check[] => {
  * @param misfits - Why each member is set aside, in member order
  * @param at - The union's path
  * @param message - The union's own message, or undefined
+ * @param said - What the union's places said last where members expected different things
  * @returns The errors, one for each place
  */
-const placesOf = (misfits: readonly Misfit[], at: At, message: string | undefined): ValidationError[] => {
+const placesOf = (misfits: readonly Misfit[], at: At, message: string | undefined, said: Said): ValidationError[] => {
   const checks = checksOf(misfits);
-  const fields = new Map<string, Check[]>();
-  for (const check of checks) {
-    if (check.by !== 'field') continue;
-    const there = fields.get(check.key);
-    if (there === undefined) fields.set(check.key, [check]);
-    else there.push(check);
+  if (!atAField(checks)) return [{ path: pathOf(at), message: message ?? saidAt(checks, said) }];
+  // The fields, each once, in member order
+  const keys: string[] = [];
+  for (const { key } of checks) {
+    if (key !== undefined && !keys.includes(key)) keys.push(key);
   }
-  if (fields.size === 0) return [{ path: pathOf(at), message: message ?? saidAt(checks) }];
-  return Array.from(fields, ([key, there]) => ({ path: pathOf(below(at, key)), message: message ?? saidAt(there) }));
+  return keys.map((key) => ({
+    path: pathOf(below(at, key)),
+    message:
+      message ??
+      saidAt(
+        checks.filter((check) => check.key === key),
+        said,
+      ),
+  }));
+};
+
+/**
+ * Whether a check set a member aside at a field.
+ *
+ * @param checks - The checks that set members aside
+ * @returns Whether one did
+ */
+const atAField = (checks: readonly Check[]): boolean => {
+  for (const check of checks) if (check.key !== undefined) return true;
+  return false;
 };
 
 /**
@@ -464,16 +728,30 @@ const placesOf = (misfits: readonly Misfit[], at: At, message: string | undefine
  * its own or its default; else what each expected ({@link expectedMessage}). Their own messages are never joined.
  *
  * @param checks - The checks that set members aside there, in member order: one at least
+ * @param said - What the union's places said last where members expected different things
  * @returns The message
  */
-const saidAt = (checks: readonly Check[]): string => {
-  const expected: Expected[] = [];
-  for (const check of checks) {
-    if (!expected.some((one) => sameExpected(one, check.expected))) expected.push(check.expected);
-  }
-  if (expected.length > 1) return expectedMessage(expected);
+const saidAt = (checks: readonly Check[], said: Said): string => {
   const first = checks[0]!;
-  return first.by === 'kind' ? first.messageOf() : first.message;
+  const expected: Expected[] = [first.expected];
+  for (let i = 1; i < checks.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+    const { expected: one } = checks[i]!;
+    if (!holdsExpected(expected, one)) expected.push(one);
+  }
+  return expected.length > 1 ? expectedMessage(expected, said) : first.message();
+};
+
+/**
+ * Whether what checks expected holds one more already.
+ *
+ * @param expected - What the checks before expected, each once
+ * @param one - What the next expected
+ * @returns Whether it holds it
+ */
+const holdsExpected = (expected: readonly Expected[], one: Expected): boolean => {
+  for (const each of expected) if (sameExpected(each, one)) return true;
+  return false;
 };
 
 /**
@@ -482,6 +760,12 @@ const saidAt = (checks: readonly Check[]): string => {
  */
 const sameExpected = (a: Expected, b: Expected): boolean =>
   typeof a === 'string' || typeof b === 'string' ? a === b : holdsSame(a, b);
+
+/**
+ * What a union's places said last where members expected different things, and what they expected: each kind, and each
+ * list of values, which is frozen, so one that is the same list holds the same values.
+ */
+type Said = { expected: readonly Expected[] | undefined; message: string };
 
 /** How a message names a kind a check expected. */
 const NOUNS: Readonly<Record<Exclude<Expected, readonly unknown[]>, string>> = {
@@ -499,12 +783,42 @@ const NOUNS: Readonly<Record<Exclude<Expected, readonly unknown[]>, string>> = {
  * The message of a place where checks expected different things: where they all expected fixed values, the message
  * `oneOf()` gives for those values (`Value must be one of: circle, square`); else `Expected ` and what each takes, in
  * order, each once, a kind by its noun and a value as `literal()` names it, joined by commas and a last `or`
- * (`Expected 'auto' or a number`).
+ * (`Expected 'auto' or a number`). Given again while the checks expect the same kinds and the same lists of values.
+ *
+ * @param expected - What the checks expected, each once, in member order: two at least
+ * @param said - What the union's places said last where members expected different things
+ * @returns The message
+ */
+const expectedMessage = (expected: readonly Expected[], said: Said): string => {
+  if (holdsSameExpected(said.expected, expected)) return said.message;
+  said.expected = expected;
+  said.message = expectedNow(expected);
+  return said.message;
+};
+
+/**
+ * Whether a place's checks expect what they expected last: the same kinds, and the same lists of values, in order.
+ *
+ * @param last - What they expected last, or undefined
+ * @param expected - What they expect now
+ * @returns Whether it is the same
+ */
+const holdsSameExpected = (last: readonly Expected[] | undefined, expected: readonly Expected[]): boolean => {
+  if (last?.length !== expected.length) return false;
+  for (let i = 0; i < expected.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
+    if (last[i] !== expected[i]) return false;
+  }
+  return true;
+};
+
+/**
+ * The message of a place where checks expected different things, made now ({@link expectedMessage}).
  *
  * @param expected - What the checks expected, each once, in member order: two at least
  * @returns The message
  */
-const expectedMessage = (expected: readonly Expected[]): string => {
+const expectedNow = (expected: readonly Expected[]): string => {
   if (expected.every((one) => typeof one !== 'string')) return oneOfMessage(expected.flat());
   const names: string[] = [];
   // Each value once, as a Set matches them: NaN once, and 0 and -0 as one
@@ -523,37 +837,6 @@ const expectedMessage = (expected: readonly Expected[]): string => {
   }
   const last = names.pop()!;
   return `Expected ${names.length === 0 ? last : `${names.join(', ')} or ${last}`}`;
-};
-
-/**
- * The index of the last member a union tries that can reach a part of the value: any but a check of one value the
- * library made, whose inner form is itself. 0 when no member after the first can, and then no member keeps.
- *
- * @param fit - What the union read of its members
- * @returns The index
- */
-const lastReaching = <I, O>(fit: Fit<I, O>): number => {
-  for (let i = fit.members.length - 1; i > 0; i -= 1) {
-    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
-    const member = fit.members[i]!;
-    if (tries(fit, i) && innerOf(member) !== member) return i;
-  }
-  return 0;
-};
-
-/**
- * The run a union's member `i` runs in: the union's own, or as the fit says, handing over what a union the member leads
- * to read of the value.
- *
- * @param fit - What the union read of its members, as it runs
- * @param i - The member's index
- * @returns The run
- */
-const runOf = <I, O>(fit: Fit<I, O>, i: number): Run => {
-  const memberRun = i < fit.last ? fit.keeping : fit.after;
-  // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-  const made = fit.made?.[i];
-  return made === undefined ? memberRun : handing(memberRun, made);
 };
 
 /**

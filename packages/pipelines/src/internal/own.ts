@@ -10,7 +10,7 @@
 
 import { err, type Result } from '../result';
 import { isDate } from '../schema/dates';
-import { isObjectRecord } from '../schema/plain';
+import { isObjectRecord, sameValueZero } from '../schema/plain';
 
 import { isPromiseLike } from './answers';
 import { pathOf, type At } from './paths';
@@ -28,31 +28,78 @@ export type Inner<I, O> = (value: I, at: At) => Answer<O> | Promise<Answer<O>>;
 
 /**
  * What a member set aside was expecting at its place: the kind a check of one value takes, or `'object'` or `'array'`
- * for a combinator that takes one, or the only values a check takes, when it takes only some, which it is set aside by
- * whatever its kind.
+ * for a combinator that takes one, or the only values a check takes. A check that says both expects its values, but
+ * one whose list of values is empty beside a kind, as `stringEnum([])`'s, expects its kind.
  */
 export type Expected = ValueKind | 'object' | 'array' | readonly ValuePrimitive[];
 
 /**
- * Why a union sets a member aside for a value, which it certainly fails ({@link misfitOf}):
- * - `kind`: the value isn't of the kind the member takes. `messageOf` gives what the check that set it aside says for
- *   the value, the message it gives when it runs, made when asked.
- * - `value`: the value is of its kind, but the check takes only some values, and the check fails it, with `message`.
- * - `field`: the member is an `object()` whose field `key` takes only some values, and the field's validator fails the
- *   value's own property there, with `message`: the first such field in the schema's order.
- * - `members`: the member is a `union()`, and the value fits none of its members, each set aside as `misfits` say, in
- *   its order.
+ * Why a union sets a member aside for a value, which it certainly fails ({@link misfitOf}): a check did
+ * ({@link CheckMisfit}), or the member is a `union()` and the value fits none of its members (`members`), each set
+ * aside as `misfits` say, in its order.
  */
-export type Misfit =
-  | { readonly by: 'kind'; readonly expected: Expected; readonly messageOf: () => string }
-  | { readonly by: 'value'; readonly expected: readonly ValuePrimitive[]; readonly message: string }
-  | {
-      readonly by: 'field';
-      readonly key: string;
-      readonly expected: readonly ValuePrimitive[];
-      readonly message: string;
-    }
-  | { readonly by: 'members'; readonly misfits: readonly Misfit[] };
+export type Misfit = CheckMisfit | { readonly by: 'members'; readonly misfits: readonly Misfit[] };
+
+/**
+ * Why a check set a member aside:
+ * - `kind`: the value isn't of the kind the member takes.
+ * - `value`: the value is of its kind, but the check takes only some values, and the value isn't one of them.
+ * - `field`: the member is an `object()` whose field `key` takes only some values, and the value's own property there
+ *   isn't one of them: the first such field in the schema's order. `key` is undefined for the other two.
+ *
+ * `message()` gives what the check says there, the message it gives when it runs: made when a union reports it, and not
+ * before.
+ */
+export type CheckMisfit = {
+  readonly by: 'kind' | 'value' | 'field';
+  readonly key: string | undefined;
+  readonly expected: Expected;
+  message(): string;
+};
+
+/**
+ * A {@link CheckMisfit}: its message made from the check run on the value when asked, or, for a check that ran to tell,
+ * kept from that run. A class where it pays: each reason is one object, its message a method of all of them, where a
+ * function made for each was a closure and its context more, for each member a union sets aside. A failing
+ * union([string(), number()]) called on its own took 77-79 ns under Bun, where it takes 68-69 (Node: 84-86, 82-84).
+ */
+class Reason<I> implements CheckMisfit {
+  readonly by: 'kind' | 'value' | 'field';
+  readonly key: string | undefined;
+  readonly expected: Expected;
+  private readonly check: Inner<I, unknown> | undefined;
+  private readonly given: I;
+  private readonly told: string;
+
+  /**
+   * @param by - How the check set the member aside
+   * @param key - The field, for `field`
+   * @param expected - What the check expected there
+   * @param check - The check to run on `given` for its message, or undefined for one `told`
+   * @param given - The value, or the property at the field
+   * @param told - The message, for no `check`
+   */
+  constructor(
+    by: 'kind' | 'value' | 'field',
+    key: string | undefined,
+    expected: Expected,
+    check: Inner<I, unknown> | undefined,
+    given: I,
+    told: string,
+  ) {
+    this.by = by;
+    this.key = key;
+    this.expected = expected;
+    this.check = check;
+    this.given = given;
+    this.told = told;
+  }
+
+  message(): string {
+    const { check, told } = this;
+    return check === undefined ? told : messageOf(check(this.given, ROOT));
+  }
+}
 
 /**
  * What a union's check of which members a value fits has read of the value, so that it reads it once however many
@@ -60,14 +107,37 @@ export type Misfit =
  */
 export type Facts = { record: boolean | undefined };
 
-/** Why a combinator is set aside for a value, or undefined when it may pass it ({@link misfitOf}). */
-export type MisfitOf<I> = (value: I, facts: Facts) => Misfit | undefined;
+/**
+ * What a union answers, as it is about to try it, for a member it can tell the fit of only by trying it: a union, there
+ * or below `lazy()`, `required()` or `optional()`, which decides which of its members the value fits as it runs, and
+ * answers that it fits none of them when it fits none ({@link misfitOf}).
+ */
+export const TRYING: unique symbol = Symbol('trying');
+
+/** What {@link TRYING} is. */
+export type Trying = typeof TRYING;
+
+/**
+ * Why a combinator is set aside for a value, or undefined when it may pass it ({@link misfitOf}). `trying`: the union
+ * asking is about to try it, so a union may answer {@link TRYING} and tell by its answer. `why`: the union asking
+ * reports why; else {@link SET_ASIDE} says that it is set aside, and nothing is made for it.
+ */
+export type MisfitOf<I> = (value: I, facts: Facts, trying: boolean, why: boolean) => Misfit | Trying | undefined;
+
+/**
+ * What says a member is set aside when the union asking reports nothing of it: a member the value fits is before it, or
+ * the union only looks ahead for one. A union that reported it would fail at once, as it holds no check.
+ */
+export const SET_ASIDE: Misfit = /* @__PURE__ */ Object.freeze({
+  by: 'members',
+  misfits: /* @__PURE__ */ Object.freeze([]),
+});
 
 /** What a check of one value says it takes. */
 type ValueParts = Extract<SchemaParts, { kind: 'value' }>;
 
 /** What the registry holds of a validator of the library's own. */
-type Known<I, O> = {
+export type Known<I, O> = {
   /** Its inner form. */
   readonly inner: Inner<I, O>;
   /**
@@ -86,8 +156,19 @@ type Known<I, O> = {
   taken?: Taken | undefined;
 };
 
-/** The kind a check of one value says it takes, and the only values it takes, each as its own ({@link takenOf}). */
-type Taken = { readonly takes: ValueKind | undefined; readonly values: readonly ValuePrimitive[] | undefined };
+/**
+ * The kind a check of one value says it takes, and the only values it takes, each as its own ({@link takenOf}); what a
+ * member it sets aside expects ({@link Expected}); and whether it says them once, as `literal()` and `matches()` do: a
+ * check that says its values once takes exactly them, as `literal()` matches its value (`NaN` matches `NaN`, `0` matches
+ * `-0`), so a union decides it by them without running it. One that reads its values from a list each time it runs, as
+ * `oneOf()` and `stringEnum()` do, runs to decide: a list can be an `Array` whose `includes` says otherwise.
+ */
+type Taken = {
+  readonly takes: ValueKind | undefined;
+  readonly values: readonly ValuePrimitive[] | undefined;
+  readonly expected: Expected | undefined;
+  readonly once: boolean;
+};
 
 /** Each validator of the library's own, with its inner form, how it is set aside, and what it says it takes. */
 const known = new WeakMap<object, Known<never, unknown>>();
@@ -133,12 +214,13 @@ export function own(
 }
 
 /**
- * What the registry holds of a validator, when it is one of the library's own.
+ * What the registry holds of a validator, when it is one of the library's own: its inner form, the function to call
+ * with a link, and how it is set aside ({@link decided}).
  *
  * @param validator - Any validator
- * @returns Its inner form and how it is set aside, or undefined for a validator of your own, a Proxy, or another copy's
+ * @returns What the registry holds of it, or undefined for a validator of your own, a Proxy, or another copy's
  */
-const knownOf = <I, O>(validator: MaybeAsyncValidator<I, O>): Known<I, O> | undefined =>
+export const knownOf = <I, O>(validator: MaybeAsyncValidator<I, O>): Known<I, O> | undefined =>
   // SAFETY: own() registers a validator only with its own inner form and misfit, which take and give what the validator
   // does; the map loses that tie, holding each as one that takes nothing and gives anything
   known.get(validator) as Known<I, O> | undefined;
@@ -167,12 +249,18 @@ export const describeAs = (validator: object, description: ValueParts | (() => V
 
 /**
  * The kind and the values a check says, read as the description's own: a kind or values planted on `Object.prototype`
- * are none.
+ * are none. What a member it sets aside expects is its values, or, where it says none beside a kind, that kind.
  */
-const takenOf = (said: ValueParts): Taken => ({
-  takes: Object.hasOwn(said, 'takes') ? said.takes : undefined,
-  values: Object.hasOwn(said, 'values') ? said.values : undefined,
-});
+const takenOf = (said: ValueParts, once: boolean): Taken => {
+  const takes = Object.hasOwn(said, 'takes') ? said.takes : undefined;
+  const values = Object.hasOwn(said, 'values') ? said.values : undefined;
+  return {
+    takes,
+    values,
+    expected: values !== undefined && (values.length > 0 || takes === undefined) ? values : takes,
+    once,
+  };
+};
 
 /**
  * The kind and the values an entry of the registry says, read now: kept at the first read for a check that says them
@@ -181,9 +269,9 @@ const takenOf = (said: ValueParts): Taken => ({
 const takenBy = (entry: Known<never, unknown> | undefined): Taken | undefined => {
   if (entry === undefined || entry.taken !== undefined) return entry?.taken;
   const said = entry.said;
-  if (typeof said !== 'function') return said === undefined ? undefined : (entry.taken = takenOf(said));
+  if (typeof said !== 'function') return said === undefined ? undefined : (entry.taken = takenOf(said, true));
   const now = said();
-  return now === undefined ? undefined : takenOf(now);
+  return now === undefined ? undefined : takenOf(now, false);
 };
 
 /** What an entry of the registry says it takes, read now. */
@@ -209,22 +297,29 @@ export const describedBy = (validator: object): ValueParts | undefined => saidBy
 const messageOf = (answer: Answer<unknown> | Promise<Answer<unknown>>): string =>
   (isPromiseLike(answer) || answer.ok ? undefined : firstOf(answer.error)?.message) ?? '';
 
-/** Whether a value is of a kind a check of one value takes ({@link ValueKind}), told as the checks tell it. */
-const isOfKind = (value: unknown, kind: ValueKind): boolean => {
+/**
+ * Whether a value is of the kind a check of one value takes ({@link ValueKind}), told as the checks tell it, for a
+ * union: `number()` takes a number that isn't `NaN`, as every check that says `'number'` and no values fails `NaN`
+ * (`number()`, `integer()`, `finite()`), while a check that says values is told by them (`literal(NaN)` takes `NaN`).
+ */
+const isOfKind = (value: unknown, kind: ValueKind, values: readonly ValuePrimitive[] | undefined): boolean => {
   if (kind === 'null') return value === null;
-  return kind === 'date' ? isDate(value) : typeof value === kind;
+  if (kind === 'date') return isDate(value);
+  return typeof value === kind && (kind !== 'number' || values !== undefined || !Number.isNaN(value));
+};
+
+/** Whether a check that says its values once takes a value: one of them, as `literal()` matches its value. */
+const holds = (values: readonly ValuePrimitive[], value: unknown): boolean => {
+  for (let i = 0; i < values.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+    if (sameValueZero(values[i], value)) return true;
+  }
+  return false;
 };
 
 /**
- * The only values a check of one value takes, as it says them now, read as its own: a value planted on
- * `Object.prototype` is none. Undefined for a validator that says none, and for any that isn't such a check.
- */
-const valuesOf = (entry: Known<never, unknown> | undefined): readonly ValuePrimitive[] | undefined =>
-  takenBy(entry)?.values;
-
-/**
- * The root path the fit check runs a check at: one array, made once, which the error the check makes holds, and which
- * is never read, since only the error's message is.
+ * The root path the fit check runs a check at, and a union makes the message of a check that set a member aside at:
+ * one array, made once, which the error the check makes holds, and which is never read, since only its message is.
  */
 const ROOT: string[] = [];
 
@@ -241,19 +336,52 @@ export const isRecord = (facts: Facts, value: unknown): value is Readonly<Record
 
 /**
  * Why a check of one value is set aside for a value, by what it says it takes ({@link describedBy}): by its kind, when
- * it says one and the value isn't of it; by its values, when it says some and the check itself fails the value, so
- * that its own test decides, as `literal()` matches `NaN` and `oneOf()` reads its list with `includes`.
+ * it says one and the value isn't of it ({@link isOfKind}); by its values, when it says some and the value isn't one of
+ * them: told by them for a check that says them once ({@link holds}), and by running the check for one that reads them
+ * from a list, as `oneOf()` reads its list with `includes`. The message is made from the value when a union reports it.
  */
-const checkMisfit = <I>(entry: Known<I, unknown>, value: I): Misfit | undefined => {
+const checkMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfit | undefined => {
   const taken = takenBy(entry);
-  if (taken === undefined) return undefined;
+  const expected = taken?.expected;
+  if (taken === undefined || expected === undefined) return undefined;
   const { takes, values } = taken;
-  if (takes !== undefined && !isOfKind(value, takes)) {
-    return { by: 'kind', expected: values ?? takes, messageOf: () => messageOf(entry.inner(value, ROOT)) };
+  if (takes !== undefined && !isOfKind(value, takes, values)) {
+    return why ? new Reason('kind', undefined, expected, entry.inner, value, '') : SET_ASIDE;
   }
   if (values === undefined) return undefined;
+  if (taken.once) {
+    if (holds(values, value)) return undefined;
+    return why ? new Reason('value', undefined, expected, entry.inner, value, '') : SET_ASIDE;
+  }
   const answer = entry.inner(value, ROOT);
-  return isPromiseLike(answer) || answer.ok ? undefined : { by: 'value', expected: values, message: messageOf(answer) };
+  if (isPromiseLike(answer) || answer.ok) return undefined;
+  return why ? new Reason('value', undefined, expected, undefined, undefined, messageOf(answer)) : SET_ASIDE;
+};
+
+/**
+ * Why a union sets a member aside for a value ({@link misfitOf}), from what the registry holds of it: undefined for a
+ * validator not in it, and for a member whose reading throws, so that it runs and throws where it throws.
+ *
+ * @param entry - What the registry holds of the member ({@link knownOf})
+ * @param value - The value
+ * @param facts - What the union's check has read of the value, shared by every member it checks
+ * @param trying - Whether the union is about to try the member: a union says {@link TRYING} then
+ * @param why - Whether the union reports why: else {@link SET_ASIDE} says it is set aside
+ * @returns Why the value certainly fails it, {@link TRYING}, or undefined
+ */
+export const decided = <I>(
+  entry: Known<I, unknown> | undefined,
+  value: I,
+  facts: Facts,
+  trying: boolean,
+  why: boolean,
+): Misfit | Trying | undefined => {
+  if (entry === undefined) return undefined;
+  try {
+    return entry.misfit === undefined ? checkMisfit(entry, value, why) : entry.misfit(value, facts, trying, why);
+  } catch {
+    return undefined;
+  }
 };
 
 /**
@@ -276,55 +404,83 @@ export const misfitOf = <I>(
   value: I,
   facts?: Facts,
 ): Misfit | undefined => {
+  const misfit = decided(knownOf(validator), value, facts ?? { record: undefined }, false, true);
+  // A union that isn't about to be tried says why, and never TRYING
+  return misfit === TRYING ? undefined : misfit;
+};
+
+/**
+ * How a union tells that a field's validator certainly fails a property: it takes only some values, as a check of one
+ * value that says them does, or `required()` of one, whose values the check says. Undefined for any other validator,
+ * whose property a union never reads. Made once for each validator a field holds ({@link fieldRuleOf}).
+ */
+export type FieldRule = {
+  readonly entry: Known<unknown, unknown>;
+  readonly check: Known<never, unknown>;
+  /** What the check says, for one that says it once; read at each check for one that reads its list each time. */
+  readonly taken: Taken | undefined;
+};
+
+/**
+ * How a union tells that a field's validator certainly fails a property ({@link FieldRule}): `object()` keeps it while
+ * the field holds the same validator, which is what it is made of, and says what it takes, once.
+ *
+ * @param validator - The field's validator
+ * @returns Its rule, or undefined for a validator that may take any property
+ */
+export const fieldRuleOf = <O>(validator: MaybeAsyncValidator<unknown, O>): FieldRule | undefined => {
   const entry = knownOf(validator);
   if (entry === undefined) return undefined;
-  try {
-    return entry.misfit === undefined ? checkMisfit(entry, value) : entry.misfit(value, facts ?? { record: undefined });
-  } catch {
-    return undefined;
-  }
+  const check = entry.requires === undefined ? entry : known.get(entry.requires);
+  if (check?.said === undefined) return undefined;
+  const taken = typeof check.said === 'function' ? undefined : takenBy(check);
+  // A check that says its values once, and none, never sets a field aside
+  return taken !== undefined && taken.values === undefined ? undefined : { entry, check, taken };
 };
 
 /**
  * Why an `object()` is set aside at one of its fields, for a record: when the field's validator takes only some values
- * (a check of one value that says them, or `required()` of one) and fails the record's own property there, read as
- * `object()` reads it, `undefined` when it has none. Undefined for any other field, whose property isn't read, and for a
- * property the validator passes.
+ * ({@link FieldRule}) and the record's own property there, read as `object()` reads it, `undefined` when it has none,
+ * isn't one of them: told by them for a check that says them once, and by running the check for one that reads them
+ * from a list; under `required()`, `null` and `undefined` by them too, which it never runs the check for. The message
+ * is what the field's validator says, made when a union reports it. Undefined for a property that is one of the values.
  *
- * @param validator - The field's validator
+ * @param rule - How the union tells it for the field's validator
  * @param record - The value
  * @param key - The field
+ * @param why - Whether the union reports why: else {@link SET_ASIDE} says it is set aside
  * @returns Why the object is set aside there, or undefined
  */
-export const misfitAt = <O>(
-  validator: MaybeAsyncValidator<unknown, O>,
+export const misfitAt = (
+  rule: FieldRule,
   record: Readonly<Record<string, unknown>>,
   key: string,
+  why: boolean,
 ): Misfit | undefined => {
-  const entry = knownOf(validator);
-  if (entry === undefined) return undefined;
-  const values = valuesOf(entry) ?? (entry.requires === undefined ? undefined : valuesOf(known.get(entry.requires)));
-  if (values === undefined) return undefined;
+  const { entry, check } = rule;
+  const taken = rule.taken ?? takenBy(check);
+  const values = taken?.values;
+  if (taken === undefined || values === undefined) return undefined;
   // eslint-disable-next-line security/detect-object-injection -- a field of the schema, read as object() reads it
-  const answer = entry.inner(Object.hasOwn(record, key) ? record[key] : undefined, ROOT);
-  return isPromiseLike(answer) || answer.ok
-    ? undefined
-    : { by: 'field', key, expected: values, message: messageOf(answer) };
+  const given = Object.hasOwn(record, key) ? record[key] : undefined;
+  if (taken.once || (check !== entry && (given === undefined || given === null))) {
+    if (holds(values, given)) return undefined;
+    return why ? new Reason('field', key, taken.expected ?? values, entry.inner, given, '') : SET_ASIDE;
+  }
+  const answer = entry.inner(given, ROOT);
+  if (isPromiseLike(answer) || answer.ok) return undefined;
+  return why ? new Reason('field', key, taken.expected ?? values, undefined, undefined, messageOf(answer)) : SET_ASIDE;
 };
 
 /** Why an `object()` or a `discriminatedUnion()` is set aside for a value that is no record: one object. */
-export const NO_RECORD: Misfit = /* @__PURE__ */ Object.freeze({
-  by: 'kind',
-  expected: 'object',
-  messageOf: () => 'Expected an object',
-});
+export const NO_RECORD: Misfit = /* @__PURE__ */ Object.freeze(
+  /* @__PURE__ */ new Reason('kind', undefined, 'object', undefined, undefined, 'Expected an object'),
+);
 
 /** Why an `array()`, a `tuple()` or a `tupleOf()` is set aside for a value that is no array: one object. */
-export const NO_ARRAY: Misfit = /* @__PURE__ */ Object.freeze({
-  by: 'kind',
-  expected: 'array',
-  messageOf: () => 'Expected an array',
-});
+export const NO_ARRAY: Misfit = /* @__PURE__ */ Object.freeze(
+  /* @__PURE__ */ new Reason('kind', undefined, 'array', undefined, undefined, 'Expected an array'),
+);
 
 /**
  * What a validator not in the registry answered, as the library's own read it: now, or once it settles, as a native

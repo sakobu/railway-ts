@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-array-reduce */
 import { isPromiseLike, mapAnswer } from '../internal/answers';
-import { misfitOf, own, toInner } from '../internal/own';
+import { decided, knownOf, own, toInner } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
 import { ok, err, type Result, match } from '../result';
@@ -201,8 +201,10 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
       // The function users call hands on what a step gives, as it is
       (value, path = []) => stepsFrom(validators, 0, value, path),
       (value, at) => stepsFrom(inners, 0, value, at),
-      // Set aside as its first step is, which fails the chain when it fails
-      (value, facts) => (validators.length === 0 ? undefined : misfitOf(validators[0]!, value, facts)),
+      // Set aside as its first step is, which fails the chain when it fails; never tried to tell, as the chain gives the
+      // answer of its last step
+      (value, facts, _trying, why) =>
+        validators.length === 0 ? undefined : decided(knownOf(validators[0]!), value, facts, false, why),
     ),
     { kind: 'chain', steps: validators },
   );
@@ -361,8 +363,10 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
       // The function users call hands on what a step gives, as it is
       (value, path = []) => stepsLater(validators, value, path),
       (value, at) => stepsLater(inners, value, at),
-      // Set aside as its first step is, which fails the chain when it fails
-      (value, facts) => (validators.length === 0 ? undefined : misfitOf(validators[0]!, value, facts)),
+      // Set aside as its first step is, which fails the chain when it fails; never tried to tell, as the chain gives the
+      // answer of its last step
+      (value, facts, _trying, why) =>
+        validators.length === 0 ? undefined : decided(knownOf(validators[0]!), value, facts, false, why),
     ),
     { kind: 'chain', steps: validators },
   );

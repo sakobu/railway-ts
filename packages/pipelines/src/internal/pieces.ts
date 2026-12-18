@@ -156,6 +156,29 @@ const enter = (piece: Piece, into: Into, stack: Frame[]): void => {
 };
 
 /**
+ * The list a node of lists holds, without the walk: every error in order, each once below a union's node, as
+ * {@link listOf} lists it. Undefined for a node that holds another node.
+ *
+ * @param piece - A node, gathered or a union's with no prefix
+ * @returns Its errors, a new list, or undefined
+ */
+const listsOf = (piece: Gathered | UnionPieces): ValidationError[] | undefined => {
+  const { pieces } = piece;
+  if (!allLists(pieces)) return undefined;
+  // One list holds an error once, but a list a validator of your own gave, which a union's node lists each error of once
+  if (pieces.length === 1 && (piece.kind !== 'union' || pieces[0]!.length <= 1)) return [...pieces[0]!];
+  const into: Into = { list: [], seen: piece.kind === 'union' ? new Set() : undefined };
+  for (const each of pieces) addAll(into, each);
+  return into.list;
+};
+
+/** Whether each piece of a node is a list. */
+const allLists = (pieces: readonly Piece[]): pieces is readonly (readonly ValidationError[])[] => {
+  for (const each of pieces) if (!isList(each)) return false;
+  return true;
+};
+
+/**
  * The list a piece holds, made once, as the function users call gives it: every error in order, each once from the
  * outermost union's node down, as unions listed them on 0.17.1. Below a union's node, an error listed before is left
  * out, and so is a union's node met before (an answer kept and reached again), at the cost of meeting it. A prefixed
@@ -171,12 +194,13 @@ const enter = (piece: Piece, into: Into, stack: Frame[]): void => {
 export const listOf = (piece: Piece): ValidationError[] => {
   // A list, as a check of one value gives, holds nothing to leave out
   if (isList(piece)) return [...piece];
-  const top: Into = { list: [], seen: undefined };
-  // Lists gathered, as an object of checks of one value gives: nothing to leave out either
-  if (piece.kind === 'gathered' && piece.pieces.every((each) => isList(each))) {
-    for (const each of piece.pieces) addAll(top, each);
-    return top.list;
+  // Lists gathered, as an object of checks of one value gives: nothing to leave out either; and below a union's node
+  // with no prefix, each error once, by its own record
+  if (piece.kind !== 'union' || !piece.prefix) {
+    const listed = listsOf(piece);
+    if (listed !== undefined) return listed;
   }
+  const top: Into = { list: [], seen: undefined };
   const stack: Frame[] = [];
   enter(piece, top, stack);
   while (stack.length > 0) {

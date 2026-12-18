@@ -214,6 +214,35 @@ describe('a list a validator of your own gives is read and copied once, where 0.
   });
 });
 
+describe('the list made once', () => {
+  test('a union lists an error once, a list a validator of your own gave holding it twice included', () => {
+    const twice = { path: ['x'], message: 'twice' };
+    const mine: S.Validator<unknown, unknown> = () => err([twice, twice]);
+    expect(S.union([mine])(1)).toEqual(err([twice]));
+    expect(S.validate(1, S.union([mine]))).toEqual(err([twice]));
+    // An object lists what it was given as it was given, as on 0.17.1
+    expect(S.object({ a: mine })({ a: 1 })).toEqual(err([twice, twice]));
+  });
+
+  test('object() runs what each field holds at each run: a field replaced after a run runs the validator it holds then', async () => {
+    const record: Record<string, S.MaybeAsyncValidator<unknown, unknown>> = {
+      name: S.required(S.string()),
+      n: S.number(),
+    };
+    const schema = S.object(record);
+    expect(schema({ name: 'Ada', n: 1 })).toEqual(ok({ name: 'Ada', n: 1 }));
+    record['name'] = S.required(S.number());
+    expect(schema({ name: 'Ada', n: 1 })).toEqual(err([{ path: ['name'], message: 'Must be a number' }]));
+    // A validator of your own in its place is called with the path as an array
+    record['name'] = (value, path) => ok(Array.isArray(path) ? value : 'no array');
+    expect(schema({ name: 'Ada', n: 1 })).toEqual(ok({ name: 'Ada', n: 1 }));
+    // Once a field answers later, the fields after it are read again too
+    record['name'] = S.refineAsync(async () => true);
+    record['n'] = S.string();
+    expect(await schema({ name: 'Ada', n: 1 })).toEqual(err([{ path: ['n'], message: 'Must be a string' }]));
+  });
+});
+
 describe('a validator of another copy of the package', () => {
   test('is called with the path as an array, and its list is copied as it arrives, as on 0.17.1', () => {
     const given: unknown[] = [];

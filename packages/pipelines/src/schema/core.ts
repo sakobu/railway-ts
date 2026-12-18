@@ -2,14 +2,17 @@
 import { isPromiseLike } from '../internal/answers';
 import {
   asAnswer,
+  decided,
+  fieldRuleOf,
   innerOf,
   isRecord,
+  knownOf,
   misfitAt,
-  misfitOf,
   NO_RECORD,
   outer,
   own,
   toInner,
+  type FieldRule,
   type Inner,
   type Misfit,
 } from '../internal/own';
@@ -198,6 +201,63 @@ export function object<T extends Record<string, unknown>>(
   schema: Schema<T>,
   { strict = true }: { strict?: boolean | undefined } = {},
 ): MaybeAsyncValidator<unknown, T> {
+  // What a union's check of which members a value fits read of the record when its keys were last new: those keys,
+  // and the fields among them that hold their validator as data, in the schema's order; and for each such field, the
+  // validator it held at the last check and how a union tells a property it certainly fails ({@link fieldRuleOf})
+  let scannedKeys: readonly string[] = [];
+  let dataFields: readonly string[] = [];
+  let held: unknown[] = [];
+  let rules: (FieldRule | undefined)[] = [];
+
+  // Why a union sets it aside for a record, given the keys Object.keys just gave of the schema's record: at the first
+  // field, in the schema's order, that takes only some values that the value's own property isn't one of. A field the
+  // record holds through a getter is passed over without being read, so the check runs no code of the record. Which
+  // fields hold data is read again only when the keys change, so a field added or removed is seen, and a field
+  // redefined from data to a getter under the same keys is not: its getter runs here. Each data field's validator is
+  // read at each check, and what it takes read again when it is another
+  const fieldsMisfit = (record: Readonly<Record<string, unknown>>, fields: readonly string[], why: boolean) => {
+    // Compared here, and not through a helper, which made a union of 3 tagged objects on 100,000 rows 1 to 2% slower
+    let same = fields.length === scannedKeys.length;
+    for (let i = 0; same && i < fields.length; i += 1) same = fields[i] === scannedKeys[i];
+    if (!same) {
+      dataFields = fields.filter((key) => {
+        const field = Object.getOwnPropertyDescriptor(schema, key);
+        return field !== undefined && Object.hasOwn(field, 'value');
+      });
+      scannedKeys = fields;
+      held = [];
+      rules = [];
+    }
+    let misfit: Misfit | undefined;
+    for (let i = 0; misfit === undefined && i < dataFields.length; i += 1) {
+      const key = dataFields[i]!;
+      const validator = schema[key];
+      if (!validator) continue;
+      if (validator !== held[i]) {
+        held[i] = validator;
+        rules[i] = fieldRuleOf(validator);
+      }
+      const rule = rules[i];
+      if (rule !== undefined) misfit = misfitAt(rule, record, key, why);
+    }
+    return misfit;
+  };
+
+  // The validator each field held at the last run, by its place among the keys, and its inner form, which is the same
+  // for a validator always: read from the registry again only for another validator
+  const ranWith: unknown[] = [];
+  const ranInner: (Inner<unknown, unknown> | undefined)[] = [];
+  const innerAt = (
+    i: number,
+    validator: MaybeAsyncValidator<unknown, unknown>,
+  ): Inner<unknown, unknown> | undefined => {
+    if (ranWith[i] === validator) return ranInner[i];
+    const found = innerOf(validator);
+    ranWith[i] = validator;
+    ranInner[i] = found;
+    return found;
+  };
+
   // What the library's own call: its errors are pieces, and the function users call makes their list once
   const inner: Inner<unknown, T> = (obj, at) => {
     if (depthOf(at) >= DEEPEST) return tooDeep(at);
@@ -236,7 +296,7 @@ export function object<T extends Record<string, unknown>>(
       // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
       // The output has the key when the input has it, or when the validator returns a value.
       const present = Object.hasOwn(obj, key);
-      const fieldInner = innerOf(validator);
+      const fieldInner = innerAt(i, validator);
       // Called here, and not through a helper, so each level of a value takes the frames it took with a path
       const result =
         fieldInner === undefined
@@ -256,7 +316,7 @@ export function object<T extends Record<string, unknown>>(
             const next = schema[nextKey];
             if (!next) return NO_ANSWER;
             presentAt[j] = Object.hasOwn(obj, nextKey);
-            const nextInner = innerOf(next);
+            const nextInner = innerAt(j, next);
             return nextInner === undefined
               ? asAnswer(next(presentAt[j] ? obj[nextKey] : undefined, pathOf(below(at, nextKey))))
               : nextInner(presentAt[j] ? obj[nextKey] : undefined, below(at, nextKey));
@@ -281,37 +341,14 @@ export function object<T extends Record<string, unknown>>(
     if (pieces.length > 0) return err(gathered(pieces));
     return ok(validatedObj as T);
   };
-  // What a union's check of which members a value fits read of the record when its keys were last new: those keys,
-  // and the fields among them that hold their validator as data, in the schema's order
-  let scannedKeys: readonly string[] = [];
-  let dataFields: readonly string[] = [];
   return markAsked(
-    own(outer(inner), inner, (value, facts) => {
-      // A union sets it aside for a value that is no record, and at the first field, in the schema's order, that takes
-      // only some values and fails the value's own property. A field the record holds through a getter is passed over
-      // without being read, so the check runs no code of the record. Which fields hold data is read again only when
-      // the keys Object.keys gives change, so a field added or removed is seen, and a field redefined from data to a
-      // getter under the same keys is not: its getter runs here. Each data field's validator is read at each check
-      if (!isRecord(facts, value)) return NO_RECORD;
-      const fields = Object.keys(schema);
-      // Compared here, and not through a helper, which made a union of 3 tagged objects on 100,000 rows 1 to 2% slower
-      let same = fields.length === scannedKeys.length;
-      for (let i = 0; same && i < fields.length; i += 1) same = fields[i] === scannedKeys[i];
-      if (!same) {
-        dataFields = fields.filter((key) => {
-          const field = Object.getOwnPropertyDescriptor(schema, key);
-          return field !== undefined && Object.hasOwn(field, 'value');
-        });
-        scannedKeys = fields;
-      }
-      let misfit: Misfit | undefined;
-      for (let i = 0; misfit === undefined && i < dataFields.length; i += 1) {
-        const key = dataFields[i]!;
-        const validator = schema[key];
-        if (validator) misfit = misfitAt(validator, value, key);
-      }
-      return misfit;
-    }),
+    own(
+      outer(inner),
+      inner,
+      // A union sets it aside for a value that is no record, and at a field ({@link fieldsMisfit})
+      (value, facts, _trying, why) =>
+        isRecord(facts, value) ? fieldsMisfit(value, Object.keys(schema), why) : NO_RECORD,
+    ),
     { kind: 'object', fields: schema, strict },
   );
 }
@@ -344,8 +381,9 @@ export function required<I, O>(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) => (value === undefined || value === null ? err([{ path, message }]) : validator(value, path)),
       (value, at) => (value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at)),
-      // Set aside as its validator is, for a value it runs it for
-      (value, facts) => (value === undefined || value === null ? undefined : misfitOf(validator, value, facts)),
+      // Set aside as its validator is, for a value it runs it for, and tried as it is: it hands its answer on
+      (value, facts, trying, why) =>
+        value === undefined || value === null ? undefined : decided(knownOf(validator), value, facts, trying, why),
       validator,
     ),
     { kind: 'required', inner: validator },
@@ -378,8 +416,9 @@ export function optional<I, O>(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, path)),
       (value, at) => (value === undefined || value === null ? ok(undefined) : inner(value, at)),
-      // Set aside as its validator is, for a value it runs it for
-      (value, facts) => (value === undefined || value === null ? undefined : misfitOf(validator, value, facts)),
+      // Set aside as its validator is, for a value it runs it for, and tried as it is: it hands its answer on
+      (value, facts, trying, why) =>
+        value === undefined || value === null ? undefined : decided(knownOf(validator), value, facts, trying, why),
     ),
     { kind: 'optional', inner: validator },
   );
