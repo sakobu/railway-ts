@@ -164,7 +164,8 @@ describe('a union tries the members a value fits', () => {
     });
     expect(S.union(plain)(1)).toEqual(ok(1));
 
-    // A record: a union below the first member's first field looks ahead, then a later field pushes a member
+    // A record: a union below the first member's first field looks ahead (it stops at the later member, which the
+    // fit check takes though k is no string), then a later field pushes a member
     const members: S.Validator<unknown, unknown>[] = [];
     const pusher: S.Validator<unknown, unknown> = (_value, path) => {
       members.push(S.object({ k: S.number() }, { strict: false }));
@@ -175,6 +176,38 @@ describe('a union tries the members a value fits', () => {
       S.object({ k: S.string() }, { strict: false }),
     );
     expect(S.union(members)({ a: { n: 1 }, k: 1 })).toEqual(ok({ k: 1 }));
+  });
+
+  test('a member pushed during a run is tried after a look-ahead that found no later member, and after an await', async () => {
+    const pushing = (members: S.MaybeAsyncValidator<unknown, unknown>[]): S.Validator<unknown, unknown> => {
+      return (_value, path) => {
+        members.push(S.object({ k: S.number() }, { strict: false }));
+        return err([{ path: path ?? [], message: 'mine' }]);
+      };
+    };
+    const asked = S.union([S.object({ n: S.number() })]);
+    // Alone: the look-ahead scans to the end of the list and finds nothing, and the list has grown by the time the
+    // union reaches its end
+    const alone: S.MaybeAsyncValidator<unknown, unknown>[] = [];
+    alone.push(S.object({ a: asked, b: pushing(alone) }, { strict: false }));
+    expect(S.union(alone)({ a: { n: 1 }, k: 1 })).toEqual(ok({ k: 1 }));
+    // A later member the fit check sets aside is passed over the same way
+    const aside: S.MaybeAsyncValidator<unknown, unknown>[] = [];
+    aside.push(
+      S.object({ a: asked, b: pushing(aside) }, { strict: false }),
+      S.object({ k: S.literal('zzz') }, { strict: false }),
+    );
+    expect(S.union(aside)({ a: { n: 1 }, k: 1 })).toEqual(ok({ k: 1 }));
+    // After a member that answers later, the members tried then are read at their index and the list's length again
+    const later: S.MaybeAsyncValidator<unknown, unknown>[] = [];
+    later.push(
+      async (_value, path) => err([{ path: path ?? [], message: 'later' }]),
+      (_value, path) => {
+        later.push(S.number());
+        return err([{ path: path ?? [], message: 'mine' }]);
+      },
+    );
+    expect(await S.union(later)(1)).toEqual(ok(1));
   });
 
   test('a union member, there or below lazy(), required() or optional(), is tried, and set aside when the value fits none of its members', () => {
