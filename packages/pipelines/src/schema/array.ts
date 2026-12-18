@@ -1,10 +1,11 @@
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
-import { own, toInner } from '../internal/own';
+import { outer, own, toInner, type Inner } from '../internal/own';
 import { below, depthOf, pathOf, type At } from '../internal/paths';
+import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
-import { addErrors, DEEPEST, finishInOrder, tooDeep } from './children';
+import { DEEPEST, finishInOrder, tooDeep } from './children';
 import { mark, markValue } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
@@ -30,53 +31,52 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 export function array<I, O>(itemValidator: Validator<I, O>): Validator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]> {
-  // The item's validator is the same at each run, so how it is called is chosen once
-  const inner = toInner(itemValidator);
-  return mark(
-    own((value, at: At = []) => {
-      if (depthOf(at) >= DEEPEST) return tooDeep(at);
-      if (!Array.isArray(value)) {
-        return err([{ path: pathOf(at), message: 'Expected an array' }]);
-      }
+  // The item's validator is the same at each run, so how the library's own call it is chosen once
+  const item = toInner(itemValidator);
+  // What the library's own call: its errors are pieces, and the function users call makes their list once
+  const inner: Inner<unknown, O[]> = (value, at) => {
+    if (depthOf(at) >= DEEPEST) return tooDeep(at);
+    if (!Array.isArray(value)) {
+      return err([{ path: pathOf(at), message: 'Expected an array' }]);
+    }
 
-      const abortEarly = getAbortEarly();
-      const allErrors: ValidationError[] = [];
-      const validatedItems: O[] = Array.from({ length: value.length }) as O[];
+    const abortEarly = getAbortEarly();
+    const pieces: Piece[] = [];
+    const validatedItems: O[] = Array.from({ length: value.length }) as O[];
 
-      for (let i = 0; i < value.length; i += 1) {
-        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const result = inner(value[i] as I, below(at, i.toString()));
-        if (isPromiseLike(result)) {
-          // From here on, each item's answer is kept in its place, so errors come in index order
-          return finishInOrder(
-            i,
-            result,
-            value.length,
-            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-            (j) => inner(value[j] as I, below(at, j.toString())),
-            (j, item) => {
-              // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-              validatedItems[j] = item;
-            },
-            allErrors,
-            abortEarly,
-            validatedItems,
-          );
-        }
-        if (isOk(result)) {
+    for (let i = 0; i < value.length; i += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+      const result = item(value[i] as I, below(at, i.toString()));
+      if (isPromiseLike(result)) {
+        // From here on, each item's answer is kept in its place, so errors come in index order
+        return finishInOrder(
+          i,
+          result,
+          value.length,
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-          validatedItems[i] = result.value;
-        } else {
-          addErrors(allErrors, result.error);
-          if (abortEarly) break;
-        }
+          (j) => item(value[j] as I, below(at, j.toString())),
+          (j, kept) => {
+            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+            validatedItems[j] = kept;
+          },
+          pieces,
+          abortEarly,
+          validatedItems,
+        );
       }
+      if (isOk(result)) {
+        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+        validatedItems[i] = result.value;
+      } else {
+        pieces.push(settled(result.error));
+        if (abortEarly) break;
+      }
+    }
 
-      if (allErrors.length > 0) return err(allErrors);
-      return ok(validatedItems);
-    }),
-    { kind: 'array', item: itemValidator },
-  );
+    if (pieces.length > 0) return err(gathered(pieces));
+    return ok(validatedItems);
+  };
+  return mark(own(outer(inner), inner), { kind: 'array', item: itemValidator });
 }
 
 /**

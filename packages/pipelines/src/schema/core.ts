@@ -1,11 +1,12 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
 import { isPromiseLike } from '../internal/answers';
-import { innerOf, own, toInner } from '../internal/own';
+import { asAnswer, innerOf, outer, own, toInner, type Inner } from '../internal/own';
 import { below, depthOf, pathOf, type At } from '../internal/paths';
+import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly, withAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
-import { addErrors, DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
+import { DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
 import { mark, markAsked, markValue } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
@@ -185,89 +186,90 @@ export function object<T extends Record<string, unknown>>(
   schema: Schema<T>,
   { strict = true }: { strict?: boolean | undefined } = {},
 ): MaybeAsyncValidator<unknown, T> {
-  return markAsked(
-    own((obj, at: At = []) => {
-      if (depthOf(at) >= DEEPEST) return tooDeep(at);
-      if (!isObjectRecord(obj)) {
-        return err([{ path: pathOf(at), message: 'Expected an object' }]);
+  // What the library's own call: its errors are pieces, and the function users call makes their list once
+  const inner: Inner<unknown, T> = (obj, at) => {
+    if (depthOf(at) >= DEEPEST) return tooDeep(at);
+    if (!isObjectRecord(obj)) {
+      return err([{ path: pathOf(at), message: 'Expected an object' }]);
+    }
+
+    const abortEarly = getAbortEarly();
+    const pieces: Piece[] = [];
+    const validatedObj: Record<string, unknown> = {};
+    const fields = Object.keys(schema);
+
+    if (strict !== false) {
+      const extraKeys = keysNotFieldsOf(obj, schema, fields);
+
+      if (extraKeys.length > 0) {
+        if (abortEarly) {
+          return err([{ path: pathOf(below(at, extraKeys[0]!)), message: `Unexpected field: '${extraKeys[0]}'` }]);
+        }
+        const unexpected: ValidationError[] = [];
+        for (const key of extraKeys) {
+          unexpected.push({
+            path: pathOf(below(at, key)),
+            message: `Unexpected field: '${key}'`,
+          });
+        }
+        pieces.push(unexpected);
+      }
+    }
+
+    for (let i = 0; i < fields.length; i += 1) {
+      const key = fields[i]!;
+      const validator = schema[key];
+      if (!validator) continue;
+
+      // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
+      // The output has the key when the input has it, or when the validator returns a value.
+      const present = Object.hasOwn(obj, key);
+      const fieldInner = innerOf(validator);
+      // Called here, and not through a helper, so each level of a value takes the frames it took with a path
+      const result =
+        fieldInner === undefined
+          ? asAnswer(validator(present ? obj[key] : undefined, pathOf(below(at, key))))
+          : fieldInner(present ? obj[key] : undefined, below(at, key));
+
+      if (isPromiseLike(result)) {
+        // From here on, each field's answer is kept in its place, so keys and errors come in schema order
+        const presentAt: boolean[] = [];
+        presentAt[i] = present;
+        return finishInOrder(
+          i,
+          result,
+          fields.length,
+          (j) => {
+            const nextKey = fields[j]!;
+            const next = schema[nextKey];
+            if (!next) return NO_ANSWER;
+            presentAt[j] = Object.hasOwn(obj, nextKey);
+            const nextInner = innerOf(next);
+            return nextInner === undefined
+              ? asAnswer(next(presentAt[j] ? obj[nextKey] : undefined, pathOf(below(at, nextKey))))
+              : nextInner(presentAt[j] ? obj[nextKey] : undefined, below(at, nextKey));
+          },
+          (j, value) => {
+            if (presentAt[j] || value !== undefined) setKey(validatedObj, fields[j]!, value);
+          },
+          pieces,
+          abortEarly,
+          validatedObj as T,
+        );
       }
 
-      const abortEarly = getAbortEarly();
-      const allErrors: ValidationError[] = [];
-      const validatedObj: Record<string, unknown> = {};
-      const fields = Object.keys(schema);
-
-      if (strict !== false) {
-        const extraKeys = keysNotFieldsOf(obj, schema, fields);
-
-        if (extraKeys.length > 0) {
-          if (abortEarly) {
-            return err([{ path: pathOf(below(at, extraKeys[0]!)), message: `Unexpected field: '${extraKeys[0]}'` }]);
-          }
-          for (const key of extraKeys) {
-            allErrors.push({
-              path: pathOf(below(at, key)),
-              message: `Unexpected field: '${key}'`,
-            });
-          }
-        }
+      if (isOk(result)) {
+        if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
+      } else {
+        pieces.push(settled(result.error));
+        if (abortEarly) break;
       }
+    }
 
-      for (let i = 0; i < fields.length; i += 1) {
-        const key = fields[i]!;
-        const validator = schema[key];
-        if (!validator) continue;
-
-        // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
-        // The output has the key when the input has it, or when the validator returns a value.
-        const present = Object.hasOwn(obj, key);
-        const inner = innerOf(validator);
-        // Called here, and not through a helper, so each level of a value takes the frames it took with a path
-        const result =
-          inner === undefined
-            ? validator(present ? obj[key] : undefined, pathOf(below(at, key)))
-            : inner(present ? obj[key] : undefined, below(at, key));
-
-        if (isPromiseLike(result)) {
-          // From here on, each field's answer is kept in its place, so keys and errors come in schema order
-          const presentAt: boolean[] = [];
-          presentAt[i] = present;
-          return finishInOrder(
-            i,
-            result,
-            fields.length,
-            (j) => {
-              const nextKey = fields[j]!;
-              const next = schema[nextKey];
-              if (!next) return NO_ANSWER;
-              presentAt[j] = Object.hasOwn(obj, nextKey);
-              const nextInner = innerOf(next);
-              return nextInner === undefined
-                ? next(presentAt[j] ? obj[nextKey] : undefined, pathOf(below(at, nextKey)))
-                : nextInner(presentAt[j] ? obj[nextKey] : undefined, below(at, nextKey));
-            },
-            (j, value) => {
-              if (presentAt[j] || value !== undefined) setKey(validatedObj, fields[j]!, value);
-            },
-            allErrors,
-            abortEarly,
-            validatedObj as T,
-          );
-        }
-
-        if (isOk(result)) {
-          if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
-        } else {
-          addErrors(allErrors, result.error);
-          if (abortEarly) break;
-        }
-      }
-
-      if (allErrors.length > 0) return err(allErrors);
-      return ok(validatedObj as T);
-    }),
-    { kind: 'object', fields: schema, strict },
-  );
+    if (pieces.length > 0) return err(gathered(pieces));
+    return ok(validatedObj as T);
+  };
+  return markAsked(own(outer(inner), inner), { kind: 'object', fields: schema, strict });
 }
 
 /**
@@ -291,15 +293,14 @@ export function required<I, O>(
   validator: MaybeAsyncValidator<I, O>,
   message: string = 'Field is required',
 ): MaybeAsyncValidator<I | undefined | null, O> {
-  // The validator is the same at each run, so how it is called is chosen once
+  // The validator is the same at each run, so how the library's own call it is chosen once
   const inner = toInner(validator);
   return mark(
-    own((value, at: At = []) => {
-      if (value === undefined || value === null) {
-        return err([{ path: pathOf(at), message }]);
-      }
-      return inner(value, at);
-    }),
+    own(
+      // The function users call hands on what the validator gives, as it is
+      (value, path = []) => (value === undefined || value === null ? err([{ path, message }]) : validator(value, path)),
+      (value, at) => (value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at)),
+    ),
     { kind: 'required', inner: validator },
   );
 }
@@ -323,15 +324,14 @@ export function optional<I, O>(
 export function optional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
-  // The validator is the same at each run, so how it is called is chosen once
+  // The validator is the same at each run, so how the library's own call it is chosen once
   const inner = toInner(validator);
   return mark(
-    own((value, at: At = []) => {
-      if (value === undefined || value === null) {
-        return ok(undefined);
-      }
-      return inner(value, at);
-    }),
+    own(
+      // The function users call hands on what the validator gives, as it is
+      (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, path)),
+      (value, at) => (value === undefined || value === null ? ok(undefined) : inner(value, at)),
+    ),
     { kind: 'optional', inner: validator },
   );
 }
@@ -411,14 +411,16 @@ export function emptyAsOptional<I, O>(
 export function emptyAsOptional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
-  // The validator is the same at each run, so how it is called is chosen once
+  // The validator is the same at each run, so how the library's own call it is chosen once
   const inner = toInner(validator);
+  // An empty value gives undefined, and so does a missing one, as optional() gives it
   return mark(
-    own((value, at: At = []) => {
-      // An empty value gives undefined, and so does a missing one, as optional() gives it
-      if (isEmpty(value) || value === undefined || value === null) return ok(undefined);
-      return inner(value, at);
-    }),
+    own(
+      // The function users call hands on what the validator gives, as it is
+      (value, path = []) =>
+        isEmpty(value) || value === undefined || value === null ? ok(undefined) : validator(value, path),
+      (value, at) => (isEmpty(value) || value === undefined || value === null ? ok(undefined) : inner(value, at)),
+    ),
     { kind: 'emptyAsOptional', inner: validator },
   );
 }

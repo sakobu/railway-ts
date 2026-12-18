@@ -40,7 +40,7 @@
       "packages/pipelines/dist/schema/index.mjs",
       "packages/use-form/dist/index.mjs"
     ],
-    "limit": "26 kB",
+    "limit": "27 kB",
     "ignore": ["react", "react-dom"]
   }
 ]

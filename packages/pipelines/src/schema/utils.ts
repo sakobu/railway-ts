@@ -1,9 +1,9 @@
 /* eslint-disable unicorn/no-array-reduce */
 import { isPromiseLike, mapAnswer } from '../internal/answers';
-import { callAtIn, innerOf, own } from '../internal/own';
+import { own, toInner } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
-import { afterAnswer, currentRun, inNewRun, withAbortEarly } from '../internal/run';
-import { isErr, ok, err, type Result, match } from '../result';
+import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
+import { ok, err, type Result, match } from '../result';
 
 import { markAsked } from './parts';
 
@@ -194,44 +194,72 @@ export function chain<A, B, C, D, E, F, G, H, I, J, K>(
  * @returns A combined validator that applies all validators in sequence
  */
 export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): MaybeAsyncValidator<unknown, unknown> {
+  // The steps are the chain's own, the same at each run, so how the library's own call each is chosen once
+  const inners = validators.map((step) => toInner(step));
   return markAsked(
-    own((value, at: At = []) => stepsFrom(validators, 0, value, at)),
+    own(
+      // The function users call hands on what a step gives, as it is
+      (value, path = []) => stepsFrom(validators, 0, value, path),
+      (value, at) => stepsFrom(inners, 0, value, at),
+    ),
     { kind: 'chain', steps: validators },
   );
 }
+
+/**
+ * A step of a chain, or a branch of `when()`, as the combinator calls it: the validator itself, with the path as an
+ * array, from the function users call, or its inner form, with a link, from the library's own.
+ */
+type Step<V, P, A> = (value: V, at: P) => A | Promise<A>;
 
 /**
  * Runs a chain's steps from `next` on once `answer`, a step's answer that came later, settles, in the run that step ran
  * in, with its `abortEarly` and the answers its unions keep. Outside {@link stepsFrom}'s loop, so a chain whose steps
  * answer now makes no closure.
  */
-const stepsAfter = (
-  validators: MaybeAsyncValidator<unknown, unknown>[],
+const stepsAfter = <P, A extends Result<unknown, unknown>>(
+  steps: readonly Step<unknown, P, A>[],
   next: number,
-  answer: PromiseLike<Result<unknown, ValidationError[]>>,
-  at: At,
-): Promise<Result<unknown, ValidationError[]>> =>
-  afterAnswer(answer, (result) => (result.ok ? stepsFrom(validators, next, result.value, at) : result));
+  answer: PromiseLike<A>,
+  at: P,
+): Promise<A | Result<unknown, never>> =>
+  afterAnswer(answer, (result) => (result.ok ? stepsFrom(steps, next, result.value, at) : result));
 
 /**
  * Runs a chain's steps from `from` on, given `current`: now while each answers now, and once a step that answers later
  * settles, on from the step after it, in the run that step ran in.
  */
-const stepsFrom = (
-  validators: MaybeAsyncValidator<unknown, unknown>[],
+const stepsFrom = <P, A extends Result<unknown, unknown>>(
+  steps: readonly Step<unknown, P, A>[],
   from: number,
   current: unknown,
-  at: At,
-): Result<unknown, ValidationError[]> | Promise<Result<unknown, ValidationError[]>> => {
-  for (let i = from; i < validators.length; i += 1) {
+  at: P,
+): A | Result<unknown, never> | Promise<A | Result<unknown, never>> => {
+  for (let i = from; i < steps.length; i += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
-    const step = validators[i]!;
-    const inner = innerOf(step);
-    // Called here, and not through a helper, so each level of a value takes the frames it took with a path
-    const answer = inner === undefined ? step(current, pathOf(at)) : inner(current, at);
-    if (isPromiseLike(answer)) return stepsAfter(validators, i + 1, answer, at);
+    const answer = steps[i]!(current, at);
+    if (isPromiseLike(answer)) return stepsAfter(steps, i + 1, answer, at);
     if (!answer.ok) return answer;
     current = answer.value;
+  }
+  return ok(current);
+};
+
+/**
+ * Runs a chain's steps one after another, each after an await, in the run the chain ran in: what `chainAsync()` runs.
+ */
+const stepsLater = async <P, A extends Result<unknown, unknown>>(
+  steps: readonly Step<unknown, P, A>[],
+  value: unknown,
+  at: P,
+): Promise<A | Result<unknown, never>> => {
+  // Each step after the first runs after an await, so it is run again in the run the chain ran in
+  const run = currentRun();
+  let current = value;
+  for (const step of steps) {
+    const result = await callInRun(run, step, current, at);
+    if (!result.ok) return result;
+    current = result.value;
   }
   return ok(current);
 };
@@ -324,18 +352,14 @@ export function chainAsync<A, B, C, D, E, F, G, H, I, J, K>(
   v10: MaybeAsyncValidator<J, K>,
 ): AsyncValidator<A, K>;
 export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[]): AsyncValidator<unknown, unknown> {
+  // The steps are the chain's own, the same at each run, so how the library's own call each is chosen once
+  const inners = validators.map((step) => toInner(step));
   return markAsked(
-    own(async (value, at: At = []) => {
-      // Each step after the first runs after an await, so it is run again in the run the chain ran in
-      const run = currentRun();
-      let current = value;
-      for (const validator of validators) {
-        const result = await callAtIn(run, validator, current, at);
-        if (isErr(result)) return result;
-        current = result.value;
-      }
-      return ok(current);
-    }),
+    own(
+      // The function users call hands on what a step gives, as it is
+      (value, path = []) => stepsLater(validators, value, path),
+      (value, at) => stepsLater(inners, value, at),
+    ),
     { kind: 'chain', steps: validators },
   );
 }
@@ -669,22 +693,44 @@ export function refineAtAsync<T>(
   });
 }
 
-/** Runs the branch `holds` picks for `when()`: `thenValidator`, else `elseValidator`, else the value passes through. */
-const runBranch = <T>(
-  holds: boolean,
+/**
+ * Runs the branch the predicate picks for `when()`: `thenStep`, else `elseStep`, else the value passes through. A
+ * predicate that answers later picks the branch once it settles, in the run this ran in. Each branch is called here,
+ * and not through a helper, so each level of a value takes the frames it took with a path.
+ */
+const branch = <T, P, A>(
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
   value: T,
-  at: At,
-  thenValidator: MaybeAsyncValidator<T, T>,
-  elseValidator: MaybeAsyncValidator<T, T> | undefined,
-): Result<T, ValidationError[]> | Promise<Result<T, ValidationError[]>> => {
-  // Each branch is called here, and not through a helper, so each level of a value takes the frames it took with a path
-  if (holds) {
-    const thenInner = innerOf(thenValidator);
-    return thenInner === undefined ? thenValidator(value, pathOf(at)) : thenInner(value, at);
+  at: P,
+  thenStep: Step<T, P, A>,
+  elseStep: Step<T, P, A> | undefined,
+): A | Result<T, never> | Promise<A | Result<T, never>> => {
+  const holds = predicate(value);
+  if (isPromiseLike(holds)) {
+    return afterAnswer(holds, (held) => {
+      if (held) return thenStep(value, at);
+      return elseStep ? elseStep(value, at) : ok(value);
+    });
   }
-  if (!elseValidator) return ok(value);
-  const elseInner = innerOf(elseValidator);
-  return elseInner === undefined ? elseValidator(value, pathOf(at)) : elseInner(value, at);
+  if (holds) return thenStep(value, at);
+  return elseStep ? elseStep(value, at) : ok(value);
+};
+
+/**
+ * Runs the branch the predicate picks for `whenAsync()`, after an await, in the run this ran in.
+ */
+const branchLater = async <T, P, A>(
+  predicate: (data: T) => boolean | PromiseLike<boolean>,
+  value: T,
+  at: P,
+  thenStep: Step<T, P, A>,
+  elseStep: Step<T, P, A> | undefined,
+): Promise<A | Result<T, never>> => {
+  // The branch runs after an await, so it is run again in the run this ran in
+  const run = currentRun();
+  const holds = await predicate(value);
+  const chosen = holds ? thenStep : elseStep;
+  return chosen ? callInRun(run, chosen, value, at) : ok(value);
 };
 
 /**
@@ -723,12 +769,14 @@ export function when<T>(
   thenValidator: MaybeAsyncValidator<T, T>,
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): MaybeAsyncValidator<T, T> {
-  return own((value, at: At = []) => {
-    const holds = predicate(value);
-    if (!isPromiseLike(holds)) return runBranch(holds, value, at, thenValidator, elseValidator);
-    // A predicate that answers later picks the branch once it settles, in the run this ran in
-    return afterAnswer(holds, (held) => runBranch(held, value, at, thenValidator, elseValidator));
-  });
+  // The branches are the same at each run, so how the library's own call each is chosen once
+  const thenInner = toInner(thenValidator);
+  const elseInner = elseValidator && toInner(elseValidator);
+  return own(
+    // The function users call hands on what a branch gives, as it is
+    (value, path = []) => branch(predicate, value, path, thenValidator, elseValidator),
+    (value, at) => branch(predicate, value, at, thenInner, elseInner),
+  );
 }
 
 /**
@@ -752,11 +800,12 @@ export function whenAsync<T>(
   thenValidator: MaybeAsyncValidator<T, T>,
   elseValidator?: MaybeAsyncValidator<T, T>,
 ): AsyncValidator<T, T> {
-  return own(async (value, at: At = []) => {
-    // The branch runs after an await, so it is run again in the run this ran in
-    const run = currentRun();
-    const holds = await predicate(value);
-    const chosen = holds ? thenValidator : elseValidator;
-    return chosen ? callAtIn(run, chosen, value, at) : ok(value);
-  });
+  // The branches are the same at each run, so how the library's own call each is chosen once
+  const thenInner = toInner(thenValidator);
+  const elseInner = elseValidator && toInner(elseValidator);
+  return own(
+    // The function users call hands on what a branch gives, as it is
+    (value, path = []) => branchLater(predicate, value, path, thenValidator, elseValidator),
+    (value, at) => branchLater(predicate, value, at, thenInner, elseInner),
+  );
 }

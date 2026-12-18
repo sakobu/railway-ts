@@ -1,6 +1,7 @@
 import { isPromiseLike } from '../internal/answers';
-import { callAtIn, innerOf, own } from '../internal/own';
+import { asAnswer, callAtIn, innerOf, listedNowOrLater, own, type Inner } from '../internal/own';
 import { below, depthOf, pathOf, type At } from '../internal/paths';
+import { settled, type Answer, type Given, type Piece } from '../internal/pieces';
 import { belowAUnion, callInRun, currentRun } from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
@@ -117,19 +118,21 @@ export function union<I, O>(
 ): MaybeAsyncValidator<I, O> {
   const { collectAllErrors = true, errorPrefix } = options || {};
 
-  const buildError = (allErrors: ValidationError[][]) => {
-    const reported = onceEach(collectAllErrors ? allErrors : allErrors.slice(0, 1));
-    return err(
-      errorPrefix ? reported.map((error) => ({ ...error, message: `${errorPrefix}: ${error.message}` })) : reported,
-    );
-  };
+  // A failing union's piece holds its members' pieces, a list a validator not in the registry gave read and copied here,
+  // once every member has run, as 0.17.1 read it; the list is made where the answer leaves the library, each error once
+  const failed = (pieces: (Piece | Given)[]): Answer<never> =>
+    err({
+      kind: 'union',
+      pieces: (collectAllErrors ? pieces : pieces.slice(0, 1)).map((piece) => settled(piece)),
+      prefix: errorPrefix,
+    });
 
-  const tryEach = (value: I, at: At): Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>> => {
+  const tryEach = (value: I, at: At): Answer<O> | Promise<Answer<O>> => {
     if (validators.length === 0) {
-      return buildError([[{ path: pathOf(at), message: 'No validators provided to union' }]]);
+      return failed([[{ path: pathOf(at), message: 'No validators provided to union' }]]);
     }
 
-    const allErrors: ValidationError[][] = [];
+    const pieces: (Piece | Given)[] = [];
 
     // Try each validator in order
     for (let i = 0; i < validators.length; i++) {
@@ -137,7 +140,7 @@ export function union<I, O>(
       const validator = validators[i]!;
       const inner = innerOf(validator);
       // Called here, and not through a helper, so each level of a value takes the frames it took with a path
-      const result = inner === undefined ? validator(value, pathOf(at)) : inner(value, at);
+      const result = inner === undefined ? asAnswer(validator(value, pathOf(at))) : inner(value, at);
 
       if (isPromiseLike(result)) {
         // Switch to async path: await this result, then continue sequentially, each member after it run again in the
@@ -150,9 +153,9 @@ export function union<I, O>(
               : // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
                 callAtIn(run, validators[j]!, value, at));
             if (isOk(r)) return r;
-            allErrors.push(r.error);
+            pieces.push(r.error);
           }
-          return buildError(allErrors);
+          return failed(pieces);
         })();
       }
 
@@ -162,27 +165,41 @@ export function union<I, O>(
       }
 
       // Collect errors for error reporting
-      allErrors.push(result.error);
+      pieces.push(result.error);
     }
 
     // Every validator failed
-    return buildError(allErrors);
+    return failed(pieces);
   };
 
   // The answers this union gave below another union, by run
-  const kept: Kept<Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>> = new WeakMap();
+  const kept: Kept<Answer<O> | Promise<Answer<O>>> = new WeakMap();
+
+  // What the library's own call
+  const inner: Inner<I, O> = (value, at) => {
+    // A value with nothing below it is tried each time: no union can be reached again below it
+    if (!isObjectLike(value)) return tryEach(value, at);
+    const run = currentRun();
+    // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
+    // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
+    // starts one
+    if (!run.belowAUnion) return callInRun(belowAUnion(), tryEach, value, at);
+    return answerIn(kept, run.answers, value, at, tryEach);
+  };
+
+  // What the function users call gave for each answer kept in a run, so that one reached again gives the same Result
+  const given = new WeakMap<object, Result<O, ValidationError[]> | Promise<Result<O, ValidationError[]>>>();
 
   return markAsked(
-    own((value, at: At = []) => {
-      // A value with nothing below it is tried each time: no union can be reached again below it
-      if (!isObjectLike(value)) return tryEach(value, at);
-      const run = currentRun();
-      // With no union above it trying members, nothing reaches it again for this value at this path: it keeps nothing,
-      // and tries its members below a union, where the unions they reach keep their answers. Called outside any run, it
-      // starts one
-      if (!run.belowAUnion) return callInRun(belowAUnion(), tryEach, value, at);
-      return answerIn(kept, run.answers, value, at, tryEach);
-    }),
+    own((value, path = []) => {
+      const answer = inner(value, path);
+      if (!isPromiseLike(answer) && answer.ok) return answer;
+      // An answer is kept only for a value with something below it, below a union trying its members
+      if (!isObjectLike(value) || !currentRun().belowAUnion) return listedNowOrLater(answer);
+      let result = given.get(answer);
+      if (result === undefined) given.set(answer, (result = listedNowOrLater(answer)));
+      return result;
+    }, inner),
     { kind: 'union', members: validators },
   );
 }
@@ -294,31 +311,6 @@ const answerIn = <V extends object, A>(
   return given;
 };
 
-/** The most errors {@link onceEach} searches for one before it keeps them in a set. */
-const SEARCHED = 16;
-
-/**
- * The errors of `lists`, each error once, in the order it first comes: an answer kept for a value at a path is one
- * list, reached through every member that reaches it.
- *
- * @param lists - The errors of each member
- * @returns Each error once
- */
-const onceEach = (lists: ValidationError[][]): ValidationError[] => {
-  const errors: ValidationError[] = [];
-  // A short list is searched; a longer one, from SEARCHED errors on, looked up in a set
-  let seen: Set<ValidationError> | undefined;
-  for (const list of lists) {
-    for (const error of list) {
-      if (seen === undefined ? errors.includes(error) : seen.has(error)) continue;
-      errors.push(error);
-      if (seen !== undefined) seen.add(error);
-      else if (errors.length > SEARCHED) seen = new Set(errors);
-    }
-  }
-  return errors;
-};
-
 /**
  * Create a discriminated union validator that selects the validator based on
  * a discriminant field's value.
@@ -360,51 +352,65 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   validatorMap: M,
   fallbackMessage: string = `Invalid discriminant value for '${discriminantField}'`,
 ): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> {
+  /** The discriminant a value holds, or, when it holds none, its error at `at`. */
+  const discriminantOf = (value: unknown, at: At): string | Result<never, ValidationError[]> => {
+    // Ensure value is a record, as object() does
+    if (!isObjectRecord(value)) {
+      return err([{ path: pathOf(at), message: 'Expected an object' }]);
+    }
+
+    // Extract the discriminant value from the input's own properties, as object() reads its fields
+    // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
+    const discriminantValue = Object.hasOwn(value, discriminantField) ? value[discriminantField] : undefined;
+
+    // Ensure discriminant value exists and is a string
+    if (typeof discriminantValue !== 'string') {
+      return err([
+        {
+          path: pathOf(below(at, discriminantField)),
+          message: `Missing or invalid discriminant field '${discriminantField}'`,
+        },
+      ]);
+    }
+    return discriminantValue;
+  };
+
+  /**
+   * The validator for a discriminant value, from the map's fields, the keys Object.keys gives (isOwnField), so a value
+   * like 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator.
+   */
+  const variantOf = (discriminantValue: string): MaybeAsyncValidator<unknown, ValidatorMapOutput<M>> | undefined =>
+    // SAFETY: ValidatorMapOutput<M> is derived from the validators in M, so the
+    // cast is sound — the variant's output is always one of the branch output types.
+    // eslint-disable-next-line security/detect-object-injection -- discriminantValue is one of validatorMap's fields
+    (isOwnField(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined) as
+      | MaybeAsyncValidator<unknown, ValidatorMapOutput<M>>
+      | undefined;
+
+  /** The error for a discriminant value no variant has. */
+  const noVariant = (at: At, discriminantValue: string): Result<never, ValidationError[]> =>
+    err([{ path: pathOf(below(at, discriminantField)), message: `${fallbackMessage}: '${discriminantValue}'` }]);
+
   return markAsked(
-    own((value, at: At = []) => {
-      // Ensure value is a record, as object() does
-      if (!isObjectRecord(value)) {
-        return err([{ path: pathOf(at), message: 'Expected an object' }]);
-      }
-
-      // Extract the discriminant value from the input's own properties, as object() reads its fields
-      // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
-      const discriminantValue = Object.hasOwn(value, discriminantField) ? value[discriminantField] : undefined;
-
-      // Ensure discriminant value exists and is a string
-      if (typeof discriminantValue !== 'string') {
-        return err([
-          {
-            path: pathOf(below(at, discriminantField)),
-            message: `Missing or invalid discriminant field '${discriminantField}'`,
-          },
-        ]);
-      }
-
-      // Get the validator for this discriminant value from the map's fields, the keys Object.keys gives (isOwnField),
-      // so a value like 'constructor' or 'toString' can't reach Object.prototype and run a built-in as the validator
-      // eslint-disable-next-line security/detect-object-injection -- discriminantValue is one of validatorMap's fields
-      const validator = isOwnField(validatorMap, discriminantValue) ? validatorMap[discriminantValue] : undefined;
-
-      // If no validator is found for this discriminant value, return an error
-      if (!validator) {
-        return err([
-          {
-            path: pathOf(below(at, discriminantField)),
-            message: `${fallbackMessage}: '${discriminantValue}'`,
-          },
-        ]);
-      }
-
-      // Called here, and not through a helper, so each level of a value takes the frames it took with a path
-      const inner = innerOf(validator);
-      // SAFETY: ValidatorMapOutput<M> is derived from the validators in M, so the
-      // cast is sound — the runtime result is always one of the branch output types.
-      // The variant's answer is handed on as it is, settled or not: what reads it turns a thenable into a promise.
-      return (inner === undefined ? validator(value, pathOf(at)) : inner(value, at)) as
-        | Result<ValidatorMapOutput<M>, ValidationError[]>
-        | Promise<Result<ValidatorMapOutput<M>, ValidationError[]>>;
-    }),
+    own(
+      (value, path = []) => {
+        const discriminantValue = discriminantOf(value, path);
+        if (typeof discriminantValue !== 'string') return discriminantValue;
+        const variant = variantOf(discriminantValue);
+        // The function users call hands on what the variant gives, as it is, settled or not: what reads it turns a
+        // thenable into a promise
+        return variant ? variant(value, path) : noVariant(path, discriminantValue);
+      },
+      (value, at) => {
+        const discriminantValue = discriminantOf(value, at);
+        if (typeof discriminantValue !== 'string') return discriminantValue;
+        const variant = variantOf(discriminantValue);
+        if (!variant) return noVariant(at, discriminantValue);
+        // Called here, and not through a helper, so each level of a value takes the frames it took with a path
+        const inner = innerOf(variant);
+        return inner === undefined ? asAnswer(variant(value, pathOf(at))) : inner(value, at);
+      },
+    ),
     { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap },
   );
 }
