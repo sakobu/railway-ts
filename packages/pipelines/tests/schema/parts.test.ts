@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { describedBy, innerOf } from '@/internal/own';
+import { describedBy, innerOf, own } from '@/internal/own';
 import { pathOf, type At } from '@/internal/paths';
 import { err, ok, type Result } from '@/result';
 import * as S from '@/schema';
@@ -957,15 +957,29 @@ describe('what a check of one value says it takes', () => {
     expect(S.partsOf(S.literal('a'), { left: 1 })).toBeUndefined();
   });
 
-  test('a check registered by what it says, before or after its inner form, is told by it', () => {
+  test('a check marked by what it says, and never registered, is registered by it and told by it', () => {
     const mine = (value: unknown, at: At = []): Result<string, S.ValidationError[]> =>
       typeof value === 'string' ? ok(value) : err([{ path: pathOf(at), message: 'Write text' }]);
-    // Marked before it is registered: what it says is kept, and the library calls it with its path as a link
+    // What it says is kept, and the library calls it with its path as a link
     const check = markValue(mine, TAKES_STRING);
     expect(describedBy(check)).toBe(TAKES_STRING);
     expect(innerOf(check)).toBe(check);
     expect(S.union([check, S.number()])(true)).toEqual(err([{ path: [], message: 'Expected a string or a number' }]));
     expect(S.object({ a: check })({ a: 1 })).toEqual(err([{ path: ['a'], message: 'Write text' }]));
+  });
+
+  test('a check own() registers after it is marked keeps what it says, and is told by it', () => {
+    let runs = 0;
+    const mine = (value: unknown, at: At = []): Result<string, S.ValidationError[]> => {
+      runs += 1;
+      return typeof value === 'string' ? ok(value) : err([{ path: pathOf(at), message: 'Write text' }]);
+    };
+    const check = own(markValue(mine, TAKES_STRING));
+    expect(describedBy(check)).toBe(TAKES_STRING);
+    expect(innerOf(check)).toBe(check);
+    // Set aside by the kind it says, so it doesn't run, and the union says what each member expected
+    expect(S.union([check, S.number()])(true)).toEqual(err([{ path: [], message: 'Expected a string or a number' }]));
+    expect(runs).toBe(0);
   });
 
   test('matches() of a boolean says the kind it takes and its value, as literal() of it does', () => {
