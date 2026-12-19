@@ -39,6 +39,40 @@ const TOO_DEEP = `Nested too deep: ${DEEPEST} keys or more`;
  */
 export const tooDeep = (at: At): Result<never, ValidationError[]> => err([{ path: pathOf(at), message: TOO_DEEP }]);
 
+/**
+ * The message of the error `object()` and `discriminatedUnion()` give for a value that is no record, and of why a union
+ * sets one aside for it.
+ *
+ * Not part of the package's API.
+ */
+export const EXPECTED_OBJECT = 'Expected an object';
+
+/**
+ * The message of the error `array()`, `tuple()` and `tupleOf()` give for a value that is no array, and of why a union
+ * sets one aside for it.
+ *
+ * Not part of the package's API.
+ */
+export const EXPECTED_ARRAY = 'Expected an array';
+
+/**
+ * The error `object()` and `discriminatedUnion()` give for a value that is no record.
+ *
+ * @param at - The combinator's path
+ * @returns One error at that path
+ */
+export const notARecord = (at: At): Result<never, ValidationError[]> =>
+  err([{ path: pathOf(at), message: EXPECTED_OBJECT }]);
+
+/**
+ * The error `array()`, `tuple()` and `tupleOf()` give for a value that is no array.
+ *
+ * @param at - The combinator's path
+ * @returns One error at that path
+ */
+export const notAnArray = (at: At): Result<never, ValidationError[]> =>
+  err([{ path: pathOf(at), message: EXPECTED_ARRAY }]);
+
 /** What one child of a combinator answers: now, later, or `NO_ANSWER` when it has no validator. */
 type ChildAnswer<V> = Answer<V> | PromiseLike<Answer<V>> | typeof NO_ANSWER;
 

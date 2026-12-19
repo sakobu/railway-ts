@@ -33,6 +33,7 @@ import {
 } from '../internal/run';
 import { err, isOk, type Result } from '../result';
 
+import { notARecord } from './children';
 import { markAsked } from './parts';
 import { isObjectLike, isObjectRecord, isOwnField, oneOfMessage, rememberedMessage } from './plain';
 
@@ -763,15 +764,6 @@ const keepOnceSettled = <A>(
 };
 
 /**
- * The error of a `discriminatedUnion()` for a value that is no record, at `at`, as `object()` gives it.
- *
- * @param at - The union's path
- * @returns The error
- */
-const noRecord = (at: At): Result<never, ValidationError[]> =>
-  err([{ path: pathOf(at), message: 'Expected an object' }]);
-
-/**
  * Create a discriminated union validator that selects the validator based on
  * a discriminant field's value.
  *
@@ -897,14 +889,14 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
     own(
       (value, path = []) => {
         // A record, as object() takes
-        if (!isObjectRecord(value)) return noRecord(path);
+        if (!isObjectRecord(value)) return notARecord(path);
         const variant = variantOf(value);
         // The function users call hands on what the variant gives, as it is, settled or not: what reads it turns a
         // thenable into a promise
         return variant ? variant(value, pathOf(path)) : noVariant(path);
       },
       (value, at) => {
-        if (!isObjectRecord(value)) return noRecord(at);
+        if (!isObjectRecord(value)) return notARecord(at);
         const variant = variantOf(value);
         if (!variant) return noVariant(at);
         // Called here, and not through a helper, so each level of a value takes the frames it took with a path

@@ -9,6 +9,7 @@
 // Not part of the package's API.
 
 import { err, type Result } from '../result';
+import { EXPECTED_ARRAY, EXPECTED_OBJECT } from '../schema/children';
 import { isDate } from '../schema/dates';
 import { isObjectRecord, sameValueZero } from '../schema/plain';
 
@@ -501,12 +502,12 @@ export const misfitAt = (
 
 /** Why an `object()` or a `discriminatedUnion()` is set aside for a value that is no record: one object. */
 export const NO_RECORD: Misfit = /* @__PURE__ */ Object.freeze(
-  /* @__PURE__ */ new Reason('kind', undefined, 'object', 0, undefined, undefined, 'Expected an object'),
+  /* @__PURE__ */ new Reason('kind', undefined, 'object', 0, undefined, undefined, EXPECTED_OBJECT),
 );
 
 /** Why an `array()`, a `tuple()` or a `tupleOf()` is set aside for a value that is no array: one object. */
 const NO_ARRAY: Misfit = /* @__PURE__ */ Object.freeze(
-  /* @__PURE__ */ new Reason('kind', undefined, 'array', 0, undefined, undefined, 'Expected an array'),
+  /* @__PURE__ */ new Reason('kind', undefined, 'array', 0, undefined, undefined, EXPECTED_ARRAY),
 );
 
 /**

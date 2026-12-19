@@ -5,7 +5,7 @@ import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok } from '../result';
 
-import { DEEPEST, finishInOrder, tooDeep } from './children';
+import { DEEPEST, finishInOrder, notAnArray, tooDeep } from './children';
 import { mark, markAsked } from './parts';
 
 import type { MaybeAsyncValidator, Validator } from './core';
@@ -66,9 +66,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
   // What the library's own call: its errors are pieces, and the function users call makes their list once
   const inner: Inner<unknown, TupleType<V>> = (value, at) => {
     if (depthOf(at) >= DEEPEST) return tooDeep(at);
-    if (!Array.isArray(value)) {
-      return err([{ path: pathOf(at), message: 'Expected an array' }]);
-    }
+    if (!Array.isArray(value)) return notAnArray(at);
 
     // The list's length is read once as the run starts, and the length check, the output and the loop all go by it,
     // so the run is ok only when it checked every item. Each entry is read by index as the loop reaches it
@@ -236,9 +234,7 @@ export function tupleOf<T>(
   // What the library's own call: its errors are pieces, and the function users call makes their list once
   const inner: Inner<unknown, T[]> = (value, at) => {
     if (depthOf(at) >= DEEPEST) return tooDeep(at);
-    if (!Array.isArray(value)) {
-      return err([{ path: pathOf(at), message: 'Expected an array' }]);
-    }
+    if (!Array.isArray(value)) return notAnArray(at);
 
     if (value.length !== length) {
       return err([

@@ -5,7 +5,7 @@ import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
-import { DEEPEST, finishInOrder, tooDeep } from './children';
+import { DEEPEST, finishInOrder, notAnArray, tooDeep } from './children';
 import { mark, markValuesAsked } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
@@ -36,9 +36,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
   // What the library's own call: its errors are pieces, and the function users call makes their list once
   const inner: Inner<unknown, O[]> = (value, at) => {
     if (depthOf(at) >= DEEPEST) return tooDeep(at);
-    if (!Array.isArray(value)) {
-      return err([{ path: pathOf(at), message: 'Expected an array' }]);
-    }
+    if (!Array.isArray(value)) return notAnArray(at);
 
     const abortEarly = getAbortEarly();
     const pieces: Piece[] = [];

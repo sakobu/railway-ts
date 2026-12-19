@@ -20,7 +20,7 @@ import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly, withAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
-import { DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
+import { DEEPEST, finishInOrder, NO_ANSWER, notARecord, tooDeep } from './children';
 import { mark, markAsked, markFixed, markValue, TAKES_NULL } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
@@ -268,9 +268,7 @@ export function object<T extends Record<string, unknown>>(
   // What the library's own call: its errors are pieces, and the function users call makes their list once
   const inner: Inner<unknown, T> = (obj, at) => {
     if (depthOf(at) >= DEEPEST) return tooDeep(at);
-    if (!isObjectRecord(obj)) {
-      return err([{ path: pathOf(at), message: 'Expected an object' }]);
-    }
+    if (!isObjectRecord(obj)) return notARecord(at);
 
     const abortEarly = getAbortEarly();
     const pieces: Piece[] = [];
