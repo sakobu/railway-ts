@@ -9,7 +9,6 @@ import { holdsSame, nameInMessage, oneOfMessage } from '../schema/plain';
 import { below, pathOf, type At } from './paths';
 
 import type { ValidationError } from '../schema/core';
-import type { ValuePrimitive } from '../schema/parts';
 import type { CheckMisfit, Expected, MembersMisfit, Misfit } from './own';
 
 /**
@@ -26,12 +25,12 @@ export type Voice = {
 
 /**
  * What the checks at one of a union's places expected when it made that place: each kind, and each list of values,
- * which is frozen, so one that is the same list holds the same values; in member order (`given`), and each once
- * (`once`); and, where that is more than one thing, the message that says them, made when first said (`message`). A
- * union whose value fits no member most often fails as it did for a value before, so a place whose checks expect the
- * same kinds and the same lists, in the same order, is said with nothing made ({@link expectedAt}).
+ * which is frozen, so one that is the same list holds the same values, in member order (`given`); whether that is more
+ * than one thing (`several`); and, where it is, the message that says them, made when first said (`message`). A union
+ * whose value fits no member most often fails as it did for a value before, so a place whose checks expect the same
+ * kinds and the same lists, in the same order, is said with nothing made ({@link expectedAt}).
  */
-type Seen = { readonly given: readonly Expected[]; readonly once: readonly Expected[]; message: string | undefined };
+type Seen = { readonly given: readonly Expected[]; readonly several: boolean; message: string | undefined };
 
 /**
  * How many first expectations a union keeps sets of checks by: a place whose checks take turns, as when values fail by
@@ -204,9 +203,7 @@ const saidByChecks = (
   there: readonly number[] | undefined,
   seen: Seen | undefined,
 ): string =>
-  seen !== undefined && seen.once.length > 1
-    ? expectedMessage(seen)
-    : checks[there === undefined ? 0 : there[0]!]!.message();
+  seen !== undefined && seen.several ? expectedMessage(seen) : checks[there === undefined ? 0 : there[0]!]!.message();
 
 /**
  * What one place says where a union between says something of its own ({@link saidAt}).
@@ -224,7 +221,7 @@ const saidThrough = (
   seen: Seen | undefined,
 ): string => {
   // What the checks expected, where it is more than one thing
-  const different = seen !== undefined && seen.once.length > 1 ? seen : undefined;
+  const different = seen !== undefined && seen.several ? seen : undefined;
   let prefix = '';
   let at = there ?? checks.map((_, i) => i);
   // Down the unions the first check is below, while the checks there count as what one of them says
@@ -295,32 +292,22 @@ const kindBit = (kind: Exclude<Expected, readonly unknown[]>): number => {
   }
 };
 
-/** How many lists of values a place's are compared with each before, as with few that costs less than a Map. */
-const FEW = 8;
-
 /**
- * Lists of values, by their first value, which a Map matches as `includes` does, a list that is empty by `undefined`:
- * the first list of each first value, and the lists after it with the same first value.
- */
-type ByFirst = { readonly firsts: Map<unknown, readonly ValuePrimitive[]>; more: Map<unknown, ValueLists> | undefined };
-
-/** Lists of values. */
-type ValueLists = (readonly ValuePrimitive[])[];
-
-/**
- * What the checks at a place expected, each once, in member order (`once`): a kind once, and a list of values once, as
- * `oneOf()` compares the values it named. Kinds told apart by a bit each, and lists, past a few, by their first value,
- * so a place where many members are set aside, each with a value of its own, costs time in proportion to their number.
- * Where the checks expect what checks at a place the union made before expected, and still keeps, the same kinds and
- * the same lists in the same order, what it found then is given again, with nothing made or compared but each with
- * what it was. Kept by what the first check expected, for the first {@link FIRSTS_KEPT} of those, and the first
- * {@link SETS_KEPT} sets of checks for each: past them, a place is made as it was before anything was kept, and nothing
- * kept is dropped. So a union whose kept firsts or sets are no longer in use makes new places anew.
+ * What the checks at a place expected, in member order, and whether that is more than one thing: whether any check
+ * expected other than the first did, a kind told by itself and a list of values by its values, as `oneOf()` compares
+ * the values it named, in one pass, so a place where many members are set aside costs time in proportion to their
+ * number. Each is named once only as the message is made ({@link expectedNow}). Where the checks expect what checks at
+ * a place the union made before expected, and still keeps, the same kinds and the same lists in the same order, what
+ * it found then is given again, with nothing made or compared but each with what it was. Kept by what the first check
+ * expected, for the first {@link FIRSTS_KEPT} of those, and the first {@link SETS_KEPT} sets of checks for each: past
+ * them, a place is made as it was before anything was kept, and nothing kept is dropped. So a union whose kept firsts
+ * or sets are no longer in use makes new places anew.
  *
  * @param checks - The checks that set members aside
  * @param there - The indexes of the checks at the place, in member order, two at least; undefined for every check
  * @param voice - What the union that reports says, which keeps what its places' checks expected
- * @returns What they expected, as given and each once, kept for the next place whose checks expect the same
+ * @returns What they expected, and whether that is more than one thing, kept for the next place whose checks expect the
+ * same
  */
 const expectedAt = (checks: readonly CheckMisfit[], there: readonly number[] | undefined, voice: Voice): Seen => {
   const count = there === undefined ? checks.length : there.length;
@@ -329,29 +316,16 @@ const expectedAt = (checks: readonly CheckMisfit[], there: readonly number[] | u
   if (kept !== undefined) {
     for (const before of kept) if (expectsAgain(checks, there, count, before.given)) return before;
   }
-  const expected: Expected[] = [];
-  let kinds = 0;
-  let lists = 0;
-  let byFirst: ByFirst | undefined;
-  for (let k = 0; k < count; k += 1) {
+  const given = givenAt(checks, there, count);
+  // More than one thing when any check expected other than the first did
+  const head = given[0]!;
+  let several = false;
+  for (let k = 1; !several && k < count; k += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the count
-    const one = checks[there === undefined ? k : there[k]!]!.expected;
-    if (typeof one === 'string') {
-      const bit = kindBit(one);
-      if ((kinds & bit) !== 0) continue;
-      kinds |= bit;
-      expected.push(one);
-      continue;
-    }
-    if (byFirst === undefined ? holdsAmong(expected, one) : heldBy(byFirst, one)) continue;
-    expected.push(one);
-    lists += 1;
-    // Past a few, the lists held are told apart by their first value from then on
-    if (byFirst === undefined && lists > FEW) byFirst = byFirstOf(expected);
+    const one = given[k]!;
+    several = one !== head && (typeof one === 'string' || typeof head === 'string' || !holdsSame(one, head));
   }
-  // Where no check expected what one before it did, what they expected is what each once is
-  const given = expected.length === count ? expected : givenAt(checks, there, count);
-  const seen: Seen = { given, once: expected, message: undefined };
+  const seen: Seen = { given, several, message: undefined };
   // A full table keeps no more, and drops nothing: dropping the earliest kept (Map.keys(), delete, set and a new list,
   // or shift and push) cost each place made past the bound more than keeping nothing did. 20,000 values whose 33
   // firsts take turns took 84.4 ms under Bun and 101.1 under Node dropping the earliest, 71.5 and 81.4 keeping no
@@ -402,55 +376,6 @@ const givenAt = (checks: readonly CheckMisfit[], there: readonly number[] | unde
   return given;
 };
 
-/**
- * Whether what checks expected holds a list with the same values as `one`, in the same order: each compared.
- *
- * @param expected - What the checks before expected, each once
- * @param one - A list of values
- * @returns Whether it holds one
- */
-const holdsAmong = (expected: readonly Expected[], one: readonly ValuePrimitive[]): boolean => {
-  for (const each of expected) if (typeof each !== 'string' && (each === one || holdsSame(each, one))) return true;
-  return false;
-};
-
-/**
- * The lists of values what checks expected holds, by their first value.
- *
- * @param expected - What the checks expected, each once
- * @returns The lists, by their first value
- */
-const byFirstOf = (expected: readonly Expected[]): ByFirst => {
-  const byFirst: ByFirst = { firsts: new Map(), more: undefined };
-  for (const each of expected) if (typeof each !== 'string') heldBy(byFirst, each);
-  return byFirst;
-};
-
-/**
- * Whether lists by their first value hold one with the same values as `one`, in the same order: else it is added.
- *
- * @param byFirst - The lists, by their first value
- * @param one - A list of values
- * @returns Whether they held one
- */
-const heldBy = (byFirst: ByFirst, one: readonly ValuePrimitive[]): boolean => {
-  const { firsts } = byFirst;
-  const head = firsts.get(one[0]);
-  if (head === undefined) {
-    firsts.set(one[0], one);
-    return false;
-  }
-  if (head === one || holdsSame(head, one)) return true;
-  const after = (byFirst.more ??= new Map()).get(one[0]);
-  if (after === undefined) {
-    byFirst.more.set(one[0], [one]);
-    return false;
-  }
-  for (const list of after) if (list === one || holdsSame(list, one)) return true;
-  after.push(one);
-  return false;
-};
-
 /** How a message names a kind a check expected. */
 const NOUNS: Readonly<Record<Exclude<Expected, readonly unknown[]>, string>> = {
   string: 'a string',
@@ -473,12 +398,13 @@ const NOUNS: Readonly<Record<Exclude<Expected, readonly unknown[]>, string>> = {
  * @param seen - What the checks at the place expected: two things at least
  * @returns The message
  */
-const expectedMessage = (seen: Seen): string => (seen.message ??= expectedNow(seen.once));
+const expectedMessage = (seen: Seen): string => (seen.message ??= expectedNow(seen.given));
 
 /**
- * The message of a place where checks expected different things, made now ({@link expectedMessage}).
+ * The message of a place where checks expected different things, made now ({@link expectedMessage}): each kind named
+ * once, told by its bit, and each value once.
  *
- * @param expected - What the checks expected, each once, in member order: two at least
+ * @param expected - What the checks expected, in member order: two different things at least
  * @returns The message
  */
 const expectedNow = (expected: readonly Expected[]): string => {
@@ -486,8 +412,12 @@ const expectedNow = (expected: readonly Expected[]): string => {
   const names: string[] = [];
   // Each value once, as a Set matches them: NaN once, and 0 and -0 as one
   const named = new Set<unknown>();
+  let kinds = 0;
   for (const one of expected) {
     if (typeof one === 'string') {
+      const bit = kindBit(one);
+      if ((kinds & bit) !== 0) continue;
+      kinds |= bit;
       // eslint-disable-next-line security/detect-object-injection -- a kind, one of NOUNS' keys
       names.push(NOUNS[one]);
       continue;
