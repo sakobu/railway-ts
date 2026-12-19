@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { costRatio } from '@tests/fixtures/cost';
+import { spine, TOO_DEEP } from '@tests/fixtures/schema';
 
 import { err, ok } from '@/result';
 import * as S from '@/schema';
@@ -8,9 +9,6 @@ import * as S from '@/schema';
 // Inside the library a validator's path is a link to the path above it. These pin what no one outside sees change:
 // every error's path, the array a validator of your own is given, a Proxy called as before, the place a union keeps
 // each answer at, the 500-key limit, and what a passing value costs at depth.
-
-/** The message a combinator gives at a path of 500 keys or more. */
-const TOO_DEEP = 'Nested too deep: 500 keys or more';
 
 describe('a validator of your own, and a Proxy, are called as before', () => {
   test('a validator of your own is given the path as an array, its own', () => {
@@ -358,16 +356,6 @@ describe('the 500-key limit counts the keys of a link', () => {
 });
 
 describe('a passing value costs the same per byte at any depth', () => {
-  /** A spine `depth` levels deep, each level 40 leaves and the next level. */
-  const spine = (depth: number): unknown => {
-    let value: unknown;
-    for (let i = 0; i < depth; i += 1) {
-      const items = Array.from({ length: 40 }, () => ({ op: 'leaf', value: 'x' }));
-      value = value === undefined ? { op: 'or', items } : { op: 'or', items, next: value };
-    }
-    return value;
-  };
-
   let next: S.Validator<unknown, unknown> | undefined;
   const leaf = S.object({ op: S.literal('leaf'), value: S.string() });
   const node: S.Validator<unknown, unknown> = S.object({
@@ -379,8 +367,8 @@ describe('a passing value costs the same per byte at any depth', () => {
   });
 
   test('a passing spine 240 levels deep costs per byte what six 40 levels deep cost', () => {
-    const deep = spine(240);
-    const shallow = spine(40);
+    const deep = spine(240, 40, 'x');
+    const shallow = spine(40, 40, 'x');
     expect([S.validate(deep, node).ok, S.validate(shallow, node).ok]).toEqual([true, true]);
     // Six of the shallow one hold the bytes of the deep one, so each side makes as much for the collector
     const perByte =

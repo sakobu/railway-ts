@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
 import { costRatio } from '@tests/fixtures/cost';
+import { countOf, spine, tag } from '@tests/fixtures/schema';
 
-import { err, ok, type Result } from '@/result';
+import { err, ok } from '@/result';
 import * as S from '@/schema';
 
 // Inside the library a combinator that fails hands its errors on as a piece, and the function users call makes the list
@@ -17,27 +18,7 @@ const digest = (errors: readonly S.ValidationError[]) => ({
   sha256: createHash('sha256').update(JSON.stringify(errors)).digest('hex'),
 });
 
-/** How many errors an answer gives. */
-const countOf = (answer: Result<unknown, S.ValidationError[]>): number => (answer.ok ? 0 : answer.error.length);
-
-/**
- * A check of a tag that says nothing of what it takes, so the value fits every member, as it did each on 0.17.1, and
- * each member's errors are listed: `literal()`'s message, and the list 0.17.1 gives with `literal()`.
- */
-const tag = (expected: string | number) =>
-  S.refine((value: unknown) => value === expected, `Value must be '${expected}'`);
-
 describe('a failing tree lists what it lists on 0.17.1', () => {
-  /** 0.17.1's spine.mjs value: a spine `depth` levels deep, each level `width` leaves that fail and the next level. */
-  const spine = (depth: number, width: number): unknown => {
-    let value: unknown;
-    for (let i = 0; i < depth; i += 1) {
-      const items = Array.from({ length: width }, () => ({ op: 'leaf', value: 1 }));
-      value = value === undefined ? { op: 'or', items } : { op: 'or', items, next: value };
-    }
-    return value;
-  };
-
   // Taken from main at 1e3acd4 (0.17.1), with tag() and with literal() alike: 569 errors, each union's listed once in
   // the order it first came
   const listed = { count: 569, sha256: '2ab9aca0d8db4533b27d79d01001f7f96e90a6f76e75a62a3d651b4644cbba8a' };
@@ -66,7 +47,7 @@ describe('a failing tree lists what it lists on 0.17.1', () => {
       }),
       S.object({ op: tag('leaf'), value: S.string() }),
     ]);
-    const answer = S.validate(spine(30, 2), expr);
+    const answer = S.validate(spine(30, 2, 1), expr);
     expect(answer.ok ? undefined : digest(answer.error)).toEqual(listed);
   });
 
@@ -77,7 +58,7 @@ describe('a failing tree lists what it lists on 0.17.1', () => {
       S.object({ op: tag('or'), items: S.array(ref), next: S.optional(ref) }),
       S.object({ op: tag('leaf'), value: S.string() }),
     ]);
-    const answer = S.validate(spine(30, 2), expr);
+    const answer = S.validate(spine(30, 2, 1), expr);
     expect(answer.ok ? undefined : digest(answer.error)).toEqual(listed);
   });
 });

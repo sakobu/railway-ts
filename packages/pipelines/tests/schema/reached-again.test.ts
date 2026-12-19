@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { costRatio } from '@tests/fixtures/cost';
+import { tag } from '@tests/fixtures/schema';
 
 import { err, ok } from '@/result';
 import {
@@ -30,12 +31,6 @@ const counter = () => {
     };
   return { counted, wrap };
 };
-
-/**
- * A check of the tag that says nothing of what it takes, so no union sets a member aside by it: the value fits both
- * members that check it, and the second reaches what the first kept. Its message is `literal()`'s.
- */
-const tag = (kind: string) => refine((value: unknown) => value === kind, `Value must be '${kind}'`);
 
 /** A union over one refine() that always fails with `no`, and how many times its predicate ran. */
 const failing = () => {

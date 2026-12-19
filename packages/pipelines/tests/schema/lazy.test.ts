@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { costRatio } from '@tests/fixtures/cost';
+import { countOf, tag } from '@tests/fixtures/schema';
 import { thenableOf } from '@tests/fixtures/thenables';
 
 import { err, ok, type Result } from '@/result';
@@ -11,9 +12,6 @@ import * as S from '@/schema';
 
 type Category = { name: string; children: Category[] };
 type Nested = string | number | boolean | null | Nested[];
-
-/** How many errors an answer gives. */
-const countOf = (answer: Result<unknown, S.ValidationError[]>): number => (answer.ok ? 0 : answer.error.length);
 
 describe('a schema names itself through lazy()', () => {
   const category: S.Validator<unknown, Category> = S.object({
@@ -183,12 +181,6 @@ describe('lazy() hands on the answer of what get gives', () => {
 });
 
 describe('a failing tree named through lazy() costs what its list holds', () => {
-  /**
-   * A check of a tag that says nothing of what it takes, so the value fits every member, as it did each on 0.17.1, and
-   * each member's errors are listed: `literal()`'s message.
-   */
-  const tag = (expected: number) => S.refine((value: unknown) => value === expected, `Value must be '${expected}'`);
-
   /** `levels` unions nested at one place, each naming the one below through lazy() and with a member that fails. */
   const nested = (levels: number): S.Validator<unknown, unknown> => {
     let schema: S.Validator<unknown, unknown> = tag(-1);
