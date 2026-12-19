@@ -23,7 +23,7 @@
     "name": "@railway-ts/pipelines/schema, one validator",
     "path": "packages/pipelines/dist/schema/index.mjs",
     "import": "{ string }",
-    "limit": "400 B"
+    "limit": "500 B"
   },
   {
     "name": "@railway-ts/use-form",

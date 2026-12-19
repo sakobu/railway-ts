@@ -17,7 +17,7 @@ import {
   type Known,
   type Misfit,
 } from '../internal/own';
-import { below, depthOf, pathOf, type At } from '../internal/paths';
+import { below, depthOf, Link, pathOf, type At } from '../internal/paths';
 import { settled, type Answer, type Given, type Piece, type UnionPieces } from '../internal/pieces';
 import {
   askingWhy,
@@ -893,7 +893,7 @@ const samePlace = (a: At, b: At): boolean => {
   if (depthOf(a) !== depthOf(b)) return false;
   let left = a;
   let right = b;
-  while (left !== right && !Array.isArray(left) && !Array.isArray(right)) {
+  while (left !== right && left instanceof Link && right instanceof Link) {
     if (left.key !== right.key) return false;
     left = left.above;
     right = right.above;

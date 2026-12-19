@@ -177,6 +177,67 @@ describe('every error keeps the path it has on 0.17.1', () => {
   });
 });
 
+describe('a second argument that is no array counts as the root path', () => {
+  // 0.17.1 used it as the path of a check's error, and object(), array() and discriminatedUnion() threw a TypeError
+  /** A validator called with what its types reject as the path. */
+  const at = (validator: S.MaybeAsyncValidator<unknown, unknown>, value: unknown, given: unknown) =>
+    Reflect.apply(validator, undefined, [value, given]);
+
+  /** What `values.map(validator)` gives, which the types reject: map() passes each value's index as the path. */
+  const mapped = (values: unknown[], validator: S.MaybeAsyncValidator<unknown, unknown>) =>
+    Reflect.apply(Array.prototype.map, values, [validator]);
+
+  test('a check given an index, as map() gives one, or null, makes its error at []', () => {
+    expect(mapped(['a', 1], S.string())).toEqual([ok('a'), err([{ path: [], message: 'Must be a string' }])]);
+    expect(at(S.string(), 1, null)).toEqual(err([{ path: [], message: 'Must be a string' }]));
+    expect(at(S.string(), 1, 'ab')).toEqual(err([{ path: [], message: 'Must be a string' }]));
+    expect(at(S.required(S.string()), null, 7)).toEqual(err([{ path: [], message: 'Field is required' }]));
+  });
+
+  test('an object of the shape of the library’s own path is no path', () => {
+    expect(at(S.string(), 1, { above: ['x'], key: 'y', depth: 2 })).toEqual(
+      err([{ path: [], message: 'Must be a string' }]),
+    );
+    // Its depth counts for nothing: the 500-key limit counts the keys of a path
+    expect(at(S.object({}), {}, { above: [], key: 'k', depth: 600 })).toEqual(ok({}));
+  });
+
+  test('a combinator given an index checks below []', () => {
+    expect(mapped([{ a: 1 }, { a: 'x' }], S.object({ a: S.number() }))).toEqual([
+      ok({ a: 1 }),
+      err([{ path: ['a'], message: 'Must be a number' }]),
+    ]);
+    expect(mapped([['x'], [1]], S.array(S.string()))).toEqual([
+      ok(['x']),
+      err([{ path: ['0'], message: 'Must be a string' }]),
+    ]);
+    expect(at(S.union([S.string(), S.number()]), true, 0)).toEqual(
+      err([{ path: [], message: 'Expected a string or a number' }]),
+    );
+    expect(at(S.discriminatedUnion('t', { a: S.object({ t: S.literal('a') }) }), { t: 'b' }, 3)).toEqual(
+      err([{ path: ['t'], message: 'Value must be one of: a' }]),
+    );
+    expect(
+      at(
+        S.lazy(() => S.chain(S.string())),
+        1,
+        3,
+      ),
+    ).toEqual(err([{ path: [], message: 'Must be a string' }]));
+  });
+
+  test('a validator of your own a union or an object calls is given [] below it', () => {
+    const given: unknown[] = [];
+    const mine: S.Validator<unknown, unknown> = (_value, path) => {
+      given.push(path);
+      return err([{ path: path ?? [], message: 'mine' }]);
+    };
+    expect(at(S.union([mine]), 1, 5)).toEqual(err([{ path: [], message: 'mine' }]));
+    expect(at(S.object({ f: mine }), { f: 1 }, 5)).toEqual(err([{ path: ['f'], message: 'mine' }]));
+    expect(given).toEqual([[], ['f']]);
+  });
+});
+
 describe('a union below another keeps each answer at its place', () => {
   /** A union over a record whose `n` must be a number, and an outer union whose members both reach it at `a` and `b`. */
   const outer = (through: (inner: S.Validator<unknown, unknown>) => S.Validator<unknown, unknown>) => {

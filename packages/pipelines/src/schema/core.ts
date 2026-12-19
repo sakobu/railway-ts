@@ -379,7 +379,8 @@ export function required<I, O>(
   return mark(
     own(
       // The function users call hands on what the validator gives, as it is
-      (value, path = []) => (value === undefined || value === null ? err([{ path, message }]) : validator(value, path)),
+      (value, path = []) =>
+        value === undefined || value === null ? err([{ path: pathOf(path), message }]) : validator(value, path),
       (value, at) => (value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at)),
       // Set aside as its validator is, for a value it runs it for, and tried as it is: it hands its answer on
       (value, facts, trying, why) =>
