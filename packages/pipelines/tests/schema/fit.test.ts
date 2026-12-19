@@ -4,6 +4,7 @@ import { costRatio } from '@tests/fixtures/cost';
 import * as Old from 'pipelines-0.8.1/schema';
 
 import * as own from '@/internal/own';
+import { placesOf, SETS_KEPT, voiceOf } from '@/internal/places';
 import { askingWhy, askWhy, currentRun, type Run } from '@/internal/run';
 import { err, ok } from '@/result';
 import * as S from '@/schema';
@@ -497,6 +498,12 @@ describe('a value no member fits gets one error a place', () => {
     expect(either(true)).toEqual(err([{ path: [], message: "Expected 'a', 'b' or a number" }]));
     list[0] = 'c';
     expect(either(true)).toEqual(err([{ path: [], message: "Expected 'c', 'b' or a number" }]));
+    // A list after the first thing the place's checks expected, changed
+    const later: unknown[] = ['a'];
+    const after = S.union([S.number(), S.oneOf(later)]);
+    expect(after(true)).toEqual(err([{ path: [], message: "Expected a number or 'a'" }]));
+    later.push('b');
+    expect(after(true)).toEqual(err([{ path: [], message: "Expected a number, 'a' or 'b'" }]));
   });
 
   test('where one check set members aside, its own message: of its own, or its default', () => {
@@ -709,6 +716,49 @@ describe('a value no member fits gets one error a place', () => {
     // A ninth member's share is 1.1. Telling what the members expected apart anew for each value, past eight with a
     // Map made for it, took 1.4 to 1.6
     expect(ratio).toBeLessThan(1.25);
+  });
+
+  test('a place whose checks take turns among sets costs what one whose checks stay the same does', () => {
+    // Five groups of six members, each tagged by its group and its own type: a value of a group with a wrong type is
+    // set aside at `type` by that group's six checks
+    const members = [];
+    for (let g = 0; g < 5; g += 1) {
+      for (let m = 0; m < 6; m += 1) members.push(S.object({ g: S.literal(`g${g}`), type: S.literal(`t${g}x${m}`) }));
+    }
+    const union = S.union(members);
+    const turns = Array.from({ length: 60 }, (_, i) => ({ g: `g${i % 5}`, type: 'x' }));
+    const same = Array.from({ length: 60 }, () => ({ g: 'g0', type: 'x' }));
+    const ratio = costRatio(
+      () => {
+        for (const row of turns) union(row);
+      },
+      () => {
+        for (const row of same) union(row);
+      },
+      20,
+    );
+    // 1.02 to 1.04. Keeping one set of checks for each place, or for the union, made each place anew: 1.34 to 1.48
+    expect(ratio).toBeLessThan(1.2);
+  });
+
+  /** Checks at a field, each expecting a list of values of its own. */
+  const atField = (key: string, ...lists: readonly (readonly string[])[]): own.CheckMisfit[] =>
+    lists.map((expected) => ({ by: 'field', key, expected, matched: 0, message: () => 'own' }));
+
+  test('a union keeps as many sets of checks with one first expectation as it keeps, the earliest dropped first', () => {
+    const voice = voiceOf(undefined, undefined);
+    const shared = Object.freeze(['s']);
+    const seconds = Array.from({ length: SETS_KEPT * 2 }, (_, i) => Object.freeze([`c${i}`]));
+    for (const second of seconds) placesOf(atField('g', shared, second), [], voice);
+    expect(voice.seen?.get(shared)?.map((seen) => seen.given[1])).toEqual(seconds.slice(SETS_KEPT));
+    // What a place says is the same, kept or not
+    expect(placesOf(atField('g', shared, seconds[0]!), [], voice)).toEqual([
+      { path: ['g'], message: 'Value must be one of: s, c0' },
+    ]);
+    const last = seconds.length - 1;
+    expect(placesOf(atField('g', shared, seconds[last]!), [], voice)).toEqual([
+      { path: ['g'], message: `Value must be one of: s, c${last}` },
+    ]);
   });
 
   test('message replaces what each place says, keeping the places; members that fit and fail report their own', () => {
