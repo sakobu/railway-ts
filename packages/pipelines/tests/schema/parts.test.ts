@@ -1,12 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 
-import { describedBy, knownOf } from '@/internal/own';
+import { knownOf } from '@/internal/own';
 import { pathOf, type At } from '@/internal/paths';
 import { err, ok, type Result } from '@/result';
 import * as S from '@/schema';
 import { markFixed, markValue, markValuesAsked, TAKES_STRING } from '@/schema/parts';
 
 const part = S.string();
+// What the library keeps of what a check it made says it takes, read now: what reads it at each call, called
+const describedBy = (validator: S.MaybeAsyncValidator<never, unknown>): S.SchemaParts | undefined => {
+  const said = knownOf(validator)?.said;
+  return typeof said === 'function' ? said() : said;
+};
 // The key a validator's parts are under. It is in the global registry, so a second copy of the package reads what this
 // one set.
 const PARTS = Symbol.for('@railway-ts/pipelines/parts');

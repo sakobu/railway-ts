@@ -51,7 +51,7 @@ export const gathered = (pieces: readonly Piece[]): Piece =>
  * @param more - The list it gave
  * @returns A list of the same errors, the library's own
  */
-export const arrived = (more: Iterable<ValidationError>): ValidationError[] => {
+const arrived = (more: Iterable<ValidationError>): ValidationError[] => {
   const list: ValidationError[] = [];
   for (const error of more) list.push(error);
   return list;

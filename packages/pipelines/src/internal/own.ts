@@ -1,10 +1,10 @@
 // The library's own validators, as this copy of the package knows them: each has an inner form, which takes its path as
 // a link (`At`) and gives its errors as a piece (`Answer`), so a combinator calls a child of its own through it, and any
 // other child as before, with an array made for it, its list held as it gave it. A check of one value is also known by
-// what it says it takes (`describedBy`), and a combinator by how it tells a value it certainly fails (`misfit`), which
-// a union reads to set aside the members a value can't fit (`decided`). Known by identity, in WeakMaps of this copy: a Proxy around
-// a validator, a bound or wrapped one, and another copy's are not in them, and are called as a validator of your own
-// is, so a Proxy's apply trap runs and nothing of it is read, and no union sets one aside.
+// what it says it takes (`said`), and a combinator by how it tells a value it certainly fails (`misfit`), which a union
+// reads to set aside the members a value can't fit (`decided`). Known by identity, in WeakMaps of this copy: a Proxy
+// around a validator, a bound or wrapped one, and another copy's are not in them, and are called as a validator of your
+// own is, so a Proxy's apply trap runs and nothing of it is read, and no union sets one aside.
 //
 // Not part of the package's API.
 
@@ -258,7 +258,7 @@ export const innerOf = <I, O>(validator: MaybeAsyncValidator<I, O>): Inner<I, O>
 
 /**
  * Registers a check of one value the library just built as one of its own, its own inner form, as {@link own} registers
- * a check, with what it says it takes, for the library's own to read ({@link describedBy}): a marked check is
+ * a check, with what it says it takes, for the library's own to read ({@link Known}'s `said`): a marked check is
  * registered here, and never by {@link own} too. Its type asks for a function that takes its path as a link, as every
  * check the library registers does. Set as the check is marked, and never by `withParts()`: what that says is a
  * caller's, and nothing the library trusts.
@@ -299,22 +299,6 @@ const takenBy = (entry: Known<never, unknown> | undefined): Taken | undefined =>
   const now = said();
   return now === undefined ? undefined : takenOf(now, false);
 };
-
-/** What an entry of the registry says it takes, read now. */
-const saidBy = (entry: Known<never, unknown> | undefined): ValueParts | undefined => {
-  const said = entry?.said;
-  return typeof said === 'function' ? said() : said;
-};
-
-/**
- * What a check of one value the library made says it takes, as `partsOf()` says it, read now: its kind and its fixed
- * values. Undefined for any other validator: a combinator, a validator of your own, one `withParts()` built, a Proxy,
- * a bound one, another copy's, and a check whose list of values holds something that is no primitive.
- *
- * @param validator - Any validator
- * @returns What it says it takes, or undefined
- */
-export const describedBy = (validator: object): ValueParts | undefined => saidBy(known.get(validator));
 
 /**
  * The message of what a check answered, when it failed: its first error's. Empty for an answer that passed or comes
@@ -362,7 +346,7 @@ export const isRecord = (facts: Facts, value: unknown): value is Readonly<Record
   (facts.record ??= isObjectRecord(value));
 
 /**
- * Why a check of one value is set aside for a value, by what it says it takes ({@link describedBy}): by its kind, when
+ * Why a check of one value is set aside for a value, by what it says it takes ({@link takenBy}): by its kind, when
  * it says one and the value isn't of it ({@link isOfKind}); by its values, when it says some and the value isn't one of
  * them: told by them for a check that says them once ({@link holds}), and by running the check for one that reads them
  * from a list, as `oneOf()` reads its list with `includes`. The message is made from the value when a union reports it.
