@@ -34,10 +34,13 @@ export type Voice = {
 type Seen = { readonly given: readonly Expected[]; readonly once: readonly Expected[]; message: string | undefined };
 
 /**
- * How many sets of checks with the same first expectation a union keeps, the earliest dropped past it. Sets with
- * different firsts are each kept, so a place whose checks take turns, as when values fail by one tag and by another in
- * turn, is said from what was kept for each.
+ * How many first expectations a union keeps sets of checks by, the earliest kept dropped past it, with its sets: a
+ * place whose checks take turns, as when values fail by one tag and by another in turn, is said from what was kept for
+ * each, and a union whose members are swapped for others, each with lists of its own, keeps no more.
  */
+export const FIRSTS_KEPT = 32;
+
+/** How many sets of checks with the same first expectation a union keeps, the earliest dropped past it. */
 export const SETS_KEPT = 4;
 
 /**
@@ -311,7 +314,8 @@ type ValueLists = (readonly ValuePrimitive[])[];
  * so a place where many members are set aside, each with a value of its own, costs time in proportion to their number.
  * Where the checks expect what checks at a place the union made before expected, and still keeps, the same kinds and
  * the same lists in the same order, what it found then is given again, with nothing made or compared but each with
- * what it was. Kept by what the first check expected, {@link SETS_KEPT} sets of checks for each.
+ * what it was. Kept by what the first check expected, for at most {@link FIRSTS_KEPT} of those, {@link SETS_KEPT} sets
+ * of checks for each.
  *
  * @param checks - The checks that set members aside
  * @param there - The indexes of the checks at the place, in member order, two at least; undefined for every check
@@ -349,7 +353,10 @@ const expectedAt = (checks: readonly CheckMisfit[], there: readonly number[] | u
   const given = expected.length === count ? expected : givenAt(checks, there, count);
   const seen: Seen = { given, once: expected, message: undefined };
   if (kept === undefined) {
-    (voice.seen ??= new Map()).set(first, [seen]);
+    const firsts = (voice.seen ??= new Map());
+    // Past the firsts kept, the earliest kept is dropped: a Map keeps its keys in the order they were set
+    if (firsts.size >= FIRSTS_KEPT) firsts.delete(firsts.keys().next().value!);
+    firsts.set(first, [seen]);
   } else {
     if (kept.length >= SETS_KEPT) kept.shift();
     kept.push(seen);

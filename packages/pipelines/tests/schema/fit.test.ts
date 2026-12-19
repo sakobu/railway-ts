@@ -4,7 +4,7 @@ import { costRatio } from '@tests/fixtures/cost';
 import * as Old from 'pipelines-0.8.1/schema';
 
 import * as own from '@/internal/own';
-import { placesOf, SETS_KEPT, voiceOf } from '@/internal/places';
+import { FIRSTS_KEPT, placesOf, SETS_KEPT, voiceOf } from '@/internal/places';
 import { askingWhy, askWhy, currentRun, type Run } from '@/internal/run';
 import { err, ok } from '@/result';
 import * as S from '@/schema';
@@ -758,6 +758,18 @@ describe('a value no member fits gets one error a place', () => {
     const last = seconds.length - 1;
     expect(placesOf(atField('g', shared, seconds[last]!), [], voice)).toEqual([
       { path: ['g'], message: `Value must be one of: s, c${last}` },
+    ]);
+  });
+
+  test('a union keeps sets of checks for as many first expectations as it keeps, the earliest dropped first', () => {
+    const voice = voiceOf(undefined, undefined);
+    const firsts = Array.from({ length: FIRSTS_KEPT * 2 }, (_, i) => Object.freeze([`a${i}`]));
+    // Members swapped for others, set aside at fields of their own: twice as many first lists as a union keeps
+    firsts.forEach((first, i) => placesOf(atField(`f${i}`, first, Object.freeze([`b${i}`])), [], voice));
+    expect(voice.seen?.size).toBe(FIRSTS_KEPT);
+    expect(firsts.map((first) => voice.seen?.has(first))).toEqual(firsts.map((_, i) => i >= FIRSTS_KEPT));
+    expect(placesOf(atField('f0', firsts[0]!, Object.freeze(['b0'])), [], voice)).toEqual([
+      { path: ['f0'], message: 'Value must be one of: a0, b0' },
     ]);
   });
 
