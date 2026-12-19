@@ -669,6 +669,48 @@ describe('a value no member fits gets one error a place', () => {
     expect(ratio).toBeLessThan(1.4);
   });
 
+  test('so does the first value a union fails, before it has made any place', () => {
+    const members = (count: number) =>
+      Array.from({ length: count }, (_, i) => S.object({ type: S.literal(`e${i}`), n: S.number() }));
+    const hundred = members(100);
+    const twoHundred = members(200);
+    const row = { type: 'x', n: 1 };
+    // A new union each time, so each tells what its members expected apart: twice the members against twice the unions
+    const ratio = costRatio(
+      () => {
+        for (let i = 0; i < 10; i += 1) S.union(twoHundred)(row);
+      },
+      () => {
+        for (let i = 0; i < 10; i += 1) {
+          S.union(hundred)(row);
+          S.union(hundred)(row);
+        }
+      },
+      5,
+    );
+    // Compared what each member expected with each before it: 1.7 to 2.0
+    expect(ratio).toBeLessThan(1.4);
+  });
+
+  test('a union that fails the same way again costs no more past eight members than below, but each one’s share', () => {
+    const literals = (count: number) => S.union(Array.from({ length: count }, (_, i) => S.literal(`e${i}`)));
+    const eight = literals(8);
+    const nine = literals(9);
+    const rows = Array.from({ length: 50 }, (_, i) => `x${i}`);
+    const ratio = costRatio(
+      () => {
+        for (const row of rows) nine(row);
+      },
+      () => {
+        for (const row of rows) eight(row);
+      },
+      20,
+    );
+    // A ninth member's share is 1.1. Telling what the members expected apart anew for each value, past eight with a
+    // Map made for it, took 1.4 to 1.6
+    expect(ratio).toBeLessThan(1.25);
+  });
+
   test('message replaces what each place says, keeping the places; members that fit and fail report their own', () => {
     const named = S.union([circle, square, S.object({ type: S.literal('t') })], { message: 'Pick a shape' });
     expect(named({ kind: 'triangle', type: 'u' })).toEqual(

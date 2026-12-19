@@ -14,16 +14,24 @@ import type { CheckMisfit, Expected, MembersMisfit, Misfit } from './own';
 
 /**
  * What a union says at the places where a value fits none of its members: its own `message` and `errorPrefix`, and
- * what its places said last where members expected different things (`last`), given again while they expect the same.
- * One for each union, made as it is built.
+ * what the checks at each of its places expected the last time it made that place (`seen`, by the place's field, or
+ * `undefined` for the union's own path), given again while they expect the same. One for each union, made as it is
+ * built; `seen` made as it first fails.
  */
-export type Voice = { readonly message: string | undefined; readonly prefix: string | undefined; readonly last: Last };
+export type Voice = {
+  readonly message: string | undefined;
+  readonly prefix: string | undefined;
+  seen: Map<string | undefined, Seen> | undefined;
+};
 
 /**
- * What a union's places said last where members expected different things, and what they expected: each kind, and each
- * list of values, which is frozen, so one that is the same list holds the same values.
+ * What the checks at one of a union's places expected the last time it made that place: each kind, and each list of
+ * values, which is frozen, so one that is the same list holds the same values; in member order (`given`), and each once
+ * (`once`); and, where that is more than one thing, the message that says them, made when first said (`message`). A
+ * union whose value fits no member most often fails the same way for the next value, so a place whose checks expect
+ * the same kinds and the same lists, in the same order, is said with nothing made ({@link expectedAt}).
  */
-type Last = { expected: readonly Expected[] | undefined; message: string };
+type Seen = { readonly given: readonly Expected[]; readonly once: readonly Expected[]; message: string | undefined };
 
 /**
  * What a union says at its places: its own `message` and `errorPrefix`, an empty prefix being none, as it is for the
@@ -36,7 +44,7 @@ type Last = { expected: readonly Expected[] | undefined; message: string };
 export const voiceOf = (message: string | undefined, prefix: string | undefined): Voice => ({
   message,
   prefix: prefix === '' ? undefined : prefix,
-  last: { expected: undefined, message: '' },
+  seen: undefined,
 });
 
 /** Whether a union says something of its own at its places: a `message` or an `errorPrefix`. */
@@ -120,7 +128,9 @@ export const placesOf = (misfits: readonly Misfit[], at: At, voice: Voice): Vali
   // How many fields of fixed values the members set aside furthest matched; -1 when none was set aside at a field
   let most = -1;
   for (const check of checks) if (check.key !== undefined && check.matched > most) most = check.matched;
-  if (most === -1) return [{ path: pathOf(at), message: voice.message ?? saidAt(checks, voices, undefined, voice) }];
+  if (most === -1) {
+    return [{ path: pathOf(at), message: voice.message ?? saidAt(checks, voices, undefined, voice, undefined) }];
+  }
   // The fields of the members set aside furthest, each once, in member order, and the checks at each: the first field's
   // apart, as most often every check is at the one field, and any other in a Map
   let first: string | undefined;
@@ -140,11 +150,11 @@ export const placesOf = (misfits: readonly Misfit[], at: At, voice: Voice): Vali
     else there.push(i);
   }
   const places: ValidationError[] = [
-    { path: pathOf(below(at, first!)), message: voice.message ?? saidAt(checks, voices, atFirst, voice) },
+    { path: pathOf(below(at, first!)), message: voice.message ?? saidAt(checks, voices, atFirst, voice, first) },
   ];
   if (others === undefined) return places;
   for (const [key, there] of others) {
-    places.push({ path: pathOf(below(at, key)), message: voice.message ?? saidAt(checks, voices, there, voice) });
+    places.push({ path: pathOf(below(at, key)), message: voice.message ?? saidAt(checks, voices, there, voice, key) });
   }
   return places;
 };
@@ -160,6 +170,7 @@ export const placesOf = (misfits: readonly Misfit[], at: At, voice: Voice): Vali
  * @param voices - The unions between each and the union that reports, which say something of their own
  * @param there - The indexes of the checks at the place, in member order, one at least; undefined for every check
  * @param voice - What the union that reports says
+ * @param place - The place's field, or undefined for the union's own path
  * @returns The message
  */
 const saidAt = (
@@ -167,7 +178,9 @@ const saidAt = (
   voices: Voices | undefined,
   there: readonly number[] | undefined,
   voice: Voice,
-): string => (voices === undefined ? saidByChecks(checks, there, voice) : saidThrough(checks, voices, there, voice));
+  place: string | undefined,
+): string =>
+  voices === undefined ? saidByChecks(checks, there, voice, place) : saidThrough(checks, voices, there, voice, place);
 
 /**
  * What one place says where no union between says anything of its own ({@link saidAt}): what the first check says
@@ -176,13 +189,17 @@ const saidAt = (
  * @param checks - The checks that set members aside, in member order
  * @param there - The indexes of the checks at the place, in member order, one at least; undefined for every check
  * @param voice - What the union that reports says
+ * @param place - The place's field, or undefined for the union's own path
  * @returns The message
  */
-const saidByChecks = (checks: readonly CheckMisfit[], there: readonly number[] | undefined, voice: Voice): string => {
-  const expected = expectedAt(checks, there);
-  return expected.length > 1
-    ? expectedMessage(expected, voice)
-    : checks[there === undefined ? 0 : there[0]!]!.message();
+const saidByChecks = (
+  checks: readonly CheckMisfit[],
+  there: readonly number[] | undefined,
+  voice: Voice,
+  place: string | undefined,
+): string => {
+  const seen = expectedAt(checks, there, voice, place);
+  return seen.once.length > 1 ? expectedMessage(seen) : checks[there === undefined ? 0 : there[0]!]!.message();
 };
 
 /**
@@ -192,6 +209,7 @@ const saidByChecks = (checks: readonly CheckMisfit[], there: readonly number[] |
  * @param voices - The unions between each and the union that reports, which say something of their own
  * @param there - The indexes of the checks at the place, in member order, one at least; undefined for every check
  * @param voice - What the union that reports says
+ * @param place - The place's field, or undefined for the union's own path
  * @returns The message
  */
 const saidThrough = (
@@ -199,10 +217,11 @@ const saidThrough = (
   voices: Voices,
   there: readonly number[] | undefined,
   voice: Voice,
+  place: string | undefined,
 ): string => {
-  const expected = expectedAt(checks, there);
+  const seen = expectedAt(checks, there, voice, place);
+  const expected = seen.once;
   let prefix = '';
-  let speaker = voice;
   let at = there ?? checks.map((_, i) => i);
   // Down the unions the first check is below, while the checks there count as what one of them says
   for (let depth = 0; ; depth += 1) {
@@ -210,7 +229,7 @@ const saidThrough = (
     // eslint-disable-next-line security/detect-object-injection -- an index of the list
     const next = voices[first]![depth];
     if (expected.length > 1 && (next === undefined || !allBelow(voices, at, depth, next))) {
-      return `${prefix}${expectedMessage(expected, speaker)}`;
+      return `${prefix}${expectedMessage(seen)}`;
     }
     // eslint-disable-next-line security/detect-object-injection -- an index of the list
     if (next === undefined) return `${prefix}${checks[first]!.message()}`;
@@ -218,7 +237,6 @@ const saidThrough = (
     if (expected.length === 1) at = at.filter((i) => voices[i]![depth] === next);
     if (next.prefix !== undefined) prefix = `${prefix}${next.prefix}: `;
     if (next.message !== undefined) return `${prefix}${next.message}`;
-    speaker = next;
   }
 };
 
@@ -286,24 +304,44 @@ type ByFirst = { readonly firsts: Map<unknown, readonly ValuePrimitive[]>; more:
 type ValueLists = (readonly ValuePrimitive[])[];
 
 /**
- * What the checks at a place expected, each once, in member order: a kind once, and a list of values once, as `oneOf()`
- * compares the values it named. Kinds told apart by a bit each, and lists, past a few, by their first value, so a place
- * where many members are set aside, each with a value of its own, costs time in proportion to their number, and one
- * where a few are makes nothing but the list it gives.
+ * What the checks at a place expected, each once, in member order (`once`): a kind once, and a list of values once, as
+ * `oneOf()` compares the values it named. Kinds told apart by a bit each, and lists, past a few, by their first value,
+ * so a place where many members are set aside, each with a value of its own, costs time in proportion to their number.
+ * Where the checks expect what they expected the last time the union made this place, the same kinds and the same lists
+ * in the same order, what it found then is given again, with nothing made or compared but each with what it was.
  *
  * @param checks - The checks that set members aside
  * @param there - The indexes of the checks at the place, in member order; undefined for every check
- * @returns What they expected, each once
+ * @param voice - What the union that reports says, which keeps what each of its places' checks expected
+ * @param place - The place's field, or undefined for the union's own path
+ * @returns What they expected, as given and each once, kept for the next time the union makes the place
  */
-const expectedAt = (checks: readonly CheckMisfit[], there: readonly number[] | undefined): Expected[] => {
+const expectedAt = (
+  checks: readonly CheckMisfit[],
+  there: readonly number[] | undefined,
+  voice: Voice,
+  place: string | undefined,
+): Seen => {
+  const count = there === undefined ? checks.length : there.length;
+  const before = voice.seen?.get(place);
+  if (before !== undefined) {
+    const { given } = before;
+    let same = given.length === count;
+    for (let k = 0; same && k < count; k += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the count
+      same = checks[there === undefined ? k : there[k]!]!.expected === given[k];
+    }
+    if (same) return before;
+  }
+  const now: Expected[] = [];
   const expected: Expected[] = [];
   let kinds = 0;
   let lists = 0;
   let byFirst: ByFirst | undefined;
-  const count = there === undefined ? checks.length : there.length;
   for (let k = 0; k < count; k += 1) {
     // eslint-disable-next-line security/detect-object-injection -- an index below the count
     const one = checks[there === undefined ? k : there[k]!]!.expected;
+    now.push(one);
     if (typeof one === 'string') {
       const bit = kindBit(one);
       if ((kinds & bit) !== 0) continue;
@@ -317,7 +355,9 @@ const expectedAt = (checks: readonly CheckMisfit[], there: readonly number[] | u
     // Past a few, the lists held are told apart by their first value from then on
     if (byFirst === undefined && lists > FEW) byFirst = byFirstOf(expected);
   }
-  return expected;
+  const seen: Seen = { given: now, once: expected, message: undefined };
+  (voice.seen ??= new Map()).set(place, seen);
+  return seen;
 };
 
 /**
@@ -385,35 +425,13 @@ const NOUNS: Readonly<Record<Exclude<Expected, readonly unknown[]>, string>> = {
  * The message of a place where checks expected different things: where they all expected fixed values, the message
  * `oneOf()` gives for those values (`Value must be one of: circle, square`); else `Expected ` and what each takes, in
  * order, each once, a kind by its noun and a value as `literal()` names it, joined by commas and a last `or`
- * (`Expected 'auto' or a number`). Given again while the checks expect the same kinds and the same lists of values.
+ * (`Expected 'auto' or a number`). Made once for what the checks at a place expected, and given again while they
+ * expect the same kinds and the same lists of values ({@link expectedAt}).
  *
- * @param expected - What the checks expected, each once, in member order: two at least
- * @param voice - What the union that says it says, whose places' last message it keeps
+ * @param seen - What the checks at the place expected: two things at least
  * @returns The message
  */
-const expectedMessage = (expected: readonly Expected[], voice: Voice): string => {
-  const { last } = voice;
-  if (holdsSameExpected(last.expected, expected)) return last.message;
-  last.expected = expected;
-  last.message = expectedNow(expected);
-  return last.message;
-};
-
-/**
- * Whether a place's checks expect what they expected last: the same kinds, and the same lists of values, in order.
- *
- * @param last - What they expected last, or undefined
- * @param expected - What they expect now
- * @returns Whether it is the same
- */
-const holdsSameExpected = (last: readonly Expected[] | undefined, expected: readonly Expected[]): boolean => {
-  if (last?.length !== expected.length) return false;
-  for (let i = 0; i < expected.length; i += 1) {
-    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
-    if (last[i] !== expected[i]) return false;
-  }
-  return true;
-};
+const expectedMessage = (seen: Seen): string => (seen.message ??= expectedNow(seen.once));
 
 /**
  * The message of a place where checks expected different things, made now ({@link expectedMessage}).
