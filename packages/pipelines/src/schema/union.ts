@@ -212,7 +212,8 @@ export function union<I, O>(
   const voice = voiceOf(message, prefix);
 
   // The member last read at each index, and what the registry holds of it, which is the same for a validator always:
-  // read from the registry again only for another member
+  // read from the registry again only for another member. Its own, and not slots(), which keeps inner forms for object()
+  // and tuple(): through a helper shared with them, a union of 50 tagged objects on 100,000 rows took 6% more under Bun
   const readAt: unknown[] = [];
   const knownAt: (Known<I, O> | undefined)[] = [];
   const entryAt = (i: number, member: MaybeAsyncValidator<I, O>): Known<I, O> | undefined => {

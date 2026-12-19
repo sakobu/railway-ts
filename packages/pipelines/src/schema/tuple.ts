@@ -1,5 +1,5 @@
 import { isPromiseLike } from '../internal/answers';
-import { asAnswer, innerOf, noArray, outer, own, toInner, type Inner } from '../internal/own';
+import { asAnswer, noArray, outer, own, slots, toInner, type Inner } from '../internal/own';
 import { below, depthOf, pathOf } from '../internal/paths';
 import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly } from '../internal/run';
@@ -63,6 +63,8 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
 export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unknown>>>(
   validators: V,
 ): MaybeAsyncValidator<unknown, TupleType<V>> {
+  // The inner form of the validator each item had at the last run
+  const innerAt = slots<unknown, unknown>();
   // What the library's own call: its errors are pieces, and the function users call makes their list once
   const inner: Inner<unknown, TupleType<V>> = (value, at) => {
     if (depthOf(at) >= DEEPEST) return tooDeep(at);
@@ -91,7 +93,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
       const validator = validators[i]!;
       // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
       const item = value[i];
-      const itemInner = innerOf(validator);
+      const itemInner = innerAt(i, validator);
       // Called here, and not through a helper, so each level of a value takes the frames it took with a path
       const result =
         itemInner === undefined
@@ -108,7 +110,7 @@ export function tuple<V extends ReadonlyArray<MaybeAsyncValidator<unknown, unkno
             const next = validators[j]!;
             // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
             const nextItem = value[j];
-            const nextInner = innerOf(next);
+            const nextInner = innerAt(j, next);
             return nextInner === undefined
               ? asAnswer(next(nextItem, pathOf(below(at, j.toString()))))
               : nextInner(nextItem, below(at, j.toString()));

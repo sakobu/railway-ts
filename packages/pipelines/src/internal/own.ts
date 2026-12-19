@@ -256,6 +256,31 @@ export const innerOf = <I, O>(validator: MaybeAsyncValidator<I, O>): Inner<I, O>
   knownOf(validator)?.inner;
 
 /**
+ * The inner form of the validator a combinator read last at each index of its list or record, for `object()` and
+ * `tuple()`, which read theirs again at each run ({@link innerOf}): read from the registry again only for another
+ * validator at that index, as a validator's inner form is the same always. One for each combinator, made as it is
+ * built, and called before the child runs, so it puts no frame between them. `union()` keeps its own, of what the
+ * registry holds of each member: through this one, its fit check of 50 tagged objects on 100,000 rows took 6% more
+ * under Bun.
+ *
+ * @returns The inner form of the validator at an index, or undefined for one not in the registry
+ */
+export const slots = <I, O>(): ((i: number, validator: MaybeAsyncValidator<I, O>) => Inner<I, O> | undefined) => {
+  const held: unknown[] = [];
+  const inners: (Inner<I, O> | undefined)[] = [];
+  return (i, validator) => {
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
+    if (held[i] === validator) return inners[i];
+    const inner = innerOf(validator);
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
+    held[i] = validator;
+    // eslint-disable-next-line security/detect-object-injection -- numeric index over own arrays
+    inners[i] = inner;
+    return inner;
+  };
+};
+
+/**
  * Registers a check of one value the library just built as one of its own, its own inner form, as {@link own} registers
  * a check, with what it says it takes, for the library's own to read ({@link Known}'s `said`): a marked check is
  * registered here, and never by {@link own} too. Its type asks for a function that takes its path as a link, as every

@@ -4,12 +4,12 @@ import {
   asAnswer,
   asItsValidator,
   fieldRuleOf,
-  innerOf,
   isRecord,
   misfitAt,
   NO_RECORD,
   outer,
   own,
+  slots,
   toInner,
   type FieldRule,
   type Inner,
@@ -250,20 +250,8 @@ export function object<T extends Record<string, unknown>>(
     return undefined;
   };
 
-  // The validator each field held at the last run, by its place among the keys, and its inner form, which is the same
-  // for a validator always: read from the registry again only for another validator
-  const ranWith: unknown[] = [];
-  const ranInner: (Inner<unknown, unknown> | undefined)[] = [];
-  const innerAt = (
-    i: number,
-    validator: MaybeAsyncValidator<unknown, unknown>,
-  ): Inner<unknown, unknown> | undefined => {
-    if (ranWith[i] === validator) return ranInner[i];
-    const found = innerOf(validator);
-    ranWith[i] = validator;
-    ranInner[i] = found;
-    return found;
-  };
+  // The inner form of the validator each field held at the last run, by its place among the keys
+  const innerAt = slots<unknown, unknown>();
 
   // What the library's own call: its errors are pieces, and the function users call makes their list once
   const inner: Inner<unknown, T> = (obj, at) => {
