@@ -431,6 +431,20 @@ describe('a value no member fits gets one error a place', () => {
       ['|Value must be one of: a, x, y, z'],
     ],
     [
+      'many lists of values, some that begin alike, each once',
+      anyOf([
+        ...Array.from({ length: 9 }, (_, i) => S.oneOf<unknown>([`v${i}`])),
+        S.oneOf<unknown>(['a', 'x']),
+        S.oneOf<unknown>(['a', 'y']),
+        S.oneOf<unknown>(['a', 'z']),
+        S.oneOf<unknown>(['a', 'y']),
+        S.oneOf<unknown>(['a', 'x']),
+        S.oneOf<unknown>(['v0']),
+      ]),
+      'q',
+      ['|Value must be one of: v0, v1, v2, v3, v4, v5, v6, v7, v8, a, x, y, z'],
+    ],
+    [
       'values of several kinds, by kind or by value',
       anyOf([S.literal('a'), S.literal(1), S.oneOf<unknown>([null, Number.NaN])]),
       true,
