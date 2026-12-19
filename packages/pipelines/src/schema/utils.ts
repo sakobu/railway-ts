@@ -360,8 +360,8 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
   const inners = validators.map((step) => toInner(step));
   return markAsked(
     own(
-      // The function users call hands on what a step gives, as it is
-      (value, path = []) => stepsLater(validators, value, path),
+      // The function users call is an async function, as on 0.17.1, which gives what the steps give
+      async (value, path = []) => stepsLater(validators, value, path),
       (value, at) => stepsLater(inners, value, at),
       // Set aside as its first step is, which fails the chain when it fails; never tried to tell, as the chain gives the
       // answer of its last step
@@ -812,8 +812,8 @@ export function whenAsync<T>(
   const thenInner = toInner(thenValidator);
   const elseInner = elseValidator && toInner(elseValidator);
   return own(
-    // The function users call hands on what a branch gives, as it is
-    (value, path = []) => branchLater(predicate, value, path, thenValidator, elseValidator),
+    // The function users call is an async function, as on 0.17.1, which gives what the branch gives
+    async (value, path = []) => branchLater(predicate, value, path, thenValidator, elseValidator),
     (value, at) => branchLater(predicate, value, at, thenInner, elseInner),
   );
 }

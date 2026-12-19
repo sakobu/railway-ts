@@ -562,7 +562,10 @@ export declare namespace literal {
  * The validator `literal()` builds, made apart so that `literal()` marks it for a primitive only. The function is
  * returned where it is written, so it takes no name.
  */
-const literalCheck = <T>(expectedValue: T, message: string | undefined): Validator<unknown, T> => {
+const literalCheck = <T>(
+  expectedValue: T,
+  message: string | undefined,
+): ((value: unknown, at?: At) => Result<T, ValidationError[]>) => {
   // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
   const isNaNLiteral = Number.isNaN(expectedValue);
   // A primitive's name can't change, so its message, made at its first failure, is kept; a record names itself at each

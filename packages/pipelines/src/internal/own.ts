@@ -255,15 +255,21 @@ export const innerOf = <I, O>(validator: MaybeAsyncValidator<I, O>): Inner<I, O>
 
 /**
  * Keeps what a check of one value the library just built says it takes, for the library's own to read
- * ({@link describedBy}), in the registry beside its inner form ({@link own}, which registers it first). Set as the
- * check is marked, and never by `withParts()`: what that says is a caller's, and nothing the library trusts.
+ * ({@link describedBy}), in the registry beside its inner form: registered as its own inner form, as {@link own}
+ * registers a check, when it isn't yet, so what it says is kept whichever comes first. Its type asks for a function
+ * that takes its path as a link, as every check the library registers does. Set as the check is marked, and never by
+ * `withParts()`: what that says is a caller's, and nothing the library trusts.
  *
  * @param validator - The check the library just built
  * @param description - What it says, or what reads it at each call
  */
-export const describeAs = (validator: object, description: ValueParts | (() => ValueParts | undefined)): void => {
+export const describeAs = (
+  validator: Inner<never, unknown>,
+  description: ValueParts | (() => ValueParts | undefined),
+): void => {
   const entry = known.get(validator);
-  if (entry !== undefined) entry.said = description;
+  if (entry === undefined) known.set(validator, { inner: validator, said: description });
+  else entry.said = description;
 };
 
 /**

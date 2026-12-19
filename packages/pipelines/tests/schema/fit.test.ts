@@ -747,6 +747,58 @@ describe('discriminatedUnion() says what union() says at its field', () => {
     expect(() => validator({ type: 'image', url: 'u' })).toThrow('image');
   });
 
+  test('its map is scanned once for many failing values while its keys stay the same, counted through a Proxy', () => {
+    const reads = { keys: 0, descriptors: 0, entries: 0 };
+    const map = new Proxy<Record<string, S.Validator<unknown, unknown>>>(
+      { text, image },
+      {
+        ownKeys(target) {
+          reads.keys += 1;
+          return Reflect.ownKeys(target);
+        },
+        getOwnPropertyDescriptor(target, key) {
+          reads.descriptors += 1;
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        get(target, key, receiver) {
+          reads.entries += 1;
+          return Reflect.get(target, key, receiver);
+        },
+      },
+    );
+    const validator = S.discriminatedUnion('type', map);
+    expect(validator({ type: 'video' })).toEqual(
+      err([{ path: ['type'], message: 'Value must be one of: text, image' }]),
+    );
+    // The first scan reads each entry through its descriptor, and no entry again
+    expect(reads.entries).toBe(0);
+    for (let i = 0; i < 4; i += 1) {
+      expect(validator({ type: 'video' })).toEqual(
+        err([{ path: ['type'], message: 'Value must be one of: text, image' }]),
+      );
+    }
+    // Object.keys once a value, which reads each key's descriptor to tell whether it is enumerable, and a variant's
+    // own property each time its tag is looked up, which is no variant here; the scan's own reads, for the first value
+    // only. Then each variant held as data is read once a value, to tell one taken out
+    expect(reads.keys).toBe(5);
+    expect(reads.descriptors - 3 * reads.keys).toBe(2);
+    expect(reads.entries).toBe(8);
+  });
+
+  test('a variant added, taken out, or set to undefined under the same keys after a failure is seen', () => {
+    const map: Record<string, S.Validator<unknown, unknown> | undefined> = { text };
+    const validator = S.discriminatedUnion('type', map as Record<string, S.Validator<unknown, unknown>>);
+    expect(validator({ type: 'video' })).toEqual(err([{ path: ['type'], message: 'Value must be one of: text' }]));
+    map['image'] = image;
+    expect(validator({ type: 'video' })).toEqual(
+      err([{ path: ['type'], message: 'Value must be one of: text, image' }]),
+    );
+    map['text'] = undefined;
+    expect(validator({ type: 'video' })).toEqual(err([{ path: ['type'], message: 'Value must be one of: image' }]));
+    Reflect.deleteProperty(map, 'text');
+    expect(validator({ type: 'video' })).toEqual(err([{ path: ['type'], message: 'Value must be one of: image' }]));
+  });
+
   test('fallbackMessage replaces that message as given; a value that is no record still gets Expected an object', () => {
     const named = S.discriminatedUnion('type', { text, image }, 'Pick a post type');
     for (const value of [{ type: 'video' }, { type: 1 }, {}]) {

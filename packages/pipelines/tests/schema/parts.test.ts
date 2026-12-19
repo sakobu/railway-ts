@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { describedBy } from '@/internal/own';
-import { err, ok } from '@/result';
+import { describedBy, innerOf } from '@/internal/own';
+import { pathOf, type At } from '@/internal/paths';
+import { err, ok, type Result } from '@/result';
 import * as S from '@/schema';
+import { markValue, TAKES_STRING } from '@/schema/parts';
 
 const part = S.string();
 // The key a validator's parts are under. It is in the global registry, so a second copy of the package reads what this
@@ -914,6 +916,30 @@ describe('what a check of one value says it takes', () => {
       expect(passed).toEqual([]);
     },
   );
+
+  test('a literal() or a matches() says the one frozen object it made as it was built, at each ask', () => {
+    for (const check of [S.literal('a'), S.literal(Number.NaN), S.literal(undefined), S.matches(true)]) {
+      const said = S.partsOf(check);
+      expect(Object.isFrozen(said)).toBe(true);
+      expect(S.partsOf(check)).toBe(said!);
+    }
+    // Its value is spent from a budget, as a list of values read is
+    const budget: S.PartsBudget = { left: 2 };
+    expect(S.partsOf(S.literal('a'), budget)).toEqual({ kind: 'value', takes: 'string', values: ['a'] });
+    expect(budget.left).toBe(0);
+    expect(S.partsOf(S.literal('a'), { left: 1 })).toBeUndefined();
+  });
+
+  test('a check registered by what it says, before or after its inner form, is told by it', () => {
+    const mine = (value: unknown, at: At = []): Result<string, S.ValidationError[]> =>
+      typeof value === 'string' ? ok(value) : err([{ path: pathOf(at), message: 'Write text' }]);
+    // Marked before it is registered: what it says is kept, and the library calls it with its path as a link
+    const check = markValue(mine, TAKES_STRING);
+    expect(describedBy(check)).toBe(TAKES_STRING);
+    expect(innerOf(check)).toBe(check);
+    expect(S.union([check, S.number()])(true)).toEqual(err([{ path: [], message: 'Expected a string or a number' }]));
+    expect(S.object({ a: check })({ a: 1 })).toEqual(err([{ path: ['a'], message: 'Write text' }]));
+  });
 
   test('matches() of a boolean says the kind it takes and its value, as literal() of it does', () => {
     expect(S.partsOf(S.matches(true))).toEqual({ kind: 'value', takes: 'boolean', values: [true] });

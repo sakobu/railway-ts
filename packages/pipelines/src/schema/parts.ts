@@ -2,7 +2,19 @@ import { describeAs } from '../internal/own';
 
 import { isPrimitive } from './plain';
 
-import type { AsyncValidator, MaybeAsyncValidator, Validator } from './core';
+import type { At } from '../internal/paths';
+import type { Result } from '../result';
+import type { AsyncValidator, MaybeAsyncValidator, ValidationError, Validator } from './core';
+
+/**
+ * A check of one value the library just built, as `own()` registers one: it takes its path as a link, and gives its
+ * errors as a list, now or later. Typed by what it takes and what it answers, so the function written in the call
+ * takes the type of its value from where it is returned.
+ */
+type Check<I, A extends Result<unknown, ValidationError[]> | Promise<Result<unknown, ValidationError[]>>> = (
+  value: I,
+  at?: At,
+) => A;
 
 /** A validator another one is made of, whatever it takes and returns. */
 type Part = MaybeAsyncValidator<never, unknown>;
@@ -133,7 +145,10 @@ export const TAKES_DATE: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'val
  * not by default, so a bundle of a check of one kind holds that kind's object alone
  * @returns The same function
  */
-export const markValue = <V extends object>(validator: V, said: ValueParts): V => {
+export const markValue = <I, A extends Result<unknown, ValidationError[]>>(
+  validator: Check<I, A>,
+  said: ValueParts,
+): Check<I, A> => {
   describeAs(validator, said);
   return Object.defineProperty(validator, PARTS, { value: said });
 };
@@ -150,8 +165,9 @@ const kindOf = (value: ValuePrimitive): ValueKind | undefined => {
 
 /**
  * Records on a check that takes one fixed value, as `literal()` and `matches()` do, that it says that value and the kind
- * it is, when it is a primitive: a new frozen object, made once. A check of an object, a list or a function, which
- * matches by reference, says nothing, and is returned unmarked.
+ * it is, when it is a primitive: a new frozen object, made once, which {@link partsOf} gives at each ask, as it was read
+ * by the rule as it was made. A check of an object, a list or a function, which matches by reference, says nothing, and
+ * is returned unmarked.
  *
  * Not part of the package's API.
  *
@@ -159,14 +175,19 @@ const kindOf = (value: ValuePrimitive): ValueKind | undefined => {
  * @param value - The one value it takes
  * @returns The same function
  */
-export const markFixed = <V extends object>(validator: V, value: unknown): V => {
+export const markFixed = <I, A extends Result<unknown, ValidationError[]>>(
+  validator: Check<I, A>,
+  value: unknown,
+): Check<I, A> => {
   if (!isPrimitive(value)) return validator;
   const takes = kindOf(value);
   const values = Object.freeze([value]);
-  return markValue(
-    validator,
-    Object.freeze(takes === undefined ? { kind: 'value', values } : { kind: 'value', takes, values }),
+  const said: ValueParts = Object.freeze(
+    takes === undefined ? { kind: 'value', values } : { kind: 'value', takes, values },
   );
+  describeAs(validator, said);
+  // Its one value spent from the budget of the ask, as reading a list of values spends one for each
+  return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = spend(budgetNow, 1) ? said : undefined) });
 };
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
@@ -684,7 +705,11 @@ export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V
  * @param takes - The kind every value it takes is, when its first test is that kind's
  * @returns The same function
  */
-export const markValuesAsked = <V extends object>(validator: V, values: readonly unknown[], takes?: ValueKind): V => {
+export const markValuesAsked = <I, A extends Result<unknown, ValidationError[]>>(
+  validator: Check<I, A>,
+  values: readonly unknown[],
+  takes?: ValueKind,
+): Check<I, A> => {
   const parts = { kind: 'value', takes, values };
   // Made at the first ask, so a validator never asked keeps nothing
   let memo: Memo | undefined;

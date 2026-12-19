@@ -824,26 +824,51 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   // The message names the variants as oneOf() names its values, and is given again while the variants are the same
   const variantsMessage = rememberedMessage(oneOfMessage);
 
+  // What the last scan of the map read, when its keys were last new: those keys, and which of them hold their variant
+  // through a getter. Descriptors are read again only when the keys change, as object() reads its record's
+  let scannedKeys: readonly string[] = [];
+  let throughGetter: readonly boolean[] = [];
+
+  /**
+   * The variants, the keys Object.keys gives of the map whose entries the union runs, read now: an entry held as data
+   * when it isn't falsy, and an entry held through a getter, named without running it. Which entries are held through
+   * a getter is read again only when the keys change, so a key added, renamed or taken out is seen, and an entry set to
+   * a falsy value under the same keys; an entry redefined from data to a getter under the same keys is read as data,
+   * its getter run.
+   */
+  const variantsNow = (): string[] => {
+    const keys = Object.keys(validatorMap);
+    // Compared here, as object() compares its record's keys
+    let same = keys.length === scannedKeys.length;
+    for (let i = 0; same && i < keys.length; i += 1) same = keys[i] === scannedKeys[i];
+    const variants: string[] = [];
+    if (!same) {
+      const getters: boolean[] = [];
+      for (const key of keys) {
+        const entry = Object.getOwnPropertyDescriptor(validatorMap, key);
+        const getter = entry !== undefined && !Object.hasOwn(entry, 'value');
+        getters.push(getter);
+        // A data entry's value read from its descriptor, and not from the map again
+        if (getter || entry?.value) variants.push(key);
+      }
+      scannedKeys = keys;
+      throughGetter = getters;
+      return variants;
+    }
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i]!;
+      // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives of the map
+      if (throughGetter[i] || validatorMap[key]) variants.push(key);
+    }
+    return variants;
+  };
+
   /**
    * The error at the discriminant field for a record no variant takes: `fallbackMessage` as it is, or the variants as
-   * oneOf() names them, the keys Object.keys gives of the map whose entries the union runs, read now: an entry held as
-   * data when it isn't falsy, and an entry held through a getter, named without running it.
+   * oneOf() names them ({@link variantsNow}).
    */
   const noVariant = (at: At): Result<never, ValidationError[]> =>
-    err([
-      {
-        path: pathOf(below(at, discriminantField)),
-        message:
-          fallbackMessage ??
-          variantsMessage(
-            Object.keys(validatorMap).filter((key) => {
-              const entry = Object.getOwnPropertyDescriptor(validatorMap, key);
-              // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives of the map
-              return entry !== undefined && (!Object.hasOwn(entry, 'value') || validatorMap[key]);
-            }),
-          ),
-      },
-    ]);
+    err([{ path: pathOf(below(at, discriminantField)), message: fallbackMessage ?? variantsMessage(variantsNow()) }]);
 
   return markAsked(
     own(
