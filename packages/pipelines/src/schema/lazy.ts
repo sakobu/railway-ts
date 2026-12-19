@@ -1,4 +1,4 @@
-import { decided, knownOf, own, toInner } from '../internal/own';
+import { decided, knownOf, own, toInner, type Inner, type Known } from '../internal/own';
 import { pathOf } from '../internal/paths';
 
 import { markAsked } from './parts';
@@ -41,16 +41,25 @@ import type { MaybeAsyncValidator, Validator } from './core';
 export function lazy<I, O>(get: () => Validator<I, O>): Validator<I, O>;
 export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncValidator<I, O>;
 export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncValidator<I, O> {
+  // What get gave last, what the registry holds of it, and how the library's own call it, read again only when get
+  // gives another; get is called as before. It returns before the validator runs, so no frame stands between them
+  let last: Got<I, O> | undefined;
+  const got = (validator: MaybeAsyncValidator<I, O>): Got<I, O> => {
+    if (last === undefined || last.validator !== validator) {
+      last = { validator, entry: knownOf(validator), inner: toInner(validator) };
+    }
+    return last;
+  };
   return markAsked(
     own(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) => get()(value, pathOf(path)),
       // The validator's inner form, or a function that calls a validator of your own with an array, called here: each
       // level of a value takes one frame of lazy()'s, a smaller one than with the choice written out in it
-      (value, at) => toInner(get())(value, at),
+      (value, at) => got(get()).inner(value, at),
       // Set aside as what get gives is, and tried as it is: it hands its answer on. A union that reads it calls get once
       // more in a run
-      (value, facts, trying, why) => decided(knownOf(get()), value, facts, trying, why),
+      (value, facts, trying, why) => decided(got(get()).entry, value, facts, trying, why),
     ),
     {
       kind: 'wrapper',
@@ -61,3 +70,10 @@ export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncVali
     },
   );
 }
+
+/** What `lazy()`'s get gave last: the validator, what the registry holds of it, and how the library's own call it. */
+type Got<I, O> = {
+  readonly validator: MaybeAsyncValidator<I, O>;
+  readonly entry: Known<I, O> | undefined;
+  readonly inner: Inner<I, O>;
+};

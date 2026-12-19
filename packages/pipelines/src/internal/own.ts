@@ -528,27 +528,31 @@ export const noArray = (value: unknown): Misfit | undefined => (Array.isArray(va
 
 /**
  * How a combinator that hands its validator's answer on is set aside, as `required()` and `optional()` are: as its
- * validator is, for a value it runs it for, one that is neither `null` nor `undefined`, and tried as it is.
+ * validator is, for a value it runs it for, one that is neither `null` nor `undefined`, and tried as it is. What the
+ * registry holds of the validator is read as the combinator is built, as it is the same always.
  *
  * @param validator - The validator it runs
  * @returns Why a value certainly fails it
  */
-export const asItsValidator =
-  <I>(validator: MaybeAsyncValidator<I, unknown>): MisfitOf<I | undefined | null> =>
-  (value, facts, trying, why) =>
-    value === undefined || value === null ? undefined : decided(knownOf(validator), value, facts, trying, why);
+export const asItsValidator = <I>(validator: MaybeAsyncValidator<I, unknown>): MisfitOf<I | undefined | null> => {
+  const entry = knownOf(validator);
+  return (value, facts, trying, why) =>
+    value === undefined || value === null ? undefined : decided(entry, value, facts, trying, why);
+};
 
 /**
  * How a chain is set aside: as its first step is, which fails the chain when it fails; never tried to tell, as the
- * chain gives the answer of its last step. A chain of no steps fits.
+ * chain gives the answer of its last step. A chain of no steps fits. What the registry holds of the first step is read
+ * as the chain is built: its steps are its own list, and what the registry holds of a validator is the same always.
  *
  * @param steps - The chain's steps
  * @returns Why a value certainly fails it
  */
-export const asItsFirstStep =
-  (steps: readonly MaybeAsyncValidator<unknown, unknown>[]): MisfitOf<unknown> =>
-  (value, facts, _trying, why) =>
-    steps.length === 0 ? undefined : decided(knownOf(steps[0]!), value, facts, false, why);
+export const asItsFirstStep = (steps: readonly MaybeAsyncValidator<unknown, unknown>[]): MisfitOf<unknown> => {
+  // A chain of no steps has no entry, and fits
+  const first = steps.length === 0 ? undefined : knownOf(steps[0]!);
+  return (value, facts, _trying, why) => decided(first, value, facts, false, why);
+};
 
 /**
  * What a validator not in the registry answered, as the library's own read it: now, or once it settles, as a native
