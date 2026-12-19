@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-array-reduce */
 import { isPromiseLike, mapAnswer } from '../internal/answers';
-import { decided, knownOf, own, toInner } from '../internal/own';
+import { asItsFirstStep, own, toInner } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
 import { ok, err, type Result, match } from '../result';
@@ -201,10 +201,7 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
       // The function users call hands on what a step gives, as it is
       (value, path = []) => stepsFrom(validators, 0, value, path),
       (value, at) => stepsFrom(inners, 0, value, at),
-      // Set aside as its first step is, which fails the chain when it fails; never tried to tell, as the chain gives the
-      // answer of its last step
-      (value, facts, _trying, why) =>
-        validators.length === 0 ? undefined : decided(knownOf(validators[0]!), value, facts, false, why),
+      asItsFirstStep(validators),
     ),
     { kind: 'chain', steps: validators },
   );
@@ -363,10 +360,7 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
       // The function users call is an async function, as on 0.17.1, which gives what the steps give
       async (value, path = []) => stepsLater(validators, value, path),
       (value, at) => stepsLater(inners, value, at),
-      // Set aside as its first step is, which fails the chain when it fails; never tried to tell, as the chain gives the
-      // answer of its last step
-      (value, facts, _trying, why) =>
-        validators.length === 0 ? undefined : decided(knownOf(validators[0]!), value, facts, false, why),
+      asItsFirstStep(validators),
     ),
     { kind: 'chain', steps: validators },
   );

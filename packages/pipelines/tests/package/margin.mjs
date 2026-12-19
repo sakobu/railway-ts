@@ -5,7 +5,7 @@
 // call frames in proportion to depth, but its first frames, before V8 compiles what it runs, are its largest, so that
 // stack is measured, and is more than half of Node's 984 KB: with 492 KB a shape had to run about 1,130 keys. A union
 // that took three frames a level ran 984 to 988 keys with the full stack, 493 with this one, and passes from 560 KB. A
-// combinator that takes a frame more at each level fails here first.
+// shape whose frames take it under about 1,000 keys with the full stack fails here.
 //
 // Each shape runs in a process of its own, started with this one's flags, its stack size included: a function V8 has
 // run many times takes smaller frames, so a shape run after another, through the same object() and optional(), would
@@ -120,11 +120,14 @@ const [shape] = process.argv.slice(2);
 if (shape === undefined) {
   const failed = Object.keys(shapes).flatMap((each) => {
     const run = spawnSync(process.execPath, [...process.execArgv, import.meta.filename, each], { encoding: 'utf8' });
-    return run.status === 0 ? [] : [`${each}: ${run.stderr}`];
+    // A signal or a spawn that failed says why, as a throw says it on stderr
+    return run.status === 0 ? [] : [`${each}: ${run.stderr}${run.signal ?? run.error ?? ''}`];
   });
   assert.equal(failed.length, 0, failed.join('\n'));
   console.log('package margin checks passed');
 } else {
+  assert.ok(Object.hasOwn(shapes, shape), `no shape ${shape}`);
+  // eslint-disable-next-line security/detect-object-injection -- a shape this file names, checked just above
   const [schema, bottom, wrap, keys] = shapes[shape];
   // As deep as the limit lets it run: the deepest combinator at a path of 499 keys or fewer
   const levels = Math.floor(499 / keys);

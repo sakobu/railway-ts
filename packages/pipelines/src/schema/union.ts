@@ -245,6 +245,12 @@ export function union<I, O>(
   const ending = (trial: Trial<I, O>, why: boolean): Answer<O> =>
     ended(trial.fitted, trial.pieces, trial.misfits, trial.at, why);
 
+  // The rules for each member, deciding it (pick, or decided in tryEach), asking why of a union tried to tell (askWhy,
+  // put back in a finally), and taking its failing answer (settle, or written out in tryEach), are written in three
+  // loops, each for its own case: tryEach, for a value with nothing below it; the inner form's, for an object; and
+  // finishLater's, after a member that answers later. They are not one helper, which would take a frame more at each
+  // level of a value: a change to one is made in all three.
+
   // Whether the union tries member i, read now, or as the union looked ahead to it, and kept as the trial's member:
   // not when the value certainly fails it, which is kept while the value fits no member yet, for the union to report.
   // A union, there or below lazy(), required() or optional(), is tried to tell
@@ -276,22 +282,24 @@ export function union<I, O>(
   // trying, when that fails. While a union tried to tell runs and no member fits yet, why each it passes over is set
   // aside, for the union to report when none after it fits either
   const lookAhead = (trial: Trial<I, O>, from: number): void => {
-    const keeping = trial.trying && !trial.fitted;
+    // Why each member passed over is set aside, kept to report only while the union tried to tell may fit none
+    const reporting = trial.trying && !trial.fitted;
     let passed: Misfits;
     let j = from;
     for (; j < validators.length; j += 1) {
       // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
       const member = validators[j]!;
       const entry = entryAt(j, member);
-      const misfit = decided(entry, trial.value, trial, false, keeping);
-      if (misfit === undefined || misfit === TRYING) {
+      // Not about to be tried, so a union says why, never TRYING
+      const misfit = decided(entry, trial.value, trial, false, reporting);
+      if (misfit === undefined) {
         trial.found = true;
         trial.next = j;
         trial.ahead = member;
         trial.aheadEntry = entry;
         return;
       }
-      if (keeping) passed = add(passed, misfit);
+      if (reporting) passed = add(passed, misfit);
     }
     trial.next = j;
     trial.passed = passed;
@@ -507,7 +515,7 @@ export function union<I, O>(
         for (let i = 0; !fits && i < validators.length; i += 1) {
           // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
           const misfit = decided(entryAt(i, validators[i]!), value, facts, false, why);
-          if (misfit === undefined || misfit === TRYING) fits = true;
+          if (misfit === undefined) fits = true;
           else misfits = add(misfits, misfit);
         }
         // A union with no member read fits, so that it runs and fails as it does
@@ -840,6 +848,7 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
     const keys = Object.keys(validatorMap);
     // Compared here, as object() compares its record's keys
     let same = keys.length === scannedKeys.length;
+    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
     for (let i = 0; same && i < keys.length; i += 1) same = keys[i] === scannedKeys[i];
     const variants: string[] = [];
     if (!same) {
@@ -856,8 +865,9 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
       return variants;
     }
     for (let i = 0; i < keys.length; i += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
       const key = keys[i]!;
-      // eslint-disable-next-line security/detect-object-injection -- a key Object.keys gives of the map
+      // eslint-disable-next-line security/detect-object-injection -- an index below the list's length, and a key Object.keys gives of the map
       if (throughGetter[i] || validatorMap[key]) variants.push(key);
     }
     return variants;

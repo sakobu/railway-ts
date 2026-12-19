@@ -1,8 +1,8 @@
 // The library's own validators, as this copy of the package knows them: each has an inner form, which takes its path as
 // a link (`At`) and gives its errors as a piece (`Answer`), so a combinator calls a child of its own through it, and any
 // other child as before, with an array made for it, its list held as it gave it. A check of one value is also known by
-// what it says it takes (`describedBy`), and a combinator by how it tells a value it certainly fails (`misfitOf`), which
-// a union reads to set aside the members a value can't fit. Known by identity, in WeakMaps of this copy: a Proxy around
+// what it says it takes (`describedBy`), and a combinator by how it tells a value it certainly fails (`misfit`), which
+// a union reads to set aside the members a value can't fit (`decided`). Known by identity, in WeakMaps of this copy: a Proxy around
 // a validator, a bound or wrapped one, and another copy's are not in them, and are called as a validator of your own
 // is, so a Proxy's apply trap runs and nothing of it is read, and no union sets one aside.
 //
@@ -128,7 +128,7 @@ export type Facts = { record: boolean | undefined };
 /**
  * What a union answers, as it is about to try it, for a member it can tell the fit of only by trying it: a union, there
  * or below `lazy()`, `required()` or `optional()`, which decides which of its members the value fits as it runs, and
- * answers that it fits none of them when it fits none ({@link misfitOf}).
+ * answers that it fits none of them when it fits none ({@link decided}).
  */
 export const TRYING: unique symbol = Symbol('trying');
 
@@ -136,8 +136,9 @@ export const TRYING: unique symbol = Symbol('trying');
 export type Trying = typeof TRYING;
 
 /**
- * Why a combinator is set aside for a value, or undefined when it may pass it ({@link misfitOf}). `trying`: the union
- * asking is about to try it, so a union may answer {@link TRYING} and tell by its answer. `why`: the union asking
+ * Why a combinator is set aside for a value, or undefined when it may pass it ({@link decided}). `trying`: the union
+ * asking is about to try it, so a union may answer {@link TRYING} and tell by its answer; it never does when `trying`
+ * is false, and a combinator that hands its answer on passes `trying` on as it was given. `why`: the union asking
  * reports why; else {@link SET_ASIDE} says that it is set aside, and nothing is made for it.
  */
 export type MisfitOf<I> = (value: I, facts: Facts, trying: boolean, why: boolean) => Misfit | Trying | undefined;
@@ -160,7 +161,7 @@ export type Known<I, O> = {
   /** Its inner form. */
   readonly inner: Inner<I, O>;
   /**
-   * For a combinator, why it is set aside for a value, or undefined when it may pass it: what {@link misfitOf} gives.
+   * For a combinator, why it is set aside for a value, or undefined when it may pass it ({@link decided}).
    * Undefined for a check of one value, told by what it says it takes, and for a combinator no value is set aside for.
    */
   readonly misfit?: MisfitOf<I> | undefined;
@@ -210,7 +211,7 @@ export function own<I, A extends Listed<unknown> | Promise<Listed<unknown>>>(
  *
  * @param validator - The function users call
  * @param inner - What the library's own call: what it takes and gives, with a link and a piece
- * @param misfit - Why a value certainly fails it, or undefined when it may pass ({@link misfitOf}); none for a
+ * @param misfit - Why a value certainly fails it, or undefined when it may pass ({@link decided}); none for a
  * combinator that may pass any value
  * @param requires - For `required()`, the validator it runs: a field whose validator is `required()` of a check that
  * takes only some values takes those values ({@link misfitAt})
@@ -384,55 +385,52 @@ const checkMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfi
 };
 
 /**
- * Why a union sets a member aside for a value ({@link misfitOf}), from what the registry holds of it: undefined for a
- * validator not in it, and for a member whose reading throws, so that it runs and throws where it throws.
+ * Why a union sets a member aside for a value, from what the registry holds of it ({@link knownOf}): undefined when the
+ * value fits it, so that it may pass it, else why it certainly fails it ({@link Misfit}), read before the member runs,
+ * without running anything it would not run, nor any getter of what it is made of, but a getter that replaced a field of
+ * an `object()`'s record under the same keys, which it reads as the data the field held. A check of one value is set
+ * aside by what it says it takes, and each combinator by what it registered ({@link own}); every other validator fits:
+ * a check that says no kind and no values, a combinator that may pass any value (`emptyAsOptional()`, `when()`), a
+ * validator of your own, one `withParts()` built, a Proxy, and another copy's, none of which is in the registry. A
+ * member whose reading throws fits, so that it runs and throws where it throws. A union about to be tried, there or
+ * below `lazy()`, `required()` or `optional()`, says {@link TRYING}, and never when the union asking isn't about to try
+ * it.
  *
- * @param entry - What the registry holds of the member ({@link knownOf})
+ * @param entry - What the registry holds of the member
  * @param value - The value
  * @param facts - What the union's check has read of the value, shared by every member it checks
- * @param trying - Whether the union is about to try the member: a union says {@link TRYING} then
+ * @param trying - Whether the union is about to try the member
  * @param why - Whether the union reports why: else {@link SET_ASIDE} says it is set aside
  * @returns Why the value certainly fails it, {@link TRYING}, or undefined
  */
-export const decided = <I>(
+export function decided<I>(
+  entry: Known<I, unknown> | undefined,
+  value: I,
+  facts: Facts,
+  trying: false,
+  why: boolean,
+): Misfit | undefined;
+export function decided<I>(
   entry: Known<I, unknown> | undefined,
   value: I,
   facts: Facts,
   trying: boolean,
   why: boolean,
-): Misfit | Trying | undefined => {
+): Misfit | Trying | undefined;
+export function decided<I>(
+  entry: Known<I, unknown> | undefined,
+  value: I,
+  facts: Facts,
+  trying: boolean,
+  why: boolean,
+): Misfit | Trying | undefined {
   if (entry === undefined) return undefined;
   try {
     return entry.misfit === undefined ? checkMisfit(entry, value, why) : entry.misfit(value, facts, trying, why);
   } catch {
     return undefined;
   }
-};
-
-/**
- * Why a union sets a member aside for a value: undefined when the value fits it, so that it may pass it, else why it
- * certainly fails it ({@link Misfit}), read before the member runs, without running anything it would not run, nor any
- * getter of what it is made of, but a getter that replaced a field of an `object()`'s record under the same keys, which
- * it reads as the data the field held. A check of one value is set aside by what it says it takes, and each combinator by
- * what it registered ({@link own}); every other validator fits: a check that says no kind and no values, a combinator
- * that may pass any value (`emptyAsOptional()`, `when()`), a validator of your own, one `withParts()` built, a Proxy,
- * and another copy's. A member whose reading throws fits, so that it runs and throws where it throws.
- *
- * @param validator - The member
- * @param value - The value
- * @param facts - What the union's check has read of the value, shared by every member it checks; none read yet when
- * none is given
- * @returns Why the value certainly fails it, or undefined
- */
-export const misfitOf = <I>(
-  validator: MaybeAsyncValidator<I, unknown>,
-  value: I,
-  facts?: Facts,
-): Misfit | undefined => {
-  const misfit = decided(knownOf(validator), value, facts ?? { record: undefined }, false, true);
-  // A union that isn't about to be tried says why, and never TRYING
-  return misfit === TRYING ? undefined : misfit;
-};
+}
 
 /**
  * How a union tells that a field's validator certainly fails a property: it takes only some values, as a check of one
@@ -507,9 +505,41 @@ export const NO_RECORD: Misfit = /* @__PURE__ */ Object.freeze(
 );
 
 /** Why an `array()`, a `tuple()` or a `tupleOf()` is set aside for a value that is no array: one object. */
-export const NO_ARRAY: Misfit = /* @__PURE__ */ Object.freeze(
+const NO_ARRAY: Misfit = /* @__PURE__ */ Object.freeze(
   /* @__PURE__ */ new Reason('kind', undefined, 'array', 0, undefined, undefined, 'Expected an array'),
 );
+
+/**
+ * How an `array()`, a `tuple()` or a `tupleOf()` is set aside: for a value that is no array.
+ *
+ * @param value - The value
+ * @returns Why, or undefined for a list
+ */
+export const noArray = (value: unknown): Misfit | undefined => (Array.isArray(value) ? undefined : NO_ARRAY);
+
+/**
+ * How a combinator that hands its validator's answer on is set aside, as `required()` and `optional()` are: as its
+ * validator is, for a value it runs it for, one that is neither `null` nor `undefined`, and tried as it is.
+ *
+ * @param validator - The validator it runs
+ * @returns Why a value certainly fails it
+ */
+export const asItsValidator =
+  <I>(validator: MaybeAsyncValidator<I, unknown>): MisfitOf<I | undefined | null> =>
+  (value, facts, trying, why) =>
+    value === undefined || value === null ? undefined : decided(knownOf(validator), value, facts, trying, why);
+
+/**
+ * How a chain is set aside: as its first step is, which fails the chain when it fails; never tried to tell, as the
+ * chain gives the answer of its last step. A chain of no steps fits.
+ *
+ * @param steps - The chain's steps
+ * @returns Why a value certainly fails it
+ */
+export const asItsFirstStep =
+  (steps: readonly MaybeAsyncValidator<unknown, unknown>[]): MisfitOf<unknown> =>
+  (value, facts, _trying, why) =>
+    steps.length === 0 ? undefined : decided(knownOf(steps[0]!), value, facts, false, why);
 
 /**
  * What a validator not in the registry answered, as the library's own read it: now, or once it settles, as a native

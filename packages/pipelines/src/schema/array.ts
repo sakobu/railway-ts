@@ -1,5 +1,5 @@
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
-import { NO_ARRAY, outer, own, toInner, type Inner } from '../internal/own';
+import { noArray, outer, own, toInner, type Inner } from '../internal/own';
 import { below, depthOf, pathOf, type At } from '../internal/paths';
 import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly } from '../internal/run';
@@ -78,7 +78,7 @@ export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyn
   };
   return mark(
     // A union sets it aside for a value that is no array
-    own(outer(inner), inner, (value) => (Array.isArray(value) ? undefined : NO_ARRAY)),
+    own(outer(inner), inner, noArray),
     { kind: 'array', item: itemValidator },
   );
 }

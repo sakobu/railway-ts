@@ -36,9 +36,13 @@ const said = (misfit: own.Misfit): Said => {
   return key === undefined ? { by, expected, message } : { by, key, expected, message };
 };
 
-/** Why a member is set aside, read with any validator: another copy's has another type. */
+/**
+ * Why a union sets a member aside for a value, read as a union does when it isn't about to try it, with nothing read of
+ * the value yet, and why made; with any validator: another copy's has another type.
+ */
 const misfitOf = (validator: unknown, value: unknown): Said | undefined => {
-  const misfit = own.misfitOf(validator as S.MaybeAsyncValidator<unknown, unknown>, value);
+  const entry = own.knownOf(validator as S.MaybeAsyncValidator<unknown, unknown>);
+  const misfit = own.decided(entry, value, { record: undefined }, false, true);
   return misfit === undefined ? undefined : said(misfit);
 };
 
