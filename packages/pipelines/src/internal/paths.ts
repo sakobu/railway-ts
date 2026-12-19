@@ -40,8 +40,10 @@ export type At = string[] | Link;
  * @returns Its keys
  */
 export const depthOf = (at: At): number => {
-  if (at instanceof Link) return at.depth;
-  return Array.isArray(at) ? at.length : 0;
+  // An array first: told after a link, a passing value 250 levels deep took 0.8 ms in some runs under Bun and 1.3 ms in
+  // others
+  if (Array.isArray(at)) return at.length;
+  return at instanceof Link ? at.depth : 0;
 };
 
 /**
@@ -62,21 +64,25 @@ export const below = (at: At, key: string): Link => new Link(at, key, depthOf(at
  * @returns Its keys, in order
  */
 export const pathOf = (at: At): string[] => {
-  if (!(at instanceof Link)) return Array.isArray(at) ? at : [];
+  if (Array.isArray(at)) return at;
+  if (!(at instanceof Link)) return [];
   // Of its length at once, and filled from its end up the links: under Node, a third of the time of Array.from or of
   // gathering the keys first
   // eslint-disable-next-line unicorn/no-new-array -- a length, never an item
   const path = new Array<string>(at.depth);
   let index = at.depth;
   let up: At = at;
-  while (up instanceof Link) {
+  // Up the links to the root: an array, or a root that is no array, whose depth is 0, where the keys run out. Told by
+  // the index and Array.isArray, as before paths were known by their class: with instanceof at each key, a failing tree
+  // 499 levels deep, whose errors hold 5 million path keys, took 10% more under Node
+  while (index > 0 && !Array.isArray(up)) {
     index -= 1;
     // eslint-disable-next-line security/detect-object-injection -- an index below the path's length
     path[index] = up.key;
     up = up.above;
   }
-  // The root's keys: none for a root that is no array, whose depth is 0
+  // The root's keys: none for a root that is no array
   // eslint-disable-next-line security/detect-object-injection -- an index below the root's length
-  for (let i = 0; i < index; i += 1) path[i] = up[i]!;
+  if (Array.isArray(up)) for (let i = 0; i < index; i += 1) path[i] = up[i]!;
   return path;
 };
