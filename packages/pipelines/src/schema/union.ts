@@ -34,7 +34,7 @@ import { err, isOk, type Result } from '../result';
 
 import { notARecord } from './children';
 import { markAsked } from './parts';
-import { isObjectLike, isObjectRecord, isOwnField, oneOfMessage, rememberedMessage } from './plain';
+import { holdsSame, isObjectLike, isObjectRecord, isOwnField, oneOfMessage, rememberedMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -840,12 +840,8 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
    */
   const variantsNow = (): string[] => {
     const keys = Object.keys(validatorMap);
-    // Compared here, as object() compares its record's keys
-    let same = keys.length === scannedKeys.length;
-    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
-    for (let i = 0; same && i < keys.length; i += 1) same = keys[i] === scannedKeys[i];
     const variants: string[] = [];
-    if (!same) {
+    if (!holdsSame(keys, scannedKeys)) {
       const getters: boolean[] = [];
       for (const key of keys) {
         const entry = Object.getOwnPropertyDescriptor(validatorMap, key);
