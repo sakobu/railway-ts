@@ -81,7 +81,8 @@ export type SchemaParts =
       /**
        * The values it takes, compared as `includes` compares them: `NaN` matches `NaN`, and `0` matches `-0`. For
        * `oneOf()` and `stringEnum()`, the values their list holds, read by its indexes: a list with an `includes` of
-       * its own may take others, which is why a union decides such a check by running it.
+       * its own may take others, which is why a union decides such a check by running it, and reads the list of a
+       * member it decides so only for a value the check fails.
        */
       readonly values?: readonly ValuePrimitive[];
     };
@@ -733,9 +734,22 @@ export const markValuesAsked = <I, A extends Result<unknown, ValidationError[]>>
   takes?: ValueKind,
 ): Check<I, A> => {
   const ask = askerOf({ kind: 'value', takes, values });
+  // What the library's own read as a union decides the check: the list read by its indexes, as an ask reads it, into a
+  // copy kept apart from what asks keep, and one frozen object given again while that copy is the same
+  let memo: Memo | undefined;
+  let said: ValueParts | undefined;
   describeAs(validator, () => {
-    const said = ask(undefined);
-    return said?.kind === 'value' ? said : undefined;
+    let copy: readonly ValuePrimitive[] | false;
+    try {
+      copy =
+        isListOf<ValuePrimitive>(values) &&
+        listOf(values, 'once', (memo ??= { list: undefined, record: undefined }), undefined, isPrimitive);
+    } catch {
+      return;
+    }
+    if (copy === false) return;
+    if (said?.values !== copy) said = Object.freeze(valueParts(takes, copy));
+    return said;
   });
   return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = ask(budgetNow)) });
 };

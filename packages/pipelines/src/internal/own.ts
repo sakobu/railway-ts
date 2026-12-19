@@ -174,6 +174,12 @@ export type Known<I, O> = {
   readonly said?: ValueParts | (() => ValueParts | undefined);
   /** The kind and the values it says, read as its own at the first read, for what it says once ({@link takenBy}). */
   taken?: Taken | undefined;
+  /**
+   * For a check that reads its values from a list each time it runs, what it said last, and its kind and values read as
+   * their own: given again while it says the same object, as it does while its list holds the same values.
+   */
+  lastSaid?: ValueParts | undefined;
+  lastTaken?: Taken | undefined;
 };
 
 /**
@@ -181,7 +187,8 @@ export type Known<I, O> = {
  * member it sets aside expects ({@link Expected}); and whether it says them once, as `literal()` and `matches()` do: a
  * check that says its values once takes exactly them, as `literal()` matches its value (`NaN` matches `NaN`, `0` matches
  * `-0`), so a union decides it by them without running it. One that reads its values from a list each time it runs, as
- * `oneOf()` and `stringEnum()` do, runs to decide: a list can be an `Array` whose `includes` says otherwise.
+ * `oneOf()` and `stringEnum()` do, runs to decide: a list can be an `Array` whose `includes` says otherwise
+ * ({@link listMisfit}).
  */
 type Taken = {
   readonly takes: ValueKind | undefined;
@@ -314,14 +321,19 @@ const takenOf = (said: ValueParts, once: boolean): Taken => {
 
 /**
  * The kind and the values an entry of the registry says, read now: kept at the first read for a check that says them
- * once, and read at each for one that reads its list each time.
+ * once, and read at each for one that reads its list each time, kept while it says the same object.
  */
 const takenBy = (entry: Known<never, unknown> | undefined): Taken | undefined => {
   if (entry === undefined || entry.taken !== undefined) return entry?.taken;
   const said = entry.said;
   if (typeof said !== 'function') return said === undefined ? undefined : (entry.taken = takenOf(said, true));
   const now = said();
-  return now === undefined ? undefined : takenOf(now, false);
+  if (now === undefined) return undefined;
+  if (entry.lastSaid !== now) {
+    entry.lastSaid = now;
+    entry.lastTaken = takenOf(now, false);
+  }
+  return entry.lastTaken;
 };
 
 /**
@@ -372,10 +384,11 @@ export const isRecord = (facts: Facts, value: unknown): value is Readonly<Record
 /**
  * Why a check of one value is set aside for a value, by what it says it takes ({@link takenBy}): by its kind, when
  * it says one and the value isn't of it ({@link isOfKind}); by its values, when it says some and the value isn't one of
- * them: told by them for a check that says them once ({@link holds}), and by running the check for one that reads them
- * from a list, as `oneOf()` reads its list with `includes`. The message is made from the value when a union reports it.
+ * them, told by them ({@link holds}). The message is made from the value when a union reports it. A check that reads
+ * its values from a list each time it runs is decided by running it ({@link listMisfit}).
  */
 const checkMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfit | undefined => {
+  if (typeof entry.said === 'function') return listMisfit(entry, value, why);
   const taken = takenBy(entry);
   const expected = taken?.expected;
   if (taken === undefined || expected === undefined) return undefined;
@@ -383,14 +396,28 @@ const checkMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfi
   if (takes !== undefined && !isOfKind(value, takes, values)) {
     return why ? new Reason('kind', undefined, expected, 0, entry.inner, value, '') : SET_ASIDE;
   }
-  if (values === undefined) return undefined;
-  if (taken.once) {
-    if (holds(values, value)) return undefined;
-    return why ? new Reason('value', undefined, expected, 0, entry.inner, value, '') : SET_ASIDE;
-  }
+  if (values === undefined || holds(values, value)) return undefined;
+  return why ? new Reason('value', undefined, expected, 0, entry.inner, value, '') : SET_ASIDE;
+};
+
+/**
+ * Why a check that reads its values from a list each time it runs is set aside for a value, as `oneOf()` and
+ * `stringEnum()` are: decided by running it, as a list can be an `Array` whose `includes` says otherwise, so a value it
+ * passes fits, and its list is not read. For a value it fails, the list is read by its indexes, as `partsOf()` reads
+ * it: the check is set aside while the list holds primitives only, which it says, by its kind when it says one the
+ * value isn't of, else by its values, with the message it gave; a list that holds something else says nothing, and
+ * the member is tried.
+ */
+const listMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfit | undefined => {
   const answer = entry.inner(value, ROOT);
   if (isPromiseLike(answer) || answer.ok) return undefined;
-  return why ? new Reason('value', undefined, expected, 0, undefined, undefined, messageOf(answer)) : SET_ASIDE;
+  const taken = takenBy(entry);
+  const expected = taken?.expected;
+  if (taken === undefined || expected === undefined) return undefined;
+  if (!why) return SET_ASIDE;
+  const { takes, values } = taken;
+  const by = takes !== undefined && !isOfKind(value, takes, values) ? 'kind' : 'value';
+  return new Reason(by, undefined, expected, 0, undefined, undefined, messageOf(answer));
 };
 
 /**

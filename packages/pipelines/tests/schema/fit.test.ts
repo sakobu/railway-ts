@@ -125,6 +125,53 @@ describe('a union tries the members a value fits', () => {
     expect(reads).toBe(1);
   });
 
+  test('a member that reads its values from a list is run to decide, and its list read only for a value it fails', () => {
+    let reads = 0;
+    // A list whose includes reads no index, and whose first index counts the reads of it
+    class Lenient<T> extends Array<T> {
+      override includes(value: T): boolean {
+        return value === 'a' || value === 'b';
+      }
+    }
+    const list = Lenient.of<unknown>(undefined, 'b');
+    Object.defineProperty(list, 0, {
+      get: () => {
+        reads += 1;
+        return 'a';
+      },
+    });
+    const member = S.union([S.oneOf(list), S.number()]);
+    // Run to decide, and run again as the member: its list is not read by its indexes
+    expect(member('a')).toEqual(ok('a'));
+    expect(reads).toBe(0);
+    // A value it fails: its list is read, to tell that it says values, and which
+    expect(member(true)).toEqual(err([{ path: [], message: "Expected 'a', 'b' or a number" }]));
+    expect(reads).toBeGreaterThan(0);
+  });
+
+  test('a member whose list holds an object says nothing, and is tried for a value it fails, as any such check is', () => {
+    // Its own error, where a member set aside would give one place with what each expected
+    expect(S.union([S.oneOf<unknown>([{}, 'a']), S.number()])('z')).toEqual(
+      err([{ path: [], message: 'Value must be one of: the expected object, a' }]),
+    );
+  });
+
+  test('a member whose list throws as the union reads it for a value it fails is tried, and fails as it does', () => {
+    class Strict<T> extends Array<T> {
+      override includes(): boolean {
+        return false;
+      }
+    }
+    const list = Strict.of<unknown>('x');
+    Object.defineProperty(list, 0, {
+      get: () => {
+        throw new Error('read');
+      },
+    });
+    // Its message names no value, so the check fails without reading the list; the union's read throws, and it tries it
+    expect(S.union([S.oneOf(list, 'Pick one'), S.number()])('z')).toEqual(err([{ path: [], message: 'Pick one' }]));
+  });
+
   test('each member is read and checked as the union comes to it: none after the one that passes', () => {
     let reads = 0;
     const members = new Proxy<S.Validator<unknown, unknown>[]>([S.string(), S.number()], {
