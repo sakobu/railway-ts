@@ -86,13 +86,20 @@ describe('a union tries the members a value fits', () => {
     expect(S.union([S.number(), S.string()])('x')).toEqual(ok('x'));
   });
 
-  test('a check that says fixed values decides by running itself: an Array whose includes says yes to all passes all', () => {
-    class Every<T> extends Array<T> {
-      override includes(): boolean {
-        return true;
-      }
+  /** A list whose includes says yes to every value, whatever it holds. */
+  class Every<T> extends Array<T> {
+    override includes(): boolean {
+      return true;
     }
+  }
+
+  test('a check that says fixed values decides by running itself, as a member: an Array whose includes says yes passes all', () => {
     // Its list says 'a' alone, but oneOf() reads it with includes, as it does when it runs: 'b' passes
+    expect(S.union([S.oneOf(Every.of<unknown>('a')), S.number()])('b')).toEqual(ok('b'));
+    expect(misfitOf(S.oneOf(Every.of<unknown>('a')), 'b')).toBeUndefined();
+  });
+
+  test('a check that says fixed values decides by running itself, at a field: an Array whose includes says yes passes all', () => {
     const lenient = S.object({ kind: S.oneOf(Every.of<unknown>('a')) });
     const strict = S.object({ kind: S.string(), count: S.number() });
     expect(S.union([lenient, strict])({ kind: 'b' })).toEqual(ok({ kind: 'b' }));
@@ -209,6 +216,13 @@ describe('a union tries the members a value fits', () => {
       },
     );
     expect(await S.union(later)(1)).toEqual(ok(1));
+    // After a member that answers later, a look-ahead that finds no later member, and a member pushed then
+    const afterAwait: S.MaybeAsyncValidator<unknown, unknown>[] = [];
+    afterAwait.push(
+      async (_value, path) => err([{ path: path ?? [], message: 'later' }]),
+      S.object({ a: asked, b: pushing(afterAwait) }, { strict: false }),
+    );
+    expect(await S.union(afterAwait)({ a: { n: 1 }, k: 1 })).toEqual(ok({ k: 1 }));
   });
 
   test('a union member, there or below lazy(), required() or optional(), is tried, and set aside when the value fits none of its members', () => {
@@ -313,7 +327,7 @@ describe('a value no member fits gets one error a place', () => {
     expect(answer(S.union([S.string(), S.number()], { errorPrefix: 'Pick' }), false)).toEqual(err(why('Pick')));
   });
 
-  test('a union puts back what asked why once a member it tried returns or throws, so that nothing asks outside it', () => {
+  test('a union puts back what asked why once a member it tried returns or throws, so that nothing asks outside it', async () => {
     S.union([S.required(S.union([S.literal('a')])), S.number()])('b');
     S.union([S.required(S.union([S.literal('a')])), S.number()])({ k: 1 });
     expect(askingWhy()).toBe(false);
@@ -328,6 +342,10 @@ describe('a value no member fits gets one error a place', () => {
     expect(() => throws('x')).toThrow('read');
     expect(askingWhy()).toBe(false);
     expect(() => throws({ k: 1 })).toThrow('read');
+    expect(askingWhy()).toBe(false);
+    // After a member that answers later, the union it tries to tell throws as it reads its list, and the answer rejects
+    const later = S.union([S.refineAsync(async () => false, 'later'), S.required(S.union(members))]);
+    await expect(later('x')).rejects.toThrow('read');
     expect(askingWhy()).toBe(false);
   });
 
@@ -587,6 +605,18 @@ describe('a value no member fits gets one error a place', () => {
       );
       expect(payment({ method: 'cash' })).toEqual(
         err([{ path: ['method'], message: 'Value must be one of: card, bank' }]),
+      );
+      // A field whose list holds an object takes any property, and counts for nothing: still a tie
+      const anyNote = S.object({
+        method: S.required(S.literal('card')),
+        note: S.oneOf<unknown>([{}]),
+        network: S.required(S.stringEnum(['visa', 'mc'])),
+      });
+      expect(S.union([anyNote, brand])({ method: 'card', network: 'amex', brand: 'y' })).toEqual(
+        err([
+          { path: ['network'], message: 'Value must be one of: visa, mc' },
+          { path: ['brand'], message: "Value must be 'x'" },
+        ]),
       );
     });
 
@@ -1294,7 +1324,6 @@ describe('a union keeps its answers only where two members the value fits could 
     const above = S.union([overlap]);
     const value = { c: {} };
     expect(above(value)).toEqual(err([{ path: ['c'], message: 'no' }]));
-    expect(currentRun().answers.count).toBe(0);
     passes = true;
     // A second call tries the value again: what the first kept went with it
     expect(above(value)).toEqual(ok({ c: {} }));

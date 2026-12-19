@@ -47,9 +47,16 @@ describe('a schema names itself through lazy()', () => {
   });
 
   test('a list of itself, and a union whose member is a list of itself', () => {
-    const many: S.Validator<unknown, string | string[]> = S.union([S.string(), S.array(S.lazy(() => S.string()))]);
-    expect(S.validate(['a', 'b'], many)).toEqual(ok(['a', 'b']));
+    type Many = string | Many[];
+    const list: S.Validator<unknown, Many[]> = S.array(S.lazy(() => list));
+    expect(S.validate([[], [[]]], list)).toEqual(ok([[], [[]]]));
+    expect(S.validate([[], ['x']], list)).toEqual(err([{ path: ['1', '0'], message: 'Expected an array' }]));
+    const many: S.Validator<unknown, Many> = S.union([S.string(), S.array(S.lazy(() => many))]);
+    expect(S.validate(['a', ['b', ['c']]], many)).toEqual(ok(['a', ['b', ['c']]]));
     expect(S.validate('a', many)).toEqual(ok('a'));
+    expect(S.validate(['a', ['b', [1]]], many)).toEqual(
+      err([{ path: ['1', '1', '0'], message: 'Expected a string or an array' }]),
+    );
   });
 });
 
@@ -153,9 +160,14 @@ describe('lazy() hands on the answer of what get gives', () => {
       paths.push(path);
       return err(given);
     };
-    const answer = S.object({ a: S.lazy(() => mine) })({ a: 1 }, ['root']);
+    // A later field changes the list mine gave, before the list of errors is made
+    const changes: S.Validator<unknown, unknown> = (value) => {
+      given.push({ path: ['b'], message: 'later' });
+      return ok(value);
+    };
+    const answer = S.object({ a: S.lazy(() => mine), b: changes })({ a: 1, b: 2 }, ['root']);
+    // Its list copied as it came: the change after it is not listed
     expect(answer).toEqual(err([{ path: ['a'], message: 'mine' }]));
-    expect(answer.ok ? undefined : answer.error).not.toBe(given);
     expect(paths).toEqual([['root', 'a']]);
     expect(Array.isArray(paths[0])).toBe(true);
   });

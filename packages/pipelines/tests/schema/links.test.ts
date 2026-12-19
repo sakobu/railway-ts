@@ -20,17 +20,26 @@ describe('a validator of your own, and a Proxy, are called as before', () => {
       return ok(value);
     };
     const root = ['root'];
-    const answer = S.object({ a: S.object({ b: mine, c: S.string(), d: mine }) })({ a: { b: 1, c: 2, d: 3 } }, root);
+    // At b, a library check makes an error at the place mine was given its array for
+    const answer = S.object({ a: S.object({ b: S.chain(mine, S.number()), c: S.string(), d: mine }) })(
+      { a: { b: 'x', c: 2, d: 3 } },
+      root,
+    );
     expect(given).toEqual([
       ['root', 'a', 'b'],
       ['root', 'a', 'd'],
     ]);
     const [b, d] = given;
     expect([Array.isArray(b), Array.isArray(d), b === d]).toEqual([true, true, false]);
-    // Its own: changing it changes no other path, the caller's included
+    // Its own: changing it changes no other path, the error's at its own place and the caller's included
     b?.push('changed');
     d?.pop();
-    expect(answer).toEqual(err([{ path: ['root', 'a', 'c'], message: 'Must be a string' }]));
+    expect(answer).toEqual(
+      err([
+        { path: ['root', 'a', 'b'], message: 'Must be a number' },
+        { path: ['root', 'a', 'c'], message: 'Must be a string' },
+      ]),
+    );
     expect(root).toEqual(['root']);
   });
 

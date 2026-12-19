@@ -905,7 +905,34 @@ describe('what a check of one value says it takes', () => {
     );
   });
 
-  test.each(checksByKind)(
+  // The checks that say a kind and values too: the sample loop runs them as well
+  const fixedByKind: ReadonlyArray<readonly [S.ValueKind, ReadonlyArray<readonly [string, Check]>]> = [
+    [
+      'string',
+      [
+        ["stringEnum(['2024-01-15'])", S.stringEnum(['2024-01-15'])],
+        ["literal('2024-01-15')", S.literal('2024-01-15')],
+      ],
+    ],
+    [
+      'number',
+      [
+        ['literal(0)', S.literal(0)],
+        ['literal(NaN)', S.literal(Number.NaN)],
+      ],
+    ],
+    [
+      'boolean',
+      [
+        ['literal(true)', S.literal(true)],
+        ['matches(false)', S.matches(false)],
+      ],
+    ],
+    ['bigint', [['literal(0n)', S.literal(0n)]]],
+    ['null', [['literal(null)', S.literal(null)]]],
+  ];
+
+  test.each([...checksByKind, ...fixedByKind])(
     'a value of a kind other than %s fails each check that says it, and none throws',
     (kind, checks) => {
       const passed = checks.flatMap(([name, check]) =>
