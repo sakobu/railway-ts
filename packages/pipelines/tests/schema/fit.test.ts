@@ -737,7 +737,7 @@ describe('a value no member fits gets one error a place', () => {
       },
       20,
     );
-    // 1.02 to 1.04. Keeping one set of checks for each place, or for the union, made each place anew: 1.34 to 1.48
+    // 1.01 to 1.07. Keeping one set of checks for each field made each place anew: 1.47
     expect(ratio).toBeLessThan(1.2);
   });
 
@@ -745,12 +745,23 @@ describe('a value no member fits gets one error a place', () => {
   const atField = (key: string, ...lists: readonly (readonly string[])[]): own.CheckMisfit[] =>
     lists.map((expected) => ({ by: 'field', key, expected, matched: 0, message: () => 'own' }));
 
-  test('a union keeps as many sets of checks with one first expectation as it keeps, the earliest dropped first', () => {
+  test('sets of checks that take turns at a place are each kept, by what the first of them expected', () => {
+    const voice = voiceOf(undefined, undefined);
+    // More sets than are kept under one first, each with a first of its own, in turn, twice
+    const sets = Array.from({ length: SETS_KEPT + 2 }, (_, i) => [Object.freeze([`a${i}`]), Object.freeze([`b${i}`])]);
+    for (let round = 0; round < 2; round += 1) for (const [a, b] of sets) placesOf(atField('type', a!, b!), [], voice);
+    expect(voice.seen?.size).toBe(sets.length);
+    expect(sets.map(([a]) => voice.seen?.get(a!)?.length)).toEqual(sets.map(() => 1));
+  });
+
+  test('a full list of sets of checks with one first expectation keeps no more, and drops none', () => {
     const voice = voiceOf(undefined, undefined);
     const shared = Object.freeze(['s']);
     const seconds = Array.from({ length: SETS_KEPT * 2 }, (_, i) => Object.freeze([`c${i}`]));
     for (const second of seconds) placesOf(atField('g', shared, second), [], voice);
-    expect(voice.seen?.get(shared)?.map((seen) => seen.given[1])).toEqual(seconds.slice(SETS_KEPT));
+    // The first sets kept, and kept again: the later ones were made each time
+    for (const second of seconds) placesOf(atField('g', shared, second), [], voice);
+    expect(voice.seen?.get(shared)?.map((seen) => seen.given[1])).toEqual(seconds.slice(0, SETS_KEPT));
     // What a place says is the same, kept or not
     expect(placesOf(atField('g', shared, seconds[0]!), [], voice)).toEqual([
       { path: ['g'], message: 'Value must be one of: s, c0' },
@@ -761,16 +772,22 @@ describe('a value no member fits gets one error a place', () => {
     ]);
   });
 
-  test('a union keeps sets of checks for as many first expectations as it keeps, the earliest dropped first', () => {
+  test('a full table of first expectations keeps no more, and drops none', () => {
     const voice = voiceOf(undefined, undefined);
     const firsts = Array.from({ length: FIRSTS_KEPT * 2 }, (_, i) => Object.freeze([`a${i}`]));
-    // Members swapped for others, set aside at fields of their own: twice as many first lists as a union keeps
-    firsts.forEach((first, i) => placesOf(atField(`f${i}`, first, Object.freeze([`b${i}`])), [], voice));
+    // Members swapped for others, set aside at fields of their own: twice as many first lists as a union keeps, twice
+    const fail = (first: readonly string[], i: number) =>
+      placesOf(atField(`f${i}`, first, Object.freeze([`b${i}`])), [], voice);
+    firsts.forEach(fail);
+    firsts.forEach(fail);
     expect(voice.seen?.size).toBe(FIRSTS_KEPT);
-    expect(firsts.map((first) => voice.seen?.has(first))).toEqual(firsts.map((_, i) => i >= FIRSTS_KEPT));
-    expect(placesOf(atField('f0', firsts[0]!, Object.freeze(['b0'])), [], voice)).toEqual([
-      { path: ['f0'], message: 'Value must be one of: a0, b0' },
+    expect(firsts.map((first) => voice.seen?.has(first))).toEqual(firsts.map((_, i) => i < FIRSTS_KEPT));
+    // A place past the table is said as one kept is
+    const last = firsts.length - 1;
+    expect(fail(firsts[last]!, last)).toEqual([
+      { path: [`f${last}`], message: `Value must be one of: a${last}, b${last}` },
     ]);
+    expect(fail(firsts[0]!, 0)).toEqual([{ path: ['f0'], message: 'Value must be one of: a0, b0' }]);
   });
 
   test('message replaces what each place says, keeping the places; members that fit and fail report their own', () => {

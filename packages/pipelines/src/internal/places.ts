@@ -15,7 +15,7 @@ import type { CheckMisfit, Expected, MembersMisfit, Misfit } from './own';
 /**
  * What a union says at the places where a value fits none of its members: its own `message` and `errorPrefix`, and
  * what the checks at its places expected (`seen`), given again while they expect the same: by what the first of them
- * expected, the sets of checks with that first, the earliest kept first. One for each union, made as it is built;
+ * expected, the sets of checks with that first, in the order they were kept. One for each union, made as it is built;
  * `seen` made as it first fails at a place of several checks.
  */
 export type Voice = {
@@ -34,13 +34,13 @@ export type Voice = {
 type Seen = { readonly given: readonly Expected[]; readonly once: readonly Expected[]; message: string | undefined };
 
 /**
- * How many first expectations a union keeps sets of checks by, the earliest kept dropped past it, with its sets: a
- * place whose checks take turns, as when values fail by one tag and by another in turn, is said from what was kept for
- * each, and a union whose members are swapped for others, each with lists of its own, keeps no more.
+ * How many first expectations a union keeps sets of checks by: a place whose checks take turns, as when values fail by
+ * one tag and by another in turn, is said from what was kept for each, and a union whose members are swapped for
+ * others, each with lists of its own, keeps no more. Once it holds that many, it keeps no new one ({@link expectedAt}).
  */
 export const FIRSTS_KEPT = 32;
 
-/** How many sets of checks with the same first expectation a union keeps, the earliest dropped past it. */
+/** How many sets of checks with the same first expectation a union keeps; once it holds that many, it keeps no more. */
 export const SETS_KEPT = 4;
 
 /**
@@ -314,8 +314,9 @@ type ValueLists = (readonly ValuePrimitive[])[];
  * so a place where many members are set aside, each with a value of its own, costs time in proportion to their number.
  * Where the checks expect what checks at a place the union made before expected, and still keeps, the same kinds and
  * the same lists in the same order, what it found then is given again, with nothing made or compared but each with
- * what it was. Kept by what the first check expected, for at most {@link FIRSTS_KEPT} of those, {@link SETS_KEPT} sets
- * of checks for each.
+ * what it was. Kept by what the first check expected, for the first {@link FIRSTS_KEPT} of those, and the first
+ * {@link SETS_KEPT} sets of checks for each: past them, a place is made as it was before anything was kept, and nothing
+ * kept is dropped. So a union whose kept firsts or sets are no longer in use makes new places anew.
  *
  * @param checks - The checks that set members aside
  * @param there - The indexes of the checks at the place, in member order, two at least; undefined for every check
@@ -352,15 +353,15 @@ const expectedAt = (checks: readonly CheckMisfit[], there: readonly number[] | u
   // Where no check expected what one before it did, what they expected is what each once is
   const given = expected.length === count ? expected : givenAt(checks, there, count);
   const seen: Seen = { given, once: expected, message: undefined };
+  // A full table keeps no more, and drops nothing: dropping the earliest kept (Map.keys(), delete, set and a new list,
+  // or shift and push) cost each place made past the bound more than keeping nothing did. 20,000 values whose 33
+  // firsts take turns took 84.4 ms under Bun and 101.1 under Node dropping the earliest, 71.5 and 81.4 keeping no
+  // more, where they took 75.1 and 92.1 before any place was kept; with 5 sets under one first, 21.3 and 30.2, 16.5
+  // and 23.7, where they took 19.6 and 30.0
   if (kept === undefined) {
     const firsts = (voice.seen ??= new Map());
-    // Past the firsts kept, the earliest kept is dropped: a Map keeps its keys in the order they were set
-    if (firsts.size >= FIRSTS_KEPT) firsts.delete(firsts.keys().next().value!);
-    firsts.set(first, [seen]);
-  } else {
-    if (kept.length >= SETS_KEPT) kept.shift();
-    kept.push(seen);
-  }
+    if (firsts.size < FIRSTS_KEPT) firsts.set(first, [seen]);
+  } else if (kept.length < SETS_KEPT) kept.push(seen);
   return seen;
 };
 
