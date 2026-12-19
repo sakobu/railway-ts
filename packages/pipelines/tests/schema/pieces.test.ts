@@ -120,6 +120,24 @@ describe('errorPrefix', () => {
     ).toEqual(listed);
   });
 
+  test('a prefixed union lists an error once, a list given twice or a kept answer reached twice included, as on 0.17.1', () => {
+    // Taken from 0.17.1's npm tarball
+    const error = { path: [], message: 'twice' };
+    expect(S.union([() => err([error, error])], { errorPrefix: 'P' })(1)).toEqual(
+      err([{ path: [], message: 'P: twice' }]),
+    );
+    const twice = S.union([S.object({ c: kept, t: tag('a') }), S.object({ c: kept, t: tag('b') })], {
+      errorPrefix: 'P',
+    });
+    expect(S.validate({ c: { n: 'x' }, t: 'z' }, twice)).toEqual(
+      err([
+        { path: ['c', 'n'], message: 'P: Must be a number' },
+        { path: ['t'], message: "P: Value must be 'a'" },
+        { path: ['t'], message: "P: Value must be 'b'" },
+      ]),
+    );
+  });
+
   // Each taken from 0.17.1's npm tarball: a prefixed union makes its copies as it fails, reading each error then
   test('an error that is no object, or whose message throws, throws as the union fails, before the next field runs', async () => {
     let ran = 0;
