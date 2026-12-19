@@ -760,8 +760,8 @@ describe('a value no member fits gets one error a place', () => {
       },
       20,
     );
-    // A ninth member's share is 1.1. Telling what the members expected apart anew for each value, past eight with a
-    // Map made for it, took 1.4 to 1.6
+    // A ninth member's share is 1.1. Telling what the members expected apart anew for each value, as the union did
+    // before it kept what each place expected, took 1.4 to 1.6 when it compared them past eight with a Map made for it
     expect(ratio).toBeLessThan(1.25);
   });
 
