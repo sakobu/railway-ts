@@ -16,7 +16,6 @@ import { isObjectRecord, sameValueZero } from '../schema/plain';
 import { isPromiseLike, mapAnswer } from './answers';
 import { pathOf, type At } from './paths';
 import { asGiven, firstOf, listOf, settled, type Answer } from './pieces';
-import { callInRun, type Run } from './run';
 
 import type { MaybeAsyncValidator, ValidationError } from '../schema/core';
 import type { SchemaParts, ValueKind, ValuePrimitive } from '../schema/parts';
@@ -578,36 +577,3 @@ export const outer =
   <I, O>(inner: Inner<I, O>): MaybeAsyncValidator<I, O> =>
   (value, path = []) =>
     listedNowOrLater(inner(value, path));
-
-/**
- * Calls a child at `at`: one of the library's own with the link, and any other with the path as an array made for it,
- * as it was called before paths were links. A combinator that runs its children as it runs writes this call where it
- * makes it ({@link innerOf}), or calls what {@link toInner} chose: through a helper, each level of a value would take a
- * frame more, and a value nested deep would run the stack out sooner.
- *
- * @param child - The validator to call
- * @param value - Its value
- * @param at - Its path
- * @returns What it answers
- */
-const callAt = <I, O>(child: MaybeAsyncValidator<I, O>, value: I, at: At): Answer<O> | Promise<Answer<O>> => {
-  const inner = innerOf(child);
-  return inner === undefined ? asAnswer(child(value, pathOf(at))) : inner(value, at);
-};
-
-/**
- * Calls a child at `at` as {@link callAt} does, in `run`: for a combinator that goes on after an `await`, and runs
- * what it calls next in the run it ran in.
- *
- * @param run - The run while the child runs
- * @param child - The validator to call
- * @param value - Its value
- * @param at - Its path
- * @returns What it answers
- */
-export const callAtIn = <I, O>(
-  run: Run,
-  child: MaybeAsyncValidator<I, O>,
-  value: I,
-  at: At,
-): Answer<O> | Promise<Answer<O>> => callInRun(run, (input: I, place: At) => callAt(child, input, place), value, at);
