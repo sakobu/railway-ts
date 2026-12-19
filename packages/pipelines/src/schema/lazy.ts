@@ -8,14 +8,15 @@ import type { MaybeAsyncValidator, Validator } from './core';
  * Create a validator that runs the validator `get` gives: the library's way for a schema to name itself, as a list of
  * itself, a member of a union of itself, or any part below it.
  *
- * `get` is never called as the validator is built. It is called each time the validator runs, which runs what it gives
- * with the value and the path given and hands on its answer, and each time the validator is asked what it is made of
- * (`partsOf`), which says it wraps what `get` gives then (`{ kind: 'wrapper', inner }`), as `object()` reads a getter in
- * its record. A `union()` that has it as a member, or reaches it through `required()`, `optional()` or `chain()`, calls
- * `get` to tell whether the value fits what it gives, so `get` can be called more than once in a run. So `get` may name
- * a schema built after it, and should give the same validator each time: a union built anew at each call is a new union
- * each time. A `get` that throws as the validator is asked makes it say nothing, and one that throws as it runs throws
- * out of it.
+ * `get` is never called as the validator is built, so it may name a schema built after it. It is called each time the
+ * validator runs, which runs what it gives with the value and the path given and hands on its answer, and each time the
+ * validator is asked what it is made of (`partsOf`), which says it wraps what `get` gives then
+ * (`{ kind: 'wrapper', inner }`), as `object()` reads a getter in its record. A `union()` that has it as a member, or
+ * reaches it through `required()`, `optional()` or `chain()`, calls `get` to tell whether the value fits what it gives,
+ * so `get` can be called more than once in a run. It should give the same validator each time: a union built anew at
+ * each call is a new union each time, so one whose members overlap keeps no answer for the next to reach again, and
+ * the time doubles with each level of a value. A `get` that throws as the validator is asked makes it say nothing, and
+ * one that throws as it runs throws out of it.
  *
  * Through `lazy()`, a value costs time in proportion to its size at any depth, and one that fails also to the size of
  * its list of errors. A schema that names itself still needs its type written, as TypeScript asks of any value that

@@ -45,11 +45,17 @@ export type UnionOptions = {
    * the first's.
    */
   collectAllErrors?: boolean | undefined;
-  /** Put before each error message, as `${errorPrefix}: ${message}`. */
+  /**
+   * Put before each error message, as `${errorPrefix}: ${message}`. A union that is a member of another, which sets it
+   * aside, puts it before what it says at its places, as below.
+   */
   errorPrefix?: string | undefined;
   /**
    * What each place says when the value fits no member, in place of what the members set aside there expected. The
-   * places stay: one error for each. A union with members the value fits, which all fail, reports their errors.
+   * places stay: one error for each. A union with members the value fits, which all fail, reports their errors. A union
+   * that is a member of another, which sets it aside, says it at its places as a check says a message of its own: where
+   * it is the only member set aside there, or every member there expected the same; and the other union's own
+   * `message`, when it has one, is what each place says.
    */
   message?: string | undefined;
 };
@@ -62,27 +68,30 @@ export type UnionOptions = {
  * takes: a check of one value that takes another kind, such as `string()` for a number, or `number()` for `NaN`, or
  * that takes only some values the value isn't, such as `literal('a')` for `'b'`; an `object()` or a
  * `discriminatedUnion()` for a value that is no record; an `object()` whose field takes only some values (a `literal()`,
- * `oneOf()` or `stringEnum()`, or `required()` of one) that the value's own property there isn't, the first such field
- * in the schema's order; an `array()`, `tuple()` or `tupleOf()` for a value that is no array; a `union()` whose members
- * are all set aside, which it tries to tell, and which runs none of them then; and `lazy()`, `chain()`, `chainAsync()`,
- * `required()` and `optional()` as what they run first is, the last two for a value that is neither `null` nor
- * `undefined`. Any other member is tried, a validator of your own among them. The first member tried that passes is
- * the answer, and no member after it is read. A member set aside doesn't run for that value: its predicates,
- * transforms and getters don't run, and the fit check reads no getter of a member's record. It reads which fields of an
- * `object()`'s record hold their validator as data again only when the keys `Object.keys` gives of the record change,
- * so a field redefined from data to a getter under the same keys has its getter run by the fit check. A member whose
- * async validators are all set aside gives its answer at once.
+ * `matches()`, `oneOf()` or `stringEnum()`, or `required()` of one) that the value's own property there isn't, the
+ * first such field in the schema's order; an `array()`, `tuple()` or `tupleOf()` for a value that is no array; a
+ * `union()` whose members are all set aside, which it tries to tell, and which runs none of them then; and `lazy()`,
+ * `chain()`, `chainAsync()`, `required()` and `optional()` as what they run first is, the last two for a value that is
+ * neither `null` nor `undefined`. Any other member is tried, a validator of your own among them. The first member tried
+ * that passes is the answer, and no member after it is tried. A member set aside doesn't run for that value: its predicates,
+ * transforms and getters don't run. To tell, the union runs no getter of a member's record: a field held through a
+ * getter is passed over unread. It reads which fields of an `object()`'s record hold their validator as data again only
+ * when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter under the same keys
+ * has its getter run as the union tells. A union whose async members are all set aside gives its answer at once.
  *
  * When every member tried fails, it reports their errors, each error once, in the order it tried them, or only the
  * first's with `collectAllErrors: false`. When the value fits no member, no member runs, and it reports one error for
- * each place: each field a member was set aside at, when there is one, in member order, members set aside by kind or
- * by value adding nothing then; else its own path. A member that is a union whose members are all set aside counts as
- * its members. Where one check set members aside at a place, or several that expected the same, the place says that
- * check's message, its own or its default; where they expected different things, only fixed values, the message
- * `oneOf()` gives for them (`Value must be one of: circle, square`), else `Expected ` and what each takes, in member
- * order, each once, a kind by its noun and a value as `literal()` names it (`Expected 'auto' or a number`). Members'
- * own messages are not joined. Its `message`, when given, is what each place says. `collectAllErrors` has no effect
- * there; `errorPrefix` goes before every error a union reports.
+ * each place. The places are the fields members were set aside at, when there is one, in member order, and of those
+ * the fields of the members set aside after the most fields of fixed values the value matched, all of them on a tie,
+ * so a field the value got right for the member it is meant for gets no error; members set aside by kind or by value
+ * add nothing then. Else its own path. A member that is a union whose members are all set aside counts as its members.
+ * Where one check set members aside at a place, or several that expected the same, the place says that check's
+ * message, its own or its default; where they expected different things, only fixed values, the message `oneOf()`
+ * gives for them (`Value must be one of: circle, square`), else `Expected ` and what each takes, in member order, each
+ * once, a kind by its noun and a value as `literal()` names it (`Expected 'auto' or a number`). Members' own messages
+ * are not joined. A union member set aside says its own `message` and `errorPrefix` as a check says its own message
+ * ({@link UnionOptions}). Its `message`, when given, is what each place says. `collectAllErrors` has no effect there;
+ * `errorPrefix` goes before every error a union reports.
  *
  * In one run, a call of `validate()`, `validateAndFormatResult()`, `is()`, a Standard Schema's `validate`, or of the
  * union itself outside them, while a union is trying a member that could follow into the parts of the value (any member
@@ -772,12 +781,15 @@ const noRecord = (at: At): Result<never, ValidationError[]> =>
  * holds any other key, or no string, or that has no such field of its own, fails at that field with the message
  * `union()` gives where its members take only some values there: the variants as `oneOf()` names its values,
  * `Value must be one of: text, image`, made when a value fails, from the map as it is then. `fallbackMessage`, when
- * given, is the message in its place, as it is. The map is read as `object` reads its record: each time the union runs,
- * and each time it is asked what it is made of (`partsOf`), never as it is built, so a variant can name the union
- * through a getter. A key of the map whose entry is `undefined`, `null` or otherwise falsy is no variant: its value
- * fails as any other key's does, and it is not among the variants the union says it has, nor in the message. The
- * message names a variant held through a getter without running it, so a value that fails runs no getter of the map
- * but the one its discriminant names.
+ * given, is the message in its place, as it is, for a tag that names no variant, is missing or is no string alike. The
+ * map is read as `object` reads its record: each time the union runs, and each time it is asked what it is made of
+ * (`partsOf`), never as it is built, so a variant can name the union through a getter. A key of the map whose entry is
+ * `undefined`, `null` or otherwise falsy is no variant: its value fails as any other key's does, and it is not among
+ * the variants the union says it has; a data entry that is falsy is not in the message either. The message names a
+ * variant held through a getter without running it, so a value that fails runs no getter of the map but the one its
+ * discriminant names. Which entries are held through a getter is read again only when the keys `Object.keys` gives of
+ * the map change, as `object()` reads its record's, so an entry redefined from data to a getter under the same keys has
+ * its getter run as a failing value's message is made.
  *
  * @example
  * const validate = discriminatedUnion('type', {

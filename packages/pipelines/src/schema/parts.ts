@@ -29,11 +29,11 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  *
  * A validator that checks one value says `value`: `string()`, `parseNumber()`, `literal()` of a primitive and the like.
  * One that every value of another kind fails says the kind it takes, `takes` ({@link ValueKind}), and one that takes
- * only fixed values says them, `values`: `literal()` and `matches()` of a primitive, and `oneOf()` and `stringEnum()`
- * of primitives, whose list is read each time they are asked, as they read it each time they run (a list that holds an
- * object, a list or a function makes `oneOf()` say nothing, as `literal()` of one says nothing). Each kind is said by one
- * frozen object, and so is a check of one value that says neither, such as `parseNumber()`, which takes a string or a
- * number. A validator that {@link withParts} built around a function of your own, such as one that debounces a schema,
+ * only fixed values says them, `values`: `literal()` and `matches()` of a primitive, the one they take, and `oneOf()`
+ * and `stringEnum()` of primitives, the values their list holds, read by its indexes each time they are asked, as they
+ * read it each time they run (a list that holds an object, a list or a function makes `oneOf()` say nothing, as
+ * `literal()` of one says nothing). Each kind is said by one frozen object, and so is a check of one value that says
+ * neither, such as `parseNumber()`, which takes a string or a number. A validator that {@link withParts} built around a function of your own, such as one that debounces a schema,
  * says what you gave it: `wrapper` for a function that runs another validator. `lazy()` says `wrapper` too, with what
  * its `get` gives when it is asked.
  *
@@ -54,7 +54,8 @@ type FieldPart = MaybeAsyncValidator<unknown, unknown>;
  * that list or record, such as `union([5])` or `object({ a: 5 })`, since parts name validators only (but for an entry
  * `object()` and `discriminatedUnion()` skip, which is left out); a combinator whose list or record throws as it is
  * read, while it throws (a getter that names a schema that isn't there yet, a Proxy whose trap throws); a validator of
- * your own; and a schema from another library.
+ * your own; a `lazy()` whose `get` throws as it is asked, or gives something that is no validator; and a schema from
+ * another library.
  */
 export type SchemaParts =
   | { readonly kind: 'object'; readonly fields: Readonly<Record<string, FieldPart>>; readonly strict: boolean }
@@ -76,7 +77,11 @@ export type SchemaParts =
       readonly kind: 'value';
       /** The kind every value it takes is: every value of another kind fails it ({@link ValueKind}). */
       readonly takes?: ValueKind;
-      /** The only values it takes, compared as `includes` compares them: `NaN` matches `NaN`, and `0` matches `-0`. */
+      /**
+       * The values it takes, compared as `includes` compares them: `NaN` matches `NaN`, and `0` matches `-0`. For
+       * `oneOf()` and `stringEnum()`, the values their list holds, read by its indexes: a list with an `includes` of
+       * its own may take others, which is why a union decides such a check by running it.
+       */
       readonly values?: readonly ValuePrimitive[];
     };
 
@@ -633,8 +638,8 @@ let lastAnswer: SchemaParts | undefined;
 /**
  * Parts that hold one validator and no list or record, the parts {@link mark} records: what nothing can change after
  * the combinator is built. The kinds are named one by one, so a kind added to {@link SchemaParts} isn't one of them
- * until it is added here, and a combinator that says it with `mark` fails to compile until then. {@link VALUE} is
- * recorded by {@link markValue}.
+ * until it is added here, and a combinator that says it with `mark` fails to compile until then. What a check of one
+ * value says is recorded by {@link markValue}, {@link markFixed} or {@link markValuesAsked}.
  */
 type PartsWithNoList = Extract<
   SchemaParts,
@@ -644,8 +649,9 @@ type PartsWithNoList = Extract<
 /**
  * Records what a validator says about itself, on the validator, read as it is built: for a combinator of this package,
  * on the function it has just built, when its parts hold the one validator it runs and no list or record: `required()`,
- * `optional()`, `emptyAsOptional()`, `array()` and `tupleOf()`. A validator that checks one value says {@link VALUE},
- * recorded by {@link markValue}. A combinator whose parts hold a list or a record reads them when asked
+ * `optional()`, `emptyAsOptional()`, `array()` and `tupleOf()`. A validator that checks one value says what it takes,
+ * recorded by {@link markValue}, {@link markFixed} or {@link markValuesAsked}. A combinator whose parts hold a list or a
+ * record reads them when asked
  * ({@link markAsked}). {@link partsOf} reads what `mark` records again at each ask, as it reads any parts it
  * finds under the key as a value.
  *
@@ -789,11 +795,13 @@ const asked = (validator: object, budget: PartsBudget | undefined): SchemaParts 
  * other entry that is no validator say nothing, and so does a validator whose parts throw as they are looked for or
  * read, such as a revoked Proxy, whatever throws.
  *
- * What `object()`, `discriminatedUnion()`, `union()`, `tuple()`, `chain()`, `chainAsync()` and `withParts` say is read
- * as it is asked, from what they were given, so the answer can differ from one call to the next: a field added to the
- * record after the schema was built is said from then on, and a getter in the record runs at each call. Each call
- * returns a new object, frozen, but for a validator that checks one value, which says the one object {@link VALUE}. A
- * list or a record in the answer is one an earlier call said while what it holds is the same. A validator of this copy
+ * What `object()`, `discriminatedUnion()`, `union()`, `tuple()`, `chain()`, `chainAsync()`, `lazy()` and `withParts`
+ * say is read as it is asked, from what they were given, so the answer can differ from one call to the next: a field
+ * added to the record after the schema was built is said from then on, and a getter in the record, or `lazy()`'s
+ * `get`, runs at each call. Each call returns a new object, frozen, but for a check of one value that doesn't read its
+ * values from a list: every check that says the same kind and no values says one frozen object, such as
+ * `{ kind: 'value', takes: 'string' }`, and a `literal()` or a `matches()` says the one frozen object it made as it was
+ * built. A list or a record in the answer is one an earlier call said while what it holds is the same. A validator of this copy
  * keeps that copy no longer than it lives itself, and parts `partsOf` finds under the key as a value keep theirs no
  * longer than the list or the record they hold. When a validator's key is read some other way, by another copy's
  * `partsOf` or directly, the answer it built then is also held until this copy's next call.

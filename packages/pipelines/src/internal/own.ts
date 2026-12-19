@@ -29,7 +29,7 @@ export type Inner<I, O> = (value: I, at: At) => Answer<O> | Promise<Answer<O>>;
 
 /**
  * What a member set aside was expecting at its place: the kind a check of one value takes, or `'object'` or `'array'`
- * for a combinator that takes one, or the only values a check takes. A check that says both expects its values, but
+ * for a combinator that takes one, or the values a check says it takes. A check that says both expects its values, but
  * one whose list of values is empty beside a kind, as `stringEnum([])`'s, expects its kind.
  */
 export type Expected = ValueKind | 'object' | 'array' | readonly ValuePrimitive[];
@@ -177,7 +177,7 @@ export type Known<I, O> = {
 };
 
 /**
- * The kind a check of one value says it takes, and the only values it takes, each as its own ({@link takenOf}); what a
+ * The kind a check of one value says it takes, and the values it says it takes, each as its own ({@link takenOf}); what a
  * member it sets aside expects ({@link Expected}); and whether it says them once, as `literal()` and `matches()` do: a
  * check that says its values once takes exactly them, as `literal()` matches its value (`NaN` matches `NaN`, `0` matches
  * `-0`), so a union decides it by them without running it. One that reads its values from a list each time it runs, as
@@ -344,8 +344,9 @@ const holds = (values: readonly ValuePrimitive[], value: unknown): boolean => {
 };
 
 /**
- * The root path the fit check runs a check at, and a union makes the message of a check that set a member aside at:
- * one array, made once, which the error the check makes holds, and which is never read, since only its message is.
+ * The root path a union runs a check at to tell whether a member fits, and makes the message of a check that set a
+ * member aside at: one array, made once, which the error the check makes holds, and which is never read, since only its
+ * message is.
  */
 const ROOT: string[] = [];
 
