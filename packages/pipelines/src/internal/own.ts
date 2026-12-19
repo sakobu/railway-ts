@@ -12,7 +12,7 @@ import { err, type Result } from '../result';
 import { isDate } from '../schema/dates';
 import { isObjectRecord, sameValueZero } from '../schema/plain';
 
-import { isPromiseLike } from './answers';
+import { isPromiseLike, mapAnswer } from './answers';
 import { pathOf, type At } from './paths';
 import { asGiven, firstOf, listOf, settled, type Answer } from './pieces';
 import { callInRun, type Run } from './run';
@@ -549,7 +549,7 @@ export const asItsFirstStep =
  * @returns The same answer, for the library's own
  */
 export const asAnswer = <O>(answer: Listed<O> | Promise<Listed<O>>): Answer<O> | Promise<Answer<O>> =>
-  isPromiseLike(answer) ? Promise.resolve(answer).then(asGiven) : asGiven(answer);
+  mapAnswer(answer, asGiven);
 
 /**
  * A validator as the library's own call it: its inner form, or, for any other, a function that calls it with the path
@@ -579,7 +579,7 @@ export const listed = <O>(answer: Answer<O>): Listed<O> => (answer.ok ? answer :
  * @returns The answer with its errors as a list, now or later
  */
 export const listedNowOrLater = <O>(answer: Answer<O> | Promise<Answer<O>>): Listed<O> | Promise<Listed<O>> =>
-  isPromiseLike(answer) ? answer.then(listed) : listed(answer);
+  mapAnswer(answer, listed);
 
 /**
  * The function users call for a combinator whose inner form is `inner`: it runs the inner form with the path it is
