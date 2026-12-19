@@ -681,6 +681,18 @@ export const mark = <V extends object>(validator: V, parts: PartsWithNoList): V 
 };
 
 /**
+ * What reads parts at each ask, as {@link answerNow} reads them, keeping what the last ask said of their list or record
+ * in a memo of its own ({@link Memo}), made at the first ask, so a validator never asked keeps nothing.
+ *
+ * @param parts - What a validator says
+ * @returns What reads them, spending from a budget when given one
+ */
+const askerOf = (parts: unknown): ((budget: PartsBudget | undefined) => SchemaParts | undefined) => {
+  let memo: Memo | undefined;
+  return (budget) => answerNow(parts, (memo ??= { list: undefined, record: undefined }), budget);
+};
+
+/**
  * Records where a validator reads what it says, on the validator, and reads nothing as it is built. For a combinator
  * whose parts hold a list or a record: `object()`, `discriminatedUnion()`, `union()` and `tuple()`, which read the
  * record or the list their caller holds again each time they run, `chain()` and `chainAsync()`, whose list of steps
@@ -698,11 +710,8 @@ export const mark = <V extends object>(validator: V, parts: PartsWithNoList): V 
  * @returns The same function
  */
 export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V => {
-  // Made at the first ask, so a validator never asked keeps nothing
-  let memo: Memo | undefined;
-  return Object.defineProperty(validator, PARTS, {
-    get: () => (lastAnswer = answerNow(parts, (memo ??= { list: undefined, record: undefined }), budgetNow)),
-  });
+  const ask = askerOf(parts);
+  return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = ask(budgetNow)) });
 };
 
 /**
@@ -723,11 +732,7 @@ export const markValuesAsked = <I, A extends Result<unknown, ValidationError[]>>
   values: readonly unknown[],
   takes?: ValueKind,
 ): Check<I, A> => {
-  const parts = { kind: 'value', takes, values };
-  // Made at the first ask, so a validator never asked keeps nothing
-  let memo: Memo | undefined;
-  const ask = (budget: PartsBudget | undefined): SchemaParts | undefined =>
-    answerNow(parts, (memo ??= { list: undefined, record: undefined }), budget);
+  const ask = askerOf({ kind: 'value', takes, values });
   describeAs(validator, () => {
     const said = ask(undefined);
     return said?.kind === 'value' ? said : undefined;
