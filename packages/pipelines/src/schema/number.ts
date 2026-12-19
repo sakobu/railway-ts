@@ -18,15 +18,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a number
  */
 export function number(message: string = 'Must be a number'): Validator<unknown, number> {
-  return markValue(
-    own((value, at: At = []) => {
-      if (typeof value !== 'number' || Number.isNaN(value)) {
-        return err([{ path: pathOf(at), message }]);
-      }
-      return ok(value);
-    }),
-    TAKES_NUMBER,
-  );
+  return markValue((value, at: At = []) => {
+    if (typeof value !== 'number' || Number.isNaN(value)) {
+      return err([{ path: pathOf(at), message }]);
+    }
+    return ok(value);
+  }, TAKES_NUMBER);
 }
 
 /**
@@ -110,15 +107,12 @@ export function between(
  */
 export function integer(message: string = 'Must be an integer'): Validator<number> {
   // Number.isInteger converts nothing: every value that is no number fails it, whatever its type says it is given
-  return markValue(
-    own((value, at: At = []) => {
-      if (!Number.isInteger(value)) {
-        return err([{ path: pathOf(at), message }]);
-      }
-      return ok(value);
-    }),
-    TAKES_NUMBER,
-  );
+  return markValue((value, at: At = []) => {
+    if (!Number.isInteger(value)) {
+      return err([{ path: pathOf(at), message }]);
+    }
+    return ok(value);
+  }, TAKES_NUMBER);
 }
 
 /**
@@ -242,13 +236,10 @@ export function precision(
  */
 export function finite(message: string = 'Must be a finite number'): Validator<number> {
   // Number.isFinite converts nothing: every value that is no number fails it, whatever its type says it is given
-  return markValue(
-    own((value, at: At = []) => {
-      if (!Number.isFinite(value)) {
-        return err([{ path: pathOf(at), message }]);
-      }
-      return ok(value);
-    }),
-    TAKES_NUMBER,
-  );
+  return markValue((value, at: At = []) => {
+    if (!Number.isFinite(value)) {
+      return err([{ path: pathOf(at), message }]);
+    }
+    return ok(value);
+  }, TAKES_NUMBER);
 }

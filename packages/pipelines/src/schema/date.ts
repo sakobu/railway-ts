@@ -1,4 +1,3 @@
-import { own } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
@@ -31,18 +30,15 @@ export function date(
   // eslint-disable-next-line unicorn/no-useless-undefined
   message: string | undefined = undefined,
 ): Validator<unknown, Date> {
-  return markValue(
-    own((value, at: At = []) => {
-      if (!isDate(value)) {
-        return err([{ path: pathOf(at), message: message ?? 'Must be a Date object' }]);
-      }
-      if (Number.isNaN(timeOf(value))) {
-        return err([{ path: pathOf(at), message: message ?? 'Invalid Date' }]);
-      }
-      return ok(value);
-    }),
-    TAKES_DATE,
-  );
+  return markValue((value, at: At = []) => {
+    if (!isDate(value)) {
+      return err([{ path: pathOf(at), message: message ?? 'Must be a Date object' }]);
+    }
+    if (Number.isNaN(timeOf(value))) {
+      return err([{ path: pathOf(at), message: message ?? 'Invalid Date' }]);
+    }
+    return ok(value);
+  }, TAKES_DATE);
 }
 export declare namespace date {
   export const length: 0;
@@ -112,20 +108,17 @@ export function dateRange(
   const messageFor = rememberedMessage(rangeMessage);
 
   // A value that is no Date has no day, so it fails, whatever its type says it is given
-  return markValue(
-    own((value, at: At = []) => {
-      const day = dayNumberOf(value, localDay);
-      // Each bound's day is read at most once a run, for the check and the message alike, and max's only when the
-      // check or the message needs it. Written so that NaN on any side fails
-      const minDay = dayNumberOf(min, localDay);
-      if (!(day >= minDay))
-        return err([{ path: pathOf(at), message: message ?? messageFor([minDay, dayNumberOf(max, localDay)]) }]);
-      const maxDay = dayNumberOf(max, localDay);
-      if (!(day <= maxDay)) return err([{ path: pathOf(at), message: message ?? messageFor([minDay, maxDay]) }]);
-      return ok(value);
-    }),
-    TAKES_DATE,
-  );
+  return markValue((value, at: At = []) => {
+    const day = dayNumberOf(value, localDay);
+    // Each bound's day is read at most once a run, for the check and the message alike, and max's only when the
+    // check or the message needs it. Written so that NaN on any side fails
+    const minDay = dayNumberOf(min, localDay);
+    if (!(day >= minDay))
+      return err([{ path: pathOf(at), message: message ?? messageFor([minDay, dayNumberOf(max, localDay)]) }]);
+    const maxDay = dayNumberOf(max, localDay);
+    if (!(day <= maxDay)) return err([{ path: pathOf(at), message: message ?? messageFor([minDay, maxDay]) }]);
+    return ok(value);
+  }, TAKES_DATE);
 }
 export declare namespace dateRange {
   export const length: 2;
@@ -147,15 +140,12 @@ export declare namespace dateRange {
  */
 export function pastDate(message: string = 'Must be a date in the past'): Validator<Date> {
   // A value that is no Date has no time, NaN, so it fails, whatever its type says it is given
-  return markValue(
-    own((value, at: At = []) => {
-      if (!(timeOf(value) < nowTime())) {
-        return err([{ path: pathOf(at), message }]);
-      }
-      return ok(value);
-    }),
-    TAKES_DATE,
-  );
+  return markValue((value, at: At = []) => {
+    if (!(timeOf(value) < nowTime())) {
+      return err([{ path: pathOf(at), message }]);
+    }
+    return ok(value);
+  }, TAKES_DATE);
 }
 
 /**
@@ -176,15 +166,12 @@ export function pastDate(message: string = 'Must be a date in the past'): Valida
  */
 export function futureDate(message: string = 'Must be a date in the future'): Validator<Date> {
   // A value that is no Date has no time, NaN, so it fails, whatever its type says it is given
-  return markValue(
-    own((value, at: At = []) => {
-      if (!(timeOf(value) > nowTime())) {
-        return err([{ path: pathOf(at), message }]);
-      }
-      return ok(value);
-    }),
-    TAKES_DATE,
-  );
+  return markValue((value, at: At = []) => {
+    if (!(timeOf(value) > nowTime())) {
+      return err([{ path: pathOf(at), message }]);
+    }
+    return ok(value);
+  }, TAKES_DATE);
 }
 
 /**
@@ -216,9 +203,8 @@ const dayAgainstToday = (
   const localDay = dayReaderFor(name, options);
   // A value that is no Date has no day, so it fails, whatever its type says it is given
   return markValue(
-    own((value, at: At = []) =>
+    (value, at: At = []) =>
       holds(dayNumberOf(value, localDay), localDay(nowTime())) ? ok(value) : err([{ path: pathOf(at), message }]),
-    ),
     TAKES_DATE,
   );
 };

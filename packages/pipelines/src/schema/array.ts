@@ -280,20 +280,20 @@ export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
 }
 
 /**
- * The validator `oneOf()` builds, made apart so that `stringEnum()` calls it at its own path, a link. The function is
- * returned where it is written, so it takes no name.
+ * The validator `oneOf()` builds, made apart so that `stringEnum()` calls it at its own path, a link, and registered as
+ * `oneOf()` marks it. The function is returned where it is written, so it takes no name.
  */
 const oneOfCheck = <T>(
   allowedValues: T[],
   message: string | undefined,
 ): ((value: T, at?: At) => Result<T, ValidationError[]>) => {
   const messageOf = rememberedMessage(oneOfMessage);
-  return own((value: T, at: At = []) => {
+  return (value: T, at: At = []) => {
     if (!allowedValues.includes(value)) {
       return err([{ path: pathOf(at), message: message ?? messageOf(allowedValues) }]);
     }
     return ok(value);
-  });
+  };
 };
 
 /**
@@ -328,11 +328,10 @@ export function stringEnum<T extends string>(
   // A string is checked as oneOf() checks a value, with the same message
   const isAllowed = oneOfCheck(allowedValues, message);
   return markValuesAsked(
-    own((value, at: At = []) =>
+    (value, at: At = []) =>
       typeof value === 'string'
         ? isAllowed(value as T, at)
         : err([{ path: pathOf(at), message: message ?? 'Value must be a string' }]),
-    ),
     allowedValues,
     'string',
   );

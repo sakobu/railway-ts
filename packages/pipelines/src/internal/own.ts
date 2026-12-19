@@ -171,7 +171,7 @@ export type Known<I, O> = {
    * For a check of one value, what it says it takes, or, for one that reads its values from a list each time it runs,
    * what reads them then ({@link describeAs}).
    */
-  said?: ValueParts | (() => ValueParts | undefined);
+  readonly said?: ValueParts | (() => ValueParts | undefined);
   /** The kind and the values it says, read as its own at the first read, for what it says once ({@link takenBy}). */
   taken?: Taken | undefined;
 };
@@ -195,10 +195,10 @@ const known = new WeakMap<object, Known<never, unknown>>();
 
 /**
  * Registers a validator the library just built as one of its own, its own inner form, as a check of one value is: it
- * takes its path as a link, and gives its errors as a list. What it says it takes, when it was marked first, is kept
- * ({@link describeAs}). Typed by what it takes and what it answers, so the function written in the call takes the type
- * of its value from where it is returned. The function is written where it is passed, never assigned to a name first:
- * a function assigned to a `const` takes that name, and a validator has none.
+ * takes its path as a link, and gives its errors as a list. For a check that says nothing of what it takes: one that
+ * does is registered as it is marked ({@link describeAs}). Typed by what it takes and what it answers, so the function
+ * written in the call takes the type of its value from where it is returned. The function is written where it is
+ * passed, never assigned to a name first: a function assigned to a `const` takes that name, and a validator has none.
  *
  * @param validator - The function the library just built
  * @returns The same function
@@ -209,7 +209,6 @@ export function own<I, A extends Listed<unknown> | Promise<Listed<unknown>>>(
 /**
  * Registers a combinator the library just built, the function users call, with its inner form, which the library's own
  * call, and how it is set aside: the function users call gives the list, and is written where it is passed, as above.
- * What it says it takes, when it was marked first, is kept, as above.
  *
  * @param validator - The function users call
  * @param inner - What the library's own call: what it takes and gives, with a link and a piece
@@ -231,12 +230,7 @@ export function own(
     | [object, Inner<never, unknown>, (MisfitOf<never> | undefined)?, (object | undefined)?]
 ): object {
   const [validator] = args;
-  const entry: Known<never, unknown> =
-    args.length === 1 ? { inner: args[0] } : { inner: args[1], misfit: args[2], requires: args[3] };
-  // What it says, when it was marked before it was registered
-  const said = known.get(validator)?.said;
-  if (said !== undefined) entry.said = said;
-  known.set(validator, entry);
+  known.set(validator, args.length === 1 ? { inner: args[0] } : { inner: args[1], misfit: args[2], requires: args[3] });
   return validator;
 }
 
@@ -262,12 +256,11 @@ export const innerOf = <I, O>(validator: MaybeAsyncValidator<I, O>): Inner<I, O>
   knownOf(validator)?.inner;
 
 /**
- * Keeps what a check of one value the library just built says it takes, for the library's own to read
- * ({@link describedBy}), in the registry beside its inner form: registered as its own inner form, as {@link own}
- * registers a check, when it isn't yet, and kept by {@link own} when it registers the check after, so what it says is
- * kept whichever comes first. Its type asks for a function that takes its path as a link, as every check the library
- * registers does. Set as the check is marked, and never by `withParts()`: what that says is a caller's, and nothing the
- * library trusts.
+ * Registers a check of one value the library just built as one of its own, its own inner form, as {@link own} registers
+ * a check, with what it says it takes, for the library's own to read ({@link describedBy}): a marked check is
+ * registered here, and never by {@link own} too. Its type asks for a function that takes its path as a link, as every
+ * check the library registers does. Set as the check is marked, and never by `withParts()`: what that says is a
+ * caller's, and nothing the library trusts.
  *
  * @param validator - The check the library just built
  * @param description - What it says, or what reads it at each call
@@ -276,9 +269,7 @@ export const describeAs = (
   validator: Inner<never, unknown>,
   description: ValueParts | (() => ValueParts | undefined),
 ): void => {
-  const entry = known.get(validator);
-  if (entry === undefined) known.set(validator, { inner: validator, said: description });
-  else entry.said = description;
+  known.set(validator, { inner: validator, said: description });
 };
 
 /**

@@ -8,8 +8,8 @@ import type { Result } from '../result';
 import type { AsyncValidator, MaybeAsyncValidator, ValidationError, Validator } from './core';
 
 /**
- * A check of one value the library just built, as `own()` registers one: it takes its path as a link, and gives its
- * errors as a list, now or later. Typed by what it takes and what it answers, so the function written in the call
+ * A check of one value the library just built, which its marker registers as `own()` registers one: it takes its path
+ * as a link, and gives its errors as a list, now or later. Typed by what it takes and what it answers, so the function written in the call
  * takes the type of its value from where it is returned.
  */
 type Check<I, A extends Result<unknown, ValidationError[]> | Promise<Result<unknown, ValidationError[]>>> = (
@@ -136,10 +136,10 @@ export const TAKES_DATE: ValueParts = /* @__PURE__ */ Object.freeze({ kind: 'val
 
 /**
  * Records on a validator that checks one value, as it is built, what it says, {@link VALUE} or the object of the kind it
- * takes, such as {@link TAKES_STRING}, and keeps it for the library's own ({@link describeAs}). It reaches nothing else
- * of this module, so a bundle that imports only such validators leaves out what reads parts. Other parts are recorded
- * by {@link mark}, {@link markAsked}, {@link markFixed} and {@link markValuesAsked}; a validator that says nothing, such
- * as `literal()` of an object, isn't marked.
+ * takes, such as {@link TAKES_STRING}, and registers it with that for the library's own ({@link describeAs}). It
+ * reaches nothing else of this module, so a bundle that imports only such validators leaves out what reads parts. Other
+ * parts are recorded by {@link mark}, {@link markAsked}, {@link markFixed} and {@link markValuesAsked}; a validator that
+ * says nothing, such as `literal()` of an object, isn't marked.
  *
  * The function is never written as the value of a `const`: a function written so takes the `const`'s name, and a
  * validator has none.
@@ -701,8 +701,8 @@ export const markAsked = <V extends object>(validator: V, parts: SchemaParts): V
 
 /**
  * Records on a check of fixed values read from a list, as `oneOf()` and `stringEnum()` are, that it says them, read
- * from the list each time it is asked, as the check reads it each time it runs ({@link markAsked}), and keeps that
- * for the library's own, read at each call ({@link describeAs}). With `takes`, it says that kind too. While the list
+ * from the list each time it is asked, as the check reads it each time it runs ({@link markAsked}), and registers it
+ * with that for the library's own, read at each call ({@link describeAs}). With `takes`, it says that kind too. While the list
  * holds something that is no primitive, it says nothing.
  *
  * Not part of the package's API.

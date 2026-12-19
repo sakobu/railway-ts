@@ -19,15 +19,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a string
  */
 export function string(message: string = 'Must be a string'): Validator<unknown, string> {
-  return markValue(
-    own((value, at: At = []) => {
-      if (typeof value !== 'string') {
-        return err([{ path: pathOf(at), message }]);
-      }
-      return ok(value);
-    }),
-    TAKES_STRING,
-  );
+  return markValue((value, at: At = []) => {
+    if (typeof value !== 'string') {
+      return err([{ path: pathOf(at), message }]);
+    }
+    return ok(value);
+  }, TAKES_STRING);
 }
 
 /**
@@ -212,9 +209,7 @@ export function uuid(message: string = 'Invalid UUID format'): Validator<string>
 export function isoDate(message: string = 'Invalid ISO date format'): Validator<string> {
   // Every value that is no string fails it, whatever its type says it is given
   return markValue(
-    own((value, at: At = []) =>
-      timeOfDayText(value) === undefined ? err([{ path: pathOf(at), message }]) : ok(value),
-    ),
+    (value, at: At = []) => (timeOfDayText(value) === undefined ? err([{ path: pathOf(at), message }]) : ok(value)),
     TAKES_STRING,
   );
 }

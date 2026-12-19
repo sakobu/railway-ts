@@ -440,16 +440,13 @@ export function optional<I, O>(
  * @returns A validator that ensures the value is exactly null
  */
 export function nullable(message: string = 'Must be null'): Validator<unknown, null> {
-  return markValue(
-    own((value, at: At = []) => {
-      if (value !== null) {
-        return err([{ path: pathOf(at), message }]);
-      }
-      // eslint-disable-next-line unicorn/no-null
-      return ok(null);
-    }),
-    TAKES_NULL,
-  );
+  return markValue((value, at: At = []) => {
+    if (value !== null) {
+      return err([{ path: pathOf(at), message }]);
+    }
+    // eslint-disable-next-line unicorn/no-null
+    return ok(null);
+  }, TAKES_NULL);
 }
 
 /**

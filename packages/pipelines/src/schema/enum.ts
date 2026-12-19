@@ -1,4 +1,3 @@
-import { own } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
@@ -63,21 +62,18 @@ export function enumValue<T extends Record<string, string | number>>(
     return message;
   };
 
-  return markValue(
-    own((value, at: At = []) => {
-      const member = memberOfValue(enumObject, value);
+  return markValue((value, at: At = []) => {
+    const member = memberOfValue(enumObject, value);
 
-      if (member === undefined) {
-        return err([{ path: pathOf(at), message: message || memberMessage() }]);
-      }
+    if (member === undefined) {
+      return err([{ path: pathOf(at), message: message || memberMessage() }]);
+    }
 
-      if (excludedValues && excludedValues.includes(member[1])) {
-        const defaultMessage = `Selected value is excluded from valid enum values`;
-        return err([{ path: pathOf(at), message: `${message || defaultMessage}` }]);
-      }
+    if (excludedValues && excludedValues.includes(member[1])) {
+      const defaultMessage = `Selected value is excluded from valid enum values`;
+      return err([{ path: pathOf(at), message: `${message || defaultMessage}` }]);
+    }
 
-      return ok(member[1]);
-    }),
-    VALUE,
-  );
+    return ok(member[1]);
+  }, VALUE);
 }

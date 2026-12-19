@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { describedBy, innerOf, own } from '@/internal/own';
+import { describedBy, knownOf } from '@/internal/own';
 import { pathOf, type At } from '@/internal/paths';
 import { err, ok, type Result } from '@/result';
 import * as S from '@/schema';
-import { markValue, TAKES_STRING } from '@/schema/parts';
+import { markFixed, markValue, markValuesAsked, TAKES_STRING } from '@/schema/parts';
 
 const part = S.string();
 // The key a validator's parts are under. It is in the global registry, so a second copy of the package reads what this
@@ -957,29 +957,34 @@ describe('what a check of one value says it takes', () => {
     expect(S.partsOf(S.literal('a'), { left: 1 })).toBeUndefined();
   });
 
-  test('a check marked by what it says, and never registered, is registered by it and told by it', () => {
-    const mine = (value: unknown, at: At = []): Result<string, S.ValidationError[]> =>
-      typeof value === 'string' ? ok(value) : err([{ path: pathOf(at), message: 'Write text' }]);
-    // What it says is kept, and the library calls it with its path as a link
-    const check = markValue(mine, TAKES_STRING);
-    expect(describedBy(check)).toBe(TAKES_STRING);
-    expect(innerOf(check)).toBe(check);
-    expect(S.union([check, S.number()])(true)).toEqual(err([{ path: [], message: 'Expected a string or a number' }]));
-    expect(S.object({ a: check })({ a: 1 })).toEqual(err([{ path: ['a'], message: 'Write text' }]));
-  });
-
-  test('a check own() registers after it is marked keeps what it says, and is told by it', () => {
+  test('a check is registered by its marker, its own inner form with what it says, and is told by it', () => {
     let runs = 0;
     const mine = (value: unknown, at: At = []): Result<string, S.ValidationError[]> => {
       runs += 1;
       return typeof value === 'string' ? ok(value) : err([{ path: pathOf(at), message: 'Write text' }]);
     };
-    const check = own(markValue(mine, TAKES_STRING));
-    expect(describedBy(check)).toBe(TAKES_STRING);
-    expect(innerOf(check)).toBe(check);
+    // What it says is kept, and the library calls it with its path as a link
+    const check = markValue(mine, TAKES_STRING);
+    expect(knownOf(check)).toEqual({ inner: check, said: TAKES_STRING });
+    expect(knownOf(check)?.inner).toBe(check);
+    expect(knownOf(check)?.said).toBe(TAKES_STRING);
     // Set aside by the kind it says, so it doesn't run, and the union says what each member expected
     expect(S.union([check, S.number()])(true)).toEqual(err([{ path: [], message: 'Expected a string or a number' }]));
     expect(runs).toBe(0);
+    expect(S.object({ a: check })({ a: 1 })).toEqual(err([{ path: ['a'], message: 'Write text' }]));
+    // The other two markers register theirs too
+    const fixed = markFixed(
+      (value: unknown, at: At = []) => (value === 'a' ? ok(value) : err([{ path: pathOf(at), message: 'Not a' }])),
+      'a',
+    );
+    expect(knownOf(fixed)?.inner).toBe(fixed);
+    expect(knownOf(fixed)?.said).toEqual({ kind: 'value', takes: 'string', values: ['a'] });
+    const asked = markValuesAsked(
+      (value: unknown, at: At = []) => (value === 'a' ? ok(value) : err([{ path: pathOf(at), message: 'Not a' }])),
+      ['a'],
+    );
+    expect(knownOf(asked)?.inner).toBe(asked);
+    expect(typeof knownOf(asked)?.said).toBe('function');
   });
 
   test('matches() of a boolean says the kind it takes and its value, as literal() of it does', () => {
