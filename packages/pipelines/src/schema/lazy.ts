@@ -1,4 +1,5 @@
 import { decided, knownOf, own, toInner } from '../internal/own';
+import { pathOf } from '../internal/paths';
 
 import { markAsked } from './parts';
 
@@ -43,7 +44,7 @@ export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncVali
   return markAsked(
     own(
       // The function users call hands on what the validator gives, as it is
-      (value, path = []) => get()(value, path),
+      (value, path = []) => get()(value, pathOf(path)),
       // The validator's inner form, or a function that calls a validator of your own with an array, called here: each
       // level of a value takes one frame of lazy()'s, a smaller one than with the choice written out in it
       (value, at) => toInner(get())(value, at),

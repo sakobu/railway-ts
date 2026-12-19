@@ -245,6 +245,40 @@ describe('a second argument that is no array counts as the root path', () => {
     expect(at(S.object({ f: mine }), { f: 1 }, 5)).toEqual(err([{ path: ['f'], message: 'mine' }]));
     expect(given).toEqual([[], ['f']]);
   });
+
+  test('a combinator that runs a validator of your own with its own path hands it [], and its answer on', async () => {
+    const given: unknown[] = [];
+    const mine: S.Validator<unknown, unknown> = (_value, path) => {
+      given.push(path);
+      return err([{ path: path ?? [], message: 'mine' }]);
+    };
+    const value = { t: 'a' };
+    const answer = err([{ path: [], message: 'mine' }]);
+    const wrappers: [string, S.MaybeAsyncValidator<unknown, unknown>][] = [
+      ['required', S.required(mine)],
+      ['optional', S.optional(mine)],
+      ['emptyAsOptional', S.emptyAsOptional(mine)],
+      ['lazy', S.lazy(() => mine)],
+      ['chain', S.chain(mine)],
+      ['chainAsync', S.chainAsync(mine)],
+      ['when', S.when(() => true, mine)],
+      ['whenAsync', S.whenAsync(() => true, mine)],
+      ['withParts', S.withParts(mine, { kind: 'value' })],
+      ['discriminatedUnion', S.discriminatedUnion('t', { a: mine })],
+    ];
+    const answers: [string, unknown][] = [];
+    for (const [name, wrapper] of wrappers) answers.push([name, await at(wrapper, value, 5)]);
+    expect(answers).toEqual(wrappers.map(([name]) => [name, answer]));
+    expect(given).toEqual(wrappers.map(() => []));
+    // A path that is an array is handed on as it is, and withParts() given none hands on none, as on 0.17.1
+    const root = ['root'];
+    given.length = 0;
+    for (const [, wrapper] of wrappers) await wrapper(value, root);
+    expect(given.map((path) => path === root)).toEqual(wrappers.map(() => true));
+    given.length = 0;
+    S.withParts(mine, { kind: 'value' })(value);
+    expect(given).toEqual([undefined]);
+  });
 });
 
 describe('a union below another keeps each answer at its place', () => {

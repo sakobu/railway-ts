@@ -387,7 +387,7 @@ export function required<I, O>(
     own(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) =>
-        value === undefined || value === null ? err([{ path: pathOf(path), message }]) : validator(value, path),
+        value === undefined || value === null ? err([{ path: pathOf(path), message }]) : validator(value, pathOf(path)),
       (value, at) => (value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at)),
       asItsValidator(validator),
       validator,
@@ -420,7 +420,7 @@ export function optional<I, O>(
   return mark(
     own(
       // The function users call hands on what the validator gives, as it is
-      (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, path)),
+      (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, pathOf(path))),
       (value, at) => (value === undefined || value === null ? ok(undefined) : inner(value, at)),
       asItsValidator(validator),
     ),
@@ -511,7 +511,7 @@ export function emptyAsOptional<I, O>(
     own(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) =>
-        isEmpty(value) || value === undefined || value === null ? ok(undefined) : validator(value, path),
+        isEmpty(value) || value === undefined || value === null ? ok(undefined) : validator(value, pathOf(path)),
       (value, at) => (isEmpty(value) || value === undefined || value === null ? ok(undefined) : inner(value, at)),
     ),
     { kind: 'emptyAsOptional', inner: validator },

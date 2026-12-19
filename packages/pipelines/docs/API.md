@@ -589,7 +589,7 @@ A validator of your own, a predicate, a transform and a getter don't change the 
 type Validator<I, O = I> = (value: I, path?: string[]) => Result<O, ValidationError[]>;
 ```
 
-A synchronous validator function. `path` is where the value sits, each error's path starting with it. A validator of the library given a second argument that is no array, which the types reject, such as the index `map()` passes (`values.map(string())`), checks the value at the root path `[]`.
+A synchronous validator function. `path` is where the value sits, each error's path starting with it. A validator of the library given a second argument that is no array, which the types reject, such as the index `map()` passes (`values.map(string())`), checks the value at the root path `[]`, and hands `[]` on to a validator of your own it runs there, as `required()` runs the validator it was given.
 
 #### `AsyncValidator<I, O>`
 

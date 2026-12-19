@@ -1,4 +1,5 @@
 import { describeAs } from '../internal/own';
+import { pathOf } from '../internal/paths';
 
 import { isPrimitive } from './plain';
 
@@ -764,8 +765,9 @@ export function withParts<I, O>(validator: AsyncValidator<I, O>, parts: SchemaPa
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O>;
 export function withParts<I, O>(validator: MaybeAsyncValidator<I, O>, parts: SchemaParts): MaybeAsyncValidator<I, O> {
   // The path is read from the rest and not declared, so the function has a length of 1, as every validator has. It
-  // hands on the value and the path, and nothing that comes after them.
-  return markAsked((value, ...[path]) => validator(value, path), parts);
+  // hands on the value and the path, and nothing that comes after them: a path that is no array as `[]`, as the
+  // library's own take it, and none as none
+  return markAsked((value, ...[path]) => validator(value, path === undefined ? path : pathOf(path)), parts);
 }
 
 /**

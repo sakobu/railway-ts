@@ -199,7 +199,7 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
   return markAsked(
     own(
       // The function users call hands on what a step gives, as it is
-      (value, path = []) => stepsFrom(validators, 0, value, path),
+      (value, path = []) => stepsFrom(validators, 0, value, pathOf(path)),
       (value, at) => stepsFrom(inners, 0, value, at),
       asItsFirstStep(validators),
     ),
@@ -358,7 +358,7 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
   return markAsked(
     own(
       // The function users call is an async function, as on 0.17.1, which gives what the steps give
-      async (value, path = []) => stepsLater(validators, value, path),
+      async (value, path = []) => stepsLater(validators, value, pathOf(path)),
       (value, at) => stepsLater(inners, value, at),
       asItsFirstStep(validators),
     ),
@@ -776,7 +776,7 @@ export function when<T>(
   const elseInner = elseValidator && toInner(elseValidator);
   return own(
     // The function users call hands on what a branch gives, as it is
-    (value, path = []) => branch(predicate, value, path, thenValidator, elseValidator),
+    (value, path = []) => branch(predicate, value, pathOf(path), thenValidator, elseValidator),
     (value, at) => branch(predicate, value, at, thenInner, elseInner),
   );
 }
@@ -807,7 +807,7 @@ export function whenAsync<T>(
   const elseInner = elseValidator && toInner(elseValidator);
   return own(
     // The function users call is an async function, as on 0.17.1, which gives what the branch gives
-    async (value, path = []) => branchLater(predicate, value, path, thenValidator, elseValidator),
+    async (value, path = []) => branchLater(predicate, value, pathOf(path), thenValidator, elseValidator),
     (value, at) => branchLater(predicate, value, at, thenInner, elseInner),
   );
 }

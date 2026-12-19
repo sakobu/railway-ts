@@ -901,7 +901,7 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
         const variant = variantOf(value);
         // The function users call hands on what the variant gives, as it is, settled or not: what reads it turns a
         // thenable into a promise
-        return variant ? variant(value, path) : noVariant(path);
+        return variant ? variant(value, pathOf(path)) : noVariant(path);
       },
       (value, at) => {
         if (!isObjectRecord(value)) return noRecord(at);
