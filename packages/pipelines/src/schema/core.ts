@@ -215,7 +215,11 @@ export function object<T extends Record<string, unknown>>(
   // fields hold data is read again only when the keys change, so a field added or removed is seen, and a field
   // redefined from data to a getter under the same keys is not: its getter runs here. Each data field's validator is
   // read at each check, and what it takes read again when it is another
-  const fieldsMisfit = (record: Readonly<Record<string, unknown>>, fields: readonly string[], why: boolean) => {
+  const fieldsMisfit = (
+    record: Readonly<Record<string, unknown>>,
+    fields: readonly string[],
+    why: boolean,
+  ): Misfit | undefined => {
     // Compared here, and not through a helper, which made a union of 3 tagged objects on 100,000 rows 1 to 2% slower
     let same = fields.length === scannedKeys.length;
     for (let i = 0; same && i < fields.length; i += 1) same = fields[i] === scannedKeys[i];
@@ -228,8 +232,9 @@ export function object<T extends Record<string, unknown>>(
       held = [];
       rules = [];
     }
-    let misfit: Misfit | undefined;
-    for (let i = 0; misfit === undefined && i < dataFields.length; i += 1) {
+    // How many fields of fixed values the record's properties were one of, before the one it is set aside at
+    let matched = 0;
+    for (let i = 0; i < dataFields.length; i += 1) {
       const key = dataFields[i]!;
       const validator = schema[key];
       if (!validator) continue;
@@ -238,9 +243,12 @@ export function object<T extends Record<string, unknown>>(
         rules[i] = fieldRuleOf(validator);
       }
       const rule = rules[i];
-      if (rule !== undefined) misfit = misfitAt(rule, record, key, why);
+      if (rule === undefined) continue;
+      const found = misfitAt(rule, record, key, why, matched);
+      if (found === true) matched += 1;
+      else if (found !== false) return found;
     }
-    return misfit;
+    return undefined;
   };
 
   // The validator each field held at the last run, by its place among the keys, and its inner form, which is the same

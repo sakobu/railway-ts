@@ -179,6 +179,20 @@ const allLists = (pieces: readonly Piece[]): pieces is readonly (readonly Valida
 };
 
 /**
+ * A failing union's node, its prefixed copies made now when it has a prefix ({@link listOf}), as 0.17.1 made them as the
+ * union failed: an error that is no object, or whose message throws as it is read, throws then, before anything after
+ * the union runs, and a message changed afterwards is listed as it was. A node with no prefix is listed where the
+ * answer leaves the library.
+ *
+ * @param node - The union's node
+ * @returns The same node
+ */
+export const failedUnion = <N extends UnionPieces>(node: N): N => {
+  if (node.prefix) listOf(node);
+  return node;
+};
+
+/**
  * The list a piece holds, made once, as the function users call gives it: every error in order, each once from the
  * outermost union's node down, as unions listed them on 0.17.1. Below a union's node, an error listed before is left
  * out, and so is a union's node met before (an answer kept and reached again), at the cost of meeting it. A prefixed

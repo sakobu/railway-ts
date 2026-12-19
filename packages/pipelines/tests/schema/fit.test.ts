@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { costRatio } from '@tests/fixtures/cost';
 import * as Old from 'pipelines-0.8.1/schema';
 
 import * as own from '@/internal/own';
@@ -298,15 +299,18 @@ describe('a value no member fits gets one error a place', () => {
     };
     const list = [{ path: [], message: 'Expected a string or a number' }];
     expect(answer(scalar, false)).toEqual(err(list));
-    const why = {
+    const why = (prefix?: string) => ({
       kind: 'union',
       pieces: [list],
-      misfits: [expect.objectContaining({ by: 'kind' }), expect.objectContaining({ by: 'kind' })],
-    };
-    expect(answer(scalar, true)).toEqual(err(why));
-    expect(answer(S.union([S.string(), S.number()], { errorPrefix: 'Pick' }), false)).toEqual(
-      err({ ...why, prefix: 'Pick' }),
-    );
+      prefix,
+      misfit: {
+        by: 'members',
+        misfits: [expect.objectContaining({ by: 'kind' }), expect.objectContaining({ by: 'kind' })],
+        voice: expect.objectContaining({ message: undefined, prefix }),
+      },
+    });
+    expect(answer(scalar, true)).toEqual(err(why()));
+    expect(answer(S.union([S.string(), S.number()], { errorPrefix: 'Pick' }), false)).toEqual(err(why('Pick')));
   });
 
   test('a union puts back what asked why once a member it tried returns or throws, so that nothing asks outside it', () => {
@@ -391,6 +395,18 @@ describe('a value no member fits gets one error a place', () => {
       anyOf([S.object({ kind: S.literal('a') }), S.chain(S.number(), S.integer())]),
       Number.NaN,
       ['|Expected an object or a number'],
+    ],
+    [
+      'lists of values that begin alike, each once',
+      anyOf([
+        S.oneOf<unknown>(['a', 'x']),
+        S.oneOf<unknown>(['a', 'y']),
+        S.oneOf<unknown>(['a', 'z']),
+        S.oneOf<unknown>(['a', 'y']),
+        S.oneOf<unknown>(['a', 'x']),
+      ]),
+      'q',
+      ['|Value must be one of: a, x, y, z'],
     ],
     [
       'values of several kinds, by kind or by value',
@@ -481,12 +497,128 @@ describe('a value no member fits gets one error a place', () => {
     expect(S.union([S.union([S.union([S.literal('a')]), S.number()]), S.string()])(true)).toEqual(
       err([{ path: [], message: "Expected 'a', a number or a string" }]),
     );
-    // It reports nothing of its own, so its options say nothing: the union that reports its members' places does
+    // Beside a member that expects something else at the same place, its own message and prefix are not said, as a
+    // check's own message is not: the place says what each expects
     expect(
       S.union([S.union([kindA], { errorPrefix: 'Inner', message: 'Inner message' }), kindB], { errorPrefix: 'Outer' })({
         kind: 'c',
       }),
     ).toEqual(err([{ path: ['kind'], message: 'Outer: Value must be one of: a, b' }]));
+  });
+
+  describe('a union set aside inside another says its own message and errorPrefix at its places', () => {
+    const named = S.union([circle, square], { message: 'Pick a shape', errorPrefix: 'Shape' });
+
+    test('as a check with its own message does: X or null', () => {
+      expect(S.validate({ kind: 'triangle' }, S.union([named, S.nullable()]))).toEqual(
+        err([{ path: ['kind'], message: 'Shape: Pick a shape' }]),
+      );
+      expect(
+        S.validate({ s: { kind: 'triangle' } }, S.object({ s: S.optional(S.union([named, S.nullable()])) })),
+      ).toEqual(err([{ path: ['s', 'kind'], message: 'Shape: Pick a shape' }]));
+      // Its prefix alone, before what its places say
+      expect(
+        S.union([S.union([circle, square], { errorPrefix: 'Shape' }), S.nullable()])({ kind: 'triangle' }),
+      ).toEqual(err([{ path: ['kind'], message: 'Shape: Value must be one of: circle, square' }]));
+      // Read, not tried: the first step of a chain
+      expect(
+        S.union([
+          S.chain(
+            named,
+            S.refine(() => true),
+          ),
+          S.nullable(),
+        ])({ kind: 'triangle' }),
+      ).toEqual(err([{ path: ['kind'], message: 'Shape: Pick a shape' }]));
+    });
+
+    test('the union above says its own message in its place, and puts its prefix before', () => {
+      expect(S.union([named, S.nullable()], { message: 'Pick one' })({ kind: 'triangle' })).toEqual(
+        err([{ path: ['kind'], message: 'Pick one' }]),
+      );
+      expect(S.union([named, S.nullable()], { errorPrefix: 'Outer' })({ kind: 'triangle' })).toEqual(
+        err([{ path: ['kind'], message: 'Outer: Shape: Pick a shape' }]),
+      );
+    });
+
+    test('each union between says its own, the outermost first', () => {
+      expect(S.union([S.union([named], { errorPrefix: 'Mid' }), S.nullable()])({ kind: 'triangle' })).toEqual(
+        err([{ path: ['kind'], message: 'Mid: Shape: Pick a shape' }]),
+      );
+      expect(S.union([S.union([named], { message: 'Mid message' }), S.nullable()])({ kind: 'triangle' })).toEqual(
+        err([{ path: ['kind'], message: 'Mid message' }]),
+      );
+    });
+
+    test('beside a member that expects something else, the place says what each expects', () => {
+      // A value that is no record: the shapes expect an object, nullable() null
+      expect(S.union([named, S.nullable()])('x')).toEqual(err([{ path: [], message: 'Expected an object or null' }]));
+      // Alone above it, its own
+      expect(S.union([named])('x')).toEqual(err([{ path: [], message: 'Shape: Pick a shape' }]));
+    });
+  });
+
+  describe('the places come from the members set aside after matching the most fields of fixed values', () => {
+    const card = S.object({ method: S.required(S.literal('card')), network: S.required(S.stringEnum(['visa', 'mc'])) });
+    const bank = S.object({
+      method: S.required(S.literal('bank')),
+      account: S.required(S.stringEnum(['checking', 'savings'])),
+    });
+    const payment = S.union([card, bank]);
+
+    test('a field the value got right gets no error', () => {
+      expect(payment({ method: 'card', network: 'amex' })).toEqual(
+        err([{ path: ['network'], message: 'Value must be one of: visa, mc' }]),
+      );
+      expect(payment({ method: 'card' })).toEqual(err([{ path: ['network'], message: 'Field is required' }]));
+      // As discriminatedUnion() says it
+      expect(S.discriminatedUnion('method', { card, bank })({ method: 'card', network: 'amex' })).toEqual(
+        err([{ path: ['network'], message: 'Value must be one of: visa, mc' }]),
+      );
+    });
+
+    test('all of them on a tie, and every member’s first tag for a value that matches none', () => {
+      const brand = S.object({ method: S.required(S.literal('card')), brand: S.required(S.literal('x')) });
+      expect(S.union([card, brand, bank])({ method: 'card', network: 'amex', brand: 'y' })).toEqual(
+        err([
+          { path: ['network'], message: 'Value must be one of: visa, mc' },
+          { path: ['brand'], message: "Value must be 'x'" },
+        ]),
+      );
+      expect(payment({ method: 'cash' })).toEqual(
+        err([{ path: ['method'], message: 'Value must be one of: card, bank' }]),
+      );
+    });
+
+    test('a union set aside inside another counts its members’ fields as the union above does', () => {
+      expect(S.union([S.union([bank]), card])({ method: 'card', network: 'amex' })).toEqual(
+        err([{ path: ['network'], message: 'Value must be one of: visa, mc' }]),
+      );
+    });
+  });
+
+  test('a value that fits none of many members costs time in proportion to their count', () => {
+    const tagged = (count: number) =>
+      S.union(Array.from({ length: count }, (_, i) => S.object({ type: S.literal(`e${i}`), n: S.number() })));
+    const few = tagged(100);
+    const many = tagged(200);
+    const rows = Array.from({ length: 20 }, (_, i) => ({ type: `x${i}`, n: 1 }));
+    expect(many(rows[0]).ok).toBe(false);
+    // Twice the members once, against the members once for each of twice the values: as much to read
+    const ratio = costRatio(
+      () => {
+        for (const row of rows) many(row);
+      },
+      () => {
+        for (const row of rows) {
+          few(row);
+          few(row);
+        }
+      },
+      5,
+    );
+    // 0.18's first build compared what each member expected with each before it: 1.7 to 2.0
+    expect(ratio).toBeLessThan(1.4);
   });
 
   test('message replaces what each place says, keeping the places; members that fit and fail report their own', () => {

@@ -11,14 +11,14 @@ import {
   own,
   SET_ASIDE,
   TRYING,
-  type CheckMisfit,
-  type Expected,
   type Facts,
   type Known,
+  type MembersMisfit,
   type Misfit,
 } from '../internal/own';
 import { below, depthOf, Link, pathOf, type At } from '../internal/paths';
-import { settled, type Answer, type Given, type Piece, type UnionPieces } from '../internal/pieces';
+import { failedUnion, settled, type Answer, type Given, type Piece, type UnionPieces } from '../internal/pieces';
+import { membersMisfit, placesOf, voiceOf } from '../internal/places';
 import {
   askingWhy,
   askWhy,
@@ -34,15 +34,7 @@ import {
 import { err, isOk, type Result } from '../result';
 
 import { markAsked } from './parts';
-import {
-  holdsSame,
-  isObjectLike,
-  isObjectRecord,
-  isOwnField,
-  nameInMessage,
-  oneOfMessage,
-  rememberedMessage,
-} from './plain';
+import { isObjectLike, isObjectRecord, isOwnField, oneOfMessage, rememberedMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
 
@@ -193,16 +185,19 @@ export function union<I, O>(
   const { collectAllErrors = true, errorPrefix, message } = options || {};
 
   // A failing union's piece holds its members' pieces, a list a validator not in the registry gave read and copied here,
-  // once every member has run, as 0.17.1 read it; the list is made where the answer leaves the library, each error once
+  // once every member has run, as 0.17.1 read it; the list is made where the answer leaves the library, each error once,
+  // and a prefixed union's copies as it fails
   const failed = (pieces: (Piece | Given)[]): Answer<never> =>
-    err({
-      kind: 'union',
-      pieces: (collectAllErrors ? pieces : pieces.slice(0, 1)).map((piece) => settled(piece)),
-      prefix: errorPrefix,
-    });
+    err(
+      failedUnion({
+        kind: 'union',
+        pieces: (collectAllErrors ? pieces : pieces.slice(0, 1)).map((piece) => settled(piece)),
+        prefix: errorPrefix,
+      }),
+    );
 
-  // What the places say where members expected different things, given again while they expect the same
-  const said: Said = { expected: undefined, message: '' };
+  // What it says at its places when the value fits none of its members, and what they said last
+  const voice = voiceOf(message, errorPrefix);
 
   // The member last read at each index, and what the registry holds of it, which is the same for a validator always:
   // read from the registry again only for another member
@@ -226,9 +221,11 @@ export function union<I, O>(
   // longer known. In a node always, a failing union([string(), number()]) called on its own took 82-84 ns under Node
   // and 68-69 under Bun, where it takes 69-70 and 59-60
   const fitsNone = (misfits: readonly Misfit[], at: At, why: boolean): Answer<never> => {
-    const places = placesOf(misfits, at, message, said);
+    const places = placesOf(misfits, at, voice);
     return why || errorPrefix !== undefined
-      ? err({ kind: 'union', pieces: [places], prefix: errorPrefix, misfits })
+      ? err(
+          failedUnion({ kind: 'union', pieces: [places], prefix: errorPrefix, misfit: membersMisfit(misfits, voice) }),
+        )
       : err(places);
   };
 
@@ -324,8 +321,7 @@ export function union<I, O>(
   // errors the union reports
   const settle = (trial: Trial<I, O>, piece: Piece | Given): void => {
     if (trial.trying && fitsNoMember(piece)) {
-      if (!trial.fitted)
-        trial.misfits = addAll(add(trial.misfits, { by: 'members', misfits: piece.misfits }), trial.passed);
+      if (!trial.fitted) trial.misfits = addAll(add(trial.misfits, piece.misfit), trial.passed);
       return;
     }
     trial.fitted = true;
@@ -399,7 +395,7 @@ export function union<I, O>(
       if (isOk(result)) return result;
       // A union tried to tell that the value fits none of its members is set aside as its members
       if (trying && fitsNoMember(result.error)) {
-        if (!fitted) misfits = add(misfits, { by: 'members', misfits: result.error.misfits });
+        if (!fitted) misfits = add(misfits, result.error.misfit);
       } else {
         fitted = true;
         (pieces ??= []).push(result.error);
@@ -516,7 +512,7 @@ export function union<I, O>(
         }
         // A union with no member read fits, so that it runs and fails as it does
         if (fits || misfits === undefined) return;
-        return why ? { by: 'members', misfits: asList(misfits) } : SET_ASIDE;
+        return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
       },
     ),
     { kind: 'union', members: validators },
@@ -631,9 +627,9 @@ const asList = (misfits: Misfits): Misfit[] => {
 
 /**
  * A failing union's piece when the value fits none of its members, and a union above asks why, the answer is kept, or
- * given later, or the union has a prefix: with why each member was set aside.
+ * given later, or the union has a prefix: with why it is set aside, as the union above reads it.
  */
-type FitsNoMember = UnionPieces & { readonly misfits: readonly Misfit[] };
+type FitsNoMember = UnionPieces & { readonly misfit: MembersMisfit };
 
 /**
  * Whether a member's failing answer is a union's that the value fits none of its members of: what a union tried to tell
@@ -642,203 +638,7 @@ type FitsNoMember = UnionPieces & { readonly misfits: readonly Misfit[] };
  * @param piece - What the member's failing answer holds
  * @returns Whether it is
  */
-const fitsNoMember = (piece: Piece | Given): piece is FitsNoMember => Object.hasOwn(piece, 'misfits');
-
-/** A check that set a member aside at a place: by kind, by value, or at a field. */
-type Check = CheckMisfit;
-
-/**
- * Whether no member set aside is a union: then each is a check.
- *
- * @param misfits - Why each member is set aside
- * @returns Whether each is a check
- */
-const allChecks = (misfits: readonly Misfit[]): misfits is readonly Check[] => {
-  for (const misfit of misfits) if (misfit.by === 'members') return false;
-  return true;
-};
-
-/**
- * The checks that set members aside, in member order: a member that is a union whose members are all set aside counts
- * as its members, however deep, read with a stack of its own.
- *
- * @param misfits - Why each member is set aside
- * @returns Each check
- */
-const checksOf = (misfits: readonly Misfit[]): readonly Check[] => {
-  if (allChecks(misfits)) return misfits;
-  const checks: Check[] = [];
-  // The next misfit is the last on the stack: a list goes on it from its end
-  const stack: Misfit[] = [];
-  const pushAll = (list: readonly Misfit[]): void => {
-    // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-    for (let i = list.length - 1; i >= 0; i -= 1) stack.push(list[i]!);
-  };
-  pushAll(misfits);
-  for (let misfit = stack.pop(); misfit !== undefined; misfit = stack.pop()) {
-    if (misfit.by === 'members') pushAll(misfit.misfits);
-    else checks.push(misfit);
-  }
-  return checks;
-};
-
-/**
- * What a union that no member fits reports: one error for each place. The places are the fields members were set aside
- * at, in member order, when the value is a record some member was set aside at a field of, and members set aside by
- * kind or by value add nothing then; else the union's own path. Each place says `message`, when the union has one, or
- * what the checks that set members aside there expected ({@link saidAt}).
- *
- * @param misfits - Why each member is set aside, in member order
- * @param at - The union's path
- * @param message - The union's own message, or undefined
- * @param said - What the union's places said last where members expected different things
- * @returns The errors, one for each place
- */
-const placesOf = (misfits: readonly Misfit[], at: At, message: string | undefined, said: Said): ValidationError[] => {
-  const checks = checksOf(misfits);
-  if (!atAField(checks)) return [{ path: pathOf(at), message: message ?? saidAt(checks, said) }];
-  // The fields, each once, in member order
-  const keys: string[] = [];
-  for (const { key } of checks) {
-    if (key !== undefined && !keys.includes(key)) keys.push(key);
-  }
-  return keys.map((key) => ({
-    path: pathOf(below(at, key)),
-    message:
-      message ??
-      saidAt(
-        checks.filter((check) => check.key === key),
-        said,
-      ),
-  }));
-};
-
-/**
- * Whether a check set a member aside at a field.
- *
- * @param checks - The checks that set members aside
- * @returns Whether one did
- */
-const atAField = (checks: readonly Check[]): boolean => {
-  for (const check of checks) if (check.key !== undefined) return true;
-  return false;
-};
-
-/**
- * What one place says: where the checks that set members aside there all expected the same, the message of the first,
- * its own or its default; else what each expected ({@link expectedMessage}). Their own messages are never joined.
- *
- * @param checks - The checks that set members aside there, in member order: one at least
- * @param said - What the union's places said last where members expected different things
- * @returns The message
- */
-const saidAt = (checks: readonly Check[], said: Said): string => {
-  const first = checks[0]!;
-  const expected: Expected[] = [first.expected];
-  for (let i = 1; i < checks.length; i += 1) {
-    // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-    const { expected: one } = checks[i]!;
-    if (!holdsExpected(expected, one)) expected.push(one);
-  }
-  return expected.length > 1 ? expectedMessage(expected, said) : first.message();
-};
-
-/**
- * Whether what checks expected holds one more already.
- *
- * @param expected - What the checks before expected, each once
- * @param one - What the next expected
- * @returns Whether it holds it
- */
-const holdsExpected = (expected: readonly Expected[], one: Expected): boolean => {
-  for (const each of expected) if (sameExpected(each, one)) return true;
-  return false;
-};
-
-/**
- * Whether two checks expected the same: the same kind, or the same values in the same order, as `oneOf()` compares the
- * values it named.
- */
-const sameExpected = (a: Expected, b: Expected): boolean =>
-  typeof a === 'string' || typeof b === 'string' ? a === b : holdsSame(a, b);
-
-/**
- * What a union's places said last where members expected different things, and what they expected: each kind, and each
- * list of values, which is frozen, so one that is the same list holds the same values.
- */
-type Said = { expected: readonly Expected[] | undefined; message: string };
-
-/** How a message names a kind a check expected. */
-const NOUNS: Readonly<Record<Exclude<Expected, readonly unknown[]>, string>> = {
-  string: 'a string',
-  number: 'a number',
-  boolean: 'a boolean',
-  bigint: 'a bigint',
-  null: 'null',
-  date: 'a Date',
-  object: 'an object',
-  array: 'an array',
-};
-
-/**
- * The message of a place where checks expected different things: where they all expected fixed values, the message
- * `oneOf()` gives for those values (`Value must be one of: circle, square`); else `Expected ` and what each takes, in
- * order, each once, a kind by its noun and a value as `literal()` names it, joined by commas and a last `or`
- * (`Expected 'auto' or a number`). Given again while the checks expect the same kinds and the same lists of values.
- *
- * @param expected - What the checks expected, each once, in member order: two at least
- * @param said - What the union's places said last where members expected different things
- * @returns The message
- */
-const expectedMessage = (expected: readonly Expected[], said: Said): string => {
-  if (holdsSameExpected(said.expected, expected)) return said.message;
-  said.expected = expected;
-  said.message = expectedNow(expected);
-  return said.message;
-};
-
-/**
- * Whether a place's checks expect what they expected last: the same kinds, and the same lists of values, in order.
- *
- * @param last - What they expected last, or undefined
- * @param expected - What they expect now
- * @returns Whether it is the same
- */
-const holdsSameExpected = (last: readonly Expected[] | undefined, expected: readonly Expected[]): boolean => {
-  if (last?.length !== expected.length) return false;
-  for (let i = 0; i < expected.length; i += 1) {
-    // eslint-disable-next-line security/detect-object-injection -- an index below both lengths
-    if (last[i] !== expected[i]) return false;
-  }
-  return true;
-};
-
-/**
- * The message of a place where checks expected different things, made now ({@link expectedMessage}).
- *
- * @param expected - What the checks expected, each once, in member order: two at least
- * @returns The message
- */
-const expectedNow = (expected: readonly Expected[]): string => {
-  if (expected.every((one) => typeof one !== 'string')) return oneOfMessage(expected.flat());
-  const names: string[] = [];
-  // Each value once, as a Set matches them: NaN once, and 0 and -0 as one
-  const named = new Set<unknown>();
-  for (const one of expected) {
-    if (typeof one === 'string') {
-      // eslint-disable-next-line security/detect-object-injection -- a kind, one of NOUNS' keys
-      names.push(NOUNS[one]);
-      continue;
-    }
-    for (const value of one) {
-      if (named.has(value)) continue;
-      named.add(value);
-      names.push(nameInMessage(value, "'"));
-    }
-  }
-  const last = names.pop()!;
-  return `Expected ${names.length === 0 ? last : `${names.join(', ')} or ${last}`}`;
-};
+const fitsNoMember = (piece: Piece | Given): piece is FitsNoMember => Object.hasOwn(piece, 'misfit');
 
 /**
  * What a union answered for one value in a run: the first path it was reached at and its answer, then any other path,

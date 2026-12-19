@@ -119,6 +119,58 @@ describe('errorPrefix', () => {
       S.validate(value, S.union([S.object({ k: tag('a'), c: mine }), S.object({ k: tag('b'), c: prefixed })])),
     ).toEqual(listed);
   });
+
+  // Each taken from 0.17.1's npm tarball: a prefixed union makes its copies as it fails, reading each error then
+  test('an error that is no object, or whose message throws, throws as the union fails, before the next field runs', async () => {
+    let ran = 0;
+    const next: S.Validator<unknown, unknown> = (value) => {
+      ran += 1;
+      return ok(value);
+    };
+    const noObject = S.union([() => err([null as never])], { errorPrefix: 'P' });
+    expect(() => S.object({ a: noObject, b: next })({ a: 1, b: 1 })).toThrow(TypeError);
+    expect(ran).toBe(0);
+    const throwing = S.union(
+      [
+        () =>
+          err([
+            {
+              path: [],
+              get message(): string {
+                throw new Error('message read');
+              },
+            },
+          ]),
+      ],
+      { errorPrefix: 'P' },
+    );
+    expect(() => S.object({ a: throwing, b: next })({ a: 1, b: 1 })).toThrow('message read');
+    expect(ran).toBe(0);
+    // A later field that answers later: the throw still comes as the union fails, not as a rejection
+    const later: S.MaybeAsyncValidator<unknown, unknown> = async (value) => ok(value);
+    expect(() => S.object({ a: noObject, b: later })({ a: 1, b: 1 })).toThrow(TypeError);
+  });
+
+  test('a message changed after the union failed is listed as it was then', () => {
+    const error = { path: [], message: 'old' };
+    const changes: S.Validator<unknown, unknown> = (value) => {
+      error.message = 'new';
+      return ok(value);
+    };
+    const prefixedMine = S.union([() => err([error])], { errorPrefix: 'P' });
+    expect(S.object({ a: prefixedMine, b: changes })({ a: 1, b: 1 })).toEqual(err([{ path: [], message: 'P: old' }]));
+    error.message = 'old';
+    const second: S.Validator<unknown, unknown> = () => {
+      error.message = 'new';
+      return err([{ path: [], message: 'second' }]);
+    };
+    expect(S.union([prefixedMine, second])(1)).toEqual(
+      err([
+        { path: [], message: 'P: old' },
+        { path: [], message: 'second' },
+      ]),
+    );
+  });
 });
 
 describe('a list a validator of your own gives is read and copied once, where 0.17.1 read it', () => {
