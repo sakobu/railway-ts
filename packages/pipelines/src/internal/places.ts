@@ -44,16 +44,15 @@ export const FIRSTS_KEPT = 32;
 export const SETS_KEPT = 4;
 
 /**
- * What a union says at its places: its own `message` and `errorPrefix`, an empty prefix being none, as it is for the
- * errors a union reports.
+ * What a union says at its places: its own `message` and `errorPrefix`.
  *
  * @param message - Its `message`, or undefined
- * @param prefix - Its `errorPrefix`, or undefined
+ * @param prefix - Its `errorPrefix`, or undefined for none, an empty one included
  * @returns Its voice
  */
 export const voiceOf = (message: string | undefined, prefix: string | undefined): Voice => ({
   message,
-  prefix: prefix === '' ? undefined : prefix,
+  prefix,
   seen: undefined,
 });
 

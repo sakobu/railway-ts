@@ -12,7 +12,7 @@ import type { ValidationError } from '../schema/core';
 /** A combinator's errors: its own and its children's pieces, in the order its list gives them. */
 export type Gathered = { readonly kind: 'gathered'; readonly pieces: readonly Piece[] };
 
-/** A failing union's errors: the pieces of the members it reports, in order, and its `errorPrefix`. */
+/** A failing union's errors: the pieces of the members it reports, in order, and its `errorPrefix`, undefined for none. */
 export type UnionPieces = {
   readonly kind: 'union';
   readonly pieces: readonly Piece[];
@@ -135,7 +135,7 @@ const enter = (piece: Piece, into: Into, stack: Frame[]): void => {
     const { size } = into.seen;
     if (into.seen.add(piece).size === size) return;
   }
-  if (!piece.prefix) {
+  if (piece.prefix === undefined) {
     // The outermost union starts the record, and every union below it lists into it
     const record = into.seen === undefined ? { list: into.list, seen: new Set<object>() } : into;
     stack.push({ pieces: piece.pieces, next: 0, into: record, prefixed: undefined });
@@ -188,7 +188,7 @@ const allLists = (pieces: readonly Piece[]): pieces is readonly (readonly Valida
  * @returns The same node
  */
 export const failedUnion = <N extends UnionPieces>(node: N): N => {
-  if (node.prefix) listOf(node);
+  if (node.prefix !== undefined) listOf(node);
   return node;
 };
 
@@ -210,7 +210,7 @@ export const listOf = (piece: Piece): ValidationError[] => {
   if (isList(piece)) return [...piece];
   // Lists gathered, as an object of checks of one value gives: nothing to leave out either; and below a union's node
   // with no prefix, each error once, by its own record
-  if (piece.kind !== 'union' || !piece.prefix) {
+  if (piece.kind !== 'union' || piece.prefix === undefined) {
     const listed = listsOf(piece);
     if (listed !== undefined) return listed;
   }

@@ -170,6 +170,17 @@ const kindOf = (value: ValuePrimitive): ValueKind | undefined => {
 };
 
 /**
+ * What a check of one value says of the values it takes, and their kind when it says one: a kind that is undefined is
+ * left out, as the parts a check says have no `takes` then.
+ *
+ * @param takes - The kind every value it takes is, or undefined
+ * @param values - The values it takes
+ * @returns What it says
+ */
+const valueParts = (takes: ValueKind | undefined, values: readonly ValuePrimitive[]): ValueParts =>
+  takes === undefined ? { kind: 'value', values } : { kind: 'value', takes, values };
+
+/**
  * Records on a check that takes one fixed value, as `literal()` and `matches()` do, that it says that value and the kind
  * it is, when it is a primitive: a new frozen object, made once, which {@link partsOf} gives at each ask, as it was read
  * by the rule as it was made. A check of an object, a list or a function, which matches by reference, says nothing, and
@@ -188,9 +199,7 @@ export const markFixed = <I, A extends Result<unknown, ValidationError[]>>(
   if (!isPrimitive(value)) return validator;
   const takes = kindOf(value);
   const values = Object.freeze([value]);
-  const said: ValueParts = Object.freeze(
-    takes === undefined ? { kind: 'value', values } : { kind: 'value', takes, values },
-  );
+  const said = Object.freeze(valueParts(takes, values));
   describeAs(validator, said);
   // Its one value spent from the budget of the ask, as reading a list of values spends one for each
   return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = spend(budgetNow, 1) ? said : undefined) });
@@ -541,7 +550,7 @@ const bodyOf = (kind: SchemaParts['kind'], body: object): SchemaParts | false =>
       if ((takes !== undefined && !isValueKind(takes)) || (values !== undefined && !isListOf<ValuePrimitive>(values))) {
         return false;
       }
-      if (values !== undefined) return takes === undefined ? { kind, values } : { kind, takes, values };
+      if (values !== undefined) return valueParts(takes, values);
       // eslint-disable-next-line security/detect-object-injection -- a kind VALUES_TAKING holds as its own
       return takes === undefined ? VALUE : VALUES_TAKING[takes];
     }
@@ -603,10 +612,7 @@ const answerOf = (parts: SchemaParts, keep: Keep, budget: PartsBudget | undefine
       if (given === undefined) return parts;
       // Its length read once, as `includes` reads it
       const values = listOf(given, 'once', keep, budget, isPrimitive);
-      return (
-        values &&
-        Object.freeze(takes === undefined ? { kind: parts.kind, values } : { kind: parts.kind, takes, values })
-      );
+      return values && Object.freeze(valueParts(takes, values));
     }
   }
 };

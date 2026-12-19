@@ -193,6 +193,8 @@ export function union<I, O>(
   options?: UnionOptions,
 ): MaybeAsyncValidator<I, O> {
   const { collectAllErrors = true, errorPrefix, message } = options || {};
+  // An empty prefix is none: the union's errors and what it says at its places go without one
+  const prefix = errorPrefix || undefined;
 
   // A failing union's piece holds its members' pieces, a list a validator not in the registry gave read and copied here,
   // once every member has run, as 0.17.1 read it; the list is made where the answer leaves the library, each error once,
@@ -202,12 +204,12 @@ export function union<I, O>(
       failedUnion({
         kind: 'union',
         pieces: (collectAllErrors ? pieces : pieces.slice(0, 1)).map((piece) => settled(piece)),
-        prefix: errorPrefix,
+        prefix,
       }),
     );
 
   // What it says at its places when the value fits none of its members, and what they said last
-  const voice = voiceOf(message, errorPrefix);
+  const voice = voiceOf(message, prefix);
 
   // The member last read at each index, and what the registry holds of it, which is the same for a validator always:
   // read from the registry again only for another member
@@ -232,10 +234,8 @@ export function union<I, O>(
   // and 68-69 under Bun, where it takes 69-70 and 59-60
   const fitsNone = (misfits: readonly Misfit[], at: At, why: boolean): Answer<never> => {
     const places = placesOf(misfits, at, voice);
-    return why || errorPrefix !== undefined
-      ? err(
-          failedUnion({ kind: 'union', pieces: [places], prefix: errorPrefix, misfit: membersMisfit(misfits, voice) }),
-        )
+    return why || prefix !== undefined
+      ? err(failedUnion({ kind: 'union', pieces: [places], prefix, misfit: membersMisfit(misfits, voice) }))
       : err(places);
   };
 
