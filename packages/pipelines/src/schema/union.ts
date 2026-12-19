@@ -233,8 +233,8 @@ export function union<I, O>(
   // ({@link askingWhy}), one kept, which such a union may reach again, and one given later, where what asks is no
   // longer known. In a node always, a failing union([string(), number()]) called on its own took 82-84 ns under Node
   // and 68-69 under Bun, where it takes 69-70 and 59-60
-  const fitsNone = (misfits: readonly Misfit[], at: At, why: boolean): Answer<never> => {
-    const places = placesOf(misfits, at, voice);
+  const fitsNone = (misfits: readonly Misfit[], value: I, at: At, why: boolean): Answer<never> => {
+    const places = placesOf(misfits, value, at, voice);
     return why || prefix !== undefined
       ? err(failedUnion({ kind: 'union', pieces: [places], prefix, misfit: membersMisfit(misfits, voice) }))
       : err(places);
@@ -243,11 +243,18 @@ export function union<I, O>(
   // The answer once each member read is tried or set aside: the errors of those the value fits, or, when it fits none,
   // one a place ({@link fitsNone}). A union whose list held no member as it read it, though it said a length first,
   // fails with no error
-  const ended = (pieces: (Piece | Given)[] | undefined, misfits: Misfits, at: At, why: boolean): Answer<O> => {
+  const ended = (
+    pieces: (Piece | Given)[] | undefined,
+    misfits: Misfits,
+    value: I,
+    at: At,
+    why: boolean,
+  ): Answer<O> => {
     if (pieces !== undefined) return failed(pieces);
-    return misfits === undefined ? failed([]) : fitsNone(asList(misfits), at, why);
+    return misfits === undefined ? failed([]) : fitsNone(asList(misfits), value, at, why);
   };
-  const ending = (trial: Trial<I, O>, why: boolean): Answer<O> => ended(trial.pieces, trial.misfits, trial.at, why);
+  const ending = (trial: Trial<I, O>, why: boolean): Answer<O> =>
+    ended(trial.pieces, trial.misfits, trial.value, trial.at, why);
 
   // The rules for each member, deciding it (pick, or decided in tryEach), asking why of a union tried to tell (askWhy,
   // put back in a finally), and taking its failing answer (settle, or written out in tryEach), are written in three
@@ -412,7 +419,7 @@ export function union<I, O>(
         (pieces ??= []).push(result.error);
       }
     }
-    return ended(pieces, misfits, at, askingWhy());
+    return ended(pieces, misfits, value, at, askingWhy());
   };
 
   // The answers this union kept, by the run's answers

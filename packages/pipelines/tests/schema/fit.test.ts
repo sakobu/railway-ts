@@ -29,11 +29,11 @@ type Said =
   | { by: 'kind' | 'value' | 'field'; key?: string; expected: own.Expected; message: string }
   | { by: 'members'; misfits: Said[] };
 
-/** A misfit, its message made now. */
-const said = (misfit: own.Misfit): Said => {
-  if (misfit.by === 'members') return { by: 'members', misfits: misfit.misfits.map(said) };
+/** A misfit, its message made now, for the value the union was given. */
+const said = (misfit: own.Misfit, value: unknown): Said => {
+  if (misfit.by === 'members') return { by: 'members', misfits: misfit.misfits.map((each) => said(each, value)) };
   const { by, key, expected } = misfit;
-  const message = misfit.message();
+  const message = misfit.message(value);
   return key === undefined ? { by, expected, message } : { by, key, expected, message };
 };
 
@@ -44,7 +44,7 @@ const said = (misfit: own.Misfit): Said => {
 const misfitOf = (validator: unknown, value: unknown): Said | undefined => {
   const entry = own.knownOf(validator as S.MaybeAsyncValidator<unknown, unknown>);
   const misfit = own.decided(entry, value, { record: undefined }, false, true);
-  return misfit === undefined ? undefined : said(misfit);
+  return misfit === undefined ? undefined : said(misfit, value);
 };
 
 /** A misfit by kind. */
@@ -796,7 +796,8 @@ describe('a value no member fits gets one error a place', () => {
     const voice = voiceOf(undefined, undefined);
     // More sets than are kept under one first, each with a first of its own, in turn, twice
     const sets = Array.from({ length: SETS_KEPT + 2 }, (_, i) => [Object.freeze([`a${i}`]), Object.freeze([`b${i}`])]);
-    for (let round = 0; round < 2; round += 1) for (const [a, b] of sets) placesOf(atField('type', a!, b!), [], voice);
+    for (let round = 0; round < 2; round += 1)
+      for (const [a, b] of sets) placesOf(atField('type', a!, b!), {}, [], voice);
     expect(voice.seen?.size).toBe(sets.length);
     expect(sets.map(([a]) => voice.seen?.get(a!)?.length)).toEqual(sets.map(() => 1));
   });
@@ -805,16 +806,16 @@ describe('a value no member fits gets one error a place', () => {
     const voice = voiceOf(undefined, undefined);
     const shared = Object.freeze(['s']);
     const seconds = Array.from({ length: SETS_KEPT * 2 }, (_, i) => Object.freeze([`c${i}`]));
-    for (const second of seconds) placesOf(atField('g', shared, second), [], voice);
+    for (const second of seconds) placesOf(atField('g', shared, second), {}, [], voice);
     // The first sets kept, and kept again: the later ones were made each time
-    for (const second of seconds) placesOf(atField('g', shared, second), [], voice);
+    for (const second of seconds) placesOf(atField('g', shared, second), {}, [], voice);
     expect(voice.seen?.get(shared)?.map((seen) => seen.given[1])).toEqual(seconds.slice(0, SETS_KEPT));
     // What a place says is the same, kept or not
-    expect(placesOf(atField('g', shared, seconds[0]!), [], voice)).toEqual([
+    expect(placesOf(atField('g', shared, seconds[0]!), {}, [], voice)).toEqual([
       { path: ['g'], message: 'Value must be one of: s, c0' },
     ]);
     const last = seconds.length - 1;
-    expect(placesOf(atField('g', shared, seconds[last]!), [], voice)).toEqual([
+    expect(placesOf(atField('g', shared, seconds[last]!), {}, [], voice)).toEqual([
       { path: ['g'], message: `Value must be one of: s, c${last}` },
     ]);
   });
@@ -824,7 +825,7 @@ describe('a value no member fits gets one error a place', () => {
     const firsts = Array.from({ length: FIRSTS_KEPT * 2 }, (_, i) => Object.freeze([`a${i}`]));
     // Members swapped for others, set aside at fields of their own: twice as many first lists as a union keeps, twice
     const fail = (first: readonly string[], i: number) =>
-      placesOf(atField(`f${i}`, first, Object.freeze([`b${i}`])), [], voice);
+      placesOf(atField(`f${i}`, first, Object.freeze([`b${i}`])), {}, [], voice);
     firsts.forEach(fail);
     firsts.forEach(fail);
     expect(voice.seen?.size).toBe(FIRSTS_KEPT);

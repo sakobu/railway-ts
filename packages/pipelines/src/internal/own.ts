@@ -60,22 +60,24 @@ export type MembersMisfit = {
  *   how many of its fields that take only some values the value's properties were one of before that one, 0 for the
  *   other two.
  *
- * `message()` gives what the check says there, the message it gives when it runs: made when a union reports it, and not
- * before.
+ * `message(value)` gives what the check says there, the message it gives when it runs: at a field, for the property
+ * there, which the reason holds; anywhere else, for `value`, the value the union that reports was given, which every
+ * member it set aside was given too. Made when a union reports it, and not before.
  */
 export type CheckMisfit = {
   readonly by: 'kind' | 'value' | 'field';
   readonly key: string | undefined;
   readonly expected: Expected;
   readonly matched: number;
-  message(): string;
+  message(value: unknown): string;
 };
 
 /**
- * A {@link CheckMisfit}: its message made from the check run on the value when asked, or, for a check that ran to tell,
- * kept from that run. A class where it pays: each reason is one object, its message a method of all of them, where a
- * function made for each was a closure and its context more, for each member a union sets aside. A failing
- * union([string(), number()]) called on its own took 77-79 ns under Bun, where it takes 68-69 (Node: 84-86, 82-84).
+ * A {@link CheckMisfit} that holds what its message is made of: for a check at a field, the property there, which the
+ * check runs on when asked; for a check that ran to tell, its message, kept from that run. A class where it pays: each
+ * reason is one object, its message a method of all of them, where a function made for each was a closure and its
+ * context more, for each member a union sets aside. A failing union([string(), number()]) called on its own took 77-79
+ * ns under Bun, where it takes 68-69 (Node: 84-86, 82-84).
  */
 class Reason<I> implements CheckMisfit {
   readonly by: 'kind' | 'value' | 'field';
@@ -116,6 +118,37 @@ class Reason<I> implements CheckMisfit {
   message(): string {
     const { check, told } = this;
     return check === undefined ? told : messageOf(check(this.given, ROOT));
+  }
+}
+
+/**
+ * Why a check that says what it takes once set a member aside, by its kind or by its values ({@link checkMisfit}): it
+ * holds nothing of the value, so one for each check and each way serves every value, and setting a member aside makes
+ * nothing. Its message is the check's, run on the value the union reports for when asked.
+ */
+class Aside<I> implements CheckMisfit {
+  readonly by: 'kind' | 'value';
+  readonly key: undefined;
+  readonly expected: Expected;
+  readonly matched: number;
+  private readonly check: Inner<I, unknown>;
+
+  /**
+   * @param by - How the check sets a member aside
+   * @param expected - What the check expects
+   * @param check - The check, run on the value for the message
+   */
+  constructor(by: 'kind' | 'value', expected: Expected, check: Inner<I, unknown>) {
+    this.by = by;
+    this.key = undefined;
+    this.expected = expected;
+    this.matched = 0;
+    this.check = check;
+  }
+
+  // The value the union that reports was given, as it reads a message of any reason: the one the check was given
+  message(value: I): string {
+    return messageOf(this.check(value, ROOT));
   }
 }
 
@@ -180,6 +213,12 @@ export type Known<I, O> = {
    */
   lastSaid?: ValueParts | undefined;
   lastTaken?: Taken | undefined;
+  /**
+   * For a check that says what it takes once, why a union sets it aside by its kind, and by its values, made at the
+   * first: the same for every value ({@link Aside}).
+   */
+  byKind?: Aside<I> | undefined;
+  byValue?: Aside<I> | undefined;
 };
 
 /**
@@ -384,7 +423,7 @@ export const isRecord = (facts: Facts, value: unknown): value is Readonly<Record
 /**
  * Why a check of one value is set aside for a value, by what it says it takes ({@link takenBy}): by its kind, when
  * it says one and the value isn't of it ({@link isOfKind}); by its values, when it says some and the value isn't one of
- * them, told by them ({@link holds}). The message is made from the value when a union reports it. A check that reads
+ * them, told by them ({@link holds}): one reason for each way, made at the first ({@link Aside}). A check that reads
  * its values from a list each time it runs is decided by running it ({@link listMisfit}).
  */
 const checkMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfit | undefined => {
@@ -394,10 +433,10 @@ const checkMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfi
   if (taken === undefined || expected === undefined) return undefined;
   const { takes, values } = taken;
   if (takes !== undefined && !isOfKind(value, takes, values)) {
-    return why ? new Reason('kind', undefined, expected, 0, entry.inner, value, '') : SET_ASIDE;
+    return why ? (entry.byKind ??= new Aside('kind', expected, entry.inner)) : SET_ASIDE;
   }
   if (values === undefined || holds(values, value)) return undefined;
-  return why ? new Reason('value', undefined, expected, 0, entry.inner, value, '') : SET_ASIDE;
+  return why ? (entry.byValue ??= new Aside('value', expected, entry.inner)) : SET_ASIDE;
 };
 
 /**
