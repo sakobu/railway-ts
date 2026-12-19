@@ -73,11 +73,12 @@ export type UnionOptions = {
  * `union()` whose members are all set aside, which it tries to tell, and which runs none of them then; and `lazy()`,
  * `chain()`, `chainAsync()`, `required()` and `optional()` as what they run first is, the last two for a value that is
  * neither `null` nor `undefined`. Any other member is tried, a validator of your own among them. The first member tried
- * that passes is the answer, and no member after it is tried. A member set aside doesn't run for that value: its predicates,
- * transforms and getters don't run. To tell, the union runs no getter of a member's record: a field held through a
- * getter is passed over unread. It reads which fields of an `object()`'s record hold their validator as data again only
- * when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter under the same keys
- * has its getter run as the union tells. A union whose async members are all set aside gives its answer at once.
+ * that passes is the answer, and no member after it is tried. A member set aside doesn't run for that value: its
+ * predicates, transforms and getters don't run. To tell, the union runs no getter of a member's record: a field held
+ * through a getter is passed over unread. It reads which fields of an `object()`'s record hold their validator as data
+ * again only when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter under
+ * the same keys has its getter run as the union tells. A union whose async members are all set aside gives its answer
+ * at once.
  *
  * When every member tried fails, it reports their errors, each error once, in the order it tried them, or only the
  * first's with `collectAllErrors: false`. When the value fits no member, no member runs, and it reports one error for
