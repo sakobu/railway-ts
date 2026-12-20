@@ -7,7 +7,6 @@ import {
   isRecord,
   knownOf,
   listedNowOrLater,
-  live,
   NO_RECORD,
   own,
   ruleNow,
@@ -20,6 +19,7 @@ import {
   type Known,
   type MembersMisfit,
   type Misfit,
+  type LiveRule,
   type RuleNow,
   type ThroughRule,
 } from '../internal/own';
@@ -93,19 +93,18 @@ export type UnionOptions = {
  * property and `emptyAsOptional()` an empty one too, and `required()` refusing a missing one, so `union([object({ kind:
  * required(union([literal('a'), literal('b')])) }), object({ kind: literal('c') })])` given `{}` gives `kind: Value
  * must be one of: a, b, c`. A union at a field is set aside there as its members, saying its own `message` and
- * `errorPrefix` there as a union member does. Whether a field's validator reads fixed values is read the first time a
- * union checks a field that holds it, and kept with the validator: what `lazy()`'s `get` gives and a union's members
- * are read again at each check where they read fixed values then, `get` called to tell, and a field where they read
- * none then is not read again, though they change. Under any other field, the union reads no property, and no getter of
- * the value runs for it there: a field of `union([string(), number()])`, of `lazy(() => object(…))`, of `when()`, of a
- * validator `withParts()` gave, whatever its parts say, or of your own. Any other member is tried, a validator of your
- * own among them. The first member tried that passes is the answer, and no member after it is tried. A member set aside
- * doesn't run for that value: its predicates, transforms and getters don't run. To tell, the union runs no getter of a
- * member's record, nor of a `discriminatedUnion()`'s map: a field held through a getter is passed over unread, and a
- * variant held through one counts as a variant. It reads which fields of an `object()`'s record hold their validator as
- * data again only when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter
- * under the same keys has its getter run as the union tells. A union whose async members are all set aside gives its
- * answer at once.
+ * `errorPrefix` there as a union member does. Whether a field's validator reads fixed values is read at each check, as
+ * the union reads what the validator holds: a union's members as it reads them as it runs, up to the first that reads
+ * none, and what `lazy()`'s `get` gives, `get` called once to tell. Under any other field, the union reads no property,
+ * and no getter of the value runs for it there: a field of `union([string(), number()])`, of `lazy(() => object(…))`,
+ * of `when()`, of a validator `withParts()` gave, whatever its parts say, or of your own. Any other member is tried, a
+ * validator of your own among them. The first member tried that passes is the answer, and no member after it is tried.
+ * A member set aside doesn't run for that value: its predicates, transforms and getters don't run. To tell, the union
+ * runs no getter of a member's record, nor of a `discriminatedUnion()`'s map: a field held through a getter is passed
+ * over unread, and a variant held through one counts as a variant. It reads which fields of an `object()`'s record hold
+ * their validator as data again only when the keys `Object.keys` gives of the record change, so a field redefined from
+ * data to a getter under the same keys has its getter run as the union tells. A union whose async members are all set
+ * aside gives its answer at once.
  *
  * When every member tried fails, it reports their errors, each error once, in the order it tried them, or only the
  * first's with `collectAllErrors: false`. When the value fits no member, no member runs, and it reports one error for
@@ -489,27 +488,58 @@ export function union<I, O>(
   let lastRules: readonly RuleNow<I>[] = [];
   let lastRule: RuleNow<I> | undefined;
 
-  // Its rule at a field of an object() a union above reads, where its members read fixed values when first asked: it
-  // reads them when each of its members does, read again at each ask as the union reads them as it runs, up to the
-  // first that reads none, before the property is read ({@link fieldUnion}). A union with no member read reads none
-  const atField = live((): RuleNow<I> | undefined => {
-    let rules: RuleNow<I>[] | undefined;
-    let i = 0;
-    for (; i < validators.length; i += 1) {
-      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-      const entry = entryAt(i, validators[i]!);
-      const rule = entry === undefined ? undefined : ruleOf(entry);
-      const now = rule === undefined ? undefined : ruleNow(rule);
-      if (now === undefined) return undefined;
-      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-      if (rules === undefined && now !== lastRules[i]) rules = lastRules.slice(0, i);
-      rules?.push(now);
+  // The index and the member the union last found there reading no fixed values, whose rule is none always, as it is no
+  // rule read at each ask: while the list holds it there, the union reads none at a field, told with nothing called
+  let noneAt = 0;
+  let noneMember: unknown;
+  // Whether its members are being read for its rule at a field, so a union reached again through its members, as one
+  // that holds itself, reads none there, and the reading ends
+  let reading = false;
+
+  // Its rule at a field, read now from its members, as the union reads them as it runs, up to the first that reads none,
+  // before the property is read ({@link fieldUnion}). A union with no member read reads none
+  const membersNow = (): RuleNow<I> | undefined => {
+    if (reading) return;
+    reading = true;
+    try {
+      let rules: RuleNow<I>[] | undefined;
+      let i = 0;
+      for (; i < validators.length; i += 1) {
+        // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+        const member = validators[i]!;
+        const entry = entryAt(i, member);
+        const rule = entry === undefined ? undefined : ruleOf(entry);
+        if (rule === undefined) {
+          noneAt = i;
+          noneMember = member;
+          return;
+        }
+        const now = ruleNow(rule);
+        if (now === undefined) return;
+        // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+        if (rules === undefined && now !== lastRules[i]) rules = lastRules.slice(0, i);
+        rules?.push(now);
+      }
+      if (i === 0) return;
+      if (rules === undefined && i === lastRules.length) return lastRule;
+      lastRules = rules ?? lastRules.slice(0, i);
+      return (lastRule = fieldUnion(lastRules));
+    } finally {
+      reading = false;
     }
-    if (i === 0) return undefined;
-    if (rules === undefined && i === lastRules.length) return lastRule;
-    lastRules = rules ?? lastRules.slice(0, i);
-    return (lastRule = fieldUnion(lastRules));
-  });
+  };
+
+  // Its rule at a field of an object() a union above reads, read at each ask: none while the member it found reading none
+  // is still where it was, else read from its members. The first check in a closure of its own, which the union above
+  // calls: written into the reading, the review's union of 3 objects { a, b, c: optional(union([string(), number()])),
+  // kind } whose third passes took 331-337 ns a call under Bun, where it takes 324-328
+  const atField: LiveRule<I> = {
+    check: undefined,
+    tell: undefined,
+    now: () =>
+      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+      noneAt < validators.length && validators[noneAt] === noneMember ? undefined : membersNow(),
+  };
 
   // What the library's own call: the answer of the first member the value fits that passes, or the pieces of the members
   // it fits, which all fail; one error a place, when it fits none. For a value with something below it, the answer this
@@ -613,16 +643,8 @@ export function union<I, O>(
         if (misfits === undefined) return;
         return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
       },
-      // At a field of an object() a union above reads, its rule, made at the first ask: none when a member reads no
-      // fixed values then, else its members read again at each ask ({@link atField})
-      () => {
-        for (let i = 0; i < validators.length; i += 1) {
-          // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-          const entry = entryAt(i, validators[i]!);
-          if (entry === undefined || ruleOf(entry) === undefined) return;
-        }
-        return atField;
-      },
+      // At a field of an object() a union above reads, its rule, which reads its members at each ask ({@link atField})
+      atField,
     ),
     { kind: 'union', members: validators },
   );

@@ -201,14 +201,10 @@ export type Known<I, O> = {
   readonly misfit?: MisfitOf<I> | undefined;
   /**
    * How a union tells that a field holding it certainly fails a property, by the fixed values it reads
-   * ({@link FieldRule}), `false` for a validator that reads none: made at the first ask, and kept ({@link ruleOf}).
+   * ({@link FieldRule}), `false` for a validator that reads none: for a combinator, made as it is built, from what is the
+   * same always; for a check of one value, at the first ask ({@link ruleOf}).
    */
   rule?: FieldRule<I> | false | undefined;
-  /**
-   * For a combinator, what makes its rule at the first ask ({@link ruleOf}): undefined for one that reads no fixed
-   * values, and for a check of one value, whose rule is made from what it says.
-   */
-  readonly makeRule?: (() => FieldRule<I> | undefined) | undefined;
   /**
    * For a check of one value that takes every value of the kind it says and hands it on as it is, as `string()`,
    * `number()`, `boolean()` and `bigint()` do: true, so a union reads a chain past it ({@link stepsOf}). False for any
@@ -261,7 +257,8 @@ const known = new WeakMap<object, Known<never, unknown>>();
  *
  * @param inner - Its inner form
  * @param misfit - For a combinator, how it is set aside
- * @param makeRule - For a combinator, what makes its rule at the first ask
+ * @param rule - For a combinator, how a field holding it tells a property, `false` for one that reads no fixed values;
+ * undefined for a check of one value, whose rule is made at the first ask
  * @param said - For a check of one value, what it says it takes
  * @param handsOn - Whether it is a check that takes every value of its kind and hands it on as it is
  * @returns The entry
@@ -269,14 +266,13 @@ const known = new WeakMap<object, Known<never, unknown>>();
 const entryOf = <I, O>(
   inner: Inner<I, O>,
   misfit: MisfitOf<I> | undefined,
-  makeRule: (() => FieldRule<I> | undefined) | undefined,
+  rule: FieldRule<I> | false | undefined,
   said: Known<I, O>['said'],
   handsOn: boolean,
 ): Known<I, O> => ({
   inner,
   misfit,
-  rule: undefined,
-  makeRule,
+  rule,
   handsOn,
   said,
   taken: undefined,
@@ -307,32 +303,27 @@ export function own<I, A extends Listed<unknown> | Promise<Listed<unknown>>>(
  * @param inner - What the library's own call: what it takes and gives, with a link and a piece
  * @param misfit - Why a value certainly fails it, or undefined when it may pass ({@link decided}); none for a
  * combinator that may pass any value
- * @param makeRule - What makes, at the first ask, how a field holding it tells a property by the fixed values it reads
- * ({@link ruleOf}); none for a combinator that reads none
+ * @param rule - How a field holding it tells a property by the fixed values it reads ({@link FieldRule}), made as it
+ * is built; none for a combinator that reads none
  * @returns The function users call
  */
 export function own<I, O, A extends Listed<O> | Promise<Listed<O>>>(
   validator: (value: I, path?: string[]) => A,
   inner: Inner<I, O>,
   misfit?: MisfitOf<I>,
-  makeRule?: () => FieldRule<I> | undefined,
+  rule?: FieldRule<I>,
 ): (value: I, path?: string[]) => A;
 export function own(
   ...args:
     | [Inner<never, unknown>]
-    | [
-        object,
-        Inner<never, unknown>,
-        (MisfitOf<never> | undefined)?,
-        ((() => FieldRule<never> | undefined) | undefined)?,
-      ]
+    | [object, Inner<never, unknown>, (MisfitOf<never> | undefined)?, (FieldRule<never> | undefined)?]
 ): object {
   const [validator] = args;
   known.set(
     validator,
     args.length === 1
       ? entryOf(args[0], undefined, undefined, undefined, false)
-      : entryOf(args[1], args[2], args[3], undefined, false),
+      : entryOf(args[1], args[2], args[3] ?? false, undefined, false),
   );
   return validator;
 }
@@ -577,9 +568,11 @@ export type AtField<I> = (given: I, key: string, why: boolean, matched: number) 
  * ({@link misfitAt}). A validator reads fixed values when every value it takes is one of them, but the values it takes
  * itself, as `optional()` takes `undefined`: a check that says them ({@link CheckRule}); `required()`, `optional()` and
  * `emptyAsOptional()` of a validator that reads them, and a chain whose leading kind checks lead to one
- * ({@link ThroughRule}); `lazy()`, as what its `get` gives does, and a `union()` whose members all do, read as they are
- * when asked ({@link LiveRule}), and a combinator over one of them. Any other validator has no rule, and a union never
- * reads its property. Made once for each validator, at the first ask, and kept ({@link ruleOf}).
+ * ({@link ThroughRule}); `lazy()`, as what its `get` gives does, and a `union()` whose members all do, read at each
+ * ask ({@link LiveRule}), and a combinator over one of them. Any other validator has no rule, and a union never reads
+ * its property. Made once for each validator, from what is the same always: what a combinator holds as it is built (its
+ * validator, its steps, or, for `lazy()` and `union()`, how it reads what it holds at each ask), and what a check says
+ * ({@link ruleOf}).
  */
 export type FieldRule<I = unknown> = CheckRule<I> | ThroughRule<I> | LiveRule<I>;
 
@@ -627,31 +620,17 @@ export type LiveRule<I = unknown> = {
 
 /**
  * How a union tells that a field holding a validator certainly fails a property ({@link FieldRule}), or none for one
- * that reads no fixed values: made at the first ask, never as the validator is built, and kept on what the registry
- * holds of it. A check's from what it says; a combinator's by what it registered, from what it holds then: what is the
- * same always is read once, and a rule that reads what `lazy()`'s `get` gives or a union's members is kept only where
- * they read fixed values then, and reads them again at each ask ({@link LiveRule}). Where they read none then, the
- * validator reads none from then on, at no cost, though they change: a union is never set aside by a rule that may be
- * out of date, only no longer read. While it is made, it reads none, so a validator reached again through what it
- * reads, as `lazy(() => self)` reaches itself, reads none there. One whose making throws, as a `get` that names a
- * schema not yet built does, is made again at the next ask.
+ * that reads no fixed values: a combinator's, made as it was built; a check's, made at the first ask from what it says
+ * and kept on what the registry holds of it, as what a check says once is the same always, and one that reads its
+ * values from a list reads them at each ask. Neither reads anything that can change as it is made: what `lazy()`'s
+ * `get` gives and a union's members are read at each ask, by their rules ({@link LiveRule}).
  *
  * @param entry - What the registry holds of the validator
  * @returns Its rule, or undefined
  */
 export const ruleOf = <I>(entry: Known<I, unknown>): FieldRule<I> | undefined => {
-  let { rule } = entry;
-  if (rule === undefined) {
-    entry.rule = false;
-    try {
-      rule = (entry.makeRule === undefined ? checkRule(entry) : entry.makeRule()) ?? false;
-    } catch (error) {
-      entry.rule = undefined;
-      throw error;
-    }
-    entry.rule = rule;
-  }
-  return rule === false ? undefined : rule;
+  entry.rule ??= checkRule(entry) ?? false;
+  return entry.rule === false ? undefined : entry.rule;
 };
 
 /** A check's rule ({@link CheckRule}): none for a check that says nothing, or says its values once, and none. */
@@ -686,7 +665,7 @@ export const fieldRuleOf = <O>(validator: MaybeAsyncValidator<unknown, O>): Fiel
 /**
  * Why an `object()` is set aside at one of its fields, for a record: when the field's validator certainly fails the
  * record's own property there, read as `object()` reads it, `undefined` when it has none ({@link FieldRule}). The
- * property is read only once the rule says the validator reads fixed values now: for a rule read when asked, once it
+ * property is read only once the rule says the validator reads fixed values now: for a rule read at each ask, once it
  * is read. By the values of a check, as {@link byValues} tells them; through a combinator, by how it tells
  * ({@link AtField}). `true` for a property that is one of the values, and `false` when the field may take it. The
  * check's rule is written out here, and not through byValues(): through it, a union of 3 tagged objects whose third
@@ -707,7 +686,8 @@ export const misfitAt = (
   matched: number,
 ): Misfit | boolean => {
   if (rule.check === undefined) {
-    const now = ruleNow(rule);
+    // Read here, and not through ruleNow(): a call more for each field of a union read at each check
+    const now = rule.now === undefined ? rule : rule.now();
     if (now === undefined) return false;
     // eslint-disable-next-line security/detect-object-injection -- a field of the schema, read as object() reads it
     const given = Object.hasOwn(record, key) ? record[key] : undefined;
@@ -783,9 +763,10 @@ export const valuesOf = <I>(rule: RuleNow<I>): readonly ValuePrimitive[] | undef
   rule.check === undefined ? rule.values() : (rule.taken ?? takenBy(rule.check))?.values;
 
 /**
- * A rule read as it is when asked ({@link LiveRule}), as `lazy()` and `union()` read theirs: it reads none while it is
- * being read, so a validator reached again through what it reads, as `lazy(() => self)` reaches itself, reads no fixed
- * values there, and the reading ends.
+ * A rule read at each ask ({@link LiveRule}), as `lazy()` reads its own: it reads none while it is being read, so a
+ * validator reached again through what it reads, as `lazy(() => self)` reaches itself, reads no fixed values there, and
+ * the reading ends. `union()` writes its own out, as it tells first whether a member it found reads none is still
+ * there.
  *
  * @param read - Reads the rule now
  * @returns The rule
@@ -836,23 +817,21 @@ const through = <I, J>(rule: FieldRule<I>, make: (now: RuleNow<I>) => RuleNow<J>
 };
 
 /**
- * What makes a combinator's rule over the validator it hands a property to ({@link through}), at the first ask: none
- * where the validator reads no fixed values. What the registry holds of the validator is read as the combinator is
- * built, as it is the same always.
+ * A combinator's rule over the validator it hands a property to ({@link through}), made as the combinator is built:
+ * what the registry holds of the validator, and its rule, are the same always, a rule read at each ask included. None
+ * where the validator reads no fixed values.
  *
  * @param validator - The validator it hands a property to
  * @param make - Makes the combinator's rule over the validator's, as it reads now
- * @returns What makes the combinator's rule
+ * @returns The combinator's rule, or undefined
  */
 const atFieldOf = <I, J>(
   validator: MaybeAsyncValidator<I, unknown>,
   make: (now: RuleNow<I>) => RuleNow<J>,
-): (() => FieldRule<J> | undefined) => {
+): FieldRule<J> | undefined => {
   const entry = knownOf(validator);
-  return () => {
-    const rule = entry === undefined ? undefined : ruleOf(entry);
-    return rule === undefined ? undefined : through(rule, make);
-  };
+  const rule = entry === undefined ? undefined : ruleOf(entry);
+  return rule === undefined ? undefined : through(rule, make);
 };
 
 /**
@@ -935,41 +914,41 @@ const refusing = <I>(rule: RuleNow<I>, runs: Inner<I | undefined | null, unknown
 };
 
 /**
- * What makes, at the first ask, how a field holding `required()` tells a property ({@link refusing}): none where its
- * validator reads no fixed values.
+ * How a field holding `required()` tells a property ({@link refusing}), made as it is built: none where its validator
+ * reads no fixed values.
  *
  * @param validator - The validator it runs
  * @param runs - `required()`'s inner form
- * @returns What makes its rule
+ * @returns Its rule, or undefined
  */
 export const requiredAtField = <I>(
   validator: MaybeAsyncValidator<I, unknown>,
   runs: Inner<I | undefined | null, unknown>,
-): (() => FieldRule<I | undefined | null> | undefined) => atFieldOf(validator, (rule) => refusing(rule, runs));
+): FieldRule<I | undefined | null> | undefined => atFieldOf(validator, (rule) => refusing(rule, runs));
 
 /**
- * What makes, at the first ask, how a field holding `optional()` tells a property ({@link taking}): none where its
- * validator reads no fixed values.
+ * How a field holding `optional()` tells a property ({@link taking}), made as it is built: none where its validator
+ * reads no fixed values.
  *
  * @param validator - The validator it runs
- * @returns What makes its rule
+ * @returns Its rule, or undefined
  */
 export const optionalAtField = <I>(
   validator: MaybeAsyncValidator<I, unknown>,
-): (() => FieldRule<I | undefined | null> | undefined) => atFieldOf(validator, (rule) => taking(rule, undefined));
+): FieldRule<I | undefined | null> | undefined => atFieldOf(validator, (rule) => taking(rule, undefined));
 
 /**
- * What makes, at the first ask, how a field holding `emptyAsOptional()` tells a property ({@link taking}): none where
- * its validator reads no fixed values.
+ * How a field holding `emptyAsOptional()` tells a property ({@link taking}), made as it is built: none where its
+ * validator reads no fixed values.
  *
  * @param validator - The validator it runs
  * @param isEmpty - Whether it takes a value for empty
- * @returns What makes its rule
+ * @returns Its rule, or undefined
  */
 export const emptyAtField = <I>(
   validator: MaybeAsyncValidator<I, unknown>,
   isEmpty: (value: unknown) => boolean,
-): (() => FieldRule<I | undefined | null> | undefined) => atFieldOf(validator, (rule) => taking(rule, isEmpty));
+): FieldRule<I | undefined | null> | undefined => atFieldOf(validator, (rule) => taking(rule, isEmpty));
 
 /** Why an `object()` or a `discriminatedUnion()` is set aside for a value that is no record: one object. */
 export const NO_RECORD: Misfit = /* @__PURE__ */ Object.freeze(
@@ -1109,24 +1088,22 @@ export const asItsSteps = (steps: readonly MaybeAsyncValidator<unknown, unknown>
 };
 
 /**
- * What makes, at the first ask, how a field holding a chain tells a property ({@link ThroughRule}): by its leading kind
+ * How a field holding a chain tells a property ({@link ThroughRule}), made as the chain is built: by its leading kind
  * checks, a property not of a kind setting the object aside there as the chain fails at that check, then as the step
  * after them does ({@link stepsOf}). None where that step reads no fixed values, or there is none: a chain of kind
  * checks only takes every value of their kinds. A step after a parser is never read, as the parser hands on another
  * value.
  *
  * @param steps - The chain's steps
- * @returns What makes its rule
+ * @returns Its rule, or undefined
  */
 export const stepsAtField = (
   steps: readonly MaybeAsyncValidator<unknown, unknown>[],
-): (() => FieldRule<unknown> | undefined) => {
+): FieldRule<unknown> | undefined => {
   const [kinds, next] = stepsOf(steps);
-  return () => {
-    const rule = next === undefined ? undefined : ruleOf(next);
-    if (rule === undefined) return;
-    return kinds.length === 0 ? rule : through(rule, (now) => pastKinds(kinds, now));
-  };
+  const rule = next === undefined ? undefined : ruleOf(next);
+  if (rule === undefined) return;
+  return kinds.length === 0 ? rule : through(rule, (now) => pastKinds(kinds, now));
 };
 
 /**

@@ -243,9 +243,8 @@ export function object<T extends Record<string, unknown>>(
       const validator = schema[key];
       if (!validator) continue;
       if (validator !== held[i]) {
-        // Its rule made first: one whose making throws is made again at the next check
-        rules[i] = fieldRuleOf(validator);
         held[i] = validator;
+        rules[i] = fieldRuleOf(validator);
       }
       const rule = rules[i];
       if (rule === undefined) continue;

@@ -14,12 +14,12 @@ import type { MaybeAsyncValidator, Validator } from './core';
  * validator is asked what it is made of (`partsOf`), which says it wraps what `get` gives then (`{ kind: 'wrapper',
  * inner }`), as `object()` reads a getter in its record. A `union()` that has it as a member, or reaches it through
  * `required()`, `optional()`, `emptyAsOptional()` or `chain()`, calls `get` to tell whether the value fits what it
- * gives; one that has it as the field of an `object()` member calls `get` the first time a union checks a field that
- * holds it, to tell whether what it gives takes only some values, and at each check after where it does, to read the
- * value's property by them. So `get` can be called more than once in a run. It should give the same validator each
- * time: a union built anew at each call is a new union each time, so one whose members overlap keeps no answer for the
- * next to reach again, and the time doubles with each level of a value. A `get` that throws as the validator is asked
- * makes it say nothing, and one that throws as it runs throws out of it.
+ * gives; one that has it as the field of an `object()` member calls `get` once at each check of the field, to tell
+ * whether what it gives takes only some values, and reads the value's property by them only where it does. So `get` can
+ * be called more than once in a run. It should give the same validator each time: a union built anew at each call is a
+ * new union each time, so one whose members overlap keeps no answer for the next to reach again, and the time doubles
+ * with each level of a value. A `get` that throws as the validator is asked makes it say nothing, and one that throws
+ * as it runs throws out of it.
  *
  * Through `lazy()`, a value costs time in proportion to its size at any depth, and one that fails also to the size of
  * its list of errors. A schema that names itself still needs its type written, as TypeScript asks of any value that
@@ -52,8 +52,8 @@ export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncVali
     }
     return last;
   };
-  // Its rule at a field of an object() a union reads, where what get gives reads fixed values when first asked: as what
-  // get gives reads now, get called again at each ask, and the property read only where it reads them
+  // Its rule at a field of an object() a union reads, read at each ask: as what get gives reads now, get called once to
+  // tell, and the property read only where it reads fixed values
   const atField = live(() => {
     const { entry } = got(get());
     const rule = entry === undefined ? undefined : ruleOf(entry);
@@ -69,12 +69,8 @@ export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncVali
       // Set aside as what get gives is, and tried as it is: it hands its answer on. A union that reads it calls get once
       // more in a run
       (value, facts, trying, why) => decided(got(get()).entry, value, facts, trying, why),
-      // At a field of an object() a union reads, its rule, made at the first ask: none when what get gives then reads no
-      // fixed values, else what it gives read again at each ask
-      () => {
-        const { entry } = got(get());
-        return entry === undefined || ruleOf(entry) === undefined ? undefined : atField;
-      },
+      // At a field of an object() a union reads, its rule, which reads what get gives at each ask ({@link atField})
+      atField,
     ),
     {
       kind: 'wrapper',
