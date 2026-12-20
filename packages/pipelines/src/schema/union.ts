@@ -2,6 +2,7 @@ import { isPromiseLike } from '../internal/answers';
 import {
   asAnswer,
   decided,
+  fieldMisfit,
   innerOf,
   isRecord,
   knownOf,
@@ -69,13 +70,15 @@ export type UnionOptions = {
  * that takes only some values the value isn't, such as `literal('a')` for `'b'`; an `object()` or a
  * `discriminatedUnion()` for a value that is no record; an `object()` whose field takes only some values (a `literal()`,
  * `matches()`, `oneOf()` or `stringEnum()`, or `required()` of one) that the value's own property there isn't, the
- * first such field in the schema's order; an `array()`, `tuple()` or `tupleOf()` for a value that is no array; a
- * `union()` whose members are all set aside, which it tries to tell, and which runs none of them then; and `lazy()`,
- * `chain()`, `chainAsync()`, `required()` and `optional()` as what they run first is, the last two for a value that is
- * neither `null` nor `undefined`. Any other member is tried, a validator of your own among them. The first member tried
- * that passes is the answer, and no member after it is tried. A member set aside doesn't run for that value: its
- * predicates, transforms and getters don't run. To tell, the union runs no getter of a member's record: a field held
- * through a getter is passed over unread. It reads which fields of an `object()`'s record hold their validator as data
+ * first such field in the schema's order; a `discriminatedUnion()` at its field, for a record whose own tag names no
+ * variant, is missing or is no string, expecting its variants there; an `array()`, `tuple()` or `tupleOf()` for a value
+ * that is no array; a `union()` whose members are all set aside, which it tries to tell, and which runs none of them
+ * then; and `lazy()`, `chain()`, `chainAsync()`, `required()` and `optional()` as what they run first is, the last two
+ * for a value that is neither `null` nor `undefined`. Any other member is tried, a validator of your own among them. The
+ * first member tried that passes is the answer, and no member after it is tried. A member set aside doesn't run for that
+ * value: its predicates, transforms and getters don't run. To tell, the union runs no getter of a member's record, nor
+ * of a `discriminatedUnion()`'s map: a field held through a getter is passed over unread, and a variant held through one
+ * counts as a variant. It reads which fields of an `object()`'s record hold their validator as data
  * again only when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter under
  * the same keys has its getter run as the union tells. A union whose async members are all set aside gives its answer
  * at once.
@@ -781,6 +784,12 @@ const keepOnceSettled = <A>(
  * the map change, as `object()` reads its record's, so an entry redefined from data to a getter under the same keys has
  * its getter run as a failing value's message is made.
  *
+ * As a member of a `union()`, it is set aside at its field for a record whose tag names no variant, is missing or is no
+ * string, expecting its variants there, so the union names them beside what its other members take there:
+ * `union([object({ type: literal('a') }), discriminatedUnion('type', { b, c })])` given `{ type: 'z' }` gives
+ * `type: Value must be one of: a, b, c`. The union tells it without running a getter of the map: a key held through a
+ * getter names a variant.
+ *
  * @example
  * const validate = discriminatedUnion('type', {
  *   text: object({ type: required(literal('text')), content: required(string()) }),
@@ -878,6 +887,34 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
   const noVariant = (at: At): Result<never, ValidationError[]> =>
     err([{ path: pathOf(below(at, discriminantField)), message: fallbackMessage ?? variantsMessage(variantsNow()) }]);
 
+  /**
+   * Whether a record's own discriminant names a variant, as variantOf() finds one, but with no getter of the map run: a
+   * string that is a key Object.keys gives of the map, whose entry is held through a getter, or as data that isn't
+   * falsy. A key whose getter gives no validator names one here, and the record fails as the union runs.
+   */
+  const namesVariant = (record: Readonly<Record<string, unknown>>): boolean => {
+    // eslint-disable-next-line security/detect-object-injection -- discriminantField is a schema-defined string literal
+    const tag = Object.hasOwn(record, discriminantField) ? record[discriminantField] : undefined;
+    if (typeof tag !== 'string') return false;
+    const entry = Object.getOwnPropertyDescriptor(validatorMap, tag);
+    return entry?.enumerable === true && (!Object.hasOwn(entry, 'value') || Boolean(entry.value));
+  };
+
+  // Why a union sets it aside at its field, the variants it expects there and its message, made when a union reports
+  // it, and given again while the variants are the same, so a union that reports it again finds what it expected kept
+  let untagged: { readonly variants: readonly string[]; readonly misfit: Misfit } | undefined;
+  const untaggedNow = (): Misfit => {
+    const variants = variantsNow();
+    if (untagged === undefined || !holdsSame(variants, untagged.variants)) {
+      const kept = Object.freeze(variants);
+      untagged = {
+        variants: kept,
+        misfit: fieldMisfit(discriminantField, kept, fallbackMessage ?? variantsMessage(kept)),
+      };
+    }
+    return untagged.misfit;
+  };
+
   return markAsked(
     own(
       (value, path = []) => {
@@ -896,8 +933,13 @@ export function discriminatedUnion<const M extends Record<string, MaybeAsyncVali
         const inner = innerOf(variant);
         return inner === undefined ? asAnswer(variant(value, pathOf(at))) : inner(value, at);
       },
-      // A union sets it aside for a value that is no record
-      (value, facts) => (isRecord(facts, value) ? undefined : NO_RECORD),
+      // A union sets it aside for a value that is no record, and at its field for a record whose tag names no variant,
+      // expecting the variants, so the union names them beside what other members expect there
+      (value, facts, _trying, why) => {
+        if (!isRecord(facts, value)) return NO_RECORD;
+        if (namesVariant(value)) return;
+        return why ? untaggedNow() : SET_ASIDE;
+      },
     ),
     { kind: 'discriminatedUnion', field: discriminantField, variants: validatorMap },
   );

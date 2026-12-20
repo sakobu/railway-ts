@@ -612,6 +612,18 @@ export const NO_RECORD: Misfit = /* @__PURE__ */ Object.freeze(
   /* @__PURE__ */ new Reason('kind', undefined, 'object', 0, undefined, undefined, EXPECTED_OBJECT),
 );
 
+/**
+ * Why a member is set aside at a field by a message that holds nothing of the value, as `discriminatedUnion()` is at
+ * its discriminant, for a record whose tag names no variant: after no field of fixed values matched.
+ *
+ * @param key - The field
+ * @param expected - What the member expected there
+ * @param message - What it says there
+ * @returns Why it is set aside, which serves every value set aside so
+ */
+export const fieldMisfit = (key: string, expected: Expected, message: string): Misfit =>
+  new Reason('field', key, expected, 0, undefined, undefined, message);
+
 /** Why an `array()`, a `tuple()` or a `tupleOf()` is set aside for a value that is no array: one object. */
 const NO_ARRAY: Misfit = /* @__PURE__ */ Object.freeze(
   /* @__PURE__ */ new Reason('kind', undefined, 'array', 0, undefined, undefined, EXPECTED_ARRAY),

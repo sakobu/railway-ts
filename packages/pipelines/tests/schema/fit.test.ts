@@ -1030,6 +1030,80 @@ describe('discriminatedUnion() says what union() says at its field', () => {
   });
 });
 
+describe('a discriminatedUnion() member is set aside at its field for a tag that names no variant', () => {
+  const b = S.object({ type: S.literal('b') });
+  const c = S.object({ type: S.literal('c') });
+  const typeA = S.object({ type: S.literal('a') });
+  const union = S.union([typeA, S.discriminatedUnion('type', { b, c })]);
+
+  test.each<[string, unknown]>([
+    ['a tag that names no variant', { type: 'z' }],
+    ['a missing tag', {}],
+    ['a tag that is no string', { type: 1 }],
+    ['a tag the value only inherits', Object.create({ type: 'b' })],
+    ['a key of Object.prototype', { type: 'constructor' }],
+  ])('%s: the union names every member’s tag there', (_name, value) => {
+    expect(union(value)).toEqual(err([{ path: ['type'], message: 'Value must be one of: a, b, c' }]));
+  });
+
+  test('a tag that names a variant fits, and the variant runs', () => {
+    expect(union({ type: 'b' })).toEqual(ok({ type: 'b' }));
+    expect(union({ type: 'c', x: 1 })).toEqual(err([{ path: ['x'], message: "Unexpected field: 'x'" }]));
+  });
+
+  test('its fallbackMessage where it alone was set aside at the field, and the tags where others were too', () => {
+    const named = S.discriminatedUnion('type', { b, c }, 'Pick a type');
+    expect(S.union([named, S.string()])({ type: 'z' })).toEqual(err([{ path: ['type'], message: 'Pick a type' }]));
+    expect(S.union([typeA, named])({ type: 'z' })).toEqual(
+      err([{ path: ['type'], message: 'Value must be one of: a, b, c' }]),
+    );
+  });
+
+  test('it matched no field of fixed values: a member set aside further on is the place', () => {
+    const counted = S.object({ type: S.literal('a'), n: S.literal(1) });
+    expect(S.union([counted, S.discriminatedUnion('type', { b, c })])({ type: 'a', n: 2 })).toEqual(
+      err([{ path: ['n'], message: "Value must be '1'" }]),
+    );
+  });
+
+  test('the fit check runs no getter of the map: a variant held through one runs as the tag names it', () => {
+    let reads = 0;
+    const counted = S.union([
+      typeA,
+      S.discriminatedUnion('type', {
+        b,
+        get c() {
+          reads += 1;
+          return c;
+        },
+      }),
+    ]);
+    expect(counted({ type: 'z' })).toEqual(err([{ path: ['type'], message: 'Value must be one of: a, b, c' }]));
+    expect(reads).toBe(0);
+    expect(counted({ type: 'c' })).toEqual(ok({ type: 'c' }));
+    expect(reads).toBe(1);
+  });
+
+  test('a key whose entry is falsy names no variant; one whose entry is no validator fits, and throws as it runs', () => {
+    const map: Record<string, S.Validator<unknown, unknown>> = { b };
+    // An entry that is undefined, or that is no validator, which its types reject
+    Object.defineProperty(map, 'none', { value: undefined, enumerable: true });
+    Object.defineProperty(map, 'five', { value: 5, enumerable: true });
+    const odd = S.union([typeA, S.discriminatedUnion('type', map)]);
+    expect(odd({ type: 'none' })).toEqual(err([{ path: ['type'], message: 'Value must be one of: a, b, five' }]));
+    expect(() => odd({ type: 'five' })).toThrow(TypeError);
+  });
+
+  test('its variants are read as the union reports them: one added after a failure is named, and its tag fits', () => {
+    const map: Record<string, S.Validator<unknown, unknown>> = { b };
+    const growing = S.union([typeA, S.discriminatedUnion('type', map)]);
+    expect(growing({ type: 'c' })).toEqual(err([{ path: ['type'], message: 'Value must be one of: a, b' }]));
+    map['c'] = c;
+    expect(growing({ type: 'z' })).toEqual(err([{ path: ['type'], message: 'Value must be one of: a, b, c' }]));
+    expect(growing({ type: 'c' })).toEqual(ok({ type: 'c' }));
+  });
+});
+
 describe('which members a value fits', () => {
   // chain() given no steps, which its types reject: it passes any value
   const noSteps: unknown = Reflect.apply(S.chain, undefined, []);
@@ -1191,10 +1265,23 @@ describe('which members a value fits', () => {
     ['tupleOf() given an object', S.tupleOf(S.string(), 2), {}, byKind('array')],
     ['tuple() given a list of another length', S.tuple([S.string()]), [1, 2], undefined],
     ['discriminatedUnion() given a list', S.discriminatedUnion('type', { a: circle }), [], byKind('object')],
+    // discriminatedUnion(): at its field, for a tag that names no variant, expecting its variants
     [
       'discriminatedUnion() given a record of no variant',
+      S.discriminatedUnion('type', { a: circle, b: square }),
+      { type: 'c' },
+      { by: 'field', key: 'type', expected: ['a', 'b'], message: 'Value must be one of: a, b' },
+    ],
+    [
+      'discriminatedUnion() given a record with no tag',
+      S.discriminatedUnion('type', { a: circle }, 'Pick a type'),
+      {},
+      { by: 'field', key: 'type', expected: ['a'], message: 'Pick a type' },
+    ],
+    [
+      'discriminatedUnion() given a record of a variant',
       S.discriminatedUnion('type', { a: circle }),
-      { type: 'b' },
+      { type: 'a' },
       undefined,
     ],
     // union(): when the value fits none of its members
@@ -1303,6 +1390,13 @@ describe('the fit check runs no code of a member', () => {
             S.object({ kind: S.stringEnum(['square']), side: S.number() }),
           ]),
           [{ kind: 'circle', radius: 1 }, { kind: 'square', side: 'big' }, { kind: 'triangle' }],
+        ],
+        [
+          S.union([
+            S.object({ kind: S.literal('a') }),
+            S.discriminatedUnion('kind', { b: S.object({ kind: S.literal('b') }) }),
+          ]),
+          [{ kind: 'a' }, { kind: 'b' }, { kind: 'z' }, {}],
         ],
       ];
       const answersOf = () => cases().map(([union, values]) => values.map((value) => union(value)));
