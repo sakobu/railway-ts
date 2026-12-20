@@ -1444,6 +1444,26 @@ describe('a union reads a property only under a field that reads fixed values', 
     );
   });
 
+  test('a union at a field that comes to name itself through lazy() reads none there, and the reading ends', () => {
+    let calls = 0;
+    let named: S.Validator<unknown, unknown> = S.literal('a');
+    const tag: S.Validator<unknown, unknown> = S.union([
+      S.lazy(() => {
+        calls += 1;
+        return named;
+      }),
+    ]);
+    const member = S.object({ kind: tag });
+    expect(S.union([member, S.object({ kind: S.literal('c') })])({ kind: 'z' })).toEqual(
+      err([{ path: ['kind'], message: 'Value must be one of: a, c' }]),
+    );
+    // Read at the first check as it reads fixed values, so read again at each: now through itself
+    named = tag;
+    calls = 0;
+    expect(misfitOf(member, { kind: 'z' })).toBeUndefined();
+    expect(calls).toBe(1);
+  });
+
   test('a field’s rule whose making throws, as a get that names a schema not yet built does, is made again at the next check', () => {
     let ready = false;
     const field = S.lazy(() => {
