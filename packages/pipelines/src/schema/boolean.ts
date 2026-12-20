@@ -1,7 +1,7 @@
 import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
-import { markFixed, markValue, TAKES_BOOLEAN } from './parts';
+import { markFixed, markKind, TAKES_BOOLEAN } from './parts';
 
 import type { Validator } from './core';
 
@@ -17,7 +17,7 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a boolean
  */
 export function boolean(message: string = 'Must be a boolean'): Validator<unknown, boolean> {
-  return markValue((value, at: At = []) => {
+  return markKind((value, at: At = []) => {
     if (typeof value !== 'boolean') {
       return err([{ path: pathOf(at), message }]);
     }

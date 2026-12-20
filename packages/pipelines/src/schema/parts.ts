@@ -156,7 +156,27 @@ export const markValue = <I, A extends Result<unknown, ValidationError[]>>(
   validator: Check<I, A>,
   said: ValueParts,
 ): Check<I, A> => {
-  describeAs(validator, said);
+  describeAs(validator, said, false);
+  return Object.defineProperty(validator, PARTS, { value: said });
+};
+
+/**
+ * Records on a check of one kind, as {@link markValue} does, that it says the kind it takes, and registers it with that
+ * for the library's own, as a check that takes every value of its kind and hands it on as it is: `string()`,
+ * `number()`, `boolean()` and `bigint()`, and no other, so a union reads a chain past it. A parser that says a kind, such
+ * as `parseISODate()`, hands on another value, and is marked by `markValue`.
+ *
+ * Not part of the package's API.
+ *
+ * @param validator - The function the combinator just built
+ * @param said - The object of the kind it takes, such as {@link TAKES_STRING}
+ * @returns The same function
+ */
+export const markKind = <I, A extends Result<unknown, ValidationError[]>>(
+  validator: Check<I, A>,
+  said: ValueParts,
+): Check<I, A> => {
+  describeAs(validator, said, true);
   return Object.defineProperty(validator, PARTS, { value: said });
 };
 
@@ -201,7 +221,7 @@ export const markFixed = <I, A extends Result<unknown, ValidationError[]>>(
   const takes = kindOf(value);
   const values = Object.freeze([value]);
   const said = Object.freeze(valueParts(takes, values));
-  describeAs(validator, said);
+  describeAs(validator, said, false);
   // Its one value spent from the budget of the ask, as reading a list of values spends one for each
   return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = spend(budgetNow, 1) ? said : undefined) });
 };
@@ -738,19 +758,23 @@ export const markValuesAsked = <I, A extends Result<unknown, ValidationError[]>>
   // copy kept apart from what asks keep, and one frozen object given again while that copy is the same
   let memo: Memo | undefined;
   let said: ValueParts | undefined;
-  describeAs(validator, () => {
-    let copy: readonly ValuePrimitive[] | false;
-    try {
-      copy =
-        isListOf<ValuePrimitive>(values) &&
-        listOf(values, 'once', (memo ??= { list: undefined, record: undefined }), undefined, isPrimitive);
-    } catch {
-      return;
-    }
-    if (copy === false) return;
-    if (said?.values !== copy) said = Object.freeze(valueParts(takes, copy));
-    return said;
-  });
+  describeAs(
+    validator,
+    () => {
+      let copy: readonly ValuePrimitive[] | false;
+      try {
+        copy =
+          isListOf<ValuePrimitive>(values) &&
+          listOf(values, 'once', (memo ??= { list: undefined, record: undefined }), undefined, isPrimitive);
+      } catch {
+        return;
+      }
+      if (copy === false) return;
+      if (said?.values !== copy) said = Object.freeze(valueParts(takes, copy));
+      return said;
+    },
+    false,
+  );
   return Object.defineProperty(validator, PARTS, { get: () => (lastAnswer = ask(budgetNow)) });
 };
 

@@ -3,7 +3,7 @@ import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
 import { timeOfDateTimeText, timeOfDayText } from './dates';
-import { markValue, TAKES_STRING } from './parts';
+import { markKind, markValue, TAKES_STRING } from './parts';
 
 import type { Validator } from './core';
 
@@ -19,7 +19,7 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a string
  */
 export function string(message: string = 'Must be a string'): Validator<unknown, string> {
-  return markValue((value, at: At = []) => {
+  return markKind((value, at: At = []) => {
     if (typeof value !== 'string') {
       return err([{ path: pathOf(at), message }]);
     }

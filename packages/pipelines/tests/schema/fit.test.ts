@@ -1104,7 +1104,7 @@ describe('a discriminatedUnion() member is set aside at its field for a tag that
   });
 });
 
-describe('a field of fixed values is read through union(), lazy(), chain()’s first step, required() and optional()', () => {
+describe('a field of fixed values is read through union(), lazy(), chain(), required() and optional()', () => {
   const kindC = S.object({ kind: S.literal('c') });
   /** A union of an object whose `kind` is `tag` and one whose `kind` is 'c'. */
   const tagged = (tag: S.MaybeAsyncValidator<unknown, unknown>) => S.union([S.object({ kind: tag }), kindC]);
@@ -1122,6 +1122,14 @@ describe('a field of fixed values is read through union(), lazy(), chain()’s f
       'a, c',
     ],
     ['chainAsync(), by its first step', S.chainAsync(S.literal('a')), 'a, c'],
+    ['chain(), past a leading kind check', S.chain(S.string(), S.literal('a')), 'a, c'],
+    [
+      'chain(), past leading kind checks, to a union()',
+      S.chain(S.string(), S.string(), S.union([S.literal('a'), S.literal('b')])),
+      'a, b, c',
+    ],
+    ['chainAsync(), past a leading kind check', S.chainAsync(S.string(), S.literal('a')), 'a, c'],
+    ['optional() of a chain() past a kind check', S.optional(S.chain(S.string(), S.literal('a'))), 'a, c'],
     ['optional()', S.optional(S.literal('a')), 'a, c'],
     ['optional() of oneOf()', S.optional(S.oneOf<unknown>(['a', 'b'])), 'a, b, c'],
     ['required() of union()', S.required(S.union([S.literal('a'), S.literal('b')])), 'a, b, c'],
@@ -1165,10 +1173,57 @@ describe('a field of fixed values is read through union(), lazy(), chain()’s f
     expect(S.union([first, second])({ kind: 'a', n: 3 })).toEqual(err([{ path: ['n'], message: "Value must be '1'" }]));
   });
 
-  test('chain() is read to its first step: a tag behind a leading check of another kind says its own values only', () => {
-    expect(tagged(S.chain(S.string(), S.literal('a')))({ kind: 'z' })).toEqual(
-      err([{ path: ['kind'], message: "Value must be 'a'" }]),
+  test('chain() is read past its leading kind checks: a property not of a kind is set aside there by that check', () => {
+    expect(tagged(S.chain(S.string(), S.literal('a')))({ kind: 5 })).toEqual(
+      err([{ path: ['kind'], message: "Expected a string or 'c'" }]),
     );
+    expect(tagged(S.chain(S.number(), S.literal(1)))({ kind: Number.NaN })).toEqual(
+      err([{ path: ['kind'], message: "Expected a number or 'c'" }]),
+    );
+    // Alone there, the check's own message
+    expect(S.union([S.object({ kind: S.chain(S.string('Text'), S.literal('a')) }), S.string()])({ kind: 5 })).toEqual(
+      err([{ path: ['kind'], message: 'Text' }]),
+    );
+    expect(tagged(S.chain(S.string(), S.boolean(), S.literal('a')))({ kind: 'a' })).toEqual(
+      err([{ path: ['kind'], message: "Expected a boolean or 'c'" }]),
+    );
+  });
+
+  test('a chain is not read past a parser that says a kind, nor a field through when(), withParts() or a validator of your own', () => {
+    let reads = 0;
+    const value = {
+      get kind(): string {
+        reads += 1;
+        return 'z';
+      },
+    };
+    const tags: [S.MaybeAsyncValidator<unknown, unknown>, string][] = [
+      [S.chain(S.parseISODate(), S.literal('a')), 'Must be a valid ISO date string'],
+      [
+        S.chain(
+          S.string(),
+          S.transform((text: string) => text.trim()),
+          S.literal('a'),
+        ),
+        "Value must be 'a'",
+      ],
+      [S.when<unknown>(() => true, S.literal('a')), "Value must be 'a'"],
+      [
+        S.chain(
+          S.string(),
+          S.when<unknown>(() => true, S.literal('a')),
+        ),
+        "Value must be 'a'",
+      ],
+      [S.withParts(S.literal('a'), { kind: 'value', takes: 'string', values: ['a'] }), "Value must be 'a'"],
+      [(given: unknown, path?: string[]) => S.literal('a')(given, path), "Value must be 'a'"],
+    ];
+    for (const [tag, message] of tags) {
+      reads = 0;
+      // The member is tried, and reads its property as it runs: the union reads it once, for the other member
+      expect(tagged(tag)(value)).toEqual(err([{ path: ['kind'], message }]));
+      expect(reads).toBe(2);
+    }
   });
 
   test('lazy()’s get is called to read through it at a field, and a get that throws makes the member fit', () => {
@@ -1455,8 +1510,7 @@ describe('which members a value fits', () => {
       { by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" },
     ],
     ['object() whose fields all pass, though it fails elsewhere', circle, { kind: 'circle', x: 1 }, undefined],
-    // A field read through union(), lazy(), a chain's first step, and required() and optional() for a property that is
-    // defined
+    // A field read through union(), lazy(), a chain past its leading kind checks, required() and optional()
     [
       'object() at an optional(literal()) field',
       S.object({ k: S.optional(S.literal('a')) }),
@@ -1500,9 +1554,27 @@ describe('which members a value fits', () => {
       { by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" },
     ],
     [
-      'object() at a chain() field whose first step takes no fixed values',
+      'object() at a chain() field, past its leading kind check',
       S.object({ kind: S.chain(S.string(), S.literal('a')) }),
       { kind: 'c' },
+      { by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" },
+    ],
+    [
+      'object() at a chain() field, a property not of its leading kind',
+      S.object({ kind: S.chain(S.string(), S.literal('a')) }),
+      { kind: 1 },
+      { by: 'field', key: 'kind', expected: 'string', message: 'Must be a string' },
+    ],
+    [
+      'object() at a chain() field whose first step is a parser that says a kind',
+      S.object({ kind: S.chain(S.parseISODate(), S.literal('a')) }),
+      { kind: 'c' },
+      undefined,
+    ],
+    [
+      'object() at a chain() field of kind checks only',
+      S.object({ kind: S.chain(S.string(), S.string()) }),
+      { kind: 1 },
       undefined,
     ],
     [
@@ -1557,10 +1629,30 @@ describe('which members a value fits', () => {
     ],
     ['union() with a member that fits', S.union([S.literal('a'), S.string()]), 'c', undefined],
     ['union() of no members, which runs and says so', S.union([]), 'c', undefined],
-    // Looked through: lazy(), a chain's first step, and required() and optional() for a value that is defined
+    // Looked through: lazy(), a chain past its leading kind checks, required() and optional()
     ['lazy()', S.lazy(() => S.string()), 1, byKind('string')],
     ['chain(), by its first step', S.chain(S.string(), S.minLength(2)), 1, byKind('string')],
     ['chainAsync(), by its first step', S.chainAsync(S.string()), 1, byKind('string')],
+    [
+      'chain(), past a leading kind check',
+      S.chain(S.string(), S.literal('a')),
+      'b',
+      { by: 'value', expected: ['a'], message: "Value must be 'a'" },
+    ],
+    [
+      'chain(), past a leading kind check, given a value not of its kind',
+      S.chain(S.string(), S.literal('a')),
+      1,
+      byKind('string'),
+    ],
+    ['chain(), past leading kind checks, at the second', S.chain(S.string(), S.number()), 'x', byKind('number')],
+    ['chain() of kind checks only, given a value of their kind', S.chain(S.string(), S.string()), 'x', undefined],
+    [
+      'chain() whose first step is a parser that says a kind',
+      S.chain(S.parseISODate(), S.literal('a')),
+      'b',
+      undefined,
+    ],
     ['chain() of no steps', noSteps, 1, undefined],
     ['required()', S.required(S.string()), 1, byKind('string')],
     ['required() given null', S.required(S.string()), null, undefined],
@@ -1627,55 +1719,69 @@ describe('which members a value fits', () => {
 });
 
 describe('the fit check runs no code of a member', () => {
-  test.each(['said', 'taken', 'byKind', 'byValue', 'misfit', 'rule', 'makeRule', 'check', 'tell', 'now', 'refuses'])(
-    'what the registry holds is read as its own: %s planted on Object.prototype changes no answer',
-    (key) => {
-      // Each union with the values it is given: built anew, so the registry's entries are made while the key is planted
-      const cases = (): [S.Validator<unknown, unknown>, unknown[]][] => [
-        [
-          S.union([
-            S.string(),
-            S.refine((value: unknown) => typeof value === 'boolean', 'A boolean'),
-            S.object({ kind: S.minLength(1) as S.Validator<unknown, unknown> }),
-            S.number(),
-          ]),
-          ['x', true, { kind: 'a' }, 1, 2n],
-        ],
-        [S.union([S.literal('a'), S.stringEnum(['b']), S.number()]), ['a', 'b', 1, 'c', true]],
-        [
-          S.union([
-            S.object({ kind: S.required(S.literal('circle')), radius: S.number() }),
-            S.object({ kind: S.stringEnum(['square']), side: S.number() }),
-          ]),
-          [{ kind: 'circle', radius: 1 }, { kind: 'square', side: 'big' }, { kind: 'triangle' }],
-        ],
-        [
-          S.union([
-            S.object({ kind: S.literal('a') }),
-            S.discriminatedUnion('kind', { b: S.object({ kind: S.literal('b') }) }),
-          ]),
-          [{ kind: 'a' }, { kind: 'b' }, { kind: 'z' }, {}],
-        ],
-        [
-          S.union([
-            S.object({ name: S.string(), kind: S.optional(S.union([S.literal('a'), S.lazy(() => S.literal('b'))])) }),
-            S.object({ kind: S.chain(S.literal('c'), S.string()) }),
-          ]),
-          [{ name: 'n', kind: 'a' }, { name: 'n', kind: 'b' }, { kind: 'c' }, { name: 'n', kind: 'z' }, { name: 'n' }],
-        ],
-      ];
-      const answersOf = () => cases().map(([union, values]) => values.map((value) => union(value)));
-      const unplanted = answersOf();
-      // As a merge of JSON's __proto__ plants it: data, no function
-      const planted = { kind: 'value', takes: 'number', values: [1], expected: 'number', once: true, by: 'kind' };
-      try {
-        Reflect.defineProperty(Object.prototype, key, { value: planted, configurable: true, writable: true });
-        expect(answersOf()).toEqual(unplanted);
-      } finally {
-        Reflect.deleteProperty(Object.prototype, key);
-      }
-    },
-  );
+  test.each([
+    'said',
+    'taken',
+    'byKind',
+    'byValue',
+    'misfit',
+    'rule',
+    'makeRule',
+    'handsOn',
+    'check',
+    'tell',
+    'now',
+    'refuses',
+  ])('what the registry holds is read as its own: %s planted on Object.prototype changes no answer', (key) => {
+    // Each union with the values it is given: built anew, so the registry's entries are made while the key is planted
+    const cases = (): [S.Validator<unknown, unknown>, unknown[]][] => [
+      [
+        S.union([
+          S.string(),
+          S.refine((value: unknown) => typeof value === 'boolean', 'A boolean'),
+          S.object({ kind: S.minLength(1) as S.Validator<unknown, unknown> }),
+          S.number(),
+        ]),
+        ['x', true, { kind: 'a' }, 1, 2n],
+      ],
+      [S.union([S.literal('a'), S.stringEnum(['b']), S.number()]), ['a', 'b', 1, 'c', true]],
+      [
+        S.union([
+          S.object({ kind: S.required(S.literal('circle')), radius: S.number() }),
+          S.object({ kind: S.stringEnum(['square']), side: S.number() }),
+        ]),
+        [{ kind: 'circle', radius: 1 }, { kind: 'square', side: 'big' }, { kind: 'triangle' }],
+      ],
+      [
+        S.union([
+          S.object({ kind: S.literal('a') }),
+          S.discriminatedUnion('kind', { b: S.object({ kind: S.literal('b') }) }),
+        ]),
+        [{ kind: 'a' }, { kind: 'b' }, { kind: 'z' }, {}],
+      ],
+      [
+        S.union([
+          S.object({ name: S.string(), kind: S.optional(S.union([S.literal('a'), S.lazy(() => S.literal('b'))])) }),
+          S.object({ kind: S.chain(S.literal('c'), S.string()) }),
+        ]),
+        [{ name: 'n', kind: 'a' }, { name: 'n', kind: 'b' }, { kind: 'c' }, { name: 'n', kind: 'z' }, { name: 'n' }],
+      ],
+      [
+        S.union([S.object({ kind: S.chain(S.string(), S.literal('c')) }), S.chain(S.string(), S.literal('f'))]),
+        [{ kind: 'a' }, { kind: 'c' }, { kind: 'd', n: 1 }, {}, { kind: 5 }, { kind: '' }, undefined, 'f', 'g', 1],
+      ],
+    ];
+    const answersOf = () => cases().map(([union, values]) => values.map((value) => union(value)));
+    const unplanted = answersOf();
+    // As a merge of JSON's __proto__ plants it: data, no function
+    const planted = { kind: 'value', takes: 'number', values: [1], expected: 'number', once: true, by: 'kind' };
+    try {
+      Reflect.defineProperty(Object.prototype, key, { value: planted, configurable: true, writable: true });
+      expect(answersOf()).toEqual(unplanted);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, key);
+    }
+  });
 
   test('a getter in a member’s record is not read for a value it is set aside for, and the fields before it either', () => {
     let reads = 0;

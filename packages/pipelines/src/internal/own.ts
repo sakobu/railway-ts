@@ -210,6 +210,12 @@ export type Known<I, O> = {
    */
   readonly makeRule?: (() => FieldRule<I> | undefined) | undefined;
   /**
+   * For a check of one value that takes every value of the kind it says and hands it on as it is, as `string()`,
+   * `number()`, `boolean()` and `bigint()` do: true, so a union reads a chain past it ({@link stepsOf}). False for any
+   * other validator, a parser that says a kind among them, as it hands on another value.
+   */
+  readonly handsOn?: boolean | undefined;
+  /**
    * For a check of one value, what it says it takes, or, for one that reads its values from a list each time it runs,
    * what reads them then ({@link describeAs}).
    */
@@ -257,6 +263,7 @@ const known = new WeakMap<object, Known<never, unknown>>();
  * @param misfit - For a combinator, how it is set aside
  * @param makeRule - For a combinator, what makes its rule at the first ask
  * @param said - For a check of one value, what it says it takes
+ * @param handsOn - Whether it is a check that takes every value of its kind and hands it on as it is
  * @returns The entry
  */
 const entryOf = <I, O>(
@@ -264,11 +271,13 @@ const entryOf = <I, O>(
   misfit: MisfitOf<I> | undefined,
   makeRule: (() => FieldRule<I> | undefined) | undefined,
   said: Known<I, O>['said'],
+  handsOn: boolean,
 ): Known<I, O> => ({
   inner,
   misfit,
   rule: undefined,
   makeRule,
+  handsOn,
   said,
   taken: undefined,
   lastSaid: undefined,
@@ -322,8 +331,8 @@ export function own(
   known.set(
     validator,
     args.length === 1
-      ? entryOf(args[0], undefined, undefined, undefined)
-      : entryOf(args[1], args[2], args[3], undefined),
+      ? entryOf(args[0], undefined, undefined, undefined, false)
+      : entryOf(args[1], args[2], args[3], undefined, false),
   );
   return validator;
 }
@@ -383,12 +392,14 @@ export const slots = <I, O>(): ((i: number, validator: MaybeAsyncValidator<I, O>
  *
  * @param validator - The check the library just built
  * @param description - What it says, or what reads it at each call
+ * @param handsOn - Whether it takes every value of the kind it says and hands it on as it is ({@link Known})
  */
 export const describeAs = (
   validator: Inner<never, unknown>,
   description: ValueParts | (() => ValueParts | undefined),
+  handsOn: boolean,
 ): void => {
-  known.set(validator, entryOf(validator, undefined, undefined, description));
+  known.set(validator, entryOf(validator, undefined, undefined, description, handsOn));
 };
 
 /**
@@ -566,9 +577,9 @@ export type AtField<I> = (given: I, key: string, why: boolean, matched: number) 
  * How a union tells that a field's validator certainly fails a property, by the fixed values the validator reads
  * ({@link misfitAt}). A validator reads fixed values when every value it takes is one of them, but the values it takes
  * itself, as `optional()` takes `undefined`: a check that says them ({@link CheckRule}); `required()` and `optional()`
- * of a validator that reads them ({@link ThroughRule}); `lazy()`, as what its `get` gives does, and a `union()` whose
- * members all do, read as they are when asked ({@link LiveRule}); and a combinator over one of them, a chain over its
- * first step among them. Any other validator has no rule, and a union never
+ * of a validator that reads them, and a chain whose leading kind checks lead to one ({@link ThroughRule}); `lazy()`, as
+ * what its `get` gives does, and a `union()` whose members all do, read as they are when asked ({@link LiveRule}); and a
+ * combinator over one of them. Any other validator has no rule, and a union never
  * reads its property. Made once for each validator, at the first ask, and kept ({@link ruleOf}).
  */
 export type FieldRule<I = unknown> = CheckRule<I> | ThroughRule<I> | LiveRule<I>;
@@ -933,35 +944,98 @@ export const asItsValidator = <I>(validator: MaybeAsyncValidator<I, unknown>): M
     value === undefined || value === null ? undefined : decided(entry, value, facts, trying, why);
 };
 
+/** A kind check a chain hands a value through as it is: what the registry holds of it, and the kind it takes. */
+type Kind = { readonly entry: Known<unknown, unknown>; readonly takes: ValueKind };
+
 /**
- * How a chain is set aside: as its first step is, which fails the chain when it fails; never tried to tell, as the
- * chain gives the answer of its last step. A chain of no steps fits. What the registry holds of the first step is read
- * as the chain is built: its steps are its own list, and what the registry holds of a validator is the same always.
+ * What a union reads of a chain's steps: its leading kind checks, each of which takes every value of its kind and
+ * hands it on as it is ({@link Known}'s `handsOn`), and what the registry holds of the step after them, undefined when
+ * there is none or it is not the library's. Read as the chain is built: its steps are its own list, and what the
+ * registry holds of a validator is the same always.
+ *
+ * @param steps - The chain's steps
+ * @returns Its leading kind checks, and the step after them
+ */
+const stepsOf = (
+  steps: readonly MaybeAsyncValidator<unknown, unknown>[],
+): readonly [readonly Kind[], Known<unknown, unknown> | undefined] => {
+  const kinds: Kind[] = [];
+  for (const step of steps) {
+    const entry = knownOf(step);
+    const takes = entry?.handsOn === true ? takenBy(entry)?.takes : undefined;
+    if (entry === undefined || takes === undefined) return [kinds, entry];
+    kinds.push({ entry, takes });
+  }
+  return [kinds, undefined];
+};
+
+/**
+ * How a chain is set aside: as its leading kind checks are, each of which fails the chain for a value not of its kind
+ * and hands any other on as it is, and then as the step after them is, which fails the chain when it fails
+ * ({@link stepsOf}); never tried to tell, as the chain gives the answer of its last step. A chain read past a parser
+ * that says a kind would set aside a value the parser changes into one the next step takes: it stops at any step but
+ * those kind checks. A chain of no steps fits, and one of kind checks only fits a value of their kinds.
  *
  * @param steps - The chain's steps
  * @returns Why a value certainly fails it
  */
-export const asItsFirstStep = (steps: readonly MaybeAsyncValidator<unknown, unknown>[]): MisfitOf<unknown> => {
-  // A chain of no steps has no entry, and fits
-  const first = steps.length === 0 ? undefined : knownOf(steps[0]!);
-  return (value, facts, _trying, why) => decided(first, value, facts, false, why);
+export const asItsSteps = (steps: readonly MaybeAsyncValidator<unknown, unknown>[]): MisfitOf<unknown> => {
+  const [kinds, next] = stepsOf(steps);
+  // A step that says nothing and sets nothing aside, as minLength() does, fits every value: not asked
+  const asked = next?.misfit === undefined && next?.said === undefined ? undefined : next;
+  return (value, facts, _trying, why) => {
+    for (let i = 0; i < kinds.length; i += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+      const misfit = checkMisfit(kinds[i]!.entry, value, why);
+      if (misfit !== undefined) return misfit;
+    }
+    return decided(asked, value, facts, false, why);
+  };
 };
 
 /**
- * What makes, at the first ask, how a field holding a chain tells a property: as its first step does, which fails the
- * chain when it fails. None for a chain of no steps, or whose first step reads no fixed values, so a tag behind a step
- * of another kind, as `chain(string(), literal('a'))`'s, is not read. What the registry holds of the first step is read
- * as the chain is built.
+ * What makes, at the first ask, how a field holding a chain tells a property ({@link ThroughRule}): by its leading kind
+ * checks, a property not of a kind setting the object aside there as the chain fails at that check, then as the step
+ * after them does ({@link stepsOf}). None where that step reads no fixed values, or there is none: a chain of kind
+ * checks only takes every value of their kinds. A step after a parser is never read, as the parser hands on another
+ * value.
  *
  * @param steps - The chain's steps
  * @returns What makes its rule
  */
-export const firstStepAtField = (
+export const stepsAtField = (
   steps: readonly MaybeAsyncValidator<unknown, unknown>[],
 ): (() => FieldRule<unknown> | undefined) => {
-  const first = steps.length === 0 ? undefined : knownOf(steps[0]!);
-  return () => (first === undefined ? undefined : ruleOf(first));
+  const [kinds, next] = stepsOf(steps);
+  return () => {
+    const rule = next === undefined ? undefined : ruleOf(next);
+    if (rule === undefined) return;
+    return kinds.length === 0 ? rule : through(rule, (now) => pastKinds(kinds, now));
+  };
 };
+
+/**
+ * What a field holding a chain whose leading kind checks lead to a validator that reads fixed values tells of a
+ * property ({@link stepsAtField}).
+ *
+ * @param kinds - The chain's leading kind checks
+ * @param rule - The rule of the step after them, as it reads now
+ * @returns Its rule
+ */
+const pastKinds = (kinds: readonly Kind[], rule: RuleNow<unknown>): ThroughRule<unknown> => ({
+  check: undefined,
+  tell: (given, key, why, matched) => {
+    for (let i = 0; i < kinds.length; i += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+      const { entry, takes } = kinds[i]!;
+      if (!isOfKind(given, takes, undefined)) {
+        return why ? new Reason('field', key, takes, matched, entry.inner, given, '') : SET_ASIDE;
+      }
+    }
+    return tellBy(rule, given, key, why, matched);
+  },
+  now: undefined,
+});
 
 /**
  * What a validator not in the registry answered, as the library's own read it: now, or once it settles, as a native

@@ -4,7 +4,7 @@ import { knownOf } from '@/internal/own';
 import { pathOf, type At } from '@/internal/paths';
 import { err, ok, type Result } from '@/result';
 import * as S from '@/schema';
-import { markFixed, markValue, markValuesAsked, TAKES_STRING } from '@/schema/parts';
+import { markFixed, markKind, markValue, markValuesAsked, TAKES_STRING } from '@/schema/parts';
 
 const part = S.string();
 // What the library keeps of what a check it made says it takes, read now: what reads it at each call, called
@@ -970,7 +970,7 @@ describe('what a check of one value says it takes', () => {
     };
     // What it says is kept, and the library calls it with its path as a link
     const check = markValue(mine, TAKES_STRING);
-    expect(knownOf(check)).toEqual({ inner: check, said: TAKES_STRING });
+    expect(knownOf(check)).toEqual({ inner: check, said: TAKES_STRING, handsOn: false });
     expect(knownOf(check)?.inner).toBe(check);
     expect(knownOf(check)?.said).toBe(TAKES_STRING);
     // Set aside by the kind it says, so it doesn't run, and the union says what each member expected
@@ -990,6 +990,28 @@ describe('what a check of one value says it takes', () => {
     );
     expect(knownOf(asked)?.inner).toBe(asked);
     expect(typeof knownOf(asked)?.said).toBe('function');
+  });
+
+  test('a kind check that hands every value of its kind on as it is is registered so, and no other check', () => {
+    const kind = markKind(
+      (value: unknown, at: At = []) =>
+        typeof value === 'string' ? ok(value) : err([{ path: pathOf(at), message: 'Text' }]),
+      TAKES_STRING,
+    );
+    expect(knownOf(kind)).toEqual({ inner: kind, said: TAKES_STRING, handsOn: true });
+    expect(S.partsOf(kind)).toBe(TAKES_STRING);
+    const kinds: S.Validator<unknown, unknown>[] = [S.string(), S.number(), S.boolean(), S.bigint()];
+    for (const check of kinds) expect(knownOf(check)?.handsOn).toBe(true);
+    // A parser that says a kind hands on another value; a check that says a kind may fail a value of it
+    const others: S.Validator<unknown, unknown>[] = [
+      S.parseISODate(),
+      S.parseURL(),
+      S.date(),
+      S.nullable(),
+      S.literal('a'),
+    ];
+    for (const check of others) expect(knownOf(check)?.handsOn).toBe(false);
+    expect(knownOf(S.integer())?.handsOn).toBe(false);
   });
 
   test('matches() of a boolean says the kind it takes and its value, as literal() of it does', () => {

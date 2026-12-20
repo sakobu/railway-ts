@@ -2,7 +2,7 @@ import { own } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
-import { markValue, TAKES_NUMBER } from './parts';
+import { markKind, markValue, TAKES_NUMBER } from './parts';
 
 import type { Validator } from './core';
 
@@ -18,7 +18,7 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a number
  */
 export function number(message: string = 'Must be a number'): Validator<unknown, number> {
-  return markValue((value, at: At = []) => {
+  return markKind((value, at: At = []) => {
     if (typeof value !== 'number' || Number.isNaN(value)) {
       return err([{ path: pathOf(at), message }]);
     }

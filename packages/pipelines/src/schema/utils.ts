@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-array-reduce */
 import { isPromiseLike, mapAnswer } from '../internal/answers';
-import { asItsFirstStep, firstStepAtField, own, toInner } from '../internal/own';
+import { asItsSteps, own, stepsAtField, toInner } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
 import { ok, err, type Result, match } from '../result';
@@ -201,8 +201,8 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
       // The function users call hands on what a step gives, as it is
       (value, path = []) => stepsFrom(validators, 0, value, pathOf(path)),
       (value, at) => stepsFrom(inners, 0, value, at),
-      asItsFirstStep(validators),
-      firstStepAtField(validators),
+      asItsSteps(validators),
+      stepsAtField(validators),
     ),
     { kind: 'chain', steps: validators },
   );
@@ -361,8 +361,8 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
       // The function users call is an async function, as on 0.17.1, which gives what the steps give
       async (value, path = []) => stepsLater(validators, value, pathOf(path)),
       (value, at) => stepsLater(inners, value, at),
-      asItsFirstStep(validators),
-      firstStepAtField(validators),
+      asItsSteps(validators),
+      stepsAtField(validators),
     ),
     { kind: 'chain', steps: validators },
   );
