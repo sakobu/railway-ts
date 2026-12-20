@@ -204,7 +204,7 @@ export type Known<I, O> = {
    * For a check of one value, what it says it takes, or, for one that reads its values from a list each time it runs,
    * what reads them then ({@link describeAs}).
    */
-  readonly said?: ValueParts | (() => ValueParts | undefined);
+  readonly said?: ValueParts | (() => ValueParts | undefined) | undefined;
   /** The kind and the values it says, read as its own at the first read, for what it says once ({@link takenBy}). */
   taken?: Taken | undefined;
   /**
@@ -238,6 +238,34 @@ type Taken = {
 
 /** Each validator of the library's own, with its inner form, how it is set aside, and what it says it takes. */
 const known = new WeakMap<object, Known<never, unknown>>();
+
+/**
+ * An entry of the registry, with every field {@link Known} has as its own, those it doesn't hold `undefined`: so no field
+ * is read from `Object.prototype`, where a key planted by a merge of JSON's `__proto__`, such as `said`, `taken` or
+ * `byKind`, would set aside a member that passes, or make a union that reports it throw.
+ *
+ * @param inner - Its inner form
+ * @param misfit - For a combinator, how it is set aside
+ * @param requires - For `required()`, the validator it runs
+ * @param said - For a check of one value, what it says it takes
+ * @returns The entry
+ */
+const entryOf = <I, O>(
+  inner: Inner<I, O>,
+  misfit: MisfitOf<I> | undefined,
+  requires: object | undefined,
+  said: Known<I, O>['said'],
+): Known<I, O> => ({
+  inner,
+  misfit,
+  requires,
+  said,
+  taken: undefined,
+  lastSaid: undefined,
+  lastTaken: undefined,
+  byKind: undefined,
+  byValue: undefined,
+});
 
 /**
  * Registers a validator the library just built as one of its own, its own inner form, as a check of one value is: it
@@ -276,7 +304,12 @@ export function own(
     | [object, Inner<never, unknown>, (MisfitOf<never> | undefined)?, (object | undefined)?]
 ): object {
   const [validator] = args;
-  known.set(validator, args.length === 1 ? { inner: args[0] } : { inner: args[1], misfit: args[2], requires: args[3] });
+  known.set(
+    validator,
+    args.length === 1
+      ? entryOf(args[0], undefined, undefined, undefined)
+      : entryOf(args[1], args[2], args[3], undefined),
+  );
   return validator;
 }
 
@@ -340,7 +373,7 @@ export const describeAs = (
   validator: Inner<never, unknown>,
   description: ValueParts | (() => ValueParts | undefined),
 ): void => {
-  known.set(validator, { inner: validator, said: description });
+  known.set(validator, entryOf(validator, undefined, undefined, description));
 };
 
 /**

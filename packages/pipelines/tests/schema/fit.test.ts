@@ -1282,6 +1282,42 @@ describe('which members a value fits', () => {
 });
 
 describe('the fit check runs no code of a member', () => {
+  test.each(['said', 'taken', 'byKind', 'byValue', 'requires', 'misfit'])(
+    'what the registry holds is read as its own: %s planted on Object.prototype changes no answer',
+    (key) => {
+      // Each union with the values it is given: built anew, so the registry's entries are made while the key is planted
+      const cases = (): [S.Validator<unknown, unknown>, unknown[]][] => [
+        [
+          S.union([
+            S.string(),
+            S.refine((value: unknown) => typeof value === 'boolean', 'A boolean'),
+            S.object({ kind: S.minLength(1) as S.Validator<unknown, unknown> }),
+            S.number(),
+          ]),
+          ['x', true, { kind: 'a' }, 1, 2n],
+        ],
+        [S.union([S.literal('a'), S.stringEnum(['b']), S.number()]), ['a', 'b', 1, 'c', true]],
+        [
+          S.union([
+            S.object({ kind: S.required(S.literal('circle')), radius: S.number() }),
+            S.object({ kind: S.stringEnum(['square']), side: S.number() }),
+          ]),
+          [{ kind: 'circle', radius: 1 }, { kind: 'square', side: 'big' }, { kind: 'triangle' }],
+        ],
+      ];
+      const answersOf = () => cases().map(([union, values]) => values.map((value) => union(value)));
+      const unplanted = answersOf();
+      // As a merge of JSON's __proto__ plants it: data, no function
+      const planted = { kind: 'value', takes: 'number', values: [1], expected: 'number', once: true, by: 'kind' };
+      try {
+        Reflect.defineProperty(Object.prototype, key, { value: planted, configurable: true, writable: true });
+        expect(answersOf()).toEqual(unplanted);
+      } finally {
+        Reflect.deleteProperty(Object.prototype, key);
+      }
+    },
+  );
+
   test('a getter in a member’s record is not read for a value it is set aside for, and the fields before it either', () => {
     let reads = 0;
     const counted = S.object({
