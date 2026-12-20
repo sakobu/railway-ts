@@ -1,4 +1,6 @@
 import { ignoreRejections, isPromiseLike } from '../internal/answers';
+import { pathOf, type At } from '../internal/paths';
+import { gathered, settled, type Answer, type Piece } from '../internal/pieces';
 import { err, ok, type Result } from '../result';
 
 import type { ValidationError } from './core';
@@ -14,10 +16,13 @@ export const NO_ANSWER: unique symbol = Symbol('no answer');
 
 /**
  * How deep, in path keys, a combinator that runs children at a longer path runs: `object()`, `array()`, `tuple()` and
- * `tupleOf()` called at a path of this many keys or more fail at once with one error there ({@link TOO_DEEP}), before
- * they read the value. A sync run takes call frames in proportion to depth, so without it a value nested deep enough
- * runs the stack out and throws, as a sender could make a server's check do. Under Node, the densest shape measured, a
- * `chain()` at each level, runs the stack out at 1,349 keys, and the docs' tree schema at 3,414.
+ * `tupleOf()` called at a path of this many keys or more (`depthOf`: the root's keys and the links' below it) fail at
+ * once with one error there ({@link TOO_DEEP}), before they read the value. A sync run takes call frames in proportion
+ * to depth, so without it a value nested deep enough runs the stack out and throws, as a sender could make a server's
+ * check do. Under Node, the densest shape measured, an object whose optional field names a union of `null` and that
+ * object through `lazy()`, runs the stack out at about 1,140 keys, and the docs' tree schema at about 2,400 through
+ * `lazy()` and 3,040 through a getter. `tests/package/margin.mjs` checks that each shape measured runs twice as far as
+ * this limit takes it.
  *
  * Not part of the package's API.
  */
@@ -29,33 +34,56 @@ const TOO_DEEP = `Nested too deep: ${DEEPEST} keys or more`;
 /**
  * The error a combinator gives at a path of {@link DEEPEST} keys or more, without reading its value.
  *
- * @param path - The combinator's path, {@link DEEPEST} keys or more
+ * @param at - The combinator's path, {@link DEEPEST} keys or more
  * @returns One error at that path
  */
-export const tooDeep = (path: string[]): Result<never, ValidationError[]> => err([{ path, message: TOO_DEEP }]);
+export const tooDeep = (at: At): Result<never, ValidationError[]> => err([{ path: pathOf(at), message: TOO_DEEP }]);
 
 /**
- * Adds a child's errors to a combinator's, one by one: spread into one call, a list of more than about 100,000, as a
- * list of that many failing items gives, runs the stack out and throws a `RangeError`.
+ * The message of the error `object()` and `discriminatedUnion()` give for a value that is no record, and of why a union
+ * sets one aside for it.
  *
  * Not part of the package's API.
- *
- * @param errors - The combinator's errors, added to
- * @param more - The child's errors
  */
-export const addErrors = (errors: ValidationError[], more: readonly ValidationError[]): void => {
-  for (const error of more) errors.push(error);
-};
+export const EXPECTED_OBJECT = 'Expected an object';
+
+/**
+ * The message of the error `array()`, `tuple()` and `tupleOf()` give for a value that is no array, and of why a union
+ * sets one aside for it.
+ *
+ * Not part of the package's API.
+ */
+export const EXPECTED_ARRAY = 'Expected an array';
+
+/**
+ * The error `object()` and `discriminatedUnion()` give for a value that is no record.
+ *
+ * @param at - The combinator's path
+ * @returns One error at that path
+ */
+export const notARecord = (at: At): Result<never, ValidationError[]> =>
+  err([{ path: pathOf(at), message: EXPECTED_OBJECT }]);
+
+/**
+ * The error `array()`, `tuple()` and `tupleOf()` give for a value that is no array.
+ *
+ * @param at - The combinator's path
+ * @returns One error at that path
+ */
+export const notAnArray = (at: At): Result<never, ValidationError[]> =>
+  err([{ path: pathOf(at), message: EXPECTED_ARRAY }]);
 
 /** What one child of a combinator answers: now, later, or `NO_ANSWER` when it has no validator. */
-type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, ValidationError[]>> | typeof NO_ANSWER;
+type ChildAnswer<V> = Answer<V> | PromiseLike<Answer<V>> | typeof NO_ANSWER;
 
 /**
  * Finishes a combinator's run from its first child that answers later, so that `object()`, `array()`, `tuple()` and
  * `tupleOf()` give the same answer whether a child is sync or async. Each runs its children in a loop of its own while
  * they answer now, and hands over here at the first that answers later: this runs the children after it, in order,
  * then waits for every answer from `first` on and takes them in order, so each passing child's value is kept in the
- * children's order and the errors come in that order too, after the ones found before `first`.
+ * children's order and the errors come in that order too, after the ones found before `first`. Each failing child's
+ * piece is kept as it came, but a list a validator not in the registry gave, which is read and copied here, as it was
+ * read on 0.17.1, once every answer has settled.
  *
  * With `abortEarly`, a child that fails now stops the loop: no later child starts. A child started before it, async
  * ones included, is still awaited, and its errors take their place in order. A child that throws ends the run with its
@@ -68,26 +96,26 @@ type ChildAnswer<V> = Result<V, ValidationError[]> | PromiseLike<Result<V, Valid
  * @param count - How many children there are
  * @param run - Runs the child at an index and gives its answer, or `NO_ANSWER` for an index with no child
  * @param take - Keeps a passing child's value
- * @param errors - The errors found before `first`, which come first
+ * @param pieces - The errors found before `first`, which come first, as pieces
  * @param abortEarly - Whether a child that fails now stops the loop
  * @param output - The combinator's value, which `take` fills, given once every child passed
  * @returns A native promise of the combinator's answer
  */
 export const finishInOrder = <V, T>(
   first: number,
-  answer: PromiseLike<Result<V, ValidationError[]>>,
+  answer: PromiseLike<Answer<V>>,
   count: number,
   run: (index: number) => ChildAnswer<V>,
   take: (index: number, value: V) => void,
-  errors: ValidationError[],
+  pieces: Piece[],
   abortEarly: boolean,
   output: T,
-): Promise<Result<T, ValidationError[]>> => {
-  // Each child's answer from `first` on, in order: a Result now, or NO_ANSWER, for an index with no child and in a later
+): Promise<Answer<T>> => {
+  // Each child's answer from `first` on, in order: an answer now, or NO_ANSWER, for an index with no child and in a later
   // answer's place until it settles and fills it. Only the answers that come later wait, so a child that answers now
   // costs no promise
-  const results: (Result<V, ValidationError[]> | typeof NO_ANSWER)[] = [NO_ANSWER];
-  const later: PromiseLike<Result<V, ValidationError[]>>[] = [answer];
+  const results: (Answer<V> | typeof NO_ANSWER)[] = [NO_ANSWER];
+  const later: PromiseLike<Answer<V>>[] = [answer];
   const laterAt: number[] = [0];
 
   try {
@@ -109,13 +137,13 @@ export const finishInOrder = <V, T>(
     throw error;
   }
 
-  return Promise.all(later).then((settled) => {
-    for (const [n, result] of settled.entries()) results[laterAt[n]!] = result;
+  return Promise.all(later).then((answers) => {
+    for (const [n, result] of answers.entries()) results[laterAt[n]!] = result;
     for (const [k, result] of results.entries()) {
       if (result === NO_ANSWER) continue;
       if (result.ok) take(first + k, result.value);
-      else addErrors(errors, result.error);
+      else pieces.push(settled(result.error));
     }
-    return errors.length > 0 ? err(errors) : ok(output);
+    return pieces.length > 0 ? err(gathered(pieces)) : ok(output);
   });
 };

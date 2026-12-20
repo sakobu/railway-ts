@@ -1,10 +1,32 @@
 /* eslint-disable security/detect-object-injection -- keys Object.keys gives of a schema's record */
 import { isPromiseLike } from '../internal/answers';
+import {
+  asAnswer,
+  asItsValidator,
+  asItsValidatorUnless,
+  asRequired,
+  emptyAtField,
+  fieldRuleOf,
+  isRecord,
+  misfitAt,
+  NO_RECORD,
+  optionalAtField,
+  outer,
+  own,
+  requiredAtField,
+  slots,
+  toInner,
+  type FieldRule,
+  type Inner,
+  type Misfit,
+} from '../internal/own';
+import { below, depthOf, pathOf, type At } from '../internal/paths';
+import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly, withAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
-import { addErrors, DEEPEST, finishInOrder, NO_ANSWER, tooDeep } from './children';
-import { mark, markAsked, markValue } from './parts';
+import { DEEPEST, finishInOrder, NO_ANSWER, notARecord, tooDeep } from './children';
+import { mark, markAsked, markFixed, markValue, TAKES_NULL } from './parts';
 import { isObjectRecord, isPlainObject, isPrimitive, keysNotFieldsOf, nameInMessage, setKey, tagOf } from './plain';
 
 /**
@@ -133,10 +155,12 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  *
  * The record is never read as the schema is built. The schema reads it each time it runs, and each time it is asked
  * what it is made of (`partsOf`), by the same rule, so a field added to the record afterwards is both checked and said.
- * A getter in the record is read then too, so a schema can name itself through a getter, or through a field that is a
- * function of your own. Either way the schema says it has that field. Through a getter it says what the getter gives
- * when it is asked; below a function of your own, nothing. A getter that keeps what it built builds it once, so the
- * schema checks faster than with one that builds it each time it is read.
+ * A schema names itself through `lazy()`, whose function is called then too, never as the schema is built. A getter in
+ * the record does the same, and costs the same: it is read then too. Either way the schema says it has that field, and
+ * what `lazy()`'s function or the getter gives when it is asked. A getter that keeps what it built builds it once, so
+ * the schema checks faster than with one that builds it each time it is read. A field that is a function of your own
+ * works too, but the schema says nothing below it, and the library calls it with a path array made for it and takes
+ * the list of errors it gives, at each level, so a value that fails costs its size times its depth.
  *
  * Called at a path of 500 keys or more, it fails at once with one error there, `Nested too deep: 500 keys or more`,
  * before it reads the value, so no value nested deep can run the stack out.
@@ -149,12 +173,10 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * userSchema({ name: 'John', age: 25 }); // ok({ name: "John", age: 25 })
  *
  * @example
- * // A schema that names itself: the field is a getter, which is read only when the schema is used
+ * // A schema that names itself through lazy(), whose function is called only when the schema is used
  * const category: Validator<unknown, Category> = object({
  *   name: required(string()),
- *   get children(): Validator<unknown, Category[]> {
- *     return required(array(category));
- *   },
+ *   children: required(array(lazy(() => category))),
  * });
  *
  * @example
@@ -183,79 +205,148 @@ export function object<T extends Record<string, unknown>>(
   schema: Schema<T>,
   { strict = true }: { strict?: boolean | undefined } = {},
 ): MaybeAsyncValidator<unknown, T> {
+  // What a union's check of which members a value fits read of the record when its keys were last new: those keys,
+  // and the fields among them that hold their validator as data, in the schema's order; and for each such field, the
+  // validator it held at the last check and how a union tells a property it certainly fails ({@link fieldRuleOf})
+  let scannedKeys: readonly string[] = [];
+  let dataFields: readonly string[] = [];
+  let held: unknown[] = [];
+  let rules: (FieldRule | undefined)[] = [];
+
+  // Why a union sets it aside for a record, given the keys Object.keys just gave of the schema's record: at the first
+  // field, in the schema's order, that takes only some values that the value's own property isn't one of. A field the
+  // record holds through a getter is passed over without being read, so the check runs no code of the record. Which
+  // fields hold data is read again only when the keys change, so a field added or removed is seen, and a field
+  // redefined from data to a getter under the same keys is not: its getter runs here. Each data field's validator is
+  // read at each check, and what it takes read again when it is another
+  const fieldsMisfit = (
+    record: Readonly<Record<string, unknown>>,
+    fields: readonly string[],
+    why: boolean,
+  ): Misfit | undefined => {
+    // Compared here, and not through a helper, which made a union of 3 tagged objects on 100,000 rows 1 to 2% slower
+    let same = fields.length === scannedKeys.length;
+    for (let i = 0; same && i < fields.length; i += 1) same = fields[i] === scannedKeys[i];
+    if (!same) {
+      dataFields = fields.filter((key) => {
+        const field = Object.getOwnPropertyDescriptor(schema, key);
+        return field !== undefined && Object.hasOwn(field, 'value');
+      });
+      scannedKeys = fields;
+      held = [];
+      rules = [];
+    }
+    // How many fields of fixed values the record's properties were one of, before the one it is set aside at
+    let matched = 0;
+    for (let i = 0; i < dataFields.length; i += 1) {
+      const key = dataFields[i]!;
+      const validator = schema[key];
+      if (!validator) continue;
+      if (validator !== held[i]) {
+        held[i] = validator;
+        rules[i] = fieldRuleOf(validator);
+      }
+      const rule = rules[i];
+      if (rule === undefined) continue;
+      const found = misfitAt(rule, record, key, why, matched);
+      if (found === true) matched += 1;
+      else if (found !== false) return found;
+    }
+    return undefined;
+  };
+
+  // The inner form of the validator each field held at the last run, by its place among the keys
+  const innerAt = slots<unknown, unknown>();
+
+  // What the library's own call: its errors are pieces, and the function users call makes their list once
+  const inner: Inner<unknown, T> = (obj, at) => {
+    if (depthOf(at) >= DEEPEST) return tooDeep(at);
+    if (!isObjectRecord(obj)) return notARecord(at);
+
+    const abortEarly = getAbortEarly();
+    const pieces: Piece[] = [];
+    const validatedObj: Record<string, unknown> = {};
+    const fields = Object.keys(schema);
+
+    if (strict !== false) {
+      const extraKeys = keysNotFieldsOf(obj, schema, fields);
+
+      if (extraKeys.length > 0) {
+        if (abortEarly) {
+          return err([{ path: pathOf(below(at, extraKeys[0]!)), message: `Unexpected field: '${extraKeys[0]}'` }]);
+        }
+        const unexpected: ValidationError[] = [];
+        for (const key of extraKeys) {
+          unexpected.push({
+            path: pathOf(below(at, key)),
+            message: `Unexpected field: '${key}'`,
+          });
+        }
+        pieces.push(unexpected);
+      }
+    }
+
+    for (let i = 0; i < fields.length; i += 1) {
+      const key = fields[i]!;
+      const validator = schema[key];
+      if (!validator) continue;
+
+      // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
+      // The output has the key when the input has it, or when the validator returns a value.
+      const present = Object.hasOwn(obj, key);
+      const fieldInner = innerAt(i, validator);
+      // Called here, and not through a helper, so each level of a value takes the frames it took with a path
+      const result =
+        fieldInner === undefined
+          ? asAnswer(validator(present ? obj[key] : undefined, pathOf(below(at, key))))
+          : fieldInner(present ? obj[key] : undefined, below(at, key));
+
+      if (isPromiseLike(result)) {
+        // From here on, each field's answer is kept in its place, so keys and errors come in schema order
+        const presentAt: boolean[] = [];
+        presentAt[i] = present;
+        return finishInOrder(
+          i,
+          result,
+          fields.length,
+          (j) => {
+            const nextKey = fields[j]!;
+            const next = schema[nextKey];
+            if (!next) return NO_ANSWER;
+            presentAt[j] = Object.hasOwn(obj, nextKey);
+            const nextInner = innerAt(j, next);
+            return nextInner === undefined
+              ? asAnswer(next(presentAt[j] ? obj[nextKey] : undefined, pathOf(below(at, nextKey))))
+              : nextInner(presentAt[j] ? obj[nextKey] : undefined, below(at, nextKey));
+          },
+          (j, value) => {
+            if (presentAt[j] || value !== undefined) setKey(validatedObj, fields[j]!, value);
+          },
+          pieces,
+          abortEarly,
+          validatedObj as T,
+        );
+      }
+
+      if (isOk(result)) {
+        if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
+      } else {
+        pieces.push(settled(result.error));
+        if (abortEarly) break;
+      }
+    }
+
+    if (pieces.length > 0) return err(gathered(pieces));
+    return ok(validatedObj as T);
+  };
   return markAsked(
-    (obj, parentPath = []) => {
-      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
-      if (!isObjectRecord(obj)) {
-        return err([{ path: parentPath, message: 'Expected an object' }]);
-      }
-
-      const abortEarly = getAbortEarly();
-      const allErrors: ValidationError[] = [];
-      const validatedObj: Record<string, unknown> = {};
-      const fields = Object.keys(schema);
-
-      if (strict !== false) {
-        const extraKeys = keysNotFieldsOf(obj, schema, fields);
-
-        if (extraKeys.length > 0) {
-          if (abortEarly) {
-            return err([{ path: [...parentPath, extraKeys[0]!], message: `Unexpected field: '${extraKeys[0]}'` }]);
-          }
-          for (const key of extraKeys) {
-            allErrors.push({
-              path: [...parentPath, key],
-              message: `Unexpected field: '${key}'`,
-            });
-          }
-        }
-      }
-
-      for (let i = 0; i < fields.length; i += 1) {
-        const key = fields[i]!;
-        const validator = schema[key];
-        if (!validator) continue;
-
-        // The input has a key when it's an own property; a key it inherits, like `toString`, is missing.
-        // The output has the key when the input has it, or when the validator returns a value.
-        const present = Object.hasOwn(obj, key);
-        const result = validator(present ? obj[key] : undefined, [...parentPath, key]);
-
-        if (isPromiseLike(result)) {
-          // From here on, each field's answer is kept in its place, so keys and errors come in schema order
-          const presentAt: boolean[] = [];
-          presentAt[i] = present;
-          return finishInOrder(
-            i,
-            result,
-            fields.length,
-            (j) => {
-              const nextKey = fields[j]!;
-              const next = schema[nextKey];
-              if (!next) return NO_ANSWER;
-              presentAt[j] = Object.hasOwn(obj, nextKey);
-              return next(presentAt[j] ? obj[nextKey] : undefined, [...parentPath, nextKey]);
-            },
-            (j, value) => {
-              if (presentAt[j] || value !== undefined) setKey(validatedObj, fields[j]!, value);
-            },
-            allErrors,
-            abortEarly,
-            validatedObj as T,
-          );
-        }
-
-        if (isOk(result)) {
-          if (present || result.value !== undefined) setKey(validatedObj, key, result.value);
-        } else {
-          addErrors(allErrors, result.error);
-          if (abortEarly) break;
-        }
-      }
-
-      if (allErrors.length > 0) return err(allErrors);
-      return ok(validatedObj as T);
-    },
+    own(
+      outer(inner),
+      inner,
+      // A union sets it aside for a value that is no record, and at a field ({@link fieldsMisfit})
+      (value, facts, _trying, why) =>
+        isRecord(facts, value) ? fieldsMisfit(value, Object.keys(schema), why) : NO_RECORD,
+    ),
     { kind: 'object', fields: schema, strict },
   );
 }
@@ -281,13 +372,20 @@ export function required<I, O>(
   validator: MaybeAsyncValidator<I, O>,
   message: string = 'Field is required',
 ): MaybeAsyncValidator<I | undefined | null, O> {
+  // The validator is the same at each run, so how the library's own call it is chosen once
+  const inner = toInner(validator);
+  // What the library's own call, which also gives a union its message for a value it refuses
+  const refuses: Inner<I | undefined | null, O> = (value, at) =>
+    value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at);
   return mark(
-    (value, path = []) => {
-      if (value === undefined || value === null) {
-        return err([{ path, message }]);
-      }
-      return validator(value as I, path);
-    },
+    own(
+      // The function users call hands on what the validator gives, as it is
+      (value, path = []) =>
+        value === undefined || value === null ? err([{ path: pathOf(path), message }]) : validator(value, pathOf(path)),
+      refuses,
+      asRequired(validator, refuses),
+      requiredAtField(validator, refuses),
+    ),
     { kind: 'required', inner: validator },
   );
 }
@@ -311,13 +409,16 @@ export function optional<I, O>(
 export function optional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
+  // The validator is the same at each run, so how the library's own call it is chosen once
+  const inner = toInner(validator);
   return mark(
-    (value, path = []) => {
-      if (value === undefined || value === null) {
-        return ok(undefined);
-      }
-      return validator(value, path);
-    },
+    own(
+      // The function users call hands on what the validator gives, as it is
+      (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, pathOf(path))),
+      (value, at) => (value === undefined || value === null ? ok(undefined) : inner(value, at)),
+      asItsValidator(validator),
+      optionalAtField(validator),
+    ),
     { kind: 'optional', inner: validator },
   );
 }
@@ -334,13 +435,13 @@ export function optional<I, O>(
  * @returns A validator that ensures the value is exactly null
  */
 export function nullable(message: string = 'Must be null'): Validator<unknown, null> {
-  return markValue((value, path = []) => {
+  return markValue((value, at: At = []) => {
     if (value !== null) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     // eslint-disable-next-line unicorn/no-null
     return ok(null);
-  });
+  }, TAKES_NULL);
 }
 
 /**
@@ -395,14 +496,19 @@ export function emptyAsOptional<I, O>(
 export function emptyAsOptional<I, O>(
   validator: MaybeAsyncValidator<I, O>,
 ): MaybeAsyncValidator<I | undefined | null, O | undefined> {
-  const delegate = optional(validator);
+  // The validator is the same at each run, so how the library's own call it is chosen once
+  const inner = toInner(validator);
+  // An empty value gives undefined, and so does a missing one, as optional() gives it
   return mark(
-    (value, path = []) => {
-      if (isEmpty(value)) return ok(undefined);
-
-      // Delegate to the built-in optional for other cases
-      return delegate(value, path);
-    },
+    own(
+      // The function users call hands on what the validator gives, as it is
+      (value, path = []) =>
+        isEmpty(value) || value === undefined || value === null ? ok(undefined) : validator(value, pathOf(path)),
+      (value, at) => (isEmpty(value) || value === undefined || value === null ? ok(undefined) : inner(value, at)),
+      // A union sets it aside as its validator for a value it hands on, and reads a field holding it so
+      asItsValidatorUnless(validator, isEmpty),
+      emptyAtField(validator, isEmpty),
+    ),
     { kind: 'emptyAsOptional', inner: validator },
   );
 }
@@ -436,8 +542,7 @@ export function literal<T>(
   message: string | undefined = undefined,
 ): Validator<unknown, T> {
   // An object, an array or a function matches by reference, so it can hold more than one value: that says nothing
-  const check = literalCheck(expectedValue, message);
-  return isPrimitive(expectedValue) ? markValue(check) : check;
+  return markFixed(literalCheck(expectedValue, message), expectedValue);
 }
 export declare namespace literal {
   export const length: 1;
@@ -447,7 +552,10 @@ export declare namespace literal {
  * The validator `literal()` builds, made apart so that `literal()` marks it for a primitive only. The function is
  * returned where it is written, so it takes no name.
  */
-const literalCheck = <T>(expectedValue: T, message: string | undefined): Validator<unknown, T> => {
+const literalCheck = <T>(
+  expectedValue: T,
+  message: string | undefined,
+): ((value: unknown, at?: At) => Result<T, ValidationError[]>) => {
   // NaN is not equal to itself, so it is matched apart, as `includes` matches it in oneOf()
   const isNaNLiteral = Number.isNaN(expectedValue);
   // A primitive's name can't change, so its message, made at its first failure, is kept; a record names itself at each
@@ -458,10 +566,10 @@ const literalCheck = <T>(expectedValue: T, message: string | undefined): Validat
     if (isPrimitive(expectedValue)) kept = made;
     return made;
   };
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value !== expectedValue && !(isNaNLiteral && Number.isNaN(value))) {
-      return err([{ path, message: message ?? defaultMessage() }]);
+      return err([{ path: pathOf(at), message: message ?? defaultMessage() }]);
     }
     return ok(expectedValue);
-  };
+  });
 };

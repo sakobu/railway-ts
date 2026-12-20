@@ -1,6 +1,8 @@
+import { own } from '../internal/own';
+import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
-import { markValue } from './parts';
+import { markKind, markValue, TAKES_NUMBER } from './parts';
 
 import type { Validator } from './core';
 
@@ -16,12 +18,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a number
  */
 export function number(message: string = 'Must be a number'): Validator<unknown, number> {
-  return markValue((value, path = []) => {
+  return markKind((value, at: At = []) => {
     if (typeof value !== 'number' || Number.isNaN(value)) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  });
+  }, TAKES_NUMBER);
 }
 
 /**
@@ -37,12 +39,12 @@ export function number(message: string = 'Must be a number'): Validator<unknown,
  * @returns A validator that checks if a number is at least the minimum
  */
 export function min(value: number, message: string = `Must be at least ${value}`): Validator<number> {
-  return (input, path = []) => {
+  return own((input, at: At = []) => {
     if (input < value) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(input);
-  };
+  });
 }
 
 /**
@@ -58,12 +60,12 @@ export function min(value: number, message: string = `Must be at least ${value}`
  * @returns A validator that checks if a number is at most the maximum
  */
 export function max(value: number, message: string = `Must be at most ${value}`): Validator<number> {
-  return (input, path = []) => {
+  return own((input, at: At = []) => {
     if (input > value) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(input);
-  };
+  });
 }
 
 /**
@@ -84,12 +86,12 @@ export function between(
   max: number,
   message: string = `Must be between ${min} and ${max}`,
 ): Validator<number> {
-  return (input, path = []) => {
+  return own((input, at: At = []) => {
     if (input < min || input > max) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(input);
-  };
+  });
 }
 
 /**
@@ -104,12 +106,13 @@ export function between(
  * @returns A validator that checks if a number is an integer
  */
 export function integer(message: string = 'Must be an integer'): Validator<number> {
-  return (value, path = []) => {
+  // Number.isInteger converts nothing: every value that is no number fails it, whatever its type says it is given
+  return markValue((value, at: At = []) => {
     if (!Number.isInteger(value)) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  }, TAKES_NUMBER);
 }
 
 /**
@@ -124,12 +127,12 @@ export function integer(message: string = 'Must be an integer'): Validator<numbe
  * @returns A validator that checks if a number is positive
  */
 export function positive(message: string = 'Must be a positive number'): Validator<number> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value <= 0) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -144,12 +147,12 @@ export function positive(message: string = 'Must be a positive number'): Validat
  * @returns A validator that checks if a number is negative
  */
 export function negative(message: string = 'Must be a negative number'): Validator<number> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value >= 0) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -164,12 +167,12 @@ export function negative(message: string = 'Must be a negative number'): Validat
  * @returns A validator that checks if a number is not zero
  */
 export function nonZero(message: string = 'Must not be zero'): Validator<number> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value === 0) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -185,12 +188,12 @@ export function nonZero(message: string = 'Must not be zero'): Validator<number>
  * @returns A validator that checks if a number is divisible by the divisor
  */
 export function divisibleBy(divisor: number, message: string = `Must be divisible by ${divisor}`): Validator<number> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value % divisor !== 0) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -209,15 +212,15 @@ export function precision(
   maxDecimalPlaces: number,
   message: string = `Must have at most ${maxDecimalPlaces} decimal places`,
 ): Validator<number> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     const str = value.toString();
     const decimalPlaces = (str.split('.', 2)[1] || '').length;
 
     if (decimalPlaces > maxDecimalPlaces) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -232,10 +235,11 @@ export function precision(
  * @returns A validator that checks if a number is finite
  */
 export function finite(message: string = 'Must be a finite number'): Validator<number> {
-  return (value, path = []) => {
+  // Number.isFinite converts nothing: every value that is no number fails it, whatever its type says it is given
+  return markValue((value, at: At = []) => {
     if (!Number.isFinite(value)) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  }, TAKES_NUMBER);
 }

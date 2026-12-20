@@ -368,9 +368,11 @@ describe('abortEarly', () => {
       ).toEqual(['a: Must be a string']);
     });
 
-    test('a union gives its first member’s first error (#53)', async () => {
-      expect(await firstErrorOf({}, union([number(), ab]))).toEqual([': Must be a number']);
+    test('a union gives the first error of the first member the value fits (#53)', async () => {
+      expect(await firstErrorOf({}, union([object({ n: number() }), ab]))).toEqual(['n: Must be a number']);
       expect(await firstErrorOf({}, union([ab, number()]))).toEqual(['a: Must be a string']);
+      // number() is set aside for an object
+      expect(await firstErrorOf({}, union([number(), ab]))).toEqual(['a: Must be a string']);
     });
 
     test('an object, a list or a tuple whose children answer later gives the first in schema order', async () => {
@@ -446,9 +448,10 @@ describe('abortEarly', () => {
         valid: false,
         errors: { _root: 'later' },
       });
+      // number() is set aside for an object
       expect(validateAndFormatResult({}, union([number(), ab]), { abortEarly: true })).toEqual({
         valid: false,
-        errors: { _root: 'Must be a number' },
+        errors: { a: 'Must be a string' },
       });
     });
   });

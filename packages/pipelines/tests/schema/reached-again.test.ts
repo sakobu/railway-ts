@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { costRatio } from '@tests/fixtures/cost';
+import { tag } from '@tests/fixtures/schema';
 
 import { err, ok } from '@/result';
 import {
@@ -147,7 +148,7 @@ describe('a union reached again in one run for the same value at the same path g
   test('a predicate below a union reached again runs once, and the error it gives is listed once', () => {
     const { ran, validator } = failing();
     const outer = union([
-      object({ kind: literal('a'), child: validator }),
+      object({ kind: tag('a'), child: validator }),
       object({ kind: literal('b'), child: validator }),
     ]);
     expect(validate({ kind: 'b', child: {} }, outer)).toEqual(
@@ -174,7 +175,7 @@ describe('a union reached again in one run for the same value at the same path g
 
   test('a value held at two places is kept at each: reached again at either, it gives that place’s answer', () => {
     const { ran, validator } = failing();
-    const member = (kind: string) => object({ kind: literal(kind), a: validator, b: object({ c: validator }) });
+    const member = (kind: string) => object({ kind: tag(kind), a: validator, b: object({ c: validator }) });
     const shared = {};
     expect(validate({ kind: 'q', a: shared, b: { c: shared } }, union([member('p'), member('q')]))).toEqual(
       err([
@@ -194,7 +195,7 @@ describe('a union reached again in one run for the same value at the same path g
 
   test('a value with nothing below it is tried each time; a function reached again is not', () => {
     const { ran, validator } = failing();
-    const outer = union([object({ kind: literal('a'), s: validator }), object({ kind: literal('b'), s: validator })]);
+    const outer = union([object({ kind: tag('a'), s: validator }), object({ kind: literal('b'), s: validator })]);
     validate({ kind: 'b', s: 'text' }, outer);
     expect(ran.calls).toBe(2);
     ran.calls = 0;
@@ -278,8 +279,8 @@ describe('a union reached again in one run for the same value at the same path g
 
   test('one object held at many places costs about what as many objects do', () => {
     const items = union([object({ kind: literal('a') }), object({ kind: literal('b') })]);
-    // Below a union, so each item's union keeps its answers
-    const schema = union([array(items)]);
+    // Below a union whose members both reach the list, so each item's union keeps its answers
+    const schema = union([array(items), array(items)]);
     const shared = { kind: 'b' };
     const many = Array.from({ length: 10_000 }, () => shared);
     const distinct = Array.from({ length: 10_000 }, () => ({ kind: 'b' }));
@@ -303,17 +304,16 @@ describe('a union reached again in one run for the same value at the same path g
       object({ version: literal(2) }),
       chainAsync(upgrade, ref),
     ]);
-    // Below a union, so node keeps its answers
-    const result = await validate({ version: 1 }, union([node]));
+    // Below a union whose members both reach it, so node keeps its answers
+    const result = await validate({ version: 1 }, union([node, node]));
     expect(result.ok).toBe(true);
   }, 2000);
 
   test('errorPrefix is put before each error once', () => {
     const { validator } = failing();
-    const outer = union(
-      [object({ kind: literal('a'), child: validator }), object({ kind: literal('b'), child: validator })],
-      { errorPrefix: 'P' },
-    );
+    const outer = union([object({ kind: tag('a'), child: validator }), object({ kind: tag('b'), child: validator })], {
+      errorPrefix: 'P',
+    });
     expect(validate({ kind: 'c', child: {} }, outer)).toEqual(
       err([
         { path: ['kind'], message: "P: Value must be 'a'" },

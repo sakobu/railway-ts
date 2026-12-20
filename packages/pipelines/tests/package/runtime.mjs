@@ -67,6 +67,7 @@ const builds = {
   isoDateTime: () => schema.isoDateTime(),
   isoDuration: () => schema.isoDuration(),
   isoTime: () => schema.isoTime(),
+  lazy: () => schema.lazy(() => text()),
   literal: () => schema.literal('a'),
   matches: () => schema.matches(true),
   max: () => schema.max(1),

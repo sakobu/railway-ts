@@ -13,6 +13,7 @@ export * from './composition/advanced-composition';
 export * from './composition/async-composition';
 export * from './schema/basic';
 export * from './schema/union';
+export * from './schema/lazy';
 export * from './schema/tuple';
 export * from './schema/async-validation';
 export * from './schema/abort-early';
@@ -54,6 +55,7 @@ SCHEMA / VALIDATION EXAMPLES:
 - Basic schema (required fields, type checks)
 - Nested objects (validating structured data)
 - Unions and enums (discriminated unions, string enums)
+- Schemas that name themselves (lazy: a tree, a union of itself)
 - Tuples (heterogeneous and homogeneous tuples)
 - Async validation (refineAsync, chainAsync, refineAtAsync)
 - Abort early (stop on first error with abortEarly option)

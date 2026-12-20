@@ -1,7 +1,8 @@
+import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
 import { entriesOf, enumMembers, holdsEntries, memberOfValue } from './enum-members';
-import { markValue } from './parts';
+import { markValue, VALUE } from './parts';
 import { holdsSame, oneOfMessage } from './plain';
 
 import type { Validator } from './core';
@@ -61,18 +62,18 @@ export function enumValue<T extends Record<string, string | number>>(
     return message;
   };
 
-  return markValue((value, path = []) => {
+  return markValue((value, at: At = []) => {
     const member = memberOfValue(enumObject, value);
 
     if (member === undefined) {
-      return err([{ path, message: message || memberMessage() }]);
+      return err([{ path: pathOf(at), message: message || memberMessage() }]);
     }
 
     if (excludedValues && excludedValues.includes(member[1])) {
       const defaultMessage = `Selected value is excluded from valid enum values`;
-      return err([{ path, message: `${message || defaultMessage}` }]);
+      return err([{ path: pathOf(at), message: `${message || defaultMessage}` }]);
     }
 
     return ok(member[1]);
-  });
+  }, VALUE);
 }

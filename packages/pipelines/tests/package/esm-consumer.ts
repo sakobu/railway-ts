@@ -4,8 +4,10 @@ import { pipe } from '@railway-ts/pipelines/composition';
 import { mapToResult, some, type Option } from '@railway-ts/pipelines/option';
 import { mapToOption, ok, type Result } from '@railway-ts/pipelines/result';
 import {
+  array,
   isObjectRecord,
   isPlainObject,
+  lazy,
   minLength,
   number,
   object,
@@ -24,6 +26,8 @@ import {
   type SchemaParts,
   type ValidationError,
   type Validator,
+  type ValueKind,
+  type ValuePrimitive,
 } from '@railway-ts/pipelines/schema';
 
 export const fromResult: Option<number> = mapToOption(ok(1));
@@ -107,6 +111,16 @@ export const wrappedStaysMaybeAsync: Equal<typeof wrappedMaybe, MaybeAsyncValida
 export const notSync: Validator<unknown, string> = withParts(fetchName, { kind: 'value' });
 // @ts-expect-error no combinator has this kind
 export const badParts: SchemaParts = { kind: 'form' };
+// A check of one value says the kind it takes and its fixed values, both optional
+type ValueParts = Extract<SchemaParts, { kind: 'value' }>;
+export const valueTakes: Equal<ValueParts['takes'], ValueKind | undefined> = true;
+export const valueValues: Equal<ValueParts['values'], readonly ValuePrimitive[] | undefined> = true;
+export const kinds: Equal<ValueKind, 'string' | 'number' | 'boolean' | 'bigint' | 'null' | 'date'> = true;
+export const fixedSaid: SchemaParts = { kind: 'value', takes: 'string', values: ['a', 1, null, undefined, 1n, true] };
+// @ts-expect-error no check takes this kind
+export const badKind: SchemaParts = { kind: 'value', takes: 'symbol' };
+// @ts-expect-error a fixed value is a primitive
+export const badValue: SchemaParts = { kind: 'value', values: [{}] };
 // A budget is in the published declarations, and partsOf takes it after the validator
 const budget: PartsBudget = { left: 100_000 };
 export const saidWithin: SchemaParts | undefined = partsOf(user, budget);
@@ -116,6 +130,18 @@ export const badBudget: SchemaParts | undefined = partsOf(user, 100_000);
 export const pointFree = [user].map(partsOf);
 // Through a function of one argument, it compiles
 export const mapped: (SchemaParts | undefined)[] = [user].map((member) => partsOf(member));
+
+// lazy() gives a Validator from a function that gives one, and a MaybeAsyncValidator from one that may answer later,
+// so a schema that names itself through it, its type written, compiles
+const named = lazy(() => user);
+export const lazyIsSync: Equal<typeof named, Validator<unknown, OutputOf<typeof user>>> = true;
+const namedLater = lazy(() => fetchName);
+export const lazyMayAnswerLater: Equal<typeof namedLater, MaybeAsyncValidator<unknown, string>> = true;
+type Category = { name: string; children: Category[] };
+export const category: Validator<unknown, Category> = object({
+  name: required(string()),
+  children: required(array(lazy(() => category))),
+});
 
 // isObjectRecord and isPlainObject are in the published declarations, and narrow a value to a record read by key.
 declare const parsed: unknown;

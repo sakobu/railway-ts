@@ -131,6 +131,31 @@ describe('what a schema says of a path', () => {
     expect(knows(fields, 'role.x')).toBe('none');
   });
 
+  test('a field of a check that says the kind it takes, or its values, is read as one that says only that it holds one value', () => {
+    /** A strict object of one field, set by hand, so any check can be its field. */
+    const around = (check: unknown) =>
+      schemaFieldsOf(
+        Object.defineProperty(() => undefined, PARTS, {
+          value: { kind: 'object', fields: { a: check }, strict: true },
+        }),
+      );
+    const plain = around(S.withParts((value: unknown) => S.string()(value), { kind: 'value' }));
+    const checks = [S.string(), S.integer(), S.literal('a'), S.oneOf(['a', 1]), S.stringEnum(['a']), S.matches(true)];
+
+    for (const check of checks) {
+      const said = around(check);
+      for (const path of ['a', 'a.b', 'a.0', 'b']) {
+        const keys = pathSegments(path);
+        expect([path, said.forWrite(keys), said.knowsKeys(keys)]).toEqual([
+          path,
+          plain.forWrite(keys),
+          plain.knowsKeys(keys),
+        ]);
+      }
+    }
+    expect(knows(around(S.string()), 'a.b')).toBe('none');
+  });
+
   test('a path with no segment ends at the schema itself, a field there with every schema: the form doesn’t ask', () => {
     // The form refuses a write with no path segment before it asks the schema, so no answer here decides a write
     expect(knows(fields, '')).toBe('field');
@@ -1353,6 +1378,54 @@ describe('a field or a variant that is a getter is read each time the form asks 
     expect(built).toBe(7 + 2 * 2);
     expect(knows(fields, 'body')).toBe('field');
     expect(built).toBe(11 + 2 * 1);
+  });
+});
+
+describe('a schema named through lazy() is read through it, as what its get gives when the form asks', () => {
+  type Category = { name: string; children: Category[] };
+
+  test('a field through lazy() is known, and so are the fields of what it gives', () => {
+    const fields = schemaFieldsOf(S.object({ a: S.lazy(() => S.object({ b: S.string() })) }));
+
+    expect(knows(fields, 'a')).toBe('field');
+    expect(knows(fields, 'a.b')).toBe('field');
+    expect(knows(fields, 'a.c')).toBe('none');
+    expect(holds(fields, ['a'])).toBe('object');
+  });
+
+  test('a schema that names itself through lazy() is known at every depth', () => {
+    const category: S.Validator<unknown, Category> = S.object({
+      name: S.required(S.string()),
+      children: S.required(S.array(S.lazy(() => category))),
+    });
+    const fields = schemaFieldsOf(category);
+
+    expect(knows(fields, 'children.0.children.3.name')).toBe('field');
+    expect(knows(fields, 'children.0.nmae')).toBe('none');
+    expect(fields.forWrite(pathSegments('children.0.children.1.name')).parents).toEqual([
+      'list',
+      'object',
+      'list',
+      'object',
+    ]);
+  });
+
+  test('get is called each time the form asks through it', () => {
+    let calls = 0;
+    const inner = S.object({ b: S.string() });
+    const fields = schemaFieldsOf(
+      S.object({
+        a: S.lazy(() => {
+          calls += 1;
+          return inner;
+        }),
+      }),
+    );
+    expect(calls).toBe(0);
+
+    // Once by each question
+    expect(knows(fields, 'a.b')).toBe('field');
+    expect(calls).toBe(2);
   });
 });
 

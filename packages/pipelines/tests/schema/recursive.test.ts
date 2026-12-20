@@ -247,7 +247,7 @@ describe('a getter in the record given to object() or discriminatedUnion() is re
     const user = S.object(record);
     expect(seen).toEqual([]);
 
-    expect(S.partsOf(fieldsOf(user)?.['nickname'])).toEqual({ kind: 'value' });
+    expect(S.partsOf(fieldsOf(user)?.['nickname'])).toEqual({ kind: 'value', takes: 'string' });
     expect(seen).toEqual([record]);
     expect(user({ nickname: 'Ada' })).toEqual(ok({ nickname: 'Ada' }));
     expect(seen).toEqual([record, record]);

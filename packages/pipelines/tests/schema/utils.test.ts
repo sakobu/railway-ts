@@ -4,6 +4,7 @@ import { ok, err, isOk, isErr } from '@/result';
 import { object, required, string as stringSchema, number as numberSchema } from '@/schema';
 import {
   chain,
+  chainAsync,
   validate,
   formatErrors,
   transform,
@@ -858,6 +859,15 @@ describe('utils - when', () => {
     // Confirmation not required → passes through
     const ok_ = validator({ password: 'abc', confirm: 'xyz', requireConfirm: false });
     expect(isOk(ok_)).toBe(true);
+  });
+});
+
+describe('chainAsync() and whenAsync() give async functions, as on 0.17.1', () => {
+  test('each is an AsyncFunction, its name empty and its length 1', () => {
+    const tag = (validator: unknown): string => Object.prototype.toString.call(validator);
+    for (const validator of [chainAsync(stringSchema()), whenAsync(() => true, stringSchema())]) {
+      expect([tag(validator), validator.name, validator.length]).toEqual(['[object AsyncFunction]', '', 1]);
+    }
   });
 });
 

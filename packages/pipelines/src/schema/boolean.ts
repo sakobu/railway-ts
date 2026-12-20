@@ -1,6 +1,7 @@
+import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
-import { markValue } from './parts';
+import { markFixed, markKind, TAKES_BOOLEAN } from './parts';
 
 import type { Validator } from './core';
 
@@ -16,12 +17,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a boolean
  */
 export function boolean(message: string = 'Must be a boolean'): Validator<unknown, boolean> {
-  return markValue((value, path = []) => {
+  return markKind((value, at: At = []) => {
     if (typeof value !== 'boolean') {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  });
+  }, TAKES_BOOLEAN);
 }
 
 /**
@@ -37,10 +38,11 @@ export function boolean(message: string = 'Must be a boolean'): Validator<unknow
  * @returns A validator that confirms the value matches the expected boolean
  */
 export function matches(expected: boolean, message: string = `Value must be ${expected}`): Validator<boolean> {
-  return (value, path = []) => {
+  // It takes the one value, as literal() of it does
+  return markFixed((value, at: At = []) => {
     if (value !== expected) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  }, expected);
 }

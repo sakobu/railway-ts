@@ -1,7 +1,9 @@
+import { own } from '../internal/own';
+import { pathOf, type At } from '../internal/paths';
 import { err, ok } from '../result';
 
 import { timeOfDateTimeText, timeOfDayText } from './dates';
-import { markValue } from './parts';
+import { markKind, markValue, TAKES_STRING } from './parts';
 
 import type { Validator } from './core';
 
@@ -17,12 +19,12 @@ import type { Validator } from './core';
  * @returns A validator that checks if a value is a string
  */
 export function string(message: string = 'Must be a string'): Validator<unknown, string> {
-  return markValue((value, path = []) => {
+  return markKind((value, at: At = []) => {
     if (typeof value !== 'string') {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  });
+  }, TAKES_STRING);
 }
 
 /**
@@ -38,12 +40,12 @@ export function string(message: string = 'Must be a string'): Validator<unknown,
  * @returns A validator that checks if a string meets the minimum length
  */
 export function minLength(min: number, message: string = `Must be at least ${min} characters`): Validator<string> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value.length < min) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -59,12 +61,12 @@ export function minLength(min: number, message: string = `Must be at least ${min
  * @returns A validator that checks if a string meets the maximum length
  */
 export function maxLength(max: number, message: string = `Must be at most ${max} characters`): Validator<string> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value.length > max) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -80,12 +82,12 @@ export function maxLength(max: number, message: string = `Must be at most ${max}
  * @returns A validator that checks if a string matches the pattern
  */
 export function pattern(regex: RegExp, message: string = 'Invalid format'): Validator<string> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (!regex.test(value)) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -101,12 +103,12 @@ export function pattern(regex: RegExp, message: string = 'Invalid format'): Vali
  * @returns A validator that checks if a string is not empty
  */
 export function nonEmpty(message: string = 'Field must not be empty'): Validator<string> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value.trim().length === 0) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -137,14 +139,14 @@ export function email(message: string = 'Invalid email format'): Validator<strin
  * @returns A validator that checks if a string is a valid URL
  */
 export function url(message: string = 'Invalid URL format'): Validator<string> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     try {
       new URL(value);
       return ok(value);
     } catch {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
-  };
+  });
 }
 
 /**
@@ -164,14 +166,14 @@ export function phoneNumber(message: string = 'Invalid phone number format'): Va
   // Allows optional + prefix, digits, spaces, dashes, and parentheses
   // Total length should be reasonable for a phone number (8-20 chars after removing spaces)
   const phoneRegex = /^\+?[\d\-()]{8,20}$/;
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     // Remove all spaces for validation
     const cleanedValue = value.replaceAll(/\s+/g, '');
     if (!phoneRegex.test(cleanedValue) || cleanedValue.replaceAll(/\D/g, '').length < 7) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value); // Return original value, not cleaned
-  };
+  });
 }
 
 /**
@@ -205,7 +207,11 @@ export function uuid(message: string = 'Invalid UUID format'): Validator<string>
  * @returns A validator that checks if a string is a valid ISO date
  */
 export function isoDate(message: string = 'Invalid ISO date format'): Validator<string> {
-  return (value, path = []) => (timeOfDayText(value) === undefined ? err([{ path, message }]) : ok(value));
+  // Every value that is no string fails it, whatever its type says it is given
+  return markValue(
+    (value, at: At = []) => (timeOfDayText(value) === undefined ? err([{ path: pathOf(at), message }]) : ok(value)),
+    TAKES_STRING,
+  );
 }
 
 /**
@@ -225,26 +231,26 @@ export function isoDate(message: string = 'Invalid ISO date format'): Validator<
 export function isoTime(message: string = 'Invalid ISO time format'): Validator<string> {
   // eslint-disable-next-line security/detect-unsafe-regex
   const isoTimeRegex = /^(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|([+-])(\d{2}):(\d{2}))?$/;
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     const match = isoTimeRegex.exec(value);
     if (!match) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     const hours = Number(match[1]);
     const minutes = Number(match[2]);
     const seconds = Number(match[3]);
     if (hours > 23 || minutes > 59 || seconds > 59) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     if (match[4]) {
       const tzHours = Number(match[5]);
       const tzMinutes = Number(match[6]);
       if (tzHours > 23 || tzMinutes > 59) {
-        return err([{ path, message }]);
+        return err([{ path: pathOf(at), message }]);
       }
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -263,7 +269,9 @@ export function isoTime(message: string = 'Invalid ISO time format'): Validator<
  * @returns A validator that checks if a string is a valid ISO datetime
  */
 export function isoDateTime(message: string = 'Invalid ISO datetime format'): Validator<string> {
-  return (value, path = []) => (timeOfDateTimeText(value) === undefined ? err([{ path, message }]) : ok(value));
+  return own((value, at: At = []) =>
+    timeOfDateTimeText(value) === undefined ? err([{ path: pathOf(at), message }]) : ok(value),
+  );
 }
 
 /**
@@ -283,11 +291,11 @@ export function isoDateTime(message: string = 'Invalid ISO datetime format'): Va
 export function isoDuration(message: string = 'Invalid ISO duration format'): Validator<string> {
   // eslint-disable-next-line security/detect-unsafe-regex
   const isoDurationRegex = /^P(?:\d+W|(?:\d+Y)?(?:\d+M)?(?:\d+D)?(?:T(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?)$/;
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     // The regex test must run first: it rejects non-string input that .endsWith() would throw on.
     if (!isoDurationRegex.test(value) || value === 'P' || value.endsWith('T')) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }

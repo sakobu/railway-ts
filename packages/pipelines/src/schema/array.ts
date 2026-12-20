@@ -1,9 +1,12 @@
 import { ignoreRejections, isPromiseLike, type AnswersNow, type PrimitiveAnswer } from '../internal/answers';
+import { noArray, outer, own, toInner, type Inner } from '../internal/own';
+import { below, depthOf, pathOf, type At } from '../internal/paths';
+import { gathered, settled, type Piece } from '../internal/pieces';
 import { getAbortEarly } from '../internal/run';
 import { err, isOk, ok, type Result } from '../result';
 
-import { addErrors, DEEPEST, finishInOrder, tooDeep } from './children';
-import { mark, markValue } from './parts';
+import { DEEPEST, finishInOrder, notAnArray, tooDeep } from './children';
+import { mark, markValuesAsked } from './parts';
 import { oneOfMessage, rememberedMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
@@ -28,49 +31,52 @@ import type { MaybeAsyncValidator, ValidationError, Validator } from './core';
 export function array<I, O>(itemValidator: Validator<I, O>): Validator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]>;
 export function array<I, O>(itemValidator: MaybeAsyncValidator<I, O>): MaybeAsyncValidator<unknown, O[]> {
-  return mark(
-    (value, parentPath = []) => {
-      if (parentPath.length >= DEEPEST) return tooDeep(parentPath);
-      if (!Array.isArray(value)) {
-        return err([{ path: parentPath, message: 'Expected an array' }]);
-      }
+  // The item's validator is the same at each run, so how the library's own call it is chosen once
+  const item = toInner(itemValidator);
+  // What the library's own call: its errors are pieces, and the function users call makes their list once
+  const inner: Inner<unknown, O[]> = (value, at) => {
+    if (depthOf(at) >= DEEPEST) return tooDeep(at);
+    if (!Array.isArray(value)) return notAnArray(at);
 
-      const abortEarly = getAbortEarly();
-      const allErrors: ValidationError[] = [];
-      const validatedItems: O[] = Array.from({ length: value.length }) as O[];
+    const abortEarly = getAbortEarly();
+    const pieces: Piece[] = [];
+    const validatedItems: O[] = Array.from({ length: value.length }) as O[];
 
-      for (let i = 0; i < value.length; i += 1) {
-        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-        const result = itemValidator(value[i] as I, [...parentPath, i.toString()]);
-        if (isPromiseLike(result)) {
-          // From here on, each item's answer is kept in its place, so errors come in index order
-          return finishInOrder(
-            i,
-            result,
-            value.length,
-            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-            (j) => itemValidator(value[j] as I, [...parentPath, j.toString()]),
-            (j, item) => {
-              // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-              validatedItems[j] = item;
-            },
-            allErrors,
-            abortEarly,
-            validatedItems,
-          );
-        }
-        if (isOk(result)) {
+    for (let i = 0; i < value.length; i += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+      const result = item(value[i] as I, below(at, i.toString()));
+      if (isPromiseLike(result)) {
+        // From here on, each item's answer is kept in its place, so errors come in index order
+        return finishInOrder(
+          i,
+          result,
+          value.length,
           // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
-          validatedItems[i] = result.value;
-        } else {
-          addErrors(allErrors, result.error);
-          if (abortEarly) break;
-        }
+          (j) => item(value[j] as I, below(at, j.toString())),
+          (j, kept) => {
+            // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+            validatedItems[j] = kept;
+          },
+          pieces,
+          abortEarly,
+          validatedItems,
+        );
       }
+      if (isOk(result)) {
+        // eslint-disable-next-line security/detect-object-injection -- an index below the array's length
+        validatedItems[i] = result.value;
+      } else {
+        pieces.push(settled(result.error));
+        if (abortEarly) break;
+      }
+    }
 
-      if (allErrors.length > 0) return err(allErrors);
-      return ok(validatedItems);
-    },
+    if (pieces.length > 0) return err(gathered(pieces));
+    return ok(validatedItems);
+  };
+  return mark(
+    // A union sets it aside for a value that is no array
+    own(outer(inner), inner, noArray),
     { kind: 'array', item: itemValidator },
   );
 }
@@ -91,12 +97,12 @@ export function minItems<T>(
   min: number,
   message: string = `Array must have at least ${min} items`,
 ): Validator<T[], T[]> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value.length < min) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -115,12 +121,12 @@ export function maxItems<T>(
   max: number,
   message: string = `Array must have at most ${max} items`,
 ): Validator<T[], T[]> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     if (value.length > max) {
-      return err([{ path, message }]);
+      return err([{ path: pathOf(at), message }]);
     }
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -149,7 +155,7 @@ const uniqueLater = <T>(
   key: PromiseLike<unknown>,
   keyExtractor: (item: T) => unknown,
   seen: Set<unknown>,
-  path: string[],
+  at: At,
   message: string,
 ): Promise<Result<T[], ValidationError[]>> => {
   const rest: unknown[] = [key];
@@ -165,7 +171,7 @@ const uniqueLater = <T>(
   }
   return Promise.all(rest).then((keys) => {
     for (const [k, settled] of keys.entries()) {
-      if (seen.has(settled)) return err([{ path: [...path, (first + k).toString()], message }]);
+      if (seen.has(settled)) return err([{ path: pathOf(below(at, (first + k).toString())), message }]);
       seen.add(settled);
     }
     return ok(value);
@@ -216,7 +222,7 @@ export function unique<T>(
   message: string = 'Array must contain unique values',
   keyExtractor?: (item: T) => unknown,
 ): MaybeAsyncValidator<T[], T[]> {
-  return (value, path = []) => {
+  return own((value, at: At = []) => {
     const seen = new Set<unknown>();
 
     for (let i = 0; i < value.length; i += 1) {
@@ -224,14 +230,14 @@ export function unique<T>(
       const item = value[i]!;
       const key = keyExtractor ? keyExtractor(item) : item;
 
-      if (keyExtractor && isPromiseLike(key)) return uniqueLater(value, i, key, keyExtractor, seen, path, message);
+      if (keyExtractor && isPromiseLike(key)) return uniqueLater(value, i, key, keyExtractor, seen, at, message);
 
-      if (seen.has(key)) return err([{ path: [...path, i.toString()], message }]);
+      if (seen.has(key)) return err([{ path: pathOf(below(at, i.toString())), message }]);
       seen.add(key);
     }
 
     return ok(value);
-  };
+  });
 }
 
 /**
@@ -253,6 +259,9 @@ const checkList = (values: unknown, name: string): void => {
  * list as `undefined`: `Value must be one of: pending, approved`. For an empty list it is `No value is allowed`.
  * Naming the values never throws, so a failing value always gets its message.
  *
+ * Asked what it is made of (`partsOf`), it reads the list again and says its values, `{ kind: 'value', values }`, while
+ * the list holds primitives only, and nothing while it holds an object, a list or a function.
+ *
  * @example
  * const validate = oneOf(['pending', 'approved', 'rejected']);
  * validate('approved'); // ok("approved")
@@ -265,20 +274,33 @@ const checkList = (values: unknown, name: string): void => {
  */
 export function oneOf<T>(allowedValues: T[], message?: string): Validator<T> {
   checkList(allowedValues, 'oneOf');
+  return markValuesAsked(oneOfCheck(allowedValues, message), allowedValues);
+}
+
+/**
+ * The validator `oneOf()` builds, made apart so that `stringEnum()` calls it at its own path, a link, and registered as
+ * `oneOf()` marks it. The function is returned where it is written, so it takes no name.
+ */
+const oneOfCheck = <T>(
+  allowedValues: T[],
+  message: string | undefined,
+): ((value: T, at?: At) => Result<T, ValidationError[]>) => {
   const messageOf = rememberedMessage(oneOfMessage);
-  return (value, path = []) => {
+  return (value: T, at: At = []) => {
     if (!allowedValues.includes(value)) {
-      return err([{ path, message: message ?? messageOf(allowedValues) }]);
+      return err([{ path: pathOf(at), message: message ?? messageOf(allowedValues) }]);
     }
     return ok(value);
   };
-}
+};
 
 /**
  * Create a validator that ensures a value is a string and one of the allowed enum values.
  *
  * The list is read each time the validator runs, and the default message is made when a value fails, from the list as
- * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list.
+ * it is then, as `oneOf()` makes it: each value once, or `No value is allowed` for an empty list. Asked what it is made
+ * of (`partsOf`), it reads the list again and says it takes strings and those values,
+ * `{ kind: 'value', takes: 'string', values }`.
  *
  * @example
  * const validate = stringEnum(['admin', 'user']);
@@ -302,11 +324,14 @@ export function stringEnum<T extends string>(
 ): Validator<unknown, T> {
   checkList(allowedValues, 'stringEnum');
   // A string is checked as oneOf() checks a value, with the same message
-  const isAllowed = oneOf(allowedValues, message);
-  return markValue((value, path = []) =>
-    typeof value === 'string'
-      ? isAllowed(value as T, path)
-      : err([{ path, message: message ?? 'Value must be a string' }]),
+  const isAllowed = oneOfCheck(allowedValues, message);
+  return markValuesAsked(
+    (value, at: At = []) =>
+      typeof value === 'string'
+        ? isAllowed(value as T, at)
+        : err([{ path: pathOf(at), message: message ?? 'Value must be a string' }]),
+    allowedValues,
+    'string',
   );
 }
 export declare namespace stringEnum {

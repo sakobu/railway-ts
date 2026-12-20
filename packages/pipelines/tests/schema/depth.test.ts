@@ -1,10 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
+import { TOO_DEEP } from '@tests/fixtures/schema';
+
 import { err, ok } from '@/result';
 import * as S from '@/schema';
-
-/** The message a combinator gives at a path of 500 keys or more. */
-const TOO_DEEP = 'Nested too deep: 500 keys or more';
 
 /** A path of `keys` keys. */
 const pathOf = (keys: number): string[] => Array.from({ length: keys }, (_, i) => `k${i}`);
