@@ -1,4 +1,4 @@
-import { decided, knownOf, own, told, toInner, type Inner, type Known } from '../internal/own';
+import { decided, knownOf, live, own, ruleNow, ruleOf, toInner, type Inner, type Known } from '../internal/own';
 import { pathOf } from '../internal/paths';
 
 import { markAsked } from './parts';
@@ -50,6 +50,13 @@ export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncVali
     }
     return last;
   };
+  // Its rule at a field of an object() a union reads, where what get gives reads fixed values when first asked: as what
+  // get gives reads now, get called again at each ask, and the property read only where it reads them
+  const atField = live(() => {
+    const { entry } = got(get());
+    const rule = entry === undefined ? undefined : ruleOf(entry);
+    return rule === undefined ? undefined : ruleNow(rule);
+  });
   return markAsked(
     own(
       // The function users call hands on what the validator gives, as it is
@@ -60,8 +67,12 @@ export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncVali
       // Set aside as what get gives is, and tried as it is: it hands its answer on. A union that reads it calls get once
       // more in a run
       (value, facts, trying, why) => decided(got(get()).entry, value, facts, trying, why),
-      // At a field of an object() a union reads, told as what get gives is: get is called once more then
-      (given, key, why, matched) => told(got(get()).entry, given, key, why, matched),
+      // At a field of an object() a union reads, its rule, made at the first ask: none when what get gives then reads no
+      // fixed values, else what it gives read again at each ask
+      () => {
+        const { entry } = got(get());
+        return entry === undefined || ruleOf(entry) === undefined ? undefined : atField;
+      },
     ),
     {
       kind: 'wrapper',

@@ -3,13 +3,14 @@ import { isPromiseLike } from '../internal/answers';
 import {
   asAnswer,
   asItsValidator,
-  definedAtField,
   fieldRuleOf,
   isRecord,
   misfitAt,
   NO_RECORD,
+  optionalAtField,
   outer,
   own,
+  requiredAtField,
   slots,
   toInner,
   type FieldRule,
@@ -239,8 +240,9 @@ export function object<T extends Record<string, unknown>>(
       const validator = schema[key];
       if (!validator) continue;
       if (validator !== held[i]) {
-        held[i] = validator;
+        // Its rule made first: one whose making throws is made again at the next check
         rules[i] = fieldRuleOf(validator);
+        held[i] = validator;
       }
       const rule = rules[i];
       if (rule === undefined) continue;
@@ -370,15 +372,17 @@ export function required<I, O>(
 ): MaybeAsyncValidator<I | undefined | null, O> {
   // The validator is the same at each run, so how the library's own call it is chosen once
   const inner = toInner(validator);
+  // What the library's own call, which also gives a union its message for a property it refuses
+  const refuses: Inner<I | undefined | null, O> = (value, at) =>
+    value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at);
   return mark(
     own(
       // The function users call hands on what the validator gives, as it is
       (value, path = []) =>
         value === undefined || value === null ? err([{ path: pathOf(path), message }]) : validator(value, pathOf(path)),
-      (value, at) => (value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at)),
+      refuses,
       asItsValidator(validator),
-      definedAtField(validator),
-      validator,
+      requiredAtField(validator, refuses),
     ),
     { kind: 'required', inner: validator },
   );
@@ -411,7 +415,7 @@ export function optional<I, O>(
       (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, pathOf(path))),
       (value, at) => (value === undefined || value === null ? ok(undefined) : inner(value, at)),
       asItsValidator(validator),
-      definedAtField(validator),
+      optionalAtField(validator),
     ),
     { kind: 'optional', inner: validator },
   );

@@ -1180,7 +1180,10 @@ describe('a field of fixed values is read through union(), lazy(), chain()’s f
       }),
     );
     expect(counted({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, c' }]));
-    expect(calls).toBe(1);
+    // At the first check, to make the field's rule, and to read through it; at each after, to read through it
+    expect(calls).toBe(2);
+    expect(counted({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, c' }]));
+    expect(calls).toBe(3);
     const throwing = tagged(
       S.lazy((): S.Validator<unknown, string> => {
         throw new Error('get');
@@ -1195,6 +1198,111 @@ describe('a field of fixed values is read through union(), lazy(), chain()’s f
     expect(growing({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, c' }]));
     members.push(S.literal('b'));
     expect(growing({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, b, c' }]));
+  });
+});
+
+describe('a union reads a property only under a field that reads fixed values', () => {
+  const inner = S.object({ x: S.number() });
+  let reads = 0;
+  let gets = 0;
+  /** A value whose `field` is read through a getter, counted. */
+  const counted = (field: string, held: unknown) => ({
+    kind: 'a',
+    get [field](): unknown {
+      reads += 1;
+      return held;
+    },
+  });
+  /** `get` for lazy(), counted. */
+  const got =
+    <T>(validator: T) =>
+    (): T => {
+      gets += 1;
+      return validator;
+    };
+  /** Reads and get calls as the union checks the value. */
+  const countsOf = (field: S.Validator<unknown, unknown>, name: string, held: unknown) => {
+    const union = S.union([S.object({ kind: S.literal('a'), [name]: field }), S.string()]);
+    reads = 0;
+    gets = 0;
+    const result = union(counted(name, held));
+    return { result: result.ok, reads, gets };
+  };
+
+  test.each<[string, () => S.Validator<unknown, unknown>, unknown, number]>([
+    // The scoped review's probes: 0.17.1 read each once, as the member ran
+    ['lazy() of an object()', () => S.lazy(got(inner)), { x: 1 }, 2],
+    ['optional(lazy()) of an object()', () => S.optional(S.lazy(got(inner))), { x: 1 }, 2],
+    ['union() of kinds', () => S.union([S.string(), S.number()]), 1, 0],
+    ['optional(union()) of kinds', () => S.optional(S.union([S.string(), S.number()])), 1, 0],
+    ['required() of a kind', () => S.required(S.string()), 's', 0],
+    ['emptyAsOptional() of a kind', () => S.emptyAsOptional(S.string()), 's', 0],
+    ['chain() of kinds and a rule', () => S.chain(S.string(), S.minLength(1)), 's', 0],
+    // get is called once to make the field's rule, and the member's union calls it as it decides and runs it
+    ['union() of a lazy() and a kind', () => S.union([S.lazy(got(S.literal('a'))), S.string()]), 'a', 3],
+    [
+      'optional(union()) of a kind and a lazy() after it',
+      () => S.optional(S.union([S.number(), S.lazy(got(S.literal(1)))])),
+      1,
+      0,
+    ],
+  ])('%s: the property is read once, as the member runs', (_name, field, held, getCalls) => {
+    expect(countsOf(field(), 'val', held)).toEqual({ result: true, reads: 1, gets: getCalls });
+  });
+
+  test('lazy()’s get is called to know what it reads, at the first check, and no more where it reads none', () => {
+    const field = S.lazy(got(inner));
+    expect(countsOf(field, 'val', { x: 1 })).toEqual({ result: true, reads: 1, gets: 2 });
+    // The member runs it, and the field's rule is kept
+    expect(countsOf(field, 'val', { x: 1 })).toEqual({ result: true, reads: 1, gets: 1 });
+  });
+
+  test('a field whose validator reads none when first asked is not read again, though a union in it changes', () => {
+    const members: S.Validator<unknown, unknown>[] = [S.string()];
+    const field = S.union(members);
+    expect(countsOf(field, 'val', 'z')).toEqual({ result: true, reads: 1, gets: 0 });
+    members[0] = S.literal('b');
+    // The member is tried, though it now certainly fails, and reports its own values
+    expect(countsOf(field, 'val', 'z')).toEqual({ result: false, reads: 1, gets: 0 });
+    expect(S.union([S.object({ kind: field }), S.object({ kind: S.literal('c') })])({ kind: 'z' })).toEqual(
+      err([{ path: ['kind'], message: "Value must be 'b'" }]),
+    );
+  });
+
+  test('a union at a field whose members read fixed values is read at each check: one that reads none after is never read past', () => {
+    const members: S.Validator<unknown, unknown>[] = [S.literal('a')];
+    const field = S.union(members);
+    const union = S.union([S.object({ kind: field }), S.object({ kind: S.literal('c') })]);
+    expect(union({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, c' }]));
+    members.push(S.string());
+    expect(countsOf(field, 'kind', 'z')).toEqual({ result: true, reads: 1, gets: 0 });
+    expect(union({ kind: 'z' })).toEqual(ok({ kind: 'z' }));
+  });
+
+  test('a field that names itself through lazy() reads no fixed values there, and its get is called once to know it', () => {
+    let calls = 0;
+    const self: S.Validator<unknown, unknown> = S.lazy(() => {
+      calls += 1;
+      return self;
+    });
+    expect(misfitOf(S.object({ kind: self }), { kind: 'z' })).toBeUndefined();
+    expect(calls).toBe(1);
+    const tag: S.Validator<unknown, unknown> = S.union([S.literal('a'), S.lazy(() => tag)]);
+    expect(S.union([S.object({ kind: tag }), S.object({ kind: S.literal('c') })])({ kind: 'a' })).toEqual(
+      ok({ kind: 'a' }),
+    );
+  });
+
+  test('a field’s rule whose making throws, as a get that names a schema not yet built does, is made again at the next check', () => {
+    let ready = false;
+    const field = S.lazy(() => {
+      if (!ready) throw new Error('not yet');
+      return S.literal('a');
+    });
+    const union = S.union([S.object({ kind: field }), S.object({ kind: S.literal('c') })]);
+    expect(() => union({ kind: 'z' })).toThrow('not yet');
+    ready = true;
+    expect(union({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, c' }]));
   });
 });
 
@@ -1519,7 +1627,7 @@ describe('which members a value fits', () => {
 });
 
 describe('the fit check runs no code of a member', () => {
-  test.each(['said', 'taken', 'byKind', 'byValue', 'requires', 'misfit', 'atField', 'rule'])(
+  test.each(['said', 'taken', 'byKind', 'byValue', 'misfit', 'rule', 'makeRule', 'check', 'tell', 'now', 'refuses'])(
     'what the registry holds is read as its own: %s planted on Object.prototype changes no answer',
     (key) => {
       // Each union with the values it is given: built anew, so the registry's entries are made while the key is planted

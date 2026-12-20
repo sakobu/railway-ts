@@ -7,15 +7,20 @@ import {
   isRecord,
   knownOf,
   listedNowOrLater,
+  live,
   NO_RECORD,
   own,
+  ruleNow,
+  ruleOf,
   SET_ASIDE,
-  told,
+  tellBy,
   TRYING,
   type Facts,
   type Known,
   type MembersMisfit,
   type Misfit,
+  type RuleNow,
+  type ThroughRule,
 } from '../internal/own';
 import { below, depthOf, Link, pathOf, type At } from '../internal/paths';
 import { failedUnion, settled, type Answer, type Given, type Piece, type UnionPieces } from '../internal/pieces';
@@ -437,6 +442,51 @@ export function union<I, O>(
   const trialOf = (value: I, at: At, run: Run, looking: boolean): Trial<I, O> =>
     new Trial(lookAhead, value, at, run, looking, askingWhy());
 
+  // Its rule at a field of an object() a union above reads, over its members' rules as they read now: set aside there
+  // when each member is, as its members, with what it says at its places; the property told by each in order, up to the
+  // first that may take it
+  const fieldUnion = (rules: readonly RuleNow<I>[]): ThroughRule<I> => ({
+    check: undefined,
+    tell: (given, key, why, matched) => {
+      let misfits: Misfits;
+      for (let i = 0; i < rules.length; i += 1) {
+        // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+        const found = tellBy(rules[i]!, given, key, why, matched);
+        if (typeof found === 'boolean') return found;
+        misfits = why ? add(misfits, found) : found;
+      }
+      return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
+    },
+    now: undefined,
+  });
+
+  // Its members' rules as they read at its field the last time, and its own over them, made again only when one reads
+  // otherwise, or the list holds another number of members
+  let lastRules: readonly RuleNow<I>[] = [];
+  let lastRule: RuleNow<I> | undefined;
+
+  // Its rule at a field of an object() a union above reads, where its members read fixed values when first asked: it
+  // reads them when each of its members does, read again at each ask as the union reads them as it runs, up to the
+  // first that reads none, before the property is read ({@link fieldUnion}). A union with no member read reads none
+  const atField = live((): RuleNow<I> | undefined => {
+    let rules: RuleNow<I>[] | undefined;
+    let i = 0;
+    for (; i < validators.length; i += 1) {
+      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+      const entry = entryAt(i, validators[i]!);
+      const rule = entry === undefined ? undefined : ruleOf(entry);
+      const now = rule === undefined ? undefined : ruleNow(rule);
+      if (now === undefined) return undefined;
+      // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+      if (rules === undefined && now !== lastRules[i]) rules = lastRules.slice(0, i);
+      rules?.push(now);
+    }
+    if (i === 0) return undefined;
+    if (rules === undefined && i === lastRules.length) return lastRule;
+    lastRules = rules ?? lastRules.slice(0, i);
+    return (lastRule = fieldUnion(lastRules));
+  });
+
   // What the library's own call: the answer of the first member the value fits that passes, or the pieces of the members
   // it fits, which all fail; one error a place, when it fits none. For a value with something below it, the answer this
   // union kept in the run for that value at this path, when it kept one; and it keeps the one it gives while a union
@@ -539,19 +589,15 @@ export function union<I, O>(
         if (misfits === undefined) return;
         return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
       },
-      // At a field of an object() a union above reads, told by its members, read in order until one may take the
-      // property, as the union reads them as it runs: set aside when each is set aside there, as its members, with
-      // what it says at its places. A union with no member read may take any
-      (given, key, why, matched) => {
-        let misfits: Misfits;
+      // At a field of an object() a union above reads, its rule, made at the first ask: none when a member reads no
+      // fixed values then, else its members read again at each ask ({@link atField})
+      () => {
         for (let i = 0; i < validators.length; i += 1) {
           // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
-          const found = told(entryAt(i, validators[i]!), given, key, why, matched);
-          if (typeof found === 'boolean') return found;
-          misfits = why ? add(misfits, found) : found;
+          const entry = entryAt(i, validators[i]!);
+          if (entry === undefined || ruleOf(entry) === undefined) return;
         }
-        if (misfits === undefined) return false;
-        return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
+        return atField;
       },
     ),
     { kind: 'union', members: validators },
