@@ -1155,6 +1155,8 @@ describe('a field of fixed values is read through union(), lazy(), chain(), requ
     expect(tagged(S.emptyAsOptional(S.literal('a')))({ kind: '' })).toEqual(ok({ kind: undefined }));
     // A member of the union that takes any string
     expect(tagged(S.union([S.literal('a'), S.string()]))({ kind: 'z' })).toEqual(ok({ kind: 'z' }));
+    // A member of a union of fixed values that takes a missing property itself, as optional() does
+    expect(tagged(S.union([S.literal('a'), S.optional(S.literal('b'))]))({})).toEqual(ok({}));
     expect(tagged(S.union([S.literal('a'), S.literal('b')]))({ kind: 'b' })).toEqual(ok({ kind: 'b' }));
   });
 
@@ -1651,6 +1653,12 @@ describe('which members a value fits', () => {
           { by: 'field', key: 'kind', expected: ['b'], message: "Value must be 'b'" },
         ],
       },
+    ],
+    [
+      'object() at a union() field whose member takes a missing property itself',
+      S.object({ kind: S.union([S.literal('a'), S.optional(S.literal('b'))]) }),
+      {},
+      undefined,
     ],
     [
       'object() at a union() field with a member that may take the property',
