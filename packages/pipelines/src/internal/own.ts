@@ -1094,7 +1094,9 @@ const stepsOf = (
  */
 export const asItsSteps = (steps: readonly MaybeAsyncValidator<unknown, unknown>[]): MisfitOf<unknown> => {
   const [kinds, next] = stepsOf(steps);
-  // A step that says nothing and sets nothing aside, as minLength() does, fits every value: not asked
+  // A step that says nothing and sets nothing aside, as minLength() does, fits every value: not asked, and decided() not
+  // called for it, which made union([chain(string(), minLength(1)), chain(number(), min(0))]) given 42 take 58-59 ns a
+  // call under Node, where it takes 52-53 (cfda74e3: 54)
   const asked = next?.misfit === undefined && next?.said === undefined ? undefined : next;
   return (value, facts, _trying, why) => {
     for (let i = 0; i < kinds.length; i += 1) {
@@ -1102,7 +1104,7 @@ export const asItsSteps = (steps: readonly MaybeAsyncValidator<unknown, unknown>
       const misfit = checkMisfit(kinds[i]!.entry, value, why);
       if (misfit !== undefined) return misfit;
     }
-    return decided(asked, value, facts, false, why);
+    return asked === undefined ? undefined : decided(asked, value, facts, false, why);
   };
 };
 
