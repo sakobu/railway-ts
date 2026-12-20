@@ -277,7 +277,7 @@ const addressSchema = object({
 
 const profileSchema = object({
   name: required(string()),
-  email: required(email()),
+  email: required(chain(string(), email())),
   address: required(addressSchema),
 });
 
@@ -933,7 +933,7 @@ const paymentSchema = discriminatedUnion('method', {
   }),
   paypal: object({
     method: literal('paypal'),
-    email: required(email()),
+    email: required(chain(string(), email())),
   }),
   bank: object({
     method: literal('bank'),

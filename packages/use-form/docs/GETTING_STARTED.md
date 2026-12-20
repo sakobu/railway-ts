@@ -301,11 +301,11 @@ The field path autocomplete works through nested objects -- type `'address.'` an
 Use `arrayHelpers` for dynamic lists. It gives you `push`, `remove`, `swap`, `insert`, `replace`, and its own `getFieldProps` that takes an index:
 
 ```tsx
-import { object, string, required, email, array, type InferSchemaType } from '@railway-ts/pipelines/schema';
+import { object, string, required, email, chain, array, type InferSchemaType } from '@railway-ts/pipelines/schema';
 
 const contactSchema = object({
   name: required(string()),
-  email: required(email()),
+  email: required(chain(string(), email())),
 });
 
 const formSchema = object({
