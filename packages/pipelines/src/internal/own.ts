@@ -161,8 +161,8 @@ export type Facts = { record: boolean | undefined };
 
 /**
  * What a union answers, as it is about to try it, for a member it can tell the fit of only by trying it: a union, there
- * or below `lazy()`, `required()` or `optional()`, which decides which of its members the value fits as it runs, and
- * answers that it fits none of them when it fits none ({@link decided}).
+ * or below `lazy()`, `required()`, `optional()` or `emptyAsOptional()`, which decides which of its members the value
+ * fits as it runs, and answers that it fits none of them when it fits none ({@link decided}).
  */
 export const TRYING: unique symbol = Symbol('trying');
 
@@ -524,11 +524,10 @@ const listMisfit = <I>(entry: Known<I, unknown>, value: I, why: boolean): Misfit
  * without running anything it would not run, nor any getter of what it is made of, but a getter that replaced a field of
  * an `object()`'s record under the same keys, which it reads as the data the field held. A check of one value is set
  * aside by what it says it takes, and each combinator by what it registered ({@link own}); every other validator fits:
- * a check that says no kind and no values, a combinator that may pass any value (`emptyAsOptional()`, `when()`), a
- * validator of your own, one `withParts()` built, a Proxy, and another copy's, none of which is in the registry. A
- * member whose reading throws fits, so that it runs and throws where it throws. A union about to be tried, there or
- * below `lazy()`, `required()` or `optional()`, says {@link TRYING}, and never when the union asking isn't about to try
- * it.
+ * a check that says no kind and no values, a combinator that may pass any value (`when()`), a validator of your own,
+ * one `withParts()` built, a Proxy, and another copy's, none of which is in the registry. A member whose reading throws
+ * fits, so that it runs and throws where it throws. A union about to be tried, there or below `lazy()`, `required()`,
+ * `optional()` or `emptyAsOptional()`, says {@link TRYING}, and never when the union asking isn't about to try it.
  *
  * @param entry - What the registry holds of the member
  * @param value - The value
@@ -576,10 +575,10 @@ export type AtField<I> = (given: I, key: string, why: boolean, matched: number) 
 /**
  * How a union tells that a field's validator certainly fails a property, by the fixed values the validator reads
  * ({@link misfitAt}). A validator reads fixed values when every value it takes is one of them, but the values it takes
- * itself, as `optional()` takes `undefined`: a check that says them ({@link CheckRule}); `required()` and `optional()`
- * of a validator that reads them, and a chain whose leading kind checks lead to one ({@link ThroughRule}); `lazy()`, as
- * what its `get` gives does, and a `union()` whose members all do, read as they are when asked ({@link LiveRule}); and a
- * combinator over one of them. Any other validator has no rule, and a union never
+ * itself, as `optional()` takes `undefined`: a check that says them ({@link CheckRule}); `required()`, `optional()` and
+ * `emptyAsOptional()` of a validator that reads them, and a chain whose leading kind checks lead to one
+ * ({@link ThroughRule}); `lazy()`, as what its `get` gives does, and a `union()` whose members all do, read as they are
+ * when asked ({@link LiveRule}), and a combinator over one of them. Any other validator has no rule, and a union never
  * reads its property. Made once for each validator, at the first ask, and kept ({@link ruleOf}).
  */
 export type FieldRule<I = unknown> = CheckRule<I> | ThroughRule<I> | LiveRule<I>;
@@ -857,16 +856,22 @@ const atFieldOf = <I, J>(
 };
 
 /**
- * What a field holding `optional()` tells of a property: `false` for `null` and `undefined`, which it takes; any other
- * as its validator does.
+ * What a field holding `optional()` or `emptyAsOptional()` tells of a property: `false` for one it takes itself,
+ * `null`, `undefined`, and, for `emptyAsOptional()`, an empty one; any other as its validator does.
  *
  * @param rule - The validator's rule, as it reads now
+ * @param takes - What else it takes itself, or undefined for nothing else
  * @returns Its rule
  */
-const taking = <I>(rule: RuleNow<I>): ThroughRule<I | undefined | null> => ({
+const taking = <I>(
+  rule: RuleNow<I>,
+  takes: ((given: unknown) => boolean) | undefined,
+): ThroughRule<I | undefined | null> => ({
   check: undefined,
   tell: (given, key, why, matched) =>
-    given === undefined || given === null ? false : tellBy(rule, given, key, why, matched),
+    given === undefined || given === null || (takes !== undefined && takes(given))
+      ? false
+      : tellBy(rule, given, key, why, matched),
   values: () => valuesOf(rule),
   now: undefined,
 });
@@ -951,7 +956,20 @@ export const requiredAtField = <I>(
  */
 export const optionalAtField = <I>(
   validator: MaybeAsyncValidator<I, unknown>,
-): (() => FieldRule<I | undefined | null> | undefined) => atFieldOf(validator, (rule) => taking(rule));
+): (() => FieldRule<I | undefined | null> | undefined) => atFieldOf(validator, (rule) => taking(rule, undefined));
+
+/**
+ * What makes, at the first ask, how a field holding `emptyAsOptional()` tells a property ({@link taking}): none where
+ * its validator reads no fixed values.
+ *
+ * @param validator - The validator it runs
+ * @param isEmpty - Whether it takes a value for empty
+ * @returns What makes its rule
+ */
+export const emptyAtField = <I>(
+  validator: MaybeAsyncValidator<I, unknown>,
+  isEmpty: (value: unknown) => boolean,
+): (() => FieldRule<I | undefined | null> | undefined) => atFieldOf(validator, (rule) => taking(rule, isEmpty));
 
 /** Why an `object()` or a `discriminatedUnion()` is set aside for a value that is no record: one object. */
 export const NO_RECORD: Misfit = /* @__PURE__ */ Object.freeze(
@@ -995,6 +1013,23 @@ export const asItsValidator = <I>(validator: MaybeAsyncValidator<I, unknown>): M
   const entry = knownOf(validator);
   return (value, facts, trying, why) =>
     value === undefined || value === null ? undefined : decided(entry, value, facts, trying, why);
+};
+
+/**
+ * How a combinator that takes some values itself and hands any other to its validator is set aside, as
+ * `emptyAsOptional()` is: as its validator is, for a value it hands on, and tried as it is; a value it takes fits.
+ *
+ * @param validator - The validator it runs
+ * @param takes - What it takes itself, but `null` and `undefined`, which it takes too
+ * @returns Why a value certainly fails it
+ */
+export const asItsValidatorUnless = <I>(
+  validator: MaybeAsyncValidator<I, unknown>,
+  takes: (value: unknown) => boolean,
+): MisfitOf<I | undefined | null> => {
+  const entry = knownOf(validator);
+  return (value, facts, trying, why) =>
+    value === undefined || value === null || takes(value) ? undefined : decided(entry, value, facts, trying, why);
 };
 
 /**

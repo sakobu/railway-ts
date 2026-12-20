@@ -277,13 +277,18 @@ describe('a union tries the members a value fits', () => {
     expect(await S.union(afterAwait)({ a: { n: 1 }, k: 1 })).toEqual(ok({ k: 1 }));
   });
 
-  test('a union member, there or below lazy(), required() or optional(), is tried, and set aside when the value fits none of its members', () => {
+  test('a union member, there or below lazy(), required(), optional() or emptyAsOptional(), is tried, and set aside when the value fits none of its members', () => {
     const a = S.union([S.literal('a')]);
     const b = S.union([S.literal('b')]);
     // Each runs none of its members, and the union above reports them as its own
-    expect(S.union([S.required(a), S.lazy(() => b), S.optional(S.union([S.literal('c')]))])('d')).toEqual(
-      err([{ path: [], message: 'Value must be one of: a, b, c' }]),
-    );
+    expect(
+      S.union([
+        S.required(a),
+        S.lazy(() => b),
+        S.optional(S.union([S.literal('c')])),
+        S.emptyAsOptional(S.union([S.literal('e')])),
+      ])('d'),
+    ).toEqual(err([{ path: [], message: 'Value must be one of: a, b, c, e' }]));
     // A member after it that the value fits reports alone
     expect(S.union([a, S.object({ k: S.number() })])({ k: 'x' })).toEqual(
       err([{ path: ['k'], message: 'Must be a number' }]),
@@ -1104,7 +1109,7 @@ describe('a discriminatedUnion() member is set aside at its field for a tag that
   });
 });
 
-describe('a field of fixed values is read through union(), lazy(), chain(), required() and optional()', () => {
+describe('a field of fixed values is read through union(), lazy(), chain(), required(), optional() and emptyAsOptional()', () => {
   const kindC = S.object({ kind: S.literal('c') });
   /** A union of an object whose `kind` is `tag` and one whose `kind` is 'c'. */
   const tagged = (tag: S.MaybeAsyncValidator<unknown, unknown>) => S.union([S.object({ kind: tag }), kindC]);
@@ -1129,6 +1134,7 @@ describe('a field of fixed values is read through union(), lazy(), chain(), requ
       'a, b, c',
     ],
     ['chainAsync(), past a leading kind check', S.chainAsync(S.string(), S.literal('a')), 'a, c'],
+    ['emptyAsOptional()', S.emptyAsOptional(S.literal('a')), 'a, c'],
     ['optional() of a chain() past a kind check', S.optional(S.chain(S.string(), S.literal('a'))), 'a, c'],
     ['optional()', S.optional(S.literal('a')), 'a, c'],
     ['optional() of oneOf()', S.optional(S.oneOf<unknown>(['a', 'b'])), 'a, b, c'],
@@ -1143,8 +1149,10 @@ describe('a field of fixed values is read through union(), lazy(), chain(), requ
   });
 
   test('a member whose field may take the property is tried', () => {
-    // optional() takes a missing property
+    // optional() takes a missing property, and emptyAsOptional() an empty one too
     expect(tagged(S.optional(S.literal('a')))({})).toEqual(ok({}));
+    expect(tagged(S.emptyAsOptional(S.literal('a')))({})).toEqual(ok({}));
+    expect(tagged(S.emptyAsOptional(S.literal('a')))({ kind: '' })).toEqual(ok({ kind: undefined }));
     // A member of the union that takes any string
     expect(tagged(S.union([S.literal('a'), S.string()]))({ kind: 'z' })).toEqual(ok({ kind: 'z' }));
     expect(tagged(S.union([S.literal('a'), S.literal('b')]))({ kind: 'b' })).toEqual(ok({ kind: 'b' }));
@@ -1262,6 +1270,7 @@ describe('under required() of a field that reads fixed values, a missing or null
     ['required(lazy())', S.required(S.lazy(() => S.literal('a'))), 'a, c'],
     ['required(chain()) past a kind check', S.required(S.chain(S.string(), S.literal('a'))), 'a, c'],
     ['required(optional()), which refuses what optional() takes', S.required(S.optional(S.literal('a'))), 'a, c'],
+    ['required(emptyAsOptional())', S.required(S.emptyAsOptional(S.oneOf<unknown>(['a', 'b']))), 'a, b, c'],
   ])('%s: missing, undefined or null, the union names every member’s values there', (_name, tag, values) => {
     const expected = err([{ path: ['kind'], message: `Value must be one of: ${values}` }]);
     expect(tagged(tag)({})).toEqual(expected);
@@ -1597,7 +1606,8 @@ describe('which members a value fits', () => {
       { by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" },
     ],
     ['object() whose fields all pass, though it fails elsewhere', circle, { kind: 'circle', x: 1 }, undefined],
-    // A field read through union(), lazy(), a chain past its leading kind checks, required() and optional()
+    // A field read through union(), lazy(), a chain past its leading kind checks, required(), optional() and
+    // emptyAsOptional()
     [
       'object() at an optional(literal()) field',
       S.object({ k: S.optional(S.literal('a')) }),
@@ -1665,6 +1675,18 @@ describe('which members a value fits', () => {
       undefined,
     ],
     [
+      'object() at an emptyAsOptional() field',
+      S.object({ k: S.emptyAsOptional(S.literal('a')) }),
+      { k: 'b' },
+      { by: 'field', key: 'k', expected: ['a'], message: "Value must be 'a'" },
+    ],
+    [
+      'object() at an emptyAsOptional() field holding an empty string',
+      S.object({ k: S.emptyAsOptional(S.literal('a')) }),
+      { k: '' },
+      undefined,
+    ],
+    [
       'object() at a required(union()) field',
       S.object({ kind: S.required(S.union([S.literal('a')])) }),
       { kind: 'c' },
@@ -1716,7 +1738,7 @@ describe('which members a value fits', () => {
     ],
     ['union() with a member that fits', S.union([S.literal('a'), S.string()]), 'c', undefined],
     ['union() of no members, which runs and says so', S.union([]), 'c', undefined],
-    // Looked through: lazy(), a chain past its leading kind checks, required() and optional()
+    // Looked through: lazy(), a chain past its leading kind checks, required(), optional() and emptyAsOptional()
     ['lazy()', S.lazy(() => S.string()), 1, byKind('string')],
     ['chain(), by its first step', S.chain(S.string(), S.minLength(2)), 1, byKind('string')],
     ['chainAsync(), by its first step', S.chainAsync(S.string()), 1, byKind('string')],
@@ -1758,6 +1780,15 @@ describe('which members a value fits', () => {
     ['required() of oneOf() given null, one of its values', S.required(S.oneOf<unknown>([null, 1])), null, undefined],
     ['optional()', S.optional(S.string()), 1, byKind('string')],
     ['optional() given undefined', S.optional(S.string()), undefined, undefined],
+    ['emptyAsOptional()', S.emptyAsOptional(S.string()), 1, byKind('string')],
+    [
+      'emptyAsOptional() given a value it doesn’t take for empty',
+      S.emptyAsOptional(S.literal('a')),
+      'b',
+      { by: 'value', expected: ['a'], message: "Value must be 'a'" },
+    ],
+    ['emptyAsOptional() given an empty string', S.emptyAsOptional(S.literal('a')), '', undefined],
+    ['emptyAsOptional() given null', S.emptyAsOptional(S.literal('a')), null, undefined],
     [
       'required() of an object() at its field',
       S.required(circle),
@@ -1765,7 +1796,6 @@ describe('which members a value fits', () => {
       { by: 'field', key: 'kind', expected: ['circle'], message: "Value must be 'circle'" },
     ],
     // Every other member fits
-    ['emptyAsOptional()', S.emptyAsOptional(S.string()), 1, undefined],
     ['when()', S.when(() => true, S.string()), 1, undefined],
     ['whenAsync()', S.whenAsync(() => true, S.string()), 1, undefined],
     ['withParts(), whatever it says', S.withParts(S.string(), { kind: 'value', takes: 'string' }), 1, undefined],
@@ -1871,6 +1901,7 @@ describe('the fit check runs no code of a member', () => {
         S.union([
           S.object({ kind: S.required(S.union([S.literal('a'), S.lazy(() => S.literal('b'))])) }),
           S.object({ kind: S.chain(S.string(), S.literal('c')) }),
+          S.object({ kind: S.emptyAsOptional(S.literal('d')), n: S.number() }),
           S.required(S.literal('e')),
           S.chain(S.string(), S.literal('f')),
         ]),

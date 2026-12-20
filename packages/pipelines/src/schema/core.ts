@@ -3,7 +3,9 @@ import { isPromiseLike } from '../internal/answers';
 import {
   asAnswer,
   asItsValidator,
+  asItsValidatorUnless,
   asRequired,
+  emptyAtField,
   fieldRuleOf,
   isRecord,
   misfitAt,
@@ -504,6 +506,9 @@ export function emptyAsOptional<I, O>(
       (value, path = []) =>
         isEmpty(value) || value === undefined || value === null ? ok(undefined) : validator(value, pathOf(path)),
       (value, at) => (isEmpty(value) || value === undefined || value === null ? ok(undefined) : inner(value, at)),
+      // A union sets it aside as its validator for a value it hands on, and reads a field holding it so
+      asItsValidatorUnless(validator, isEmpty),
+      emptyAtField(validator, isEmpty),
     ),
     { kind: 'emptyAsOptional', inner: validator },
   );
