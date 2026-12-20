@@ -1145,10 +1145,6 @@ describe('a field of fixed values is read through union(), lazy(), chain(), requ
   test('a member whose field may take the property is tried', () => {
     // optional() takes a missing property
     expect(tagged(S.optional(S.literal('a')))({})).toEqual(ok({}));
-    // Under required(), a missing property is told by the values of a check alone
-    expect(tagged(S.required(S.union([S.literal('a'), S.literal('b')])))({})).toEqual(
-      err([{ path: ['kind'], message: 'Field is required' }]),
-    );
     // A member of the union that takes any string
     expect(tagged(S.union([S.literal('a'), S.string()]))({ kind: 'z' })).toEqual(ok({ kind: 'z' }));
     expect(tagged(S.union([S.literal('a'), S.literal('b')]))({ kind: 'b' })).toEqual(ok({ kind: 'b' }));
@@ -1253,6 +1249,97 @@ describe('a field of fixed values is read through union(), lazy(), chain(), requ
     expect(growing({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, c' }]));
     members.push(S.literal('b'));
     expect(growing({ kind: 'z' })).toEqual(err([{ path: ['kind'], message: 'Value must be one of: a, b, c' }]));
+  });
+});
+
+describe('under required() of a field that reads fixed values, a missing or null tag sets the member aside, expecting them', () => {
+  const kindC = S.object({ kind: S.literal('c') });
+  /** A union of an object whose `kind` is `tag` and one whose `kind` is 'c'. */
+  const tagged = (tag: S.MaybeAsyncValidator<unknown, unknown>) => S.union([S.object({ kind: tag }), kindC]);
+
+  test.each<[string, S.MaybeAsyncValidator<unknown, unknown>, string]>([
+    ['required(union())', S.required(S.union([S.literal('a'), S.literal('b')])), 'a, b, c'],
+    ['required(lazy())', S.required(S.lazy(() => S.literal('a'))), 'a, c'],
+    ['required(chain()) past a kind check', S.required(S.chain(S.string(), S.literal('a'))), 'a, c'],
+    ['required(optional()), which refuses what optional() takes', S.required(S.optional(S.literal('a'))), 'a, c'],
+  ])('%s: missing, undefined or null, the union names every member’s values there', (_name, tag, values) => {
+    const expected = err([{ path: ['kind'], message: `Value must be one of: ${values}` }]);
+    expect(tagged(tag)({})).toEqual(expected);
+    expect(tagged(tag)({ kind: undefined })).toEqual(expected);
+    expect(tagged(tag)({ kind: null })).toEqual(expected);
+  });
+
+  test('alone at its field, required()’s own message', () => {
+    const tag = S.required(S.union([S.literal('a'), S.literal('b')], { message: 'Pick a kind' }), 'Give a kind');
+    expect(S.union([S.object({ kind: tag }), S.string()])({})).toEqual(
+      err([{ path: ['kind'], message: 'Give a kind' }]),
+    );
+  });
+
+  test('a value that is one of the values it reads fits, and the member runs as it does', () => {
+    expect(tagged(S.required(S.union([S.literal(null), S.literal('a')])))({ kind: null })).toEqual(
+      err([{ path: ['kind'], message: 'Field is required' }]),
+    );
+  });
+
+  test('required() of a field that reads no fixed values is tried for a missing property, as it was', () => {
+    expect(tagged(S.required(S.union([S.literal('a'), S.string()])))({})).toEqual(
+      err([{ path: ['kind'], message: 'Field is required' }]),
+    );
+  });
+
+  test('as a member: undefined or null sets required() of a validator that reads fixed values aside, expecting them', () => {
+    expect(S.union([S.required(S.union([S.literal('a'), S.literal('b')])), S.literal('c')])(undefined)).toEqual(
+      err([{ path: [], message: 'Value must be one of: a, b, c' }]),
+    );
+    expect(S.union([S.required(S.literal('a')), S.number()])(null)).toEqual(
+      err([{ path: [], message: "Expected 'a' or a number" }]),
+    );
+    expect(
+      S.union([
+        S.required(
+          S.lazy(() => S.literal('a')),
+          'Give one',
+        ),
+      ])(undefined),
+    ).toEqual(err([{ path: [], message: 'Give one' }]));
+    // One that reads none is tried, as it was
+    expect(S.union([S.required(S.string()), S.literal('c')])(undefined)).toEqual(
+      err([{ path: [], message: 'Field is required' }]),
+    );
+  });
+
+  test('what it expects is the same list while its validator reads the same values, so a union finds what it kept', () => {
+    /** What a member set aside by a check expected, as the union reads it. */
+    const expectedOf = (validator: unknown, value: unknown): own.Expected | undefined => {
+      const misfit = own.decided(
+        own.knownOf(validator as S.Validator<unknown, unknown>),
+        value,
+        { record: undefined },
+        false,
+        true,
+      );
+      return misfit === undefined || misfit.by === 'members' ? undefined : misfit.expected;
+    };
+    const members: S.Validator<unknown, string>[] = [S.literal('a'), S.literal('b')];
+    const member = S.object({ kind: S.required(S.union(members)) });
+    expect(misfitOf(member, {})).toEqual({
+      by: 'field',
+      key: 'kind',
+      expected: ['a', 'b'],
+      message: 'Field is required',
+    });
+    expect(expectedOf(member, {})).toBe(expectedOf(member, { kind: null }));
+    members.push(S.literal('d'));
+    expect(misfitOf(member, {})).toEqual({
+      by: 'field',
+      key: 'kind',
+      expected: ['a', 'b', 'd'],
+      message: 'Field is required',
+    });
+    const asMember = S.required(S.union(members));
+    expect(expectedOf(asMember, undefined)).toEqual(['a', 'b', 'd']);
+    expect(expectedOf(asMember, undefined)).toBe(expectedOf(asMember, null));
   });
 });
 
@@ -1584,10 +1671,10 @@ describe('which members a value fits', () => {
       { by: 'members', misfits: [{ by: 'field', key: 'kind', expected: ['a'], message: "Value must be 'a'" }] },
     ],
     [
-      'object() at a required(union()) field the value lacks, which no values tell',
+      'object() at a required(union()) field the value lacks, by the values its union reads',
       S.object({ kind: S.required(S.union([S.literal('a')])) }),
       {},
-      undefined,
+      { by: 'field', key: 'kind', expected: ['a'], message: 'Field is required' },
     ],
     // A list, and a record for discriminatedUnion(): by kind only
     ['array() given an object', S.array(S.string()), {}, byKind('array')],
@@ -1656,6 +1743,19 @@ describe('which members a value fits', () => {
     ['chain() of no steps', noSteps, 1, undefined],
     ['required()', S.required(S.string()), 1, byKind('string')],
     ['required() given null', S.required(S.string()), null, undefined],
+    [
+      'required() of a literal() given undefined',
+      S.required(S.literal('a')),
+      undefined,
+      { by: 'value', expected: ['a'], message: 'Field is required' },
+    ],
+    [
+      'required() of a union() given null',
+      S.required(S.union([S.literal('a'), S.literal('b')]), 'Give one'),
+      null,
+      { by: 'value', expected: ['a', 'b'], message: 'Give one' },
+    ],
+    ['required() of oneOf() given null, one of its values', S.required(S.oneOf<unknown>([null, 1])), null, undefined],
     ['optional()', S.optional(S.string()), 1, byKind('string')],
     ['optional() given undefined', S.optional(S.string()), undefined, undefined],
     [
@@ -1732,6 +1832,7 @@ describe('the fit check runs no code of a member', () => {
     'tell',
     'now',
     'refuses',
+    'values',
   ])('what the registry holds is read as its own: %s planted on Object.prototype changes no answer', (key) => {
     // Each union with the values it is given: built anew, so the registry's entries are made while the key is planted
     const cases = (): [S.Validator<unknown, unknown>, unknown[]][] => [
@@ -1767,7 +1868,12 @@ describe('the fit check runs no code of a member', () => {
         [{ name: 'n', kind: 'a' }, { name: 'n', kind: 'b' }, { kind: 'c' }, { name: 'n', kind: 'z' }, { name: 'n' }],
       ],
       [
-        S.union([S.object({ kind: S.chain(S.string(), S.literal('c')) }), S.chain(S.string(), S.literal('f'))]),
+        S.union([
+          S.object({ kind: S.required(S.union([S.literal('a'), S.lazy(() => S.literal('b'))])) }),
+          S.object({ kind: S.chain(S.string(), S.literal('c')) }),
+          S.required(S.literal('e')),
+          S.chain(S.string(), S.literal('f')),
+        ]),
         [{ kind: 'a' }, { kind: 'c' }, { kind: 'd', n: 1 }, {}, { kind: 5 }, { kind: '' }, undefined, 'f', 'g', 1],
       ],
     ];

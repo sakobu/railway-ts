@@ -15,6 +15,7 @@ import {
   SET_ASIDE,
   tellBy,
   TRYING,
+  valuesOf,
   type Facts,
   type Known,
   type MembersMisfit,
@@ -44,6 +45,7 @@ import { markAsked } from './parts';
 import { holdsSame, isObjectLike, isObjectRecord, isOwnField, oneOfMessage, rememberedMessage } from './plain';
 
 import type { MaybeAsyncValidator, ValidatorMapOutput, ValidationError, Validator } from './core';
+import type { ValuePrimitive } from './parts';
 
 /** Options for {@link union}. */
 export type UnionOptions = {
@@ -456,6 +458,16 @@ export function union<I, O>(
         misfits = why ? add(misfits, found) : found;
       }
       return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
+    },
+    values: () => {
+      const all: ValuePrimitive[] = [];
+      for (let i = 0; i < rules.length; i += 1) {
+        // eslint-disable-next-line security/detect-object-injection -- an index below the list's length
+        const values = valuesOf(rules[i]!);
+        if (values === undefined) return;
+        all.push(...values);
+      }
+      return Object.freeze(all);
     },
     now: undefined,
   });

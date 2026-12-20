@@ -12,7 +12,7 @@
 import { err, type Result } from '../result';
 import { EXPECTED_ARRAY, EXPECTED_OBJECT } from '../schema/children';
 import { isDate } from '../schema/dates';
-import { isObjectRecord, sameValueZero } from '../schema/plain';
+import { holdsSame, isObjectRecord, sameValueZero } from '../schema/plain';
 
 import { isPromiseLike, mapAnswer } from './answers';
 import { pathOf, type At } from './paths';
@@ -604,10 +604,15 @@ export type CheckRule<I = unknown> = {
   readonly now: undefined;
 };
 
-/** A field's rule through a combinator over a validator that reads fixed values: how it tells a property ({@link AtField}). */
+/**
+ * A field's rule through a combinator over a validator that reads fixed values: how it tells a property
+ * ({@link AtField}), and the values it reads now, which `required()` of it expects of a missing property.
+ */
 export type ThroughRule<I = unknown> = {
   readonly check: undefined;
   readonly tell: AtField<I>;
+  /** The values it reads now; undefined where it reads none now, as through `oneOf()` of a list that holds an object. */
+  readonly values: () => readonly ValuePrimitive[] | undefined;
   readonly now: undefined;
 };
 
@@ -769,6 +774,16 @@ const byValues = <I>(rule: CheckRule<I>, given: I, key: string, why: boolean, ma
 };
 
 /**
+ * The values a field's rule reads now ({@link ThroughRule}'s `values`, a check's values), or undefined where it reads
+ * none now.
+ *
+ * @param rule - The rule, as it reads now
+ * @returns Its values
+ */
+export const valuesOf = <I>(rule: RuleNow<I>): readonly ValuePrimitive[] | undefined =>
+  rule.check === undefined ? rule.values() : (rule.taken ?? takenBy(rule.check))?.values;
+
+/**
  * A rule read as it is when asked ({@link LiveRule}), as `lazy()` and `union()` read theirs: it reads none while it is
  * being read, so a validator reached again through what it reads, as `lazy(() => self)` reaches itself, reads no fixed
  * values there, and the reading ends.
@@ -852,13 +867,45 @@ const taking = <I>(rule: RuleNow<I>): ThroughRule<I | undefined | null> => ({
   check: undefined,
   tell: (given, key, why, matched) =>
     given === undefined || given === null ? false : tellBy(rule, given, key, why, matched),
+  values: () => valuesOf(rule),
   now: undefined,
 });
 
 /**
+ * What `required()` of a validator that reads fixed values remembers of what it expected of `null` or `undefined`
+ * ({@link expectedOf}).
+ */
+type Refused = { last: readonly ValuePrimitive[] | undefined };
+
+/**
+ * What `required()` of a validator that reads fixed values expects of `null` or `undefined`, which it refuses without
+ * running the validator: the values the validator reads now, `true` where one of them is the value, as a check's
+ * values under `required()` tell it, and `false` where it reads none now. Through a combinator, the list given before
+ * while it holds the same values, so a union that reports it again finds what it kept ({@link Voice}).
+ *
+ * @param rule - The validator's rule, as it reads now
+ * @param given - `null` or `undefined`
+ * @param refused - What it expected before
+ * @returns What it expects, or whether it takes the value
+ */
+const expectedOf = <I>(rule: RuleNow<I>, given: unknown, refused: Refused): Expected | boolean => {
+  if (rule.check !== undefined) {
+    const taken = rule.taken ?? takenBy(rule.check);
+    const values = taken?.values;
+    if (taken === undefined || values === undefined) return false;
+    return holds(values, given) || (taken.expected ?? values);
+  }
+  const values = rule.values();
+  if (values === undefined) return false;
+  if (holds(values, given)) return true;
+  if (refused.last === undefined || !holdsSame(values, refused.last)) refused.last = values;
+  return refused.last;
+};
+
+/**
  * What a field holding `required()` tells of a property: one that is neither `null` nor `undefined` as its validator
- * does; one that is, by a check's values, which only a check's tell: over a check, a check's rule, which `object()`
- * reads written out ({@link misfitAt}), and over any other validator, `false`.
+ * does; one that is, by the values its validator reads ({@link expectedOf}), with `required()`'s message. Over a check,
+ * a check's rule, which `object()` reads written out ({@link misfitAt}).
  *
  * @param rule - The validator's rule, as it reads now
  * @param runs - `required()`'s inner form, which gives its message
@@ -868,10 +915,16 @@ const refusing = <I>(rule: RuleNow<I>, runs: Inner<I | undefined | null, unknown
   if (rule.check !== undefined) {
     return { check: rule.check, taken: rule.taken, runs, refuses: true, tell: undefined, now: undefined };
   }
+  const refused: Refused = { last: undefined };
   return {
     check: undefined,
-    tell: (given, key, why, matched) =>
-      given === undefined || given === null ? false : rule.tell(given, key, why, matched),
+    tell: (given, key, why, matched) => {
+      if (given !== undefined && given !== null) return rule.tell(given, key, why, matched);
+      const expected = expectedOf(rule, given, refused);
+      if (typeof expected === 'boolean') return expected;
+      return why ? new Reason('field', key, expected, matched, runs, given, '') : SET_ASIDE;
+    },
+    values: rule.values,
     now: undefined,
   };
 };
@@ -931,8 +984,8 @@ const NO_ARRAY: Misfit = /* @__PURE__ */ Object.freeze(
 export const noArray = (value: unknown): Misfit | undefined => (Array.isArray(value) ? undefined : NO_ARRAY);
 
 /**
- * How a combinator that hands its validator's answer on is set aside, as `required()` and `optional()` are: as its
- * validator is, for a value it runs it for, one that is neither `null` nor `undefined`, and tried as it is. What the registry holds of the
+ * How a combinator that hands its validator's answer on is set aside, as `optional()` is: as its validator is, for a
+ * value it runs it for, one that is neither `null` nor `undefined`, and tried as it is. What the registry holds of the
  * validator is read as the combinator is built, as it is the same always.
  *
  * @param validator - The validator it runs
@@ -942,6 +995,31 @@ export const asItsValidator = <I>(validator: MaybeAsyncValidator<I, unknown>): M
   const entry = knownOf(validator);
   return (value, facts, trying, why) =>
     value === undefined || value === null ? undefined : decided(entry, value, facts, trying, why);
+};
+
+/**
+ * How `required()` is set aside: as its validator is, for a value it runs it for, one that is neither `null` nor
+ * `undefined`, and tried as it is; for one that is, which it refuses without running its validator, when the values
+ * its validator reads now don't hold it ({@link expectedOf}): by its value, expecting them, with its own message.
+ *
+ * @param validator - The validator it runs
+ * @param runs - `required()`'s inner form, which gives its message
+ * @returns Why a value certainly fails it
+ */
+export const asRequired = <I>(
+  validator: MaybeAsyncValidator<I, unknown>,
+  runs: Inner<I | undefined | null, unknown>,
+): MisfitOf<I | undefined | null> => {
+  const entry = knownOf(validator);
+  const refused: Refused = { last: undefined };
+  return (value, facts, trying, why) => {
+    if (value !== undefined && value !== null) return decided(entry, value, facts, trying, why);
+    const rule = entry === undefined ? undefined : ruleOf(entry);
+    const now = rule === undefined ? undefined : ruleNow(rule);
+    const expected = now === undefined ? false : expectedOf(now, value, refused);
+    if (typeof expected === 'boolean') return;
+    return why ? new Reason('value', undefined, expected, 0, runs, value, '') : SET_ASIDE;
+  };
 };
 
 /** A kind check a chain hands a value through as it is: what the registry holds of it, and the kind it takes. */
@@ -1034,6 +1112,7 @@ const pastKinds = (kinds: readonly Kind[], rule: RuleNow<unknown>): ThroughRule<
     }
     return tellBy(rule, given, key, why, matched);
   },
+  values: () => valuesOf(rule),
   now: undefined,
 });
 

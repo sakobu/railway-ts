@@ -3,6 +3,7 @@ import { isPromiseLike } from '../internal/answers';
 import {
   asAnswer,
   asItsValidator,
+  asRequired,
   fieldRuleOf,
   isRecord,
   misfitAt,
@@ -372,7 +373,7 @@ export function required<I, O>(
 ): MaybeAsyncValidator<I | undefined | null, O> {
   // The validator is the same at each run, so how the library's own call it is chosen once
   const inner = toInner(validator);
-  // What the library's own call, which also gives a union its message for a property it refuses
+  // What the library's own call, which also gives a union its message for a value it refuses
   const refuses: Inner<I | undefined | null, O> = (value, at) =>
     value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at);
   return mark(
@@ -381,7 +382,7 @@ export function required<I, O>(
       (value, path = []) =>
         value === undefined || value === null ? err([{ path: pathOf(path), message }]) : validator(value, pathOf(path)),
       refuses,
-      asItsValidator(validator),
+      asRequired(validator, refuses),
       requiredAtField(validator, refuses),
     ),
     { kind: 'required', inner: validator },
