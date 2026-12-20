@@ -689,6 +689,8 @@ const schema = object({ name: required(string()), age: required(number()) });
 type User = InferSchemaType<typeof schema>; // { name: string; age: number }
 ```
 
+A schema that names itself can't be inferred whole, as TypeScript can't infer a value that names itself in its own definition: its type is written, and `InferSchemaType` gives that type back. The fields that don't name it can still be inferred, and only the one that does written by hand (see [`object`](#object)).
+
 #### `ValidatorMapOutput<M>`
 
 ```typescript
@@ -730,6 +732,19 @@ type Category = { name: string; children: Category[] };
 
 const category: Validator<unknown, Category> = object({
   name: required(string()),
+  children: required(array(lazy(() => category))),
+});
+```
+
+Its type is written because TypeScript can't infer the type of a value that names itself in its own definition: without it, `category` is an error, `TS7022: 'category' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer`. The type is checked against the schema, not taken on trust: a `Category` whose `name` is a `number` fails to compile. Only the field that names the schema needs its type written by hand. The others can be written once and their type inferred with [`InferSchemaType`](#inferschematypev):
+
+```typescript
+const fields = { name: required(string()), priority: required(number()), note: optional(string()) };
+const base = object(fields);
+type Category = InferSchemaType<typeof base> & { children: Category[] };
+
+const category: Validator<unknown, Category> = object({
+  ...fields,
   children: required(array(lazy(() => category))),
 });
 ```
@@ -809,7 +824,7 @@ function lazy<I, O>(get: () => Validator<I, O>): Validator<I, O>;
 function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncValidator<I, O>;
 ```
 
-A validator that runs the validator `get` gives, with the value and the path it is given, and hands on its answer as it is: the library's way for a schema to name itself, as a list of itself, a member of a union of itself, or any part below it. A schema that names itself still needs its type written, as TypeScript asks of any value that names itself.
+A validator that runs the validator `get` gives, with the value and the path it is given, and hands on its answer as it is: the library's way for a schema to name itself, as a list of itself, a member of a union of itself, or any part below it. A schema that names itself still needs its type written, as TypeScript asks of any value that names itself; only the part that names it needs writing by hand, and the rest can be inferred (see [`object`](#object)).
 
 ```typescript
 type Nested = string | number | boolean | null | Nested[];
@@ -1883,7 +1898,9 @@ function toStandardSchema<O>(validator: MaybeAsyncValidator<unknown, O>): Standa
 Wrap a validator as a Standard Schema v1 object for interop with tRPC, TanStack Form, React Hook Form, and other consumers. Its `validate()` never throws, and the promise it returns for an async validator never rejects: a throw or a rejection of the validator becomes one issue, whose message is a string: the `Error`'s `message`, for an `Error` of any realm, such as an iframe's or `node:vm`'s, a `DOMException` and its subclasses included, when that is a string, or else the value as `String` gives it, or, when making that throws, `Validator threw a value that can't be made a string`. An answer that settles later, a promise of any realm or any other thenable, is awaited. An answer that can't be read as a `Result`, one whose `ok` is no boolean, or whose `error` is no list of issues each with a string `message` and a `path` that is a list or isn't there, gives one issue, `Validator gave no Result`.
 
 ```typescript
-const standardSchema = toStandardSchema(object({ name: required(string()), email: required(email()) }));
+const standardSchema = toStandardSchema(
+  object({ name: required(string()), email: required(chain(string(), email())) }),
+);
 ```
 
 #### `StandardSchemaV1`
