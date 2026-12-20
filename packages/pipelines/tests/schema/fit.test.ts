@@ -1293,6 +1293,48 @@ describe('under required() of a field that reads fixed values, a missing or null
     );
   });
 
+  test('a property it hands on is told by the check alone: no step after it in a chain runs as the union tells', async () => {
+    let runs = 0;
+    const counted = S.transform((text: unknown) => {
+      runs += 1;
+      return text;
+    });
+    const ab = S.oneOf<unknown>(['a', 'b']);
+    // The transform runs once, as the member runs
+    for (const tag of [
+      S.required(S.chain(ab, counted)),
+      S.required(S.lazy(() => S.chain(ab, counted))),
+      S.optional(S.required(S.chain(ab, counted))),
+    ]) {
+      runs = 0;
+      expect(tagged(tag)({ kind: 'a' })).toEqual(ok({ kind: 'a' }));
+      expect(runs).toBe(1);
+    }
+    // A step after it that fails gives the member's own error, as the member fits by its tag
+    const onlyB = S.required(
+      S.chain(
+        ab,
+        S.refine((text: unknown) => text === 'b', 'Only b for now'),
+      ),
+    );
+    expect(tagged(onlyB)({ kind: 'a' })).toEqual(err([{ path: ['kind'], message: 'Only b for now' }]));
+    // An async step runs once, and one that rejects rejects the answer alone
+    let calls = 0;
+    const rejecting = S.required(
+      S.chainAsync(ab, async () => {
+        calls += 1;
+        throw new Error('down');
+      }),
+    );
+    await expect(Promise.resolve(tagged(rejecting)({ kind: 'a' }))).rejects.toThrow('down');
+    expect(calls).toBe(1);
+    // A missing tag still says required()'s message
+    const giveOne = S.required(S.chain(S.oneOf<unknown>(['a']), counted), 'Give one');
+    expect(S.union([S.object({ kind: giveOne }), S.string()])({})).toEqual(
+      err([{ path: ['kind'], message: 'Give one' }]),
+    );
+  });
+
   test('required() of a field that reads no fixed values is tried for a missing property, as it was', () => {
     expect(tagged(S.required(S.union([S.literal('a'), S.string()])))({})).toEqual(
       err([{ path: ['kind'], message: 'Field is required' }]),

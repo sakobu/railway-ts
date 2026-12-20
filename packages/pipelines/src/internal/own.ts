@@ -588,7 +588,11 @@ export type CheckRule<I = unknown> = {
   readonly check: Known<never, unknown>;
   /** What it says, for a check that says its values once; undefined for one that reads them from a list as it runs. */
   readonly taken: Taken | undefined;
-  /** What runs on the property for its answer and its message: the check, or `required()` of it. */
+  /**
+   * What runs on the property for its answer and its message: the check, or, under `required()`, `required()`'s message
+   * for `null` and `undefined` and the check alone for any other, so no step after it in a chain runs as a union tells
+   * ({@link refusing}).
+   */
   readonly runs: Inner<I, unknown>;
   /** Whether it is `required()` of the check. */
   readonly refuses: boolean;
@@ -889,7 +893,9 @@ const expectedOf = <I>(rule: RuleNow<I>, given: unknown, refused: Refused): Expe
 /**
  * What a field holding `required()` tells of a property: one that is neither `null` nor `undefined` as its validator
  * does; one that is, by the values its validator reads ({@link expectedOf}), with `required()`'s message. Over a check,
- * a check's rule, which `object()` reads written out ({@link misfitAt}).
+ * a check's rule, which `object()` reads written out ({@link misfitAt}), whose check still runs alone on a property
+ * `required()` hands on: a check reached through a chain, as `required(chain(oneOf(…), transform(…)))`'s, fails the
+ * chain when it fails, and no step after it runs as a union tells.
  *
  * @param rule - The validator's rule, as it reads now
  * @param runs - `required()`'s inner form, which gives its message
@@ -897,7 +903,15 @@ const expectedOf = <I>(rule: RuleNow<I>, given: unknown, refused: Refused): Expe
  */
 const refusing = <I>(rule: RuleNow<I>, runs: Inner<I | undefined | null, unknown>): RuleNow<I | undefined | null> => {
   if (rule.check !== undefined) {
-    return { check: rule.check, taken: rule.taken, runs, refuses: true, tell: undefined, now: undefined };
+    const check = rule.runs;
+    return {
+      check: rule.check,
+      taken: rule.taken,
+      runs: (value, at) => (value === undefined || value === null ? runs(value, at) : check(value, at)),
+      refuses: true,
+      tell: undefined,
+      now: undefined,
+    };
   }
   const refused: Refused = { last: undefined };
   return {
