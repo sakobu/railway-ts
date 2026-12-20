@@ -76,24 +76,36 @@ export type UnionOptions = {
  * It comes to its members in order, and sets aside each that the value certainly fails, by what the member says it
  * takes: a check of one value that takes another kind, such as `string()` for a number, or `number()` for `NaN`, or
  * that takes only some values the value isn't, such as `literal('a')` for `'b'`; an `object()` or a
- * `discriminatedUnion()` for a value that is no record; an `object()` whose field takes only some values (a `literal()`,
- * `matches()`, `oneOf()` or `stringEnum()`, or `required()` of one) that the value's own property there isn't, the
- * first such field in the schema's order; a `discriminatedUnion()` at its field, for a record whose own tag names no
- * variant, is missing or is no string, expecting its variants there; an `array()`, `tuple()` or `tupleOf()` for a value
- * that is no array; a `union()` whose members are all set aside, which it tries to tell, and which runs none of them
- * then; and `lazy()`, `chain()`, `chainAsync()`, `required()` and `optional()` as what they run first is, the last two
- * for a value that is neither `null` nor `undefined`. A field is read through them the same way: a `union()` of such
- * checks, `lazy()` of one, a chain whose first step is one, and `required()` or `optional()` of one for a property that
- * is neither `null` nor `undefined`, take only some values too, and a union at a field is set aside there as its
- * members, saying its own `message` and `errorPrefix` there as a union member does. A chain is read to its first step
- * only, so a tag behind a first step of another kind, as `chain(string(), literal('a'))`'s, is not read, and its member
- * reports its own values only. Any other member is tried, a validator of your own among them. The first member tried
- * that passes is the answer, and no member after it is tried. A member set aside doesn't run for that value: its
- * predicates, transforms and getters don't run. To tell, the union runs no getter of a member's record, nor of a
- * `discriminatedUnion()`'s map: a field held through a getter is passed over unread, and a variant held through one
- * counts as a variant. It reads which fields of an `object()`'s record hold their validator as data again only when the
- * keys `Object.keys` gives of the record change, so a field redefined from data to a getter under the same keys has its
- * getter run as the union tells. A union whose async members are all set aside gives its answer at once.
+ * `discriminatedUnion()` for a value that is no record; an `object()` whose field takes only some values (a
+ * `literal()`, `matches()`, `oneOf()` or `stringEnum()`, or a combinator over one, as below) that the value's own
+ * property there isn't, the first such field in the schema's order; a `discriminatedUnion()` at its field, for a record
+ * whose own tag names no variant, is missing or is no string, expecting its variants there; an `array()`, `tuple()` or
+ * `tupleOf()` for a value that is no array; a `union()` whose members are all set aside, which it tries to tell, and
+ * which runs none of them then; `lazy()` as what its `get` gives is; `chain()` and `chainAsync()` as their leading
+ * `string()`, `number()`, `boolean()` and `bigint()` checks are, each for a value not of its kind, and then as the step
+ * after them is, as such a check hands on every value of its kind as it is (a parser that says a kind, such as
+ * `parseISODate()`, hands on another value, and a chain is not read past it); `required()`, `optional()` and
+ * `emptyAsOptional()` as their validator is, for a value they hand it; and `required()` for `null` or `undefined`,
+ * which it refuses, when its validator reads fixed values that don't hold it, expecting them. A field takes only some
+ * values when its validator reads fixed values, every value it takes being one of them but those it takes itself: such
+ * a check, a `union()` whose members all do, `lazy()` whose `get` gives one, a chain whose leading kind checks lead to
+ * one, and `required()`, `optional()` or `emptyAsOptional()` of one, read as a member is, `optional()` taking a missing
+ * property and `emptyAsOptional()` an empty one too, and `required()` refusing a missing one, so `union([object({ kind:
+ * required(union([literal('a'), literal('b')])) }), object({ kind: literal('c') })])` given `{}` gives `kind: Value
+ * must be one of: a, b, c`. A union at a field is set aside there as its members, saying its own `message` and
+ * `errorPrefix` there as a union member does. Whether a field's validator reads fixed values is read the first time a
+ * union checks a field that holds it, and kept with the validator: what `lazy()`'s `get` gives and a union's members
+ * are read again at each check where they read fixed values then, `get` called to tell, and a field where they read
+ * none then is not read again, though they change. Under any other field, the union reads no property, and no getter of
+ * the value runs for it there: a field of `union([string(), number()])`, of `lazy(() => object(…))`, of `when()`, of a
+ * validator `withParts()` gave, whatever its parts say, or of your own. Any other member is tried, a validator of your
+ * own among them. The first member tried that passes is the answer, and no member after it is tried. A member set aside
+ * doesn't run for that value: its predicates, transforms and getters don't run. To tell, the union runs no getter of a
+ * member's record, nor of a `discriminatedUnion()`'s map: a field held through a getter is passed over unread, and a
+ * variant held through one counts as a variant. It reads which fields of an `object()`'s record hold their validator as
+ * data again only when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter
+ * under the same keys has its getter run as the union tells. A union whose async members are all set aside gives its
+ * answer at once.
  *
  * When every member tried fails, it reports their errors, each error once, in the order it tried them, or only the
  * first's with `collectAllErrors: false`. When the value fits no member, no member runs, and it reports one error for
