@@ -22,9 +22,7 @@ console.log('=== A tree of categories ===');
 export type LazyCategory = { name: string; children: LazyCategory[] };
 
 // lazy() calls its function when the schema runs or is asked what it holds, never as it is built,
-// so the schema can name itself. Its type is written: TypeScript can't infer the type of a value that
-// names itself in its own definition (without it, TS7022: 'category' implicitly has type 'any').
-// The type is checked against the schema, not taken on trust.
+// so the schema can name itself. Its type is written: TypeScript can't infer a value that names itself (TS7022).
 const category: Validator<unknown, LazyCategory> = object({
   name: required(string()),
   children: required(array(lazy(() => category))),
@@ -43,9 +41,8 @@ match(validate(broken, category), {
 // === Only the field that names it typed by hand ===
 console.log('\n=== Only the field that names it typed by hand ===');
 
-// The fields that don't name the schema are written once, and their type inferred;
-// only the field that names it has its type written.
-const taskFields = { title: required(string()), done: required(boolean()), note: optional(string()) };
+// The other fields are written once and their type inferred
+const taskFields = { title: required(string()), note: optional(string()) };
 const taskBase = object(taskFields);
 export type Task = InferSchemaType<typeof taskBase> & { subtasks: Task[] };
 
@@ -54,7 +51,7 @@ const task: Validator<unknown, Task> = object({
   subtasks: required(array(lazy(() => task))),
 });
 
-const plan = { title: 'Release', done: false, subtasks: [{ title: 'Changelog', done: true, subtasks: [] }] };
+const plan = { title: 'Release', subtasks: [{ title: 'Changelog', note: 'from the changesets', subtasks: [] }] };
 console.log('valid plan:', isOk(validate(plan, task))); // true
 
 // === A union of itself ===

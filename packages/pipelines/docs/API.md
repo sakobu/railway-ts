@@ -689,7 +689,7 @@ const schema = object({ name: required(string()), age: required(number()) });
 type User = InferSchemaType<typeof schema>; // { name: string; age: number }
 ```
 
-A schema that names itself can't be inferred whole, as TypeScript can't infer a value that names itself in its own definition: its type is written, and `InferSchemaType` gives that type back. The fields that don't name it can still be inferred, and only the one that does written by hand (see [`object`](#object)).
+A schema that names itself has its type written, and `InferSchemaType` gives that type back; the fields that don't name it can still be inferred (see [`object`](#object)).
 
 #### `ValidatorMapOutput<M>`
 
@@ -736,16 +736,16 @@ const category: Validator<unknown, Category> = object({
 });
 ```
 
-Its type is written because TypeScript can't infer the type of a value that names itself in its own definition: without it, `category` is an error, `TS7022: 'category' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer`. The type is checked against the schema, not taken on trust: a `Category` whose `name` is a `number` fails to compile. Only the field that names the schema needs its type written by hand. The others can be written once and their type inferred with [`InferSchemaType`](#inferschematypev):
+Its type is written because TypeScript can't infer the type of a value that names itself in its own definition: without it, `category` is an error (TS7022, `'category' implicitly has type 'any'`). The type is checked against the schema, not taken on trust: a `Category` whose `name` is a `number` fails to compile. Only the field that names the schema needs its type written by hand; the others can be written once and their type inferred with [`InferSchemaType`](#inferschematypev):
 
 ```typescript
-const fields = { name: required(string()), priority: required(number()), note: optional(string()) };
-const base = object(fields);
-type Category = InferSchemaType<typeof base> & { children: Category[] };
+const taskFields = { title: required(string()), note: optional(string()) };
+const taskBase = object(taskFields);
+type Task = InferSchemaType<typeof taskBase> & { subtasks: Task[] };
 
-const category: Validator<unknown, Category> = object({
-  ...fields,
-  children: required(array(lazy(() => category))),
+const task: Validator<unknown, Task> = object({
+  ...taskFields,
+  subtasks: required(array(lazy(() => task))),
 });
 ```
 
@@ -824,7 +824,7 @@ function lazy<I, O>(get: () => Validator<I, O>): Validator<I, O>;
 function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncValidator<I, O>;
 ```
 
-A validator that runs the validator `get` gives, with the value and the path it is given, and hands on its answer as it is: the library's way for a schema to name itself, as a list of itself, a member of a union of itself, or any part below it. A schema that names itself still needs its type written, as TypeScript asks of any value that names itself; only the part that names it needs writing by hand, and the rest can be inferred (see [`object`](#object)).
+A validator that runs the validator `get` gives, with the value and the path it is given, and hands on its answer as it is: the library's way for a schema to name itself, as a list of itself, a member of a union of itself, or any part below it. A schema that names itself still needs its type written, as TypeScript can't infer a value that names itself in its own definition (TS7022); the fields that don't name it can be inferred with [`InferSchemaType`](#inferschematypev) (see [`object`](#object)).
 
 ```typescript
 type Nested = string | number | boolean | null | Nested[];
@@ -1151,6 +1151,8 @@ validate('pending'); // ok("PENDING")
 
 ### String Constraints
 
+These check a value that is already a string, so they go after [`string`](#string) in a [`chain`](#chain): `required(chain(string(), email()))`.
+
 #### `minLength`
 
 ```typescript
@@ -1249,6 +1251,8 @@ Ensure a string is a valid ISO 8601 duration (`PnYnMnDTnHnMnS` or `PnW`).
 
 ### Number Constraints
 
+These check a value that is already a number, so they go after [`number`](#number) or [`parseNumber`](#parsenumber) in a [`chain`](#chain): `required(chain(parseNumber(), min(18)))`.
+
 #### `min`
 
 ```typescript
@@ -1330,6 +1334,8 @@ function finite(message?: string): Validator<number>;
 Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
+
+These check a value that is already a `Date`, so they go after [`date`](#date), [`parseDate`](#parsedate) or [`parseISODate`](#parseisodate) in a [`chain`](#chain): `required(chain(parseISODate(), pastDate()))`.
 
 `dateRange()` and the day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`, compare days, and read the day a `Date` stands for as [`dayOf`](#dayof) does. A `Date` at exactly midnight UTC is that day, in every time zone: `parseDate()` and `parseISODate()` make one of `'2024-03-15'`, and a date input's `valueAsDate` is one. Any other `Date` is a moment, such as `new Date(2024, 2, 15)` or `new Date()`, and its day is the local one, in the time zone where the check runs. So a moment's day depends on where the check runs: on a server in UTC, it is the UTC day. `dateRange()`, the day checks and `dayOf()` can be given the user's time zone to read a moment's day in, and the day checks today (see [`DayOptions`](#dayoptions)). On a server, give each of them the same time zone: one left without it reads the server's day, with no error.
 
@@ -1429,6 +1435,8 @@ function matches(expected: boolean, message?: string): Validator<boolean>;
 Ensure a boolean matches the expected value.
 
 ### Array Constraints
+
+These check a value that is already an array, so they go after [`array`](#array) in a [`chain`](#chain): `required(chain(array(string()), minItems(1)))`.
 
 #### `minItems`
 

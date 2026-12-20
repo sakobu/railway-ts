@@ -120,7 +120,7 @@ const threw = (error: unknown): StandardSchemaV1.Result<never> => ({
  * @example
  * const userSchema = object({
  *   name: required(string()),
- *   email: required(email()),
+ *   email: required(chain(string(), email())),
  * });
  *
  * // Wrap for Standard Schema consumers

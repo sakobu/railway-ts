@@ -2,4 +2,4 @@
 '@railway-ts/pipelines': patch
 ---
 
-**Docs:** a schema that names itself needs its type written, because TypeScript can't infer the type of a value that names itself in its own definition (TS7022). API.md's `object`, `lazy` and `InferSchemaType` now say so, and show how to write only the field that names the schema by hand and infer the rest with `InferSchemaType`. The `lazy()` example shows the same. API.md's `toStandardSchema` example now writes `required(chain(string(), email()))`: `email()` checks a string, so `required(email())` failed to type-check (TS2769).
+**Docs:** API.md's `object` says why a schema that names itself has its type written (TypeScript can't infer a value that names itself, TS7022), and shows every field but the one that names it inferred with `InferSchemaType`; `lazy` and `InferSchemaType` point there, their JSDoc says the same, and the `lazy()` example shows it. The string, number, date and array checks' sections say which check each goes after in a `chain`. The `toStandardSchema` and `refineAtAsync` examples write `required(chain(string(), email()))`: `email()` checks a string, so `required(email())` failed to type-check (TS2769).

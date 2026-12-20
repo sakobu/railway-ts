@@ -96,7 +96,9 @@ type ObjectOutput<T> = {
 
 /**
  * The output type of a validator: what it returns in `ok`, the same type `validate()` gives.
- * Class instances such as `URL` or `File` keep their type.
+ * Class instances such as `URL` or `File` keep their type. A schema that names itself has its type written, as
+ * TypeScript can't infer a value that names itself in its own definition (TS7022), and this gives that type back;
+ * the fields that don't name it can still be inferred.
  */
 export type InferSchemaType<V> = V extends MaybeAsyncValidator<never, infer O> ? O : never;
 
@@ -173,7 +175,8 @@ export function _withAbortEarly<T>(enabled: boolean, fn: () => T): T {
  * userSchema({ name: 'John', age: 25 }); // ok({ name: "John", age: 25 })
  *
  * @example
- * // A schema that names itself through lazy(), whose function is called only when the schema is used
+ * // A schema that names itself through lazy(), whose function is called only when the schema is used. Its type is
+ * // written: TypeScript can't infer a value that names itself (TS7022)
  * const category: Validator<unknown, Category> = object({
  *   name: required(string()),
  *   children: required(array(lazy(() => category))),

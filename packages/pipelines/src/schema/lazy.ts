@@ -22,8 +22,8 @@ import type { MaybeAsyncValidator, Validator } from './core';
  * as it runs throws out of it.
  *
  * Through `lazy()`, a value costs time in proportion to its size at any depth, and one that fails also to the size of
- * its list of errors. A schema that names itself still needs its type written, as TypeScript asks of any value that
- * names itself.
+ * its list of errors. A schema that names itself still needs its type written, as TypeScript can't infer a value that
+ * names itself in its own definition (TS7022); the fields that don't name it can be inferred with `InferSchemaType`.
  *
  * @example
  * type Category = { name: string; children: Category[] };
