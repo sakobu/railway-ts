@@ -10,6 +10,7 @@ import {
   NO_RECORD,
   own,
   SET_ASIDE,
+  told,
   TRYING,
   type Facts,
   type Known,
@@ -47,16 +48,16 @@ export type UnionOptions = {
    */
   collectAllErrors?: boolean | undefined;
   /**
-   * Put before each error message, as `${errorPrefix}: ${message}`. A union that is a member of another, which sets it
-   * aside, puts it before what it says at its places, as below.
+   * Put before each error message, as `${errorPrefix}: ${message}`. A union that is a member of another, or the field of
+   * an `object()` member of another, which sets it aside, puts it before what it says at its places, as below.
    */
   errorPrefix?: string | undefined;
   /**
    * What each place says when the value fits no member, in place of what the members set aside there expected. The
    * places stay: one error for each. A union with members the value fits, which all fail, reports their errors. A union
-   * that is a member of another, which sets it aside, says it at its places as a check says a message of its own: where
-   * it is the only member set aside there, or every member there expected the same; and the other union's own
-   * `message`, when it has one, is what each place says.
+   * that is a member of another, or the field of an `object()` member of another, which sets it aside, says it at its
+   * places as a check says a message of its own: where it is the only member set aside there, or every member there
+   * expected the same; and the other union's own `message`, when it has one, is what each place says.
    */
   message?: string | undefined;
 };
@@ -74,14 +75,18 @@ export type UnionOptions = {
  * variant, is missing or is no string, expecting its variants there; an `array()`, `tuple()` or `tupleOf()` for a value
  * that is no array; a `union()` whose members are all set aside, which it tries to tell, and which runs none of them
  * then; and `lazy()`, `chain()`, `chainAsync()`, `required()` and `optional()` as what they run first is, the last two
- * for a value that is neither `null` nor `undefined`. Any other member is tried, a validator of your own among them. The
- * first member tried that passes is the answer, and no member after it is tried. A member set aside doesn't run for that
- * value: its predicates, transforms and getters don't run. To tell, the union runs no getter of a member's record, nor
- * of a `discriminatedUnion()`'s map: a field held through a getter is passed over unread, and a variant held through one
- * counts as a variant. It reads which fields of an `object()`'s record hold their validator as data
- * again only when the keys `Object.keys` gives of the record change, so a field redefined from data to a getter under
- * the same keys has its getter run as the union tells. A union whose async members are all set aside gives its answer
- * at once.
+ * for a value that is neither `null` nor `undefined`. A field is read through them the same way: a `union()` of such
+ * checks, `lazy()` of one, a chain whose first step is one, and `required()` or `optional()` of one for a property that
+ * is neither `null` nor `undefined`, take only some values too, and a union at a field is set aside there as its
+ * members, saying its own `message` and `errorPrefix` there as a union member does. A chain is read to its first step
+ * only, so a tag behind a first step of another kind, as `chain(string(), literal('a'))`'s, is not read, and its member
+ * reports its own values only. Any other member is tried, a validator of your own among them. The first member tried
+ * that passes is the answer, and no member after it is tried. A member set aside doesn't run for that value: its
+ * predicates, transforms and getters don't run. To tell, the union runs no getter of a member's record, nor of a
+ * `discriminatedUnion()`'s map: a field held through a getter is passed over unread, and a variant held through one
+ * counts as a variant. It reads which fields of an `object()`'s record hold their validator as data again only when the
+ * keys `Object.keys` gives of the record change, so a field redefined from data to a getter under the same keys has its
+ * getter run as the union tells. A union whose async members are all set aside gives its answer at once.
  *
  * When every member tried fails, it reports their errors, each error once, in the order it tried them, or only the
  * first's with `collectAllErrors: false`. When the value fits no member, no member runs, and it reports one error for
@@ -532,6 +537,20 @@ export function union<I, O>(
           misfits = why ? add(misfits, misfit) : misfit;
         }
         if (misfits === undefined) return;
+        return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
+      },
+      // At a field of an object() a union above reads, told by its members, read in order until one may take the
+      // property, as the union reads them as it runs: set aside when each is set aside there, as its members, with
+      // what it says at its places. A union with no member read may take any
+      (given, key, why, matched) => {
+        let misfits: Misfits;
+        for (let i = 0; i < validators.length; i += 1) {
+          // eslint-disable-next-line security/detect-object-injection -- numeric index over own array
+          const found = told(entryAt(i, validators[i]!), given, key, why, matched);
+          if (typeof found === 'boolean') return found;
+          misfits = why ? add(misfits, found) : found;
+        }
+        if (misfits === undefined) return false;
         return why ? membersMisfit(asList(misfits), voice) : SET_ASIDE;
       },
     ),

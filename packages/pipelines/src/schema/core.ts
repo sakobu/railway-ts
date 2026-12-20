@@ -3,6 +3,7 @@ import { isPromiseLike } from '../internal/answers';
 import {
   asAnswer,
   asItsValidator,
+  definedAtField,
   fieldRuleOf,
   isRecord,
   misfitAt,
@@ -376,6 +377,7 @@ export function required<I, O>(
         value === undefined || value === null ? err([{ path: pathOf(path), message }]) : validator(value, pathOf(path)),
       (value, at) => (value === undefined || value === null ? err([{ path: pathOf(at), message }]) : inner(value, at)),
       asItsValidator(validator),
+      definedAtField(validator),
       validator,
     ),
     { kind: 'required', inner: validator },
@@ -409,6 +411,7 @@ export function optional<I, O>(
       (value, path = []) => (value === undefined || value === null ? ok(undefined) : validator(value, pathOf(path))),
       (value, at) => (value === undefined || value === null ? ok(undefined) : inner(value, at)),
       asItsValidator(validator),
+      definedAtField(validator),
     ),
     { kind: 'optional', inner: validator },
   );

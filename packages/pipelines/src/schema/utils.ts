@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-array-reduce */
 import { isPromiseLike, mapAnswer } from '../internal/answers';
-import { asItsFirstStep, own, toInner } from '../internal/own';
+import { asItsFirstStep, firstStepAtField, own, toInner } from '../internal/own';
 import { pathOf, type At } from '../internal/paths';
 import { afterAnswer, callInRun, currentRun, inNewRun, withAbortEarly } from '../internal/run';
 import { ok, err, type Result, match } from '../result';
@@ -202,6 +202,7 @@ export function chain(...validators: MaybeAsyncValidator<unknown, unknown>[]): M
       (value, path = []) => stepsFrom(validators, 0, value, pathOf(path)),
       (value, at) => stepsFrom(inners, 0, value, at),
       asItsFirstStep(validators),
+      firstStepAtField(validators),
     ),
     { kind: 'chain', steps: validators },
   );
@@ -361,6 +362,7 @@ export function chainAsync(...validators: MaybeAsyncValidator<unknown, unknown>[
       async (value, path = []) => stepsLater(validators, value, pathOf(path)),
       (value, at) => stepsLater(inners, value, at),
       asItsFirstStep(validators),
+      firstStepAtField(validators),
     ),
     { kind: 'chain', steps: validators },
   );

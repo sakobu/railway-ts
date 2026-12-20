@@ -1,4 +1,4 @@
-import { decided, knownOf, own, toInner, type Inner, type Known } from '../internal/own';
+import { decided, knownOf, own, told, toInner, type Inner, type Known } from '../internal/own';
 import { pathOf } from '../internal/paths';
 
 import { markAsked } from './parts';
@@ -13,8 +13,8 @@ import type { MaybeAsyncValidator, Validator } from './core';
  * validator runs, which runs what it gives with the value and the path given and hands on its answer, and each time the
  * validator is asked what it is made of (`partsOf`), which says it wraps what `get` gives then
  * (`{ kind: 'wrapper', inner }`), as `object()` reads a getter in its record. A `union()` that has it as a member, or
- * reaches it through `required()`, `optional()` or `chain()`, calls `get` to tell whether the value fits what it gives,
- * so `get` can be called more than once in a run. It should give the same validator each time: a union built anew at
+ * reaches it through `required()`, `optional()` or `chain()`, or as the field of an `object()` member, calls `get` to
+ * tell whether the value fits what it gives, so `get` can be called more than once in a run. It should give the same validator each time: a union built anew at
  * each call is a new union each time, so one whose members overlap keeps no answer for the next to reach again, and
  * the time doubles with each level of a value. A `get` that throws as the validator is asked makes it say nothing, and
  * one that throws as it runs throws out of it.
@@ -60,6 +60,8 @@ export function lazy<I, O>(get: () => MaybeAsyncValidator<I, O>): MaybeAsyncVali
       // Set aside as what get gives is, and tried as it is: it hands its answer on. A union that reads it calls get once
       // more in a run
       (value, facts, trying, why) => decided(got(get()).entry, value, facts, trying, why),
+      // At a field of an object() a union reads, told as what get gives is: get is called once more then
+      (given, key, why, matched) => told(got(get()).entry, given, key, why, matched),
     ),
     {
       kind: 'wrapper',

@@ -4,7 +4,7 @@
 
 Schema-first React forms with full TypeScript safety, composable validation, and native HTML bindings.
 
-**~13.4 kB** minified + brotli (under 30 kB with [@railway-ts/pipelines](https://github.com/sakobu/railway-ts/tree/main/packages/pipelines), whose schema bundle you can compare at [schemabenchmarks.dev](https://schemabenchmarks.dev))
+**~13.4 kB** minified + brotli (under 31 kB with [@railway-ts/pipelines](https://github.com/sakobu/railway-ts/tree/main/packages/pipelines), whose schema bundle you can compare at [schemabenchmarks.dev](https://schemabenchmarks.dev))
 
 ## Why?
 
