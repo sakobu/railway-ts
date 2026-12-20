@@ -736,7 +736,7 @@ const category: Validator<unknown, Category> = object({
 });
 ```
 
-Its type is written because TypeScript can't infer the type of a value that names itself in its own definition: without it, `category` is an error (TS7022, `'category' implicitly has type 'any'`). The type is checked against the schema, not taken on trust: a `Category` whose `name` is a `number` fails to compile. Only the field that names the schema needs its type written by hand; the others can be written once and their type inferred with [`InferSchemaType`](#inferschematypev):
+Its type is written because TypeScript can't infer the type of a value that names itself in its own definition: without it, `category` is an error (TS7022, `'category' implicitly has type 'any'`). The type is checked against the schema one way only: what the schema gives must fit it. So a `Category` whose `name` is a `number` fails to compile, but one wider than the schema compiles, such as one whose `name` is `string | number`, or one with an optional field the schema lacks, which the schema then rejects with `Unexpected field`. Only the field that names the schema needs its type written by hand; the others can be written once and their type inferred with [`InferSchemaType`](#inferschematypev), so they can't drift from the schema:
 
 ```typescript
 const taskFields = { title: required(string()), note: optional(string()) };
@@ -1151,7 +1151,7 @@ validate('pending'); // ok("PENDING")
 
 ### String Constraints
 
-These check a value that is already a string, so they go after [`string`](#string) in a [`chain`](#chain): `required(chain(string(), email()))`.
+These check a value that is already a string, so they go after [`string`](#string) or [`parseString`](#parsestring) in a [`chain`](#chain): `required(chain(string(), email()))`.
 
 #### `minLength`
 
@@ -1335,7 +1335,7 @@ Ensure a number is finite (not `Infinity` or `-Infinity`).
 
 ### Date Constraints
 
-These check a value that is already a `Date`, so they go after [`date`](#date), [`parseDate`](#parsedate) or [`parseISODate`](#parseisodate) in a [`chain`](#chain): `required(chain(parseISODate(), pastDate()))`.
+These check a value that is already a `Date`, so they go after [`date`](#date), [`parseDate`](#parsedate), [`parseISODate`](#parseisodate) or [`parseISODateTime`](#parseisodatetime) in a [`chain`](#chain): `required(chain(parseISODate(), beforeToday()))` for a day, `required(chain(parseISODateTime(), pastDate()))` for a moment.
 
 `dateRange()` and the day checks, `todayOrFuture()`, `todayOrPast()`, `beforeToday()` and `afterToday()`, compare days, and read the day a `Date` stands for as [`dayOf`](#dayof) does. A `Date` at exactly midnight UTC is that day, in every time zone: `parseDate()` and `parseISODate()` make one of `'2024-03-15'`, and a date input's `valueAsDate` is one. Any other `Date` is a moment, such as `new Date(2024, 2, 15)` or `new Date()`, and its day is the local one, in the time zone where the check runs. So a moment's day depends on where the check runs: on a server in UTC, it is the UTC day. `dateRange()`, the day checks and `dayOf()` can be given the user's time zone to read a moment's day in, and the day checks today (see [`DayOptions`](#dayoptions)). On a server, give each of them the same time zone: one left without it reads the server's day, with no error.
 
