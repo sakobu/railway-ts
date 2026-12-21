@@ -669,7 +669,7 @@ export function refineAt<T>(
  *
  * @example
  * const validate = chainAsync(
- *   object({ username: required(string()), email: required(email()) }),
+ *   object({ username: required(string()), email: required(chain(string(), email())) }),
  *   refineAtAsync(
  *     'username',
  *     async (d) => !(await db.users.exists({ username: d.username })),
