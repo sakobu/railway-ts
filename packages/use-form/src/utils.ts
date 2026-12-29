@@ -1109,6 +1109,7 @@ const startInside = (
   y: Readonly<Record<string, unknown>>,
   at: FieldPath,
   found: Found,
+  carried = false,
 ): true | typeof LATER => {
   // Met again inside itself: the walk already running on this pair settles it
   if (isRunning(walk, x, y)) return true;
@@ -1118,8 +1119,8 @@ const startInside = (
     return LATER;
   }
   // a's keys, then b's that a doesn't list, as a set of both would order them
-  const keys = Object.keys(x);
-  for (const key of Object.keys(y)) if (!listsKey(x, key)) keys.push(key);
+  const keys = Object.keys(x).filter((key) => !carried || !CARRIED.includes(key));
+  for (const key of Object.keys(y)) if (!listsKey(x, key) && !(carried && CARRIED.includes(key))) keys.push(key);
   walk.stack.push({ kind: 'fields', a: x, b: y, path: at, found, keys, next: 0 });
   return LATER;
 };
@@ -1231,9 +1232,11 @@ const advance = (walk: DifferencesWalk, frame: Walk, answer: boolean | typeof LA
         if (!same) return endInside(walk, frame, false);
         stop(walk, x, y);
       }
-      // Then their own fields, as any two objects compared by their fields
+      // Then their own fields, as any two objects compared by their fields, leaving out the fields
+      // already compared as what they carry: a `cause` assigned after the error was made is an own,
+      // enumerable field, and walking it again here would double the work at each level of causes
       walk.stack.pop();
-      return startInside(walk, x, y, frame.path, never);
+      return startInside(walk, x, y, frame.path, never, true);
     }
   }
 };
